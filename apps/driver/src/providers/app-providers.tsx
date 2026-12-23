@@ -13,6 +13,7 @@ import {
   registerAllOfflineMutations,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useAuthStore } from '@/stores/auth.store';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -59,6 +60,7 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  useChatOutbox();
   const driverId = useDriverStore((s) => s.profile?.id);
   useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
   const user = useAuthStore((s) => s.user);

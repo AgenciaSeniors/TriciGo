@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '@tricigo/types';
 import { createChatQueue, type QueuedChatMessage } from '../chatQueue';
 import { chatService } from '../services/chat.service';
@@ -321,5 +321,151 @@ describe('chat queue: the key and the account (TG-461)', () => {
     await queue.enqueue(item('later'));
     await queue.drain();
     expect(seen).toHaveLength(2);
+  });
+});
+
+describe('chat queue: it goes on whatever the screen (TG-471)', () => {
+  let stop: () => void = () => {};
+  afterEach(() => { stop(); vi.useRealTimers(); });
+
+  it('a message is on the device before its first request', async () => {
+    const d = device();
+    let onDevice: string[] = [];
+    send.mockImplementationOnce(async () => { onDevice = d.ids(); return { id: 'row' } as ChatMessage; });
+    expect(await queueOn(d).send(item('new'))).toBe('sent');
+    expect(onDevice).toEqual(['new']);
+    expect(d.ids()).toEqual([]);
+  });
+
+  it('says what happened with the message: it waits, or the server will never take it', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    send.mockRejectedValueOnce(new Error('offline'));
+    expect(await queue.send(item('waits'))).toBe('waiting');
+    expect(d.ids()).toEqual(['waits']);
+    session.userId = null;
+    expect(await queue.send(item('nobody'))).toBe('waiting');
+    session.userId = ME;
+    send.mockImplementation(async (_r, _s, body) => {
+      if (body === 'closed') throw new AppError('closed', 'CHAT_CLOSED');
+      return { id: `row-${body}` } as ChatMessage;
+    });
+    expect(await queue.send(item('closed'))).toBe('rejected');
+    await vi.waitFor(() => expect(d.ids()).toEqual([]));
+  });
+
+  it('a message written while another one is on its way goes after it, once', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    const answer = deferred();
+    send.mockImplementationOnce(async () => { await answer.promise; return { id: 'row-A' } as ChatMessage; });
+    const first = queue.send(item('A'));
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['A']));
+    const second = queue.send({ ...item('B'), queuedAt: 2 });
+    answer.resolve();
+    expect(await Promise.all([first, second])).toEqual(['sent', 'sent']);
+    expect(sentKeys()).toEqual(['A', 'B']);
+  });
+
+  it('a running drain that takes the message while it is being written answers for it', async () => {
+    const d = device(item('A'));
+    const queue = queueOn(d);
+    const writing = deferred();
+    const answer = deferred();
+    send.mockImplementationOnce(async () => { await answer.promise; return { id: 'row-A' } as ChatMessage; });
+    const draining = queue.drain();
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['A']));
+    d.hold.setItem = writing.promise;
+    const outcome = queue.send({ ...item('B'), queuedAt: 2 });
+    d.hold.setItem = undefined;
+    answer.resolve();
+    await draining;
+    expect(sentKeys()).toEqual(['A', 'B']);
+    writing.resolve();
+    expect(await outcome).toBe('sent');
+    expect(sentKeys()).toEqual(['A', 'B']);
+    expect(d.ids()).toEqual([]);
+  });
+
+  const tries = async (seconds: number) => {
+    await vi.advanceTimersByTimeAsync(seconds * 1000);
+    return send.mock.calls.length;
+  };
+
+  it('starting it sends what waits, and tries again by itself after 5, 15, 30 and every 60 seconds', async () => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    send.mockRejectedValue(new Error('answer lost')); // the network never changes: no notice
+    stop = queueOn(d).start(ME);
+    expect(await tries(1)).toBe(1);
+    expect(await tries(3)).toBe(1);
+    expect(await tries(2)).toBe(2);
+    expect(await tries(12)).toBe(2);
+    expect(await tries(4)).toBe(3);
+    expect(await tries(27)).toBe(3);
+    expect(await tries(4)).toBe(4);
+    for (const n of [5, 6, 7]) {
+      expect(await tries(56)).toBe(n - 1);
+      expect(await tries(4)).toBe(n);
+    }
+    send.mockResolvedValue({ id: 'row' } as ChatMessage);
+    expect(await tries(61)).toBe(8);
+    expect(d.ids()).toEqual([]);
+    expect(new Set(sentKeys())).toEqual(new Set(['first'])); // the same key: saved once
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a connection notice or a new message starts the short delays again', async () => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    const queue = queueOn(d);
+    send.mockRejectedValue(new Error('answer lost'));
+    stop = queue.start(ME);
+    expect(await tries(6)).toBe(2);
+    expect(await tries(16)).toBe(3);
+    void queue.drain();
+    expect(await tries(1)).toBe(4);
+    expect(await tries(5)).toBe(5);
+  });
+
+  it('with nothing waiting for this account, or stopped, there is no timer', async () => {
+    vi.useFakeTimers();
+    const d = device(item('theirs', OTHER));
+    const queue = queueOn(d);
+    stop = queue.start(ME);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+
+    send.mockRejectedValue(new Error('answer lost'));
+    void queue.send(item('mine'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.getTimerCount()).toBe(1);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('the open chat hears only about its ride and its account', async () => {
+    const d = device({ ...item('mine'), queuedAt: 2 }, item('older'), { ...item('other-ride'), rideId: 'ride-2' }, item('theirs', OTHER));
+    const queue = queueOn(d);
+    const heard: string[] = [];
+    expect(queue.isWatched('ride')).toBe(false);
+    const leave = queue.watch('ride', ME, {
+      onPending: (items) => heard.push(`pending ${items.map((m) => m.localId)}`),
+      onSent: (m, message) => heard.push(`sent ${m.localId} ${message.id}`),
+      onRejected: (m, reason) => heard.push(`rejected ${m.localId} ${(reason as AppError).code}`),
+    });
+    expect(queue.isWatched('ride')).toBe(true);
+    await vi.waitFor(() => expect(heard).toEqual(['pending older,mine']));
+    send.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    await queue.drain();
+    expect(heard.slice(1)).toEqual(['rejected older CHAT_CLOSED', 'sent mine row-mine']);
+    leave();
+    leave();
+    expect(queue.isWatched('ride')).toBe(false);
+    await queue.send(item('later'));
+    expect(heard).toHaveLength(3);
   });
 });

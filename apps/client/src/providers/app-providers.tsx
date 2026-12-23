@@ -14,6 +14,7 @@ import {
   registerAllOfflineMutations,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
@@ -86,6 +87,7 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  useChatOutbox();
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
   useDeepLinkHandler();

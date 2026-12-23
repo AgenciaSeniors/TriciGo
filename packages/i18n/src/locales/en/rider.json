@@ -985,6 +985,12 @@
   },
 
   "chat": {
+    "not_sent": "Not sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message was not sent",
+    "not_sent_count_many": "{{count}} messages were not sent",
+    "not_sent_count_other": "{{count}} messages were not sent",
+    "not_sent_closed": "The chat is closed. Tap to see it.",
+    "not_sent_open": "Tap to open the chat.",
     "not_open_yet": "The chat opens when a driver accepts your trip.",
     "no_messages_closed": "There were no messages on this trip.",
     "sender_driver": "The driver",

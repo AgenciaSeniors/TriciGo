@@ -28,18 +28,21 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
-// NetInfo: the hook drains its queue when a listener hears "connected".
-const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean }) => void>() }));
+// NetInfo: the outbox sends the queue when the connection returns.
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
-    addEventListener: (listener: (state: { isConnected: boolean }) => void) => {
+    addEventListener: (listener: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
       net.listeners.add(listener);
-      listener({ isConnected: true });
+      listener({ isConnected: true, isInternetReachable: true });
       return () => net.listeners.delete(listener);
     },
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+    configure: () => {},
+    refresh: async () => ({}),
   },
 }));
 
@@ -75,8 +78,13 @@ function serverRow(body: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** What AppProviders mounts next to every screen. */
+function Outbox() {
+  useChatOutbox();
+  return null;
+}
+
 beforeEach(async () => {
-  net.listeners.clear();
   serverMessages = [];
   insertAnswer = null;
   backend = installFakeSupabase();
@@ -134,11 +142,14 @@ describe('rider chat: the state of my message', () => {
   });
 
   it('when the network comes back and the queue drains, the clock turns into the "sent" check', async () => {
+    await renderScreen(Outbox);
     await sendFromTheComposer('Estoy en la esquina');
     await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:time-outline'));
 
     insertAnswer = (req) => json(serverRow((req.body as { body: string }).body), { status: 201 });
-    for (const listener of [...net.listeners]) listener({ isConnected: true });
+    for (const up of [false, true]) {
+      for (const listener of [...net.listeners]) listener({ isConnected: up, isInternetReachable: up });
+    }
 
     await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:checkmark'));
     const row = myMessageRow('Estoy en la esquina');

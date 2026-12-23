@@ -22,17 +22,49 @@ export interface ChatQueueStorage {
   removeItem: (key: string) => void | Promise<void>;
 }
 
-/** Called for each queued message that was saved, or dropped for good (`null`). */
-export type ChatQueueObserver = (item: QueuedChatMessage, message: ChatMessage | null) => void;
+/** Called for each queued message that was saved, or dropped for good (`null`, with the server's reason). */
+export type ChatQueueObserver = (item: QueuedChatMessage, message: ChatMessage | null, reason?: unknown) => void;
+
+/** What the open chat of one ride hears about its own messages. */
+export interface ChatQueueWatcher {
+  /** What was already waiting when the chat opened, oldest first. Called once. */
+  onPending: (items: QueuedChatMessage[]) => void;
+  onSent: (item: QueuedChatMessage, message: ChatMessage) => void;
+  /** The server will never take it. */
+  onRejected: (item: QueuedChatMessage, reason: unknown) => void;
+}
+
+/**
+ * With something still waiting, how long until each next try when nothing else
+ * asks for one; the last one repeats. The key keeps a retry from repeating the
+ * message (00811).
+ */
+export const CHAT_QUEUE_RETRY_DELAYS = [5_000, 15_000, 30_000, 60_000];
 
 export interface ChatQueue {
   /** Keep a message for the next connection notice. Never rejects. */
   enqueue: (item: QueuedChatMessage) => Promise<void>;
+  /**
+   * Keep a message and send it. It is on the device before the first request,
+   * so closing the app meanwhile does not lose it. Resolves once it was tried:
+   * `waiting` means it stays for the next connection. Never rejects.
+   */
+  send: (item: QueuedChatMessage) => Promise<'sent' | 'rejected' | 'waiting'>;
   /** Send what is waiting. Call it on every connection notice. Never rejects. */
   drain: () => Promise<void>;
   /** Whether the session is this account's. An answer to anyone else is not final for its message. */
   isSignedIn: (userId: string) => Promise<boolean>;
   observe: (observer: ChatQueueObserver) => () => void;
+  /** The open chat of `rideId`, for the account that is looking at it. */
+  watch: (rideId: string, userId: string, watcher: ChatQueueWatcher) => () => void;
+  /** Whether that ride's chat is open, so it says itself what happened to a message. */
+  isWatched: (rideId: string) => boolean;
+  /**
+   * Keep the queue going while the app is open, whatever the screen (TG-471):
+   * send now, and again after `CHAT_QUEUE_RETRY_DELAYS` while `userId` has
+   * something waiting. With nothing waiting there is no timer.
+   */
+  start: (userId: string) => () => void;
 }
 
 function isQueuedMessage(value: unknown): value is QueuedChatMessage {
@@ -72,8 +104,15 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
   const writing = new Map<string, number>();
 
   const observers = new Set<ChatQueueObserver>();
-  const notify = (item: QueuedChatMessage, message: ChatMessage | null) => {
-    for (const observer of observers) observer(item, message);
+  // Whoever called send() for a message, until it is tried.
+  const senders = new Map<string, (outcome: 'sent' | 'rejected' | 'waiting') => void>();
+  const tell = (localId: string, outcome: 'sent' | 'rejected' | 'waiting') => {
+    senders.get(localId)?.(outcome);
+    senders.delete(localId);
+  };
+  const notify = (item: QueuedChatMessage, message: ChatMessage | null, reason?: unknown) => {
+    for (const observer of [...observers]) observer(item, message, reason);
+    tell(item.localId, message ? 'sent' : 'rejected');
   };
 
   async function attempt(what: string, run: () => Promise<void>): Promise<boolean> {
@@ -174,7 +213,13 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
   let connectionGeneration = 0;
   let drainRequested = false;
 
+  /** Something new happened, a connection or a message: the short delays start again. */
   async function drain(): Promise<void> {
+    retries = 0;
+    await sendWaiting();
+  }
+
+  async function sendWaiting(): Promise<void> {
     // Notices received during a send coalesce into one newer retry opportunity.
     connectionGeneration++;
     drainRequested = true;
@@ -207,29 +252,106 @@ export function createChatQueue(name: string, storage: ChatQueueStorage): ChatQu
             // Anything else stays queued until the next connection notice.
             if (isFinalChatSendError(err) && (await isSignedIn(item.senderId))) {
               await settle(item);
-              notify(item, null);
+              notify(item, null, err);
             }
+            tell(item.localId, 'waiting');
           }
         }
       }
     } finally {
       draining = false;
+      // Not tried: nobody is signed in, or it is another account's.
+      for (const localId of [...senders.keys()]) tell(localId, 'waiting');
+      void retryLater();
     }
   }
 
+  // A lost answer with the connection up brings no notice of any kind, so what
+  // waits is also tried on a timer. It runs when the phone says it is offline
+  // too: that answer can be old or wrong, and a try costs nothing.
+  let started: { userId: string } | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+
+  async function retryLater(): Promise<void> {
+    clearTimeout(retryTimer);
+    const run = started;
+    if (!run || (await pendingItems(run.userId)).length === 0) return;
+    if (draining || started !== run) return;
+    clearTimeout(retryTimer);
+    const delay = CHAT_QUEUE_RETRY_DELAYS[Math.min(retries, CHAT_QUEUE_RETRY_DELAYS.length - 1)];
+    retryTimer = setTimeout(() => { retries++; void sendWaiting(); }, delay);
+  }
+
+  async function enqueue(item: QueuedChatMessage): Promise<void> {
+    if (draining) drainRequested = true;
+    unsaved.set(item.localId, item);
+    // A second try right away: a single failure should not leave the message
+    // only in memory, where closing the app would lose it.
+    if (!(await persist(item))) await persist(item);
+  }
+
+  function observe(observer: ChatQueueObserver): () => void {
+    observers.add(observer);
+    return () => { observers.delete(observer); };
+  }
+
+  const watched = new Map<string, number>();
+
   return {
-    async enqueue(item) {
-      if (draining) drainRequested = true;
-      unsaved.set(item.localId, item);
-      // A second try right away: a single failure should not leave the message
-      // only in memory, where closing the app would lose it.
-      if (!(await persist(item))) await persist(item);
+    enqueue,
+    async send(item) {
+      // A drain that is already running can take it while it is being written.
+      let early: 'sent' | 'rejected' | undefined;
+      const stopObserving = observe((m, message) => {
+        if (m.localId === item.localId) early = message ? 'sent' : 'rejected';
+      });
+      await enqueue(item);
+      stopObserving();
+      if (early) return early;
+      return new Promise((resolve) => {
+        senders.set(item.localId, resolve);
+        // A running drain takes one more pass, without trying the failed ones again.
+        if (draining) drainRequested = true;
+        else void drain();
+      });
     },
     drain,
     isSignedIn,
-    observe(observer) {
-      observers.add(observer);
-      return () => { observers.delete(observer); };
+    observe,
+    watch(rideId, userId, watcher) {
+      watched.set(rideId, (watched.get(rideId) ?? 0) + 1);
+      let open = true;
+      // Sent or dropped while the list was being read.
+      const done = new Set<string>();
+      const stopObserving = observe((item, message, reason) => {
+        if (item.rideId !== rideId || item.senderId !== userId) return;
+        done.add(item.localId);
+        if (message) watcher.onSent(item, message);
+        else watcher.onRejected(item, reason);
+      });
+      void moveOldList().then(() => pendingItems(userId)).then((items) => {
+        if (open) watcher.onPending(items.filter((m) => m.rideId === rideId && !done.has(m.localId)));
+      });
+      return () => {
+        if (!open) return;
+        open = false;
+        stopObserving();
+        const left = watched.get(rideId)! - 1;
+        if (left > 0) watched.set(rideId, left);
+        else watched.delete(rideId);
+      };
+    },
+    isWatched: (rideId) => watched.has(rideId),
+    start(userId) {
+      const run = { userId };
+      started = run;
+      void drain();
+      return () => {
+        if (started !== run) return;
+        started = null;
+        clearTimeout(retryTimer);
+      };
     },
   };
 }

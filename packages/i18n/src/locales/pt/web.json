@@ -1405,6 +1405,13 @@
     "receipt_title": "Recibo"
   },
   "chat": {
+    "not_sent": "Não foi enviada: “{{message}}”",
+    "not_sent_count_one": "{{count}} mensagem não foi enviada",
+    "not_sent_count_many": "{{count}} mensagens não foram enviadas",
+    "not_sent_count_other": "{{count}} mensagens não foram enviadas",
+    "not_sent_closed": "O chat já foi encerrado.",
+    "not_sent_open": "Abrir o chat",
+    "not_sent_dismiss": "Fechar",
     "quick_five_more_min": "Mais 5 minutos",
     "quick_on_my_way": "Estou a caminho",
     "quick_wait_please": "Me espere, por favor",

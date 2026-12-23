@@ -941,6 +941,12 @@
   },
 
   "chat": {
+    "not_sent": "Não foi enviada: “{{message}}”",
+    "not_sent_count_one": "{{count}} mensagem não foi enviada",
+    "not_sent_count_many": "{{count}} mensagens não foram enviadas",
+    "not_sent_count_other": "{{count}} mensagens não foram enviadas",
+    "not_sent_closed": "O chat já foi encerrado. Toque para ver.",
+    "not_sent_open": "Toque para abrir o chat.",
     "title": "Chat",
     "in_chat": "No chat",
     "rider": "Passageiro",
@@ -977,7 +983,6 @@
     "no_messages_hint": "Toque em uma resposta rápida ou escreva abaixo",
     "queued": "Mensagem na fila",
     "queued_hint": "Será enviada quando a conexão voltar",
-    "audio_message_a11y": "Mensagem de áudio",
     "send_message_a11y": "Enviar mensagem"
   },
 
