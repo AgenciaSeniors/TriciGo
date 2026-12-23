@@ -1584,7 +1584,7 @@ export default function BookPage() {
       ? {
         target: GUEST_RIDE_IDS.block,
         text: !currentGuest ? t('book.summary_ride_self')
-          : guestName ? t('book.summary_ride_for', { name: guestName })
+          : guestName ? t('guest_ride.ride_for', { name: guestName })
           : t('guest_ride.guest_ride'),
       }
       : null;

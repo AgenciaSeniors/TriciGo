@@ -1,40 +1,111 @@
-/* ═══ Track Page — Premium Ride Tracking UI ═══ */
+/* /track/[id] and /track/share/[token]: the map, and the panel that says how the ride goes.
+   Orange is only for the action to take; a state is said with words and a mark at its side. */
 
-/* ── Page & Layout ── */
+/* ── Page and layout ── */
 .track-page {
   min-height: 100vh;
   background: var(--bg-page);
-  font-family: 'Montserrat', system-ui, sans-serif;
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+}
+
+:where(.track-page) :is(p, dl, dd) {
+  margin: 0;
+}
+
+.track-page :is(button, input, textarea) {
+  font-family: inherit;
 }
 
 .track-layout {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 440px;
   min-height: 100vh;
 }
 
-/* ── Map Hero (left panel) ── */
 .track-map-hero {
-  position: relative;
-  height: 100vh;
   position: sticky;
   top: 0;
+  height: 100vh;
 }
 
 .track-map-hero .mapboxgl-map {
   border-radius: 0 !important;
 }
 
-/* ── Info Panel (right panel) ── */
-.track-panel {
-  background: var(--bg-card);
-  border-left: 1px solid var(--border-light);
-  overflow-y: auto;
-  max-height: 100vh;
-  padding: var(--space-xl) var(--space-lg);
+.track-map-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+/* Always at hand while there is a driver, over the map, as in the app. It starts under the site's
+   header, which grows with the text. */
+.track-sos {
+  position: fixed;
+  top: 5.25rem;
+  left: 1rem;
+  z-index: 2;
+  min-width: 64px;
+  min-height: 48px;
+  padding: 0 1rem;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--error-button-bg);
+  color: #fff;
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+/* ── While there is no ride to show ── */
+.track-state {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 2rem min(1.5rem, 5vw);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.track-state .track-btn {
+  min-width: 12rem;
+  max-width: 100%;
+}
+
+.track-state img[data-photo] {
+  max-width: min(100%, 420px);
+  max-height: 60vh;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.track-state-icon {
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+/* ── Panel ── */
+.track-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-height: 100vh;
+  padding: 1.25rem 1.5rem 2rem;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg-card);
 }
 
 /* Desktop: no handle, and the cards are laid out by the panel itself. */
@@ -45,665 +116,574 @@
   display: contents;
 }
 
-.track-panel-header {
+/* Tight to the title below it, which the panel would leave a whole gap away. */
+.track-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-xs);
-}
-
-.track-panel-title {
-  font-size: var(--text-xl);
-  font-weight: 800;
-  color: var(--text-primary);
-  letter-spacing: -0.02em;
-}
-
-.track-panel-id {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-weight: 500;
+  gap: 0 1rem;
+  margin-bottom: -0.75rem;
 }
 
 .track-back-link {
-  font-size: var(--text-sm);
-  color: var(--primary-text);
-  text-decoration: none;
-  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  transition: opacity var(--transition-fast);
+  gap: 0.375rem;
+  min-height: 44px;
+  color: var(--primary-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
 }
-.track-back-link:hover { opacity: 0.8; }
+.track-back-link:hover {
+  text-decoration: underline;
+}
 
-/* ── Card Base ── */
+.track-panel-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.track-panel-subtitle {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+}
+
+/* ── Cards ── */
 .track-card {
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
   background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  animation: slideUp 0.35s ease both;
 }
 
-.track-card:nth-child(2) { animation-delay: 0.04s; }
-.track-card:nth-child(3) { animation-delay: 0.08s; }
-.track-card:nth-child(4) { animation-delay: 0.12s; }
-.track-card:nth-child(5) { animation-delay: 0.16s; }
-.track-card:nth-child(6) { animation-delay: 0.20s; }
+.track-card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
 
-/* ── Status Stepper (vertical) ── */
-.track-stepper {
+.track-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.track-text {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.track-error {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ride-canceled-text);
+}
+
+/* A label and its value on one line, or one over the other when they do not fit. */
+.track-row {
   display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: var(--space-sm) 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.125rem 1rem;
+  font-size: 0.9375rem;
+  color: var(--text-secondary);
+}
+.track-row strong {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
-.track-stepper-step {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-  position: relative;
-  padding-bottom: var(--space-md);
-}
-
-.track-stepper-step:last-child {
-  padding-bottom: 0;
-}
-
-.track-stepper-indicator {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex-shrink: 0;
-  width: 28px;
-}
-
-.track-stepper-dot {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: flex;
+/* ── Buttons ── */
+.track-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.track-btn svg {
   flex-shrink: 0;
-  transition: all 0.3s ease;
-  position: relative;
-  z-index: 1;
 }
-
-.track-stepper-dot--done {
+.track-btn:hover:not(:disabled):not(.track-btn--primary):not(.track-btn--danger) {
+  border-color: var(--text-secondary);
+}
+.track-btn--primary {
+  border-color: var(--primary);
   background: var(--primary);
-  color: var(--on-primary);  /* TG-57 */
+  color: var(--on-primary);
+  font-weight: 700;
 }
-
-.track-stepper-dot--active {
-  background: var(--primary);
-  color: var(--on-primary);  /* TG-57 */
-  animation: glowPulse 2s ease-in-out infinite;
+.track-btn--danger {
+  border-color: transparent;
+  background: var(--error-button-bg);
+  color: #fff;
+  font-weight: 700;
 }
-
-.track-stepper-dot--pending {
-  background: var(--border-light, #f0f0f0);
-  color: var(--text-tertiary);
-  border: 2px solid var(--border);
+/* Ends the ride: red words, and no red block that competes with the rest. */
+.track-btn--quiet-danger {
+  color: var(--ride-canceled-text);
 }
-
-.track-stepper-line {
-  width: 2px;
-  flex: 1;
-  min-height: 16px;
-  margin: 4px 0;
+.track-btn--block {
+  width: 100%;
 }
-
-.track-stepper-line--done {
-  background: var(--primary);
-}
-
-.track-stepper-line--pending {
+.track-btn:disabled {
+  border-color: var(--border);
   background: var(--border);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--border) 0px,
-    var(--border) 4px,
-    transparent 4px,
-    transparent 8px
-  );
-}
-
-.track-stepper-label {
-  font-size: var(--text-sm);
   color: var(--text-secondary);
-  font-weight: 500;
-  padding-top: 4px;
-  line-height: 1.3;
+  cursor: not-allowed;
 }
 
-.track-stepper-label--active {
-  color: var(--text-primary);
-  font-weight: 700;
-  animation: statusTransition 0.4s ease both;
-}
-
-.track-stepper-label--done {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-/* ── Route Card ── */
-.track-route {
+.track-buttons {
   display: flex;
-  gap: var(--space-md);
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+.track-buttons > * {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
-.track-route-dots {
+/* ── Where the ride is ── */
+.track-status-steps {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 6px;
-  gap: 2px;
+  gap: 4px;
+  margin-bottom: 0.75rem;
 }
-
-.track-route-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.track-route-dot--pickup { background: var(--success); }
-.track-route-dot--dropoff { background: var(--error); }
-
-.track-route-line {
-  width: 2px;
+.track-status-steps span {
   flex: 1;
-  min-height: 20px;
-  background: var(--border);
-  border-radius: 1px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--switch-off);
 }
-
-.track-route-addresses {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+.track-status-steps span[data-state='done'] {
+  background: var(--text-tertiary);
 }
-
-.track-route-label {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 2px;
+.track-status-steps span[data-state='current'] {
+  flex: 2.5;
+  background: var(--text-primary);
 }
-
-.track-route-address {
-  font-size: var(--text-sm);
-  font-weight: 600;
+.track-status-count {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.track-status-title {
+  margin: 0.125rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.25;
   color: var(--text-primary);
+}
+.track-status-detail {
+  margin-top: 0.25rem;
+  font-size: 1rem;
   line-height: 1.4;
+  color: var(--text-primary);
+}
+.track-progress {
+  height: 6px;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--switch-off);
+}
+.track-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-primary);
+  transition: width 0.5s ease;
 }
 
-/* ── Driver Card ── */
+.track-ended {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.track-ended svg {
+  flex-shrink: 0;
+  color: var(--ride-canceled-text);
+}
+.track-ended[data-tone='warning'] svg {
+  color: var(--warning-text);
+}
+
+/* ── News, warnings and questions ── */
+.track-notice {
+  border-left: 4px solid var(--text-tertiary);
+}
+.track-notice[data-tone='warning'] {
+  border-left-color: #b45309;
+}
+.track-notice[data-tone='danger'] {
+  border-left-color: var(--error);
+}
+.track-notice[data-tone='success'] {
+  border-left-color: var(--success);
+}
+.track-notice-title {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+.track-notice-body {
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* ── Who drives ── */
 .track-driver {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: 0.75rem;
+  margin-top: 0.5rem;
 }
-
 .track-driver-avatar {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: var(--gradient-primary, linear-gradient(135deg, #FF4D00 0%, #FF6B2C 100%));
-  color: var(--on-primary);  /* TG-57 */
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font-size: 1.25rem;
   font-weight: 800;
-  font-size: var(--text-xl);
-  flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(255, 77, 0, 0.25);
 }
-
 .track-driver-avatar img {
   width: 100%;
   height: 100%;
-  border-radius: 50%;
   object-fit: cover;
 }
-
 .track-driver-info {
   flex: 1;
   min-width: 0;
 }
-
 .track-driver-name {
-  font-size: var(--text-base);
+  font-size: 1.0625rem;
   font-weight: 700;
   color: var(--text-primary);
 }
-
-.track-driver-vehicle {
-  font-size: var(--text-xs);
+.track-driver-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  font-size: 0.875rem;
   color: var(--text-secondary);
-  margin-top: 2px;
 }
-
-.track-driver-rating {
+.track-driver-meta a {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-top: 4px;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
+  min-height: 44px;
+  color: var(--primary-text);
   font-weight: 600;
 }
-
-.track-driver-rating svg {
-  width: 13px;
-  height: 13px;
-}
-
-.track-driver-plate {
-  display: inline-block;
-  background: var(--bg-light, #f5f5f5);
-  border-radius: var(--radius-md);
-  padding: 3px 10px;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 1px;
+.track-vehicle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+  font-size: 0.9375rem;
   color: var(--text-primary);
-  margin-top: 6px;
+}
+.track-plate {
+  max-width: 100%;
+  padding: 0.25rem 0.75rem;
+  border: 2px solid currentColor;
+  border-radius: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 
-/* ── Fare Card ── */
+/* The ways to reach the driver: an icon over its word, so three of them fit at 320 px. */
+.track-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.track-contact > a {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: min-content;
+  min-height: 60px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.track-contact > a:hover {
+  border-color: var(--text-secondary);
+}
+.track-unread {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 6px);
+  min-width: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--error-button-bg);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+/* ── From where to where ── */
+.track-route {
+  display: flex;
+  gap: 0.75rem;
+}
+.track-route-dots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 1.75rem;
+  padding-bottom: 0.5rem;
+  gap: 2px;
+}
+.track-route-dot {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--text-primary);
+}
+.track-route-dot--pickup {
+  border-radius: 50%;
+}
+.track-route-dot--dropoff {
+  background: var(--text-primary);
+}
+.track-route-line {
+  flex: 1;
+  width: 2px;
+  min-height: 20px;
+  background: var(--border);
+}
+.track-route-addresses {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+.track-route-addresses dd {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+/* ── Stops ── */
+.track-stops {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.track-stops li {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+  color: var(--text-primary);
+}
+.track-stops li[data-done] {
+  color: var(--text-secondary);
+}
+.track-stops-number {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+/* ── Price ── */
 .track-fare {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  align-items: center;
+  gap: 0.125rem 1rem;
 }
-
 .track-fare-label {
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
   color: var(--text-secondary);
-  font-weight: 500;
 }
-
 .track-fare-amount {
-  font-size: var(--text-2xl);
+  font-size: 1.375rem;
   font-weight: 800;
-  color: var(--primary-text);
-  letter-spacing: -0.02em;
-}
-
-/* ── ETA Badge (floating on map) ── */
-.track-eta-badge {
-  position: absolute;
-  bottom: var(--space-lg);
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 20px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-  font-size: var(--text-sm);
-  font-weight: 700;
   color: var(--text-primary);
-  z-index: 10;
-  animation: slideUp 0.4s ease both;
 }
 
-.track-eta-badge svg {
-  width: 16px;
-  height: 16px;
-  color: var(--primary-text);
+/* ── Splitting the fare ── */
+.track-split {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.track-split li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--border);
+}
+.track-split li > div {
+  flex: 1 1 6rem;
+  min-width: min-content;
+}
+.track-split-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.track-split-amount {
+  font-size: 0.9375rem;
+  color: var(--text-primary);
+}
+.track-split-invite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.track-split-invite input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+  min-height: 48px;
+}
+.track-split-invite .track-btn {
+  flex: 1 0 auto;
 }
 
-.track-eta-badge--urgent {
-  animation: badgePulse 1.5s ease-in-out infinite;
+/* ── Delivery ── */
+.track-otp {
+  display: block;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1.5px dashed var(--text-tertiary);
+  border-radius: 0.75rem;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  text-align: center;
+  cursor: pointer;
+}
+.track-otp strong {
+  display: block;
+  margin: 0.125rem 0;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+.track-otp span {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.track-package {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+}
+.track-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.track-photos figure {
+  margin: 0;
+}
+.track-photos img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
 }
 
-/* ── Action Buttons ── */
+/* ── End of the panel ── */
 .track-actions {
   display: flex;
-  gap: var(--space-sm);
+  flex-direction: column;
+  gap: 0.5rem;
 }
-
-.track-action-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  border: none;
-  text-decoration: none;
-  font-family: inherit;
-}
-
-.track-action-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
-}
-
-.track-action-btn--share {
-  background: var(--bg-card);
-  border: 1.5px solid var(--border);
-  color: var(--text-primary);
-}
-.track-action-btn--share:hover {
-  border-color: var(--primary);
-  color: var(--primary-text);
-}
-
-.track-action-btn--whatsapp {
-  background: var(--success-button-bg);
-  color: white;
-}
-.track-action-btn--whatsapp:hover {
-  background: var(--success-button-hover-bg);
-}
-.track-action-btn--cancel {
-  background: var(--bg-primary);
-  color: #ef4444;
-  border: 1px solid #ef4444;
-}
-.track-action-btn--cancel:hover {
-  background: #fef2f2;
-  color: #dc2626;
-}
-.track-action-btn--cancel:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.track-action-btn svg {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-
-/* ── Live Indicator ── */
 .track-live {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: var(--space-sm) 0;
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-weight: 500;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--text-secondary);
 }
-
 .track-live-dot {
+  display: inline-block;
+  margin-right: 0.375rem;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--success);
-  animation: pulse 2s ease-in-out infinite;
 }
 
-/* ── Canceled / Disputed Cards ── */
-.track-canceled-card {
-  background: rgba(239, 68, 68, 0.06);
-  border: 1.5px solid rgba(239, 68, 68, 0.15);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  text-align: center;
-}
-
-.track-canceled-card .track-canceled-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-md);
-}
-
-.track-canceled-card .track-canceled-icon svg {
-  width: 24px;
-  height: 24px;
-  color: var(--error);
-}
-
-.track-canceled-title {
-  font-weight: 700;
-  font-size: var(--text-base);
-  color: var(--text-primary);
-}
-
-.track-canceled-reason {
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
-  margin-top: var(--space-xs);
-}
-
-.track-disputed-card {
-  background: rgba(245, 158, 11, 0.06);
-  border: 1.5px solid rgba(245, 158, 11, 0.15);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  text-align: center;
-}
-
-/* ── Delivery Card ── */
-.track-delivery-card {
-  border: 2px solid var(--primary);
-  background: linear-gradient(135deg, rgba(255,77,0,0.03) 0%, rgba(255,77,0,0.08) 100%);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-}
-
-.track-delivery-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
-}
-
-.track-delivery-header span:first-child {
-  font-weight: 700;
-  font-size: var(--text-sm);
-}
-
-.track-delivery-badge {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  background: var(--primary);
-  color: var(--on-primary);
-  padding: 2px 10px;
-  border-radius: var(--radius-full);
-  margin-left: auto;
-}
-
-.track-delivery-row {
-  font-size: var(--text-sm);
-  margin-bottom: var(--space-xs);
-}
-
-.track-delivery-row span {
-  color: var(--text-tertiary);
-}
-
-/* ── Status Badge ── */
-.track-status-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.track-status-badge--searching {
-  background: rgba(255, 77, 0, 0.08);
-  color: var(--primary-text);
-}
-
-.track-status-badge--active {
-  background: rgba(59, 130, 246, 0.08);
-  color: #3b82f6;
-}
-
-.track-status-badge--completed {
-  background: rgba(16, 185, 129, 0.08);
-  color: var(--success);
-}
-
-.track-status-badge--canceled {
-  background: rgba(239, 68, 68, 0.08);
-  color: var(--error);
-}
-
-/* ── Dark Mode ── */
-[data-theme="dark"] .track-page {
-  background: var(--bg-page);
-}
-
-[data-theme="dark"] .track-panel {
-  background: var(--bg-card);
-  border-left-color: var(--border);
-}
-
-[data-theme="dark"] .track-card {
-  background: var(--bg-card);
-  border-color: var(--border);
-}
-
-[data-theme="dark"] .track-eta-badge {
-  background: rgba(26, 26, 46, 0.92);
-  color: var(--text-primary);
-}
-
-[data-theme="dark"] .track-driver-avatar {
-  box-shadow: 0 4px 12px rgba(255, 77, 0, 0.15);
-}
-
-[data-theme="dark"] .track-driver-plate {
-  background: var(--bg-hover, #252540);
-}
-
-[data-theme="dark"] .track-action-btn--share {
-  background: var(--bg-card);
-  border-color: var(--border);
-  color: var(--text-primary);
-}
-
-[data-theme="dark"] .track-canceled-card {
-  background: rgba(239, 68, 68, 0.08);
-  border-color: rgba(239, 68, 68, 0.2);
-}
-
-[data-theme="dark"] .track-disputed-card {
-  background: rgba(245, 158, 11, 0.08);
-  border-color: rgba(245, 158, 11, 0.2);
-}
-
-[data-theme="dark"] .track-stepper-dot--pending {
-  background: var(--bg-hover, #252540);
-  border-color: var(--border);
-}
-
-[data-theme="dark"] .track-stepper-line--pending {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--border) 0px,
-    var(--border) 4px,
-    transparent 4px,
-    transparent 8px
-  );
-}
-
-[data-theme="dark"] .track-delivery-card {
-  background: linear-gradient(135deg, rgba(255,77,0,0.05) 0%, rgba(255,77,0,0.1) 100%);
-}
-
-[data-theme="dark"] .track-action-btn--whatsapp {
-  box-shadow: 0 2px 8px rgba(37, 211, 102, 0.15);
-}
-
-/* ── Glassmorphism Card Variant ── */
-.track-card--glass {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
-}
-
-[data-theme="dark"] .track-card--glass {
-  background: rgba(15, 15, 35, 0.78);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-/* ── Shared Page Specific Styles ── */
-.track-page--shared .track-panel {
-  background: linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(248,250,252,1) 100%);
-}
-
-.track-page--shared .track-card {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
-}
-
-[data-theme="dark"] .track-page--shared .track-panel {
-  background: linear-gradient(180deg, rgba(15,15,35,0.95) 0%, rgba(10,10,25,1) 100%);
-}
-
-[data-theme="dark"] .track-page--shared .track-card {
-  background: rgba(15, 15, 35, 0.78);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-/* ── Powered-by Footer ── */
-.track-powered-by {
-  text-align: center;
-  padding: var(--space-md) 0;
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.track-powered-logo {
-  font-weight: 800;
-  font-size: var(--text-sm);
-}
-.track-powered-logo span {
-  color: var(--primary-text);
-}
-
-/* ── Responsive — Mobile Bottom Sheet ── */
+/* ── Phone: the map takes the screen and the panel is a sheet over it ── */
 @media (max-width: 768px) {
   .track-layout {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr;
-    position: relative;
-    /* The texts over the map stay above the panel at rest. */
-    --track-map-overlay-bottom: calc(55vh + 16px);
   }
 
   .track-map-hero {
@@ -714,7 +694,26 @@
     z-index: 0;
   }
 
-  /* A sheet the rider drags (TrackPanel): its height is --track-panel-pct % of the screen. */
+  .track-sos {
+    top: 5rem;
+    right: 1rem;
+    left: auto;
+  }
+
+  /* The sheet open to the top covers the map: the SOS goes in its first line, which stays there
+     while the rest scrolls. With big text it takes a line of its own. */
+  .track-panel[data-snap='full'] .track-top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bg-card);
+  }
+  .track-panel[data-snap='full'] .track-sos {
+    position: static;
+    box-shadow: none;
+  }
+
+  /* The sheet the person drags (TrackPanel): its height is --track-panel-pct % of the screen. */
   .track-panel {
     position: fixed;
     left: 0;
@@ -727,10 +726,7 @@
     gap: 0;
     border-left: none;
     border-radius: 20px 20px 0 0;
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.16);
     padding: 0;
     transition: height 0.25s ease;
   }
@@ -751,7 +747,7 @@
     align-items: center;
     justify-content: center;
     width: 100%;
-    height: 32px;
+    height: 44px;
     padding: 0;
     border: none;
     background: transparent;
@@ -760,10 +756,10 @@
   }
 
   .track-panel-handle span {
-    width: 36px;
+    width: 40px;
     height: 4px;
     border-radius: 2px;
-    background: rgba(0, 0, 0, 0.25);
+    background: var(--text-tertiary);
   }
 
   .track-panel-body {
@@ -771,10 +767,10 @@
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
-    gap: var(--space-md);
+    gap: 0.875rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 var(--space-lg) max(var(--space-xl), env(safe-area-inset-bottom));
+    padding: 0 min(1rem, 5vw) max(2rem, env(safe-area-inset-bottom));
   }
 
   /* A flex column shrinks its children before it scrolls. */
@@ -782,55 +778,24 @@
     flex-shrink: 0;
   }
 
+  .track-card {
+    padding: 1rem;
+  }
+
   /* The map covers the whole screen, so the footer could only be seen behind it. */
   body:has(.track-layout) .footer-enhanced {
     display: none;
   }
-
-  [data-theme="dark"] .track-panel {
-    background: rgba(15, 15, 35, 0.92);
-  }
-
-  [data-theme="dark"] .track-panel-handle span {
-    background: rgba(255, 255, 255, 0.35);
-  }
 }
 
-@media (max-width: 480px) {
-  .track-panel-body {
-    padding-left: var(--space-md);
-    padding-right: var(--space-md);
-  }
-
-  .track-actions {
-    flex-direction: column;
-  }
-
-  .track-panel-title {
-    font-size: var(--text-lg);
-  }
-}
-
-/* ── Search Pulse Animation ── */
-@keyframes searchPulse {
-  0%, 100% { opacity: 0.4; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1.2); }
-}
-
-/* ── Reduced Motion ── */
 @media (prefers-reduced-motion: reduce) {
-  .track-stepper-dot--active,
-  .track-eta-badge--urgent,
-  .track-live-dot,
-  .track-card {
-    animation: none;
-  }
-  .track-panel {
+  .track-panel,
+  .track-progress span {
     transition: none;
   }
 }
 
-/* ── Cancel dialog (TG-131): centered, and a sheet from the bottom on a phone ── */
+/* ── Dialogs (TG-131): centered, and a sheet from the bottom on a phone ── */
 .track-dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -855,21 +820,44 @@
 }
 .track-dialog-title {
   margin: 0 0 12px;
-  font-size: var(--text-lg);
+  font-size: 1.125rem;
   font-weight: 800;
 }
 .track-dialog-text {
   margin: 0 0 16px;
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
+  line-height: 1.45;
   color: var(--text-secondary);
+}
+.track-dialog-list {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.9375rem;
+}
+.track-dialog-list div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+}
+.track-dialog-list div + div {
+  margin-top: 8px;
+}
+.track-dialog-list dt {
+  color: var(--text-secondary);
+}
+.track-dialog-list dd {
+  font-weight: 700;
 }
 .track-dialog-note {
   margin: 0 0 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  border: 1px solid var(--warning-border);
   border-radius: 12px;
-  background: rgba(245, 158, 11, 0.1);
-  font-size: var(--text-sm);
+  background: var(--warning-bg);
+  font-size: 0.875rem;
 }
 .track-dialog-note--ok {
   border-color: rgba(0, 200, 83, 0.4);
@@ -877,9 +865,9 @@
 }
 .track-dialog-error {
   margin: 0 0 12px;
-  font-size: var(--text-sm);
+  font-size: 0.875rem;
   font-weight: 600;
-  color: var(--error);
+  color: var(--ride-canceled-text);
 }
 .track-dialog-reasons {
   margin: 0 0 12px;
@@ -889,44 +877,60 @@
 .track-dialog-reasons legend {
   margin-bottom: 8px;
   padding: 0;
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
   color: var(--text-secondary);
 }
 .track-dialog-reasons label {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: 48px;
   margin-bottom: 8px;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
   cursor: pointer;
 }
+.track-dialog-reasons label:has(:checked) {
+  border-color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+}
 .track-dialog-reasons input {
-  accent-color: var(--primary);
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--text-primary);
 }
 .track-dialog-btn {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   margin-top: 8px;
+  padding: 0.625rem 1rem;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-card);
   color: var(--text-primary);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
   font-weight: 700;
   cursor: pointer;
 }
+.track-dialog-btn--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
 .track-dialog-btn--danger {
   border-color: transparent;
-  background: #dc2626;
+  background: var(--error-button-bg);
   color: #fff;
 }
 .track-dialog-btn:disabled {
-  opacity: 0.5;
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
   cursor: not-allowed;
 }
 @media (max-width: 768px) {
@@ -945,10 +949,4 @@
 /* ── Rating: a card only when RateDriverCard has something to show ── */
 .track-rating:empty {
   display: none;
-}
-.track-rating:not(:empty) {
-  padding: var(--space-lg);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  background: var(--bg-card);
 }

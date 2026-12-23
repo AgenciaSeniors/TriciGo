@@ -148,9 +148,9 @@ describe('recipient tracking between live positions (TG-18)', () => {
         shared('in_progress');
         await renderScreen(SharedTrackingPage);
         const first = { lat: String(DRIVER.lat), lng: String(DRIVER.lng) };
-        const badge = () => document.querySelector('.track-status-badge')?.textContent;
+        const step = () => document.querySelector('.track-status-title')?.textContent;
         await waitFor(() => expect(mapDriver()).toEqual(first));
-        expect(badge()).toBe(web('track.step_in_progress'));
+        expect(step()).toBe(web('track.step_in_progress'));
 
         // An update can advance the step without supplying a new position.
         backend.onPath(STATE, () => gap === 'failed request'
@@ -160,15 +160,14 @@ describe('recipient tracking between live positions (TG-18)', () => {
         expect(stateReads()).toBe(2);
         expect(screenText()).toContain('Capitolio');
         expect(mapDriver()).toEqual(first);
-        const step = gap === 'failed request' ? 'track.step_in_progress' : 'track.step_at_destination';
-        expect(badge()).toBe(web(step));
+        expect(step()).toBe(web(gap === 'failed request' ? 'track.step_in_progress' : 'track.step_at_destination'));
 
         backend.onPath(STATE, () => json([{
           status: 'arrived_at_destination', driver_lat: 23.1437, driver_lng: -82.3816,
         }]));
         await advance(3000);
         expect(stateReads()).toBe(3);
-        expect(badge()).toBe(web('track.step_at_destination'));
+        expect(step()).toBe(web('track.step_at_destination'));
         expect(mapDriver()).toEqual({ lat: '23.1437', lng: '-82.3816' });
       } finally {
         vi.useRealTimers();
@@ -220,12 +219,12 @@ describe('/track/share/<token>: answers that arrive late', () => {
     shared('accepted');
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain('Capitolio'));
-    expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_in_progress'));
+    expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_accepted'));
 
     await waitFor(() => expect(mapDriver()).toEqual({ lat: String(DRIVER.lat), lng: String(DRIVER.lng) }));
 
     live = 'arrived_at_destination';
-    await waitFor(() => expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_at_destination')), 6000);
+    await waitFor(() => expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_at_destination')), 6000);
     expect(document.querySelector('[data-testid="map"]')).not.toBeNull();
   });
 

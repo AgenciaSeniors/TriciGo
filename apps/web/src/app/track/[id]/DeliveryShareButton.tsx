@@ -5,10 +5,10 @@
 // The same message the app sends from RideActiveView (handleShareDeliveryOtp), with the browser's
 // share sheet when there is one and the clipboard when there is not.
 
-import { useEffect, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
-import { shareOrCopy, type ShareOutcome } from '@/lib/rideShare';
+import { shareOrCopy } from '@/lib/rideShare';
+import { useShareAction, wasShared } from '@/lib/useShareAction';
 
 interface Props {
   shareToken: string;
@@ -19,48 +19,23 @@ interface Props {
 
 export function DeliveryShareButton({ shareToken, otp, onShared }: Props) {
   const { t } = useTranslation('web');
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<ShareOutcome | null>(null);
-
-  useEffect(() => {
-    if (outcome !== 'copied') return;
-    const id = setTimeout(() => setOutcome(null), 3000);
-    return () => clearTimeout(id);
-  }, [outcome]);
+  const { busy, outcome, share } = useShareAction(`${shareToken}/${otp}`);
 
   const handleShare = async () => {
-    if (busy) return;
-    setBusy(true);
-    setOutcome(null);
-    try {
-      const text = t('track.delivery_share_message', { url: buildShareUrl(shareToken), otp });
-      const result = await shareOrCopy({ title: 'TriciGo', text });
-      if (result === 'shared' || result === 'copied') onShared();
-      setOutcome(result);
-    } finally {
-      setBusy(false);
-    }
+    const text = t('track.delivery_share_message', { url: buildShareUrl(shareToken), otp });
+    if (wasShared(await share(() => shareOrCopy({ title: 'TriciGo', text })))) onShared();
   };
 
   return (
-    <div style={{ margin: '0 0 12px' }}>
-      <button
-        type="button"
-        onClick={handleShare}
-        disabled={busy}
-        style={{
-          width: '100%', minHeight: 44, padding: '0.7rem', borderRadius: 'var(--radius-md)',
-          border: '1.5px solid var(--primary)', background: 'var(--bg-card)', color: 'var(--text-primary)',
-          fontSize: 'var(--text-sm)', fontWeight: 700, cursor: busy ? 'default' : 'pointer', fontFamily: 'inherit',
-          opacity: busy ? 0.7 : 1,
-        }}
-      >
+    <div style={{ marginTop: '0.75rem' }}>
+      <button type="button" className="track-btn track-btn--block" onClick={() => { void handleShare(); }} disabled={busy}>
         {outcome === 'copied'
           ? t('track.delivery_share_copied')
           : t('track.delivery_share_link_and_code')}
       </button>
+      <p role="status" className="sr-only">{outcome === 'copied' ? t('track.delivery_share_copied') : ''}</p>
       {outcome === 'failed' && (
-        <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textAlign: 'center' }}>
+        <p role="alert" className="track-error" style={{ marginTop: '0.375rem' }}>
           {t('track.delivery_share_failed')}
         </p>
       )}

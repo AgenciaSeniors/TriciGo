@@ -52,6 +52,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 import TrackRidePage from '@/app/track/[id]/page';
+import { SHARE_REPEAT_MS } from '@/lib/useShareAction';
 
 // A check that never passes fails in waitFor (5 s) before the test does, so a
 // failure names what was missing instead of leaving a timed-out wait running
@@ -236,6 +237,7 @@ describe('web /track/[id]: a delivery shares the link and the code together (poi
 
     clipboardSpy.mockClear();
     setShare(() => Promise.reject(Object.assign(new Error('closed'), { name: 'AbortError' })));
+    await new Promise((resolve) => setTimeout(resolve, SHARE_REPEAT_MS)); // not a double tap
     // The button says "copiados" for a moment after a copy.
     await press(getButton(tr('track.delivery_share_copied', { ns: 'web' })));
     await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));

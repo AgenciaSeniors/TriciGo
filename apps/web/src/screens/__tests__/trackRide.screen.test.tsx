@@ -530,21 +530,21 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, 'accepted', newAt);
     expect(screenText()).toContain('Replacement driver');
     expect(screenText()).not.toContain('Original driver');
-    expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web('track.step_accepted'));
+    expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_accepted'));
   });
   describe.each(['driver_en_route', 'arrived_at_pickup'])('replacement from %s', (status) => {
     it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', async (updated_at) => {
       await pollReplacement(status, 'accepted', updated_at);
       expect(screenText()).toContain('Original driver');
       expect(screenText()).not.toContain('Replacement driver');
-      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(
+      expect(document.querySelector('.track-status-title')?.textContent).toBe(web(
         status === 'driver_en_route' ? 'track.step_en_route' : 'track.step_arrived'));
     });
   });
   it.each([
     ['arrived_at_pickup', 'accepted', DRIVER_PROFILE_ID, 'track.step_arrived', false],
     ['in_progress', 'accepted', driverB, 'track.step_in_progress', false],
-    ['arrived_at_destination', 'in_progress', driverB, 'track.step_arrived_destination', false],
+    ['arrived_at_destination', 'in_progress', driverB, 'track.step_at_destination', false],
     ['completed', 'accepted', driverB, 'track.step_completed', false],
     ['canceled', 'accepted', driverB, null, false],
     ['disputed', 'accepted', driverB, null, false],
@@ -555,7 +555,7 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, next, newAt, driver_id);
     expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
     expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
-    if (step) expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+    if (step) expect(document.querySelector('.track-status-title')?.textContent).toBe(web(step));
   });
 });
 

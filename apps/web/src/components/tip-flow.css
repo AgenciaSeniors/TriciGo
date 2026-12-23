@@ -1,0 +1,60 @@
+/* TipFlow */
+.tip-flow {
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg-card);
+}
+.tip-flow h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.tip-flow p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.tip-flow-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.tip-flow-amounts button {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: min-content;
+  min-height: 56px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.tip-flow-amounts button:disabled {
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+.tip-flow-amounts strong {
+  font-size: 1rem;
+}
+.tip-flow-amounts span {
+  font-size: 0.8125rem;
+}
+.tip-flow input {
+  min-height: 48px;
+}
+@media (max-width: 768px) {
+  .tip-flow {
+    padding: 1rem;
+  }
+}

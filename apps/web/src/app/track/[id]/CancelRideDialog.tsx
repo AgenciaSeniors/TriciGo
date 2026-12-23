@@ -16,6 +16,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
 import { trackRideCanceled } from '@/lib/rideEvents';
+import { useDialog } from './useDialog';
 
 /** A slow preview must not keep someone from canceling: after this, the impact is "unknown". */
 const PREVIEW_TIMEOUT_MS = 5_000;
@@ -25,13 +26,15 @@ interface Props {
   userId: string;
   status: string;
   expected: RideCancelExpectation;
+  /** Whoever cancels does not travel (TG-10). */
+  guestRide?: boolean;
   onVersionChanged: () => void;
   onClose: () => void;
   /** The ride is canceled (or was already closed): read it again. */
   onCanceled: () => void;
 }
 
-export function CancelRideDialog({ rideId, userId, status, expected, onVersionChanged, onClose, onCanceled }: Props) {
+export function CancelRideDialog({ rideId, userId, status, expected, guestRide = false, onVersionChanged, onClose, onCanceled }: Props) {
   const { t } = useTranslation('rider');
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -64,19 +67,7 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
     };
   }, [rideId, status, searching]);
 
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    return () => before?.focus?.();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  useDialog(dialogRef, onClose, busy);
 
   const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading });
   // Nothing is sent before the rider could read what it does to her rating.
@@ -123,14 +114,18 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
           <p className="track-dialog-text">{t('ride.cancel_search_msg')}</p>
         ) : (
           <>
-            {status === 'driver_en_route' && <p className="track-dialog-note">{t('ride.cancel_driver_coming')}</p>}
-            {status === 'arrived_at_pickup' && <p className="track-dialog-note">{t('ride.cancel_driver_waiting')}</p>}
+            {status === 'driver_en_route' && (
+              <p className="track-dialog-note">{guestRide ? t('ride.cancel_fee_driver_en_route') : t('ride.cancel_driver_coming')}</p>
+            )}
+            {status === 'arrived_at_pickup' && (
+              <p className="track-dialog-note">{guestRide ? t('ride.cancel_fee_driver_arrived') : t('ride.cancel_driver_waiting')}</p>
+            )}
             <fieldset className="track-dialog-reasons" disabled={busy}>
               <legend>{t('ride.cancel_reason_label')}</legend>
               {PASSENGER_CANCELLATION_REASONS.map((code) => (
                 <label key={code}>
                   <input type="radio" name="cancel-reason" value={code} checked={reason === code} onChange={() => setReason(code)} />
-                  {t(`ride.cancel_reason_${code}`)}
+                  {guestRide && code === 'safety' ? t('web:guest_ride.cancel_reason_safety') : t(`ride.cancel_reason_${code}`)}
                 </label>
               ))}
             </fieldset>

@@ -136,7 +136,7 @@ describe('what is about to be asked for, by the button', () => {
     await chooseGuest();
     expect(summary()[0]).toBe(guest('guest_ride'));
     await typeInto(getField(guest('name')), 'María   Pérez');
-    expect(summary()[0]).toBe(book('summary_ride_for', { name: 'María Pérez' }));
+    expect(summary()[0]).toBe(guest('ride_for', { name: 'María Pérez' }));
 
     await press(getButton('Pagar con TriciCoin'));
     expect(summary()[1]).toBe(book('payment_tricicoin'));

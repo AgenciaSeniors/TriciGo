@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, fareRaiseService, serverNowMs } from '@tricigo/api';
 import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, searchStartedAtMs, type FareRaiseConfig } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
+import { TrackNotice } from '../TrackNotice';
 
 interface Props {
   ride: Ride;
@@ -66,22 +67,17 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
   };
 
   return (
-    <div className="track-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem',
-      border: '1px solid var(--primary, #FF4D00)', background: 'rgba(255,77,0,0.08)' }}>
-      <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('track.fare_raise_title')}</span>
-      {state === 'maxed' ? (
-        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('track.fare_raise_maxed', { pct: raisePct })}</span>
-      ) : (
-        <>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('track.fare_raise_body')}</span>
-          {state === 'options' && options.map((o) => (
-            <button key={o.stepPct} type="button" className="track-action-btn" disabled={busy} onClick={() => void onRaise(o.stepPct)}>
-              {t('track.fare_raise_option', { pct: o.stepPct, amount: formatCUP(o.addCup) })}
-            </button>
-          ))}
-        </>
-      )}
-      {notice && <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{notice}</span>}
-    </div>
+    <TrackNotice
+      title={t('track.fare_raise_title')}
+      actions={state === 'options' && options.map((o) => (
+        <button key={o.stepPct} type="button" className="track-btn" style={{ flexBasis: '100%' }} disabled={busy} onClick={() => void onRaise(o.stepPct)}>
+          {t('track.fare_raise_option', { pct: o.stepPct, amount: formatCUP(o.addCup) })}
+        </button>
+      ))}
+    >
+      <p>{state === 'maxed' ? t('track.fare_raise_maxed', { pct: raisePct }) : t('track.fare_raise_body')}</p>
+      {/* Always in the page, so the answer is read out. */}
+      <p role="status" className={notice ? undefined : 'sr-only'}>{notice}</p>
+    </TrackNotice>
   );
 }

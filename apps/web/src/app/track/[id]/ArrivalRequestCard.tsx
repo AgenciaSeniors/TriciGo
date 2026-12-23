@@ -8,18 +8,21 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { rideService } from '@tricigo/api';
 import type { RideWithDriver } from '@tricigo/types';
 import { riderArrivalPrompt, riderArrivalPromptKey, type ArrivalAnswerResult } from '@tricigo/utils';
+import { TrackNotice } from '../TrackNotice';
 
 const STALE_CODES = new Set(['ARRIVAL_REQUEST_CHANGED', 'ARRIVAL_REFUSAL_CHANGED', 'ARRIVAL_REQUEST_ALREADY_ANSWERED']);
 
 interface Props {
   ride: RideWithDriver;
   rideId: string;
+  /** Who travels, when the ride is for someone else and the server said the name. */
+  passenger?: string | null;
   /** Apply a saved answer to the ride on screen (the page drops it for another request or an older version). */
   onAnswer: (result: ArrivalAnswerResult) => void;
   refresh: () => Promise<void> | void;
 }
 
-export function ArrivalRequestCard({ ride, rideId, onAnswer, refresh }: Props) {
+export function ArrivalRequestCard({ ride, rideId, passenger, onAnswer, refresh }: Props) {
   const { t } = useTranslation('web');
   const prompt = riderArrivalPrompt(ride);
   const promptKey = riderArrivalPromptKey(prompt);
@@ -65,7 +68,12 @@ export function ArrivalRequestCard({ ride, rideId, onAnswer, refresh }: Props) {
     }
   };
 
-  const title = destination ? t('track.arrival_destination_title') : t('track.gps_check_title', { defaultValue: '¿Tu conductor está aquí?' });
+  // Who booked for someone else is at neither place: the question is about the passenger (TG-10).
+  const title = !guest
+    ? (destination ? t('track.arrival_destination_title') : t('track.gps_check_title', { defaultValue: '¿Tu conductor está aquí?' }))
+    : !destination ? t('guest_ride.arrival_title')
+    : passenger ? t('track.finish_title_guest', { name: passenger })
+    : t('track.finish_title_ride');
   const body = guest
     ? (destination ? t('guest_ride.confirm_destination') : t('guest_ride.confirm_arrival'))
     : destination ? null : t('track.gps_check_body', {
@@ -78,32 +86,28 @@ export function ArrivalRequestCard({ ride, rideId, onAnswer, refresh }: Props) {
   const noLabel = guest
     ? t('guest_ride.arrival_no')
     : destination ? t('track.arrival_destination_no') : t('track.gps_check_no', { defaultValue: 'No lo veo' });
-  const small = { fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0.6rem 0 0', textAlign: 'center' as const };
 
   return (
-    <div className="track-card" data-testid="arrival-request-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-        <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700 }}>{title}</span>
-      </div>
-      {body && <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>{body}</p>}
+    <TrackNotice
+      testId="arrival-request-card"
+      role="alert"
+      title={title}
+      actions={(
+        <>
+          <button type="button" className="track-btn track-btn--primary" disabled={busy} onClick={() => { void answer(true); }}>{yesLabel}</button>
+          {prompt.kind !== 'rejected' && (
+            <button type="button" className="track-btn" disabled={busy} onClick={() => { void answer(false); }}>{noLabel}</button>
+          )}
+        </>
+      )}
+    >
+      {body && <p>{body}</p>}
       {prompt.kind === 'rejected' && (
-        <p role="status" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+        <p role="status">
           {t(prompt.target === 'destination' ? 'track.arrival_refusal_saved_destination' : 'track.arrival_refusal_saved_pickup')}
         </p>
       )}
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button type="button" disabled={busy} onClick={() => { void answer(true); }}
-          style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
-          {yesLabel}
-        </button>
-        {prompt.kind !== 'rejected' && (
-          <button type="button" disabled={busy} onClick={() => { void answer(false); }}
-            style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-            {noLabel}
-          </button>
-        )}
-      </div>
-      {failure && failure.key === promptKey && <p role="alert" style={small}>{failure.text}</p>}
-    </div>
+      {failure && failure.key === promptKey && <p role="alert" className="track-error">{failure.text}</p>}
+    </TrackNotice>
   );
 }

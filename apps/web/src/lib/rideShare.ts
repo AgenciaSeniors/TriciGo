@@ -48,10 +48,15 @@ export async function shareOrCopy(
     }
     // The browser can also deny the capability check itself. Try the fallback once.
   }
+  return copyText(data.copyText ?? data.text, nav);
+}
+
+/** Put `text` on the clipboard: for a button that says that it copies. */
+export async function copyText(text: string, nav: ShareTarget | undefined = browserNavigator()): Promise<ShareOutcome> {
   try {
-    const clipboard = nav.clipboard;
+    const clipboard = nav?.clipboard;
     if (typeof clipboard?.writeText !== 'function') return 'failed';
-    await clipboard.writeText(data.copyText ?? data.text);
+    await clipboard.writeText(text);
     return 'copied';
   } catch {
     return 'failed';
