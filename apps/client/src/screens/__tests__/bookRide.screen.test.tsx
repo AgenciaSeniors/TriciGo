@@ -133,7 +133,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
       });
     });
     expect(screenText()).toContain('1.2 km');
-    expect(screenText()).toContain('Se aplicó tarifa mínima');
+    expect(screenText()).toContain('Se aplicó la tarifa mínima');
     expect(screenText()).not.toContain('CUP por km');
   });
 
@@ -147,7 +147,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
       });
     });
     expect(screenText()).not.toContain('CUP por km');
-    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('Se aplicó la tarifa mínima');
   });
 
   // The other tests leave the search before the first retry (600 ms) unless the
@@ -298,7 +298,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     await waitFor(() => getButton('Solicitar viaje Triciclo · 24,500 CUP'));
 
     expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
-    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('Se aplicó la tarifa mínima');
     expect(screenText()).not.toContain('CUP por km');
     const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
     expect(zoneCalls.length).toBeGreaterThanOrEqual(1);

@@ -1,0 +1,63 @@
+import React from 'react';
+import { View } from 'react-native';
+import { Text } from '@tricigo/ui/Text';
+import { useTranslation } from '@tricigo/i18n';
+import {
+  fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
+  type FareBreakdown, type FarePhrase,
+} from '@tricigo/utils';
+import type { FareWaitTerms } from '@tricigo/types';
+
+interface FareLinesProps {
+  fare: FareBreakdown;
+  /** A TriciCoin ride is read in TriciCoin (1 TriciCoin = 1 CUP). */
+  tricicoin?: boolean;
+  /** Show the trip line also when it is the only one (a card that is only the breakdown). */
+  always?: boolean;
+  /** Where the discount comes from, named while booking: the code or the partner place. */
+  discountFrom?: string | null;
+  /** What waiting would cost, before booking. */
+  waitTerms?: FareWaitTerms;
+}
+
+/**
+ * TG-36: what a price is made of and why, in the words every other place uses (the web, the PDF
+ * and the e-mail say the same `common:fare_detail`). It shows amounts and never works one out.
+ */
+export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms }: FareLinesProps) {
+  const { t } = useTranslation('common');
+  const unit = tricicoin ? TRICICOIN_NAME : undefined;
+  const say = (phrase: FarePhrase) => t(`fare_detail.${phrase.word}`, phrase.vars);
+  const reasons = fareReasonPhrases(fare.reasons).map(say);
+  if (waitTerms) {
+    const rate = fareAmount(waitTerms.per_minute_cup, unit);
+    reasons.push(waitTerms.max_minutes == null
+      ? t('fare_detail.wait_rule_open', { free: waitTerms.free_minutes, rate })
+      : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
+  }
+  const lines = always || fare.lines.length > 1 ? fare.lines : [];
+
+  return (
+    <View style={{ gap: 6 }}>
+      {lines.map((line) => {
+        const label = say(fareLinePhrase(line)) + (line.key === 'discount' && discountFrom ? ` (${discountFrom})` : '');
+        const amount = fareLineAmount(line, unit);
+        return (
+          <View
+            key={line.key}
+            testID={`fare-line-${line.key}`}
+            accessible
+            accessibilityLabel={`${label}: ${amount}`}
+            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
+          >
+            <Text variant="bodySmall" color="secondary" style={{ flex: 1 }}>{label}</Text>
+            <Text variant="bodySmall">{amount}</Text>
+          </View>
+        );
+      })}
+      {reasons.map((reason) => (
+        <Text key={reason} testID="fare-reason" variant="caption" color="secondary">{reason}</Text>
+      ))}
+    </View>
+  );
+}
