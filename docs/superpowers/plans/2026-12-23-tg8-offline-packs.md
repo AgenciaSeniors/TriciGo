@@ -31,6 +31,10 @@ Read in `src/modules/offline/*.ts`, `RNMBXOfflineModule.kt` and
 `RNMBXOfflineModule.swift`. `offlineManagerFacts.test.ts` fails if an update of the
 library changes any of these.
 
+- Android opens its tile store with the token of that moment, outside any `try`, and
+  setting the token takes a turn of the UI thread. The old hooks asked the SDK only
+  after a server call, so the token was always there. The runner asks at startup, so it
+  waits for `setAccessToken` to answer first.
 - `createPack` resolves when the load starts. A failure arrives later as an error
   event with a free text message, or as nothing.
 - Events are dropped until `createPack` has resolved. If everything was already on
@@ -62,6 +66,8 @@ again. Sources:
   again and decides from zero, and the step starts in the same tick as the decision.
   So nothing can start offline, after unmount, or with an old answer. It takes the
   SDK, the storage and the app's readings as arguments: no React, no React Native.
+  Everything it asks outside has 60 s to answer, so a call that never comes back is a
+  failure like any other and not the end of the packs until the app restarts.
 - **Each app keeps** where the position and the theme come from, its poll interval and
   the native `require`.
 
@@ -119,5 +125,6 @@ call. A test in each app fails when its map follows the theme without calling it
 
 ## Left for Eduardo
 
-Wi-Fi only or any network, starting at zoom 11 instead of 10, and both themes once they
-are measured. The numbers are in `docs/QA_OFFLINE_MAP.md`.
+Wi-Fi only or any network, starting at zoom 11 instead of 10, waiting a few minutes in a
+new area before downloading it (a trip across the island downloads 83), and both themes
+once they are measured. The numbers are in `docs/QA_OFFLINE_MAP.md`.
