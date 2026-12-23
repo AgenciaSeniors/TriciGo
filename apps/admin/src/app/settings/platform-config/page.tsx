@@ -44,6 +44,16 @@ type KnownKey = {
   options?: { label: string; value: string }[];
 };
 const KNOWN_KEYS: Record<string, KnownKey> = {
+  // ── La Piquera, the driver assistant (00801, TG-38) ──
+  driver_assistant_mode: { type: 'select', helpKey: 'platform_config.driver_assistant_mode_help', options: ['off', 'test', 'on'].map((value) => ({ label: value, value })) },
+  driver_assistant_daily_limit: { type: 'number', helpKey: 'platform_config.driver_assistant_daily_limit_help' },
+  driver_assistant_monthly_usd: { type: 'number', helpKey: 'platform_config.driver_assistant_monthly_usd_help' },
+  // The models the function knows (supabase/functions/driver-assistant/provider.ts); its test compares the two lists.
+  driver_assistant_model: {
+    type: 'select',
+    helpKey: 'platform_config.driver_assistant_model_help',
+    options: ['mistral-small-3.2-24b-instruct-2506', 'gemma-4-26b-a4b-it', 'qwen3.6-35b-a3b', 'deepseek-v4.1-flash-1214'].map((value) => ({ label: value, value })),
+  },
   // ── Observatorio de precios de la competencia (00587-00589) ──
   competitor_tracking_enabled: { type: 'select', helpKey: 'platform_config.competitor_tracking_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   competitor_tracking_interval_min: { type: 'number', helpKey: 'platform_config.competitor_tracking_interval_min_help' },

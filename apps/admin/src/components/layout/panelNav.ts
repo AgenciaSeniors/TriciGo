@@ -33,6 +33,8 @@ import {
   Map,
   MapPin,
   Megaphone,
+  MessageCircleQuestion,
+  MessagesSquare,
   Newspaper,
   PackageSearch,
   PhoneMissed,
@@ -93,6 +95,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     items: [
       { href: '/rides', labelKey: 'sidebar.rides', icon: Map },
       { href: '/support', labelKey: 'sidebar.support', icon: Headphones },
+      { href: '/assistant', labelKey: 'sidebar.assistant', icon: MessagesSquare },
       { href: '/incidents', labelKey: 'sidebar.incidents', icon: AlertTriangle },
       { href: '/cancellations', labelKey: 'sidebar.cancellations', icon: ShieldAlert },
       { href: '/disputes', labelKey: 'sidebar.disputes', icon: Scale, flag: 'formal_disputes_enabled' },
@@ -142,6 +145,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     titleKey: 'sidebar.group.content',
     items: [
       { href: '/content', labelKey: 'sidebar.content', icon: FileText },
+      { href: '/content/driver-faqs', labelKey: 'sidebar.driver_faqs', icon: MessageCircleQuestion },
       { href: '/blog', labelKey: 'sidebar.blog', icon: Newspaper },
       { href: '/announcements', labelKey: 'sidebar.announcements', icon: Sparkles },
       { href: '/notifications', labelKey: 'sidebar.notifications', icon: Bell },

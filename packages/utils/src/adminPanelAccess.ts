@@ -44,6 +44,8 @@ export const MARKETING_ROUTES: readonly string[] = [
   '/validation',
   // 00726 (TG-64): why drivers cancel, and how many. Read only.
   '/driver-cancellations',
+  // 00801 (TG-38): what drivers ask the assistant and what it answers. Read only, for everyone.
+  '/assistant',
 ];
 
 /** Sub-pages of an allowed page that marketing still may not open: the stuck-ride assist tools. */
@@ -82,6 +84,8 @@ export const OPERATOR_ROUTES: readonly string[] = [
   '/vehicle-review',
   // 00726: drivers who cancel; the operator reviews and lifts pauses (drivers.review).
   '/driver-cancellations',
+  // 00801 (TG-38): what drivers ask the assistant and what it answers. Read only.
+  '/assistant',
   // 00775 (TG-168): the weather surcharge, and the button that declares rain (weather.rain).
   // Only this settings page: the rest of /settings stays with admins.
   '/settings/weather',

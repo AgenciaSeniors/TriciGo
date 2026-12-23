@@ -100,9 +100,9 @@ describe('canOpenPanelPath', () => {
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
       '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides', '/vehicle-review',
-      '/driver-cancellations', '/settings/weather',
+      '/driver-cancellations', '/assistant', '/settings/weather',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(24);
+    expect(OPERATOR_ROUTES).toHaveLength(25);
   });
 
   it('opens the vehicle review queue to admins and the operator, not to marketing (00745)', () => {
@@ -115,6 +115,18 @@ describe('canOpenPanelPath', () => {
     // Its actions are driver onboarding's: the operator has them, marketing does not.
     expect(panelCan('operator', 'drivers.review')).toBe(true);
     expect(panelCan('marketing', 'drivers.review')).toBe(false);
+  });
+
+  it('opens what drivers ask the assistant to everybody, and its questions only to admins (TG-38, TG-32)', () => {
+    for (const role of ['admin', 'super_admin', 'operator', 'marketing'] as const) {
+      expect(canOpenPanelPath(role, '/assistant')).toBe(true);
+    }
+    for (const role of ['admin', 'super_admin'] as const) {
+      expect(canOpenPanelPath(role, '/content/driver-faqs')).toBe(true);
+    }
+    for (const role of ['operator', 'marketing'] as const) {
+      expect(canOpenPanelPath(role, '/content/driver-faqs')).toBe(false);
+    }
   });
 
   it('opens the weather page and its rain button to the operator, not to marketing (00775)', () => {
