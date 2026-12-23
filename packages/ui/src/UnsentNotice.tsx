@@ -18,20 +18,28 @@ import {
   type QueuedMutation,
 } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 import { getOfflineUnsentKey } from '@tricigo/utils/offlineLabels';
 import { Text } from './Text';
 
-// The amber of the offline banner with its dark ink (5.9:1), in both themes: the phone's clock
-// sits on it with either ink.
-const AMBER = '#ca8a04';
-const INK = '#1a1a1a';
+// The brand surface of the toasts and of the arrival banner (TG-103), in both themes: Trici Black
+// with a Go Orange leading bar and icon. It follows the toast that said "Ticket guardado", so it
+// looks like it. On #111111: title 18.9:1, "Descartar" 14.9:1, "Reintentar" 5.7:1.
+const SURFACE = colors.brand.black;
+const ACCENT = colors.brand.orange;
+const TITLE = colors.brand.white;
+const QUIET = colors.neutral[200];
+// Behind the phone's clock where each screen picks its own ink: 4.5:1 or more with black and white.
+const ANY_INK = '#757575';
 
 export interface UnsentNoticeProps {
   /** Room for the phone's status bar when nothing above the notice leaves it. */
   topInset?: number;
+  /** What is painted there. By default, a gray the clock reads on in black or white. */
+  insetColor?: string;
 }
 
-export function UnsentNotice({ topInset = 0 }: UnsentNoticeProps) {
+export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNoticeProps) {
   const { t } = useTranslation('common');
   const [failed, setFailed] = useState<QueuedMutation[]>(getFailedMutations);
 
@@ -44,29 +52,35 @@ export function UnsentNotice({ topInset = 0 }: UnsentNoticeProps) {
   if (failed.length === 0) return null;
 
   return (
-    <View style={{ backgroundColor: AMBER, paddingTop: topInset }} accessibilityLiveRegion="polite">
-      {failed.map((mutation) => (
-        <View key={mutation.id} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+    <View style={{ backgroundColor: insetColor, paddingTop: topInset }} accessibilityLiveRegion="polite">
+      {failed.map((mutation, index) => (
+        <View
+          key={mutation.id}
+          style={{
+            backgroundColor: SURFACE, borderLeftWidth: 4, borderLeftColor: ACCENT, paddingLeft: 12, paddingRight: 16, paddingTop: 8,
+            ...(index > 0 && { borderTopWidth: 1, borderTopColor: colors.border.default }),
+          }}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name="alert-circle-outline" size={18} color={INK} />
-            <Text variant="bodySmall" className="font-semibold" style={{ color: INK, flex: 1 }}>
+            <Ionicons name="alert-circle" size={18} color={ACCENT} />
+            <Text variant="bodySmall" className="font-semibold" style={{ color: TITLE, flex: 1 }}>
               {t(getOfflineUnsentKey(mutation.action))}
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 24 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 24 }}>
             <Pressable
               onPress={() => { void discardFailedMutation(mutation.id); }}
               accessibilityRole="button"
               style={{ minHeight: 44, justifyContent: 'center' }}
             >
-              <Text variant="bodySmall" style={{ color: INK }}>{t('offline_banner.discard')}</Text>
+              <Text variant="bodySmall" style={{ color: QUIET }}>{t('offline_banner.discard')}</Text>
             </Pressable>
             <Pressable
               onPress={() => { void retryFailedMutation(mutation.id); }}
               accessibilityRole="button"
               style={{ minHeight: 44, justifyContent: 'center' }}
             >
-              <Text variant="bodySmall" className="font-semibold" style={{ color: INK }}>{t('retry')}</Text>
+              <Text variant="bodySmall" className="font-semibold" style={{ color: ACCENT }}>{t('retry')}</Text>
             </Pressable>
           </View>
         </View>

@@ -15,6 +15,8 @@ import Toast from 'react-native-toast-message';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { colors } from '@tricigo/theme';
 import { getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -28,6 +30,7 @@ vi.mock('@/hooks/useNotifications', () => ({ useNotificationSetup: vi.fn() }));
 import { AppProviders } from '@/providers/app-providers';
 import { RiderRatingSheet } from '@/components/RiderRatingSheet';
 import HelpScreen from '../../../app/profile/help';
+import { contrast, parseColor } from './support/nativewindColors';
 
 const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Conductor Prueba',
@@ -126,4 +129,24 @@ it('tells the driver about a rating rejected for good, until it is discarded', a
   expect(screenText()).toContain('No pudimos enviar tu calificación del viaje');
   await press(getButton(tr('offline_banner.discard')));
   expect(screenText()).not.toContain('No pudimos enviar');
+});
+
+// The surface of the brand toasts (TG-103). Each driver screen picks the ink of the clock, so the
+// space behind it reads with both.
+it('shows that notice on the brand black, with a clock that reads in black and in white', async () => {
+  setSafeAreaInsets({ top: 36 });
+  await restartWith([{
+    id: 'kept-1', action: 'review.submit', timestamp: Date.now(), retries: 3, failedAt: Date.now(),
+    params: [{ ride_id: RIDE_ID, reviewer_id: DRIVER.id, reviewee_id: RIDER_ID, rating: 4 }],
+  }]);
+  await renderScreen(() => <AppProviders><></></AppProviders>);
+  const notice = Array.from(document.querySelectorAll<HTMLElement>('div'))
+    .find((el) => getComputedStyle(el).borderLeftWidth === '4px')!;
+  expect(parseColor(getComputedStyle(notice).backgroundColor)).toEqual(parseColor(colors.brand.black));
+  expect(parseColor(getComputedStyle(notice).borderLeftColor)).toEqual(parseColor(colors.brand.orange));
+  const band = getComputedStyle(notice.parentElement!);
+  expect(band.paddingTop).toBe('36px');
+  for (const ink of ['#000000', '#FFFFFF']) {
+    expect(contrast(parseColor(ink)!, parseColor(band.backgroundColor)!), ink).toBeGreaterThanOrEqual(4.5);
+  }
 });

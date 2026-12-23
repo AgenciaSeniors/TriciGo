@@ -24,6 +24,28 @@ account that wrote it, and never disappears in silence.
 6. Callers: Help and the rating of both apps, through `sendTicketOrQueue` and `sendReviewOrQueue`.
    The web does not use the queue and is not touched.
 
+## The notice: options and look
+
+| Option | Why not, or why |
+|---|---|
+| A toast | Gone after a few seconds, and missed with the app closed. The decision asks that the person knows |
+| A list in the profile | Nobody opens it without a reason. It needs a new screen and a badge |
+| A dialog | Stops whatever the person is doing, a trip included, for something that can wait |
+| **A notice that stays at the top** | Seen on any screen, also after a restart. Two rows, and it goes away with one tap |
+
+It takes the surface of the brand toasts and the arrival banner (TG-103): Trici Black with a Go
+Orange bar and icon, the same in light and dark. The person just saw that surface in "Ticket
+guardado". The first version copied the yellow strip of "Sin conexión", which is the old look: #1952
+and #1988 move that strip to the brand colors too.
+
+- Title 18.9:1, "Descartar" 14.9:1, "Reintentar" 5.7:1. Both buttons are 44 dp high.
+- "Reintentar" is orange and bold, "Descartar" is quiet: sending again is what most people want.
+- Behind the phone's clock: the paper of the theme in the rider app. In the driver app each screen
+  picks the ink of the clock, so it is a gray that reads with black and white (as in #1988).
+- It never repeats what the person wrote: the notice is on every screen, and others may see it.
+
+Pictures: `docs/qa/tg334/`. The real Help page and notice drawn in Chromium over a made-up server.
+
 ## Checked in production (read only, 2026-12-23)
 
 `support_tickets.id` has a default and no column grants. The client guard trigger does not reset it

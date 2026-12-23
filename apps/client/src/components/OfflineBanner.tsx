@@ -11,6 +11,7 @@ import {
 } from '@tricigo/api';
 import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
 import { darkColors } from '@tricigo/theme';
+import { useTokens } from '@/hooks/useTokens';
 import { useThemeStore } from '@/stores/theme.store';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +40,7 @@ export function OfflineBanner() {
   };
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
+  const tokens = useTokens();
   const isOnline = useOnlineStatus();
   const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
   const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
@@ -56,7 +58,7 @@ export function OfflineBanner() {
 
   const pending = mutations.length;
 
-  if (isOnline && pending === 0) return <UnsentNotice topInset={insets.top} />;
+  if (isOnline && pending === 0) return <UnsentNotice topInset={insets.top} insetColor={tokens.bg.paper} />;
 
   const Header = pending > 0 ? Pressable : View;
   const disclosure = pending > 0

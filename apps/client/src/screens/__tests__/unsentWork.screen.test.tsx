@@ -10,12 +10,14 @@
 // ============================================================
 
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -27,7 +29,9 @@ vi.mock('@/hooks/useDeepLinkHandler', () => ({ useDeepLinkHandler: vi.fn() }));
 
 import { AppProviders } from '@/providers/app-providers';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
 import HelpScreen from '../../../app/profile/help';
+import { contrast, over, sameColour } from './colour';
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
@@ -151,5 +155,40 @@ describe('a ticket the server rejected for good', () => {
     expect(screenText()).not.toContain(NOTICE);
     expect(await AsyncStorage.getItem(QUEUE)).toBe('[]');
     expect(posts('support_tickets')).toHaveLength(0);
+  });
+});
+
+// The surface of the brand toasts and the arrival banner (TG-103), below the phone's clock.
+describe.each(['light', 'dark'] as const)('the look of the notice in %s', (mode) => {
+  const initial = themeStore.getState().mode;
+  afterEach(() => { setThemeMode(initial); });
+
+  it('is the brand black with the orange bar, and leaves the clock on the paper of the theme', async () => {
+    setSafeAreaInsets({ top: 36 });
+    setThemeMode(mode);
+    const failedReview = {
+      ...failedTicket, id: 'kept-2', action: 'review.submit',
+      params: [{ ride_id: RIDE_ID, reviewer_id: RIDER.id, reviewee_id: DRIVER_ID, rating: 5 }],
+    };
+    await restartWith([failedTicket, failedReview]);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+
+    const band = document.querySelector('[aria-live="polite"]')!;
+    expect(getComputedStyle(band).paddingTop).toBe('36px');
+    expect(sameColour(getComputedStyle(band).backgroundColor, (mode === 'dark' ? cubanDark : cubanLight).bg.paper)).toBe(true);
+    expect(band.children).toHaveLength(2);
+    for (const entry of Array.from(band.children)) {
+      const style = getComputedStyle(entry);
+      expect(sameColour(style.backgroundColor, colors.brand.black)).toBe(true);
+      expect(sameColour(style.borderLeftColor, colors.brand.orange)).toBe(true);
+      expect(style.borderLeftWidth).toBe('4px');
+      for (const text of Array.from(entry.querySelectorAll('[dir="auto"]'))) {
+        expect(contrast(over(getComputedStyle(text).color, colors.brand.black), colors.brand.black), text.textContent!).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const button of Array.from(entry.querySelectorAll('[role="button"]'))) {
+        expect(parseFloat(getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(44);
+      }
+    }
+    expect(getByText('No pudimos enviar tu calificación del viaje')).toBeTruthy();
   });
 });
