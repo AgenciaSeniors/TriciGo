@@ -4,163 +4,318 @@ import { createChatQueue, type QueuedChatMessage } from '../chatQueue';
 import { chatService } from '../services/chat.service';
 import { AppError } from '../errors';
 
+const session = vi.hoisted(() => ({ userId: null as string | null }));
+vi.mock('../services/_caller', () => ({ currentCallerId: async () => session.userId }));
+const web = vi.hoisted(() => ({ locks: undefined as unknown }));
+vi.mock('../webLockManager', () => ({
+  originalWebLockManager: () => web.locks,
+  captureWebLockManager: () => undefined,
+}));
+
+const NAME = 'chat_queue';
 const ME = '11111111-1111-4111-8111-111111111461';
 const OTHER = '22222222-2222-4222-8222-222222222461';
 
 function item(localId: string, senderId = ME): QueuedChatMessage {
-  return { localId, rideId: 'ride', senderId, body: localId, attemptCount: 1, queuedAt: 1 };
+  return { localId, rideId: 'ride', senderId, body: localId, queuedAt: 1 };
 }
+const keyOf = (m: QueuedChatMessage) => `${NAME}:${m.senderId}:${m.rideId}:${m.localId}`;
 
-/** The device's storage; `failReads` / `failWrites` make that many next calls fail. */
-function device(initial: QueuedChatMessage[] = []) {
-  const d = {
-    raw: JSON.stringify(initial) as string | null,
-    failReads: 0,
-    failWrites: 0,
-    read: async () => {
-      if (d.failReads > 0) { d.failReads--; throw new Error('read failed'); }
-      return d.raw;
-    },
-    write: async (raw: string) => {
-      if (d.failWrites > 0) { d.failWrites--; throw new Error('disk full'); }
-      d.raw = raw;
-    },
-    ids: () => (JSON.parse(d.raw ?? '[]') as QueuedChatMessage[]).map((m) => m.localId),
+type Method = 'keys' | 'getItem' | 'setItem' | 'removeItem';
+
+/** The device's storage. `fail.x = n` makes the next n calls of x fail; each call takes a turn of the event loop. */
+function device(...initial: QueuedChatMessage[]) {
+  const items = new Map(initial.map((m) => [keyOf(m), JSON.stringify(m)]));
+  const fail: Record<Method, number> = { keys: 0, getItem: 0, setItem: 0, removeItem: 0 };
+  const hold: Partial<Record<Method, Promise<void>>> = {};
+  const turn = async (method: Method) => {
+    await hold[method];
+    await new Promise((done) => setTimeout(done, 0));
+    if (fail[method] > 0) { fail[method]--; throw new Error(`${method} failed`); }
   };
-  return d;
+  return {
+    items, fail, hold,
+    storage: {
+      keys: async () => { await turn('keys'); return [...items.keys()]; },
+      getItem: async (key: string) => { await turn('getItem'); return items.get(key) ?? null; },
+      setItem: async (key: string, value: string) => { await turn('setItem'); items.set(key, value); },
+      removeItem: async (key: string) => { await turn('removeItem'); items.delete(key); },
+    },
+    ids: () => [...items].filter(([k]) => k !== NAME).map(([, raw]) => (JSON.parse(raw) as QueuedChatMessage).localId).sort(),
+  };
+}
+const queueOn = (d: ReturnType<typeof device>) => createChatQueue(NAME, d.storage);
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 const send = vi.spyOn(chatService, 'sendMessage');
 const sentKeys = () => send.mock.calls.map((call) => call[3]);
 
 beforeEach(() => {
+  session.userId = ME;
+  web.locks = undefined;
   send.mockReset();
   send.mockImplementation(async (ride_id, sender_id, body, client_key) =>
     ({ id: `row-${client_key}`, ride_id, sender_id, body, client_key, created_at: '' }) as ChatMessage);
 });
 
-describe('chat queue: a storage failure loses nothing (TG-461)', () => {
-  it('one failed read during enqueue keeps what was waiting and stores the new message', async () => {
-    const d = device([item('waiting')]);
-    const queue = createChatQueue(d, () => ME);
-    d.failReads = 1;
-    await queue.enqueue(item('new'));
-    expect(d.ids()).toEqual(['waiting', 'new']);
+describe('chat queue: two tabs share the storage (TG-461)', () => {
+  it('messages queued at once in two tabs both stay, and each goes out once', async () => {
+    const d = device();
+    const one = queueOn(d);
+    const two = queueOn(d);
+    await Promise.all([one.enqueue(item('A')), two.enqueue(item('B'))]);
+    expect(d.ids()).toEqual(['A', 'B']);
+
+    await one.drain();
+    await two.drain();
+    expect(sentKeys()).toEqual(['A', 'B']);
+    expect(d.ids()).toEqual([]);
   });
 
-  it('reads that keep failing never write, and the message still goes out', async () => {
-    const d = device([item('waiting')]);
-    const queue = createChatQueue(d, () => ME);
-    d.failReads = Infinity;
-    await queue.enqueue(item('new'));
-    expect(d.ids()).toEqual(['waiting']);
+  it('a message queued in one tab while the other removes a sent one stays', async () => {
+    const d = device(item('A'));
+    const one = queueOn(d);
+    const two = queueOn(d);
+    const removing = deferred();
+    d.hold.removeItem = removing.promise;
+    const draining = one.drain();
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['A']));
+    session.userId = null; // so the first tab does not take B in the same pass
+    const queueing = two.enqueue(item('B'));
+    removing.resolve();
+    await Promise.all([draining, queueing]);
+    expect(d.ids()).toEqual(['B']);
 
+    session.userId = ME;
+    await two.drain();
+    expect(sentKeys()).toEqual(['A', 'B']);
+    expect(d.ids()).toEqual([]);
+  });
+
+  it('two tabs draining at once: the key makes the server save each message once', async () => {
+    const d = device(item('A'), item('B'));
+    const saved = new Set<string>();
+    send.mockImplementation(async (_ride, _sender, _body, key) => { saved.add(key!); return { id: `row-${key}` } as ChatMessage; });
+    await Promise.all([queueOn(d).drain(), queueOn(d).drain()]);
+    expect([...saved].sort()).toEqual(['A', 'B']);
+    expect(d.ids()).toEqual([]);
+  });
+
+  it('skips a message the other tab sent after this one listed it', async () => {
+    const d = device(item('A'), item('B'));
+    const one = queueOn(d);
+    const two = queueOn(d);
+    const answer = deferred();
+    send.mockImplementationOnce(async () => { await answer.promise; return { id: 'row-A' } as ChatMessage; });
+    const draining = one.drain();
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['A']));
+    d.items.delete(keyOf(item('A')));
+    await two.drain();
+    answer.resolve();
+    await draining;
+    expect(sentKeys()).toEqual(['A', 'B']);
+  });
+});
+
+describe('chat queue: the list of older versions (TG-461)', () => {
+  const list = (...ids: string[]) => JSON.stringify(ids.map((id) => ({ ...item(id), attemptCount: 1 })));
+
+  it('becomes one entry per message, next to the new ones', async () => {
+    const d = device(item('new'));
+    d.items.set(NAME, list('old-1', 'old-2'));
+    session.userId = null;
+    await queueOn(d).drain();
+    expect(d.items.has(NAME)).toBe(false);
+    expect(d.ids()).toEqual(['new', 'old-1', 'old-2']);
+  });
+
+  it('loses nothing when the app closes halfway: the list stays until every entry is written', async () => {
+    const d = device();
+    d.items.set(NAME, list('old-1', 'old-2'));
+    const closed = deferred(); // never resolved: the app is gone
+    const setItem = d.storage.setItem;
+    let writes = 0;
+    d.storage.setItem = async (key, value) => { if (++writes === 2) await closed.promise; await setItem(key, value); };
+    void queueOn(d).drain();
+    await vi.waitFor(() => expect(writes).toBe(2));
+    expect(d.items.has(NAME)).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+
+    d.storage.setItem = setItem;
+    await queueOn(d).drain();
+    expect(sentKeys()).toEqual(['old-1', 'old-2']);
+    expect(d.items.size).toBe(0);
+  });
+
+  it('two tabs do not move it twice: the second finds it gone and nothing is sent again', async () => {
+    const d = device();
+    d.items.set(NAME, list('old-1'));
+    let tail: Promise<unknown> = Promise.resolve();
+    const names: string[] = [];
+    web.locks = {
+      request: (name: string, _o: unknown, fn: () => Promise<void>) => {
+        names.push(name);
+        const run = tail.then(fn);
+        tail = run;
+        return run;
+      },
+    };
+    // The second tab is slow: it writes and lists only after the first one sent and removed the message.
+    const slow = deferred();
+    const two = createChatQueue(NAME, {
+      ...d.storage,
+      setItem: async (key, value) => { await slow.promise; await d.storage.setItem(key, value); },
+      keys: async () => { await slow.promise; return d.storage.keys(); },
+    });
+    const first = queueOn(d).drain();
+    const second = two.drain();
+    await first;
+    slow.resolve();
+    await second;
+    await two.drain();
+    expect(new Set(names)).toEqual(new Set([`${NAME}:move`]));
+    expect(names).toHaveLength(2);
+    expect(sentKeys()).toEqual(['old-1']);
+    expect(d.items.size).toBe(0);
+  });
+
+  it('a list that is not readable text does not block the queue', async () => {
+    const d = device(item('new'));
+    d.items.set(NAME, '{"broken');
+    await queueOn(d).drain();
+    expect(sentKeys()).toEqual(['new']);
+    expect(d.items.size).toBe(0);
+  });
+});
+
+describe('chat queue: a storage failure loses nothing (TG-461)', () => {
+  it('stores the message when the first write fails', async () => {
+    const d = device(item('waiting'));
+    d.fail.setItem = 1;
+    await queueOn(d).enqueue(item('new'));
+    expect(d.ids()).toEqual(['new', 'waiting']);
+  });
+
+  it('a message that cannot be written goes out from memory, once', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    d.fail.setItem = Infinity;
+    await queue.enqueue(item('new'));
+    expect(d.ids()).toEqual([]);
+    await queue.drain();
+    d.fail.setItem = 0;
     await queue.drain();
     expect(sentKeys()).toEqual(['new']);
-    expect(d.ids()).toEqual(['waiting']);
-
-    d.failReads = 0;
-    await queue.drain();
-    expect(sentKeys()).toEqual(['new', 'waiting']);
     expect(d.ids()).toEqual([]);
   });
 
-  it('a failed read while removing a sent message keeps the others and does not send it again', async () => {
-    const d = device([item('first'), item('second')]);
-    const queue = createChatQueue(d, () => ME);
-    send.mockImplementationOnce(async () => { d.failReads = 1; return { id: 'row-first' } as ChatMessage; });
+  it('writes a message kept in memory as soon as it can', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    d.fail.setItem = 2;
+    await queue.enqueue(item('new'));
+    expect(d.ids()).toEqual([]);
     send.mockRejectedValueOnce(new Error('offline'));
     await queue.drain();
-    expect(d.ids()).toEqual(['second']);
+    expect(d.ids()).toEqual(['new']);
+  });
 
+  it('a message sent while its write is on the way leaves no entry behind', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    const writing = deferred();
+    d.hold.setItem = writing.promise;
+    const queueing = queue.enqueue(item('new'));
+    d.hold.setItem = undefined;
+    d.fail.setItem = 1; // the drain's own write
     await queue.drain();
-    expect(sentKeys()).toEqual(['first', 'second', 'second']);
+    expect(sentKeys()).toEqual(['new']);
+    writing.resolve();
+    await queueing;
     expect(d.ids()).toEqual([]);
   });
 
-  it('a removal that could not be stored is not sent again by the next notice', async () => {
-    const d = device([item('first')]);
-    const queue = createChatQueue(d, () => ME);
-    d.failWrites = Infinity;
+  it('entries that cannot be read stay for the next notice, and the rest go out', async () => {
+    const d = device(item('first'), item('second'));
+    const queue = queueOn(d);
+    d.fail.keys = 1;
+    await queue.drain();
+    expect(send).not.toHaveBeenCalled();
+    expect(d.ids()).toEqual(['first', 'second']);
+
+    const getItem = d.storage.getItem;
+    d.storage.getItem = async (key) => { if (key === keyOf(item('first'))) throw new Error('read failed'); return getItem(key); };
+    await queue.drain();
+    expect(sentKeys()).toEqual(['second']);
+    expect(d.ids()).toEqual(['first']);
+    d.storage.getItem = getItem;
+    await queue.drain();
+    expect(sentKeys()).toEqual(['second', 'first']);
+  });
+
+  it('a sent message whose entry cannot be removed is not sent again, and goes when it can', async () => {
+    const d = device(item('first'));
+    const queue = queueOn(d);
+    d.fail.removeItem = Infinity;
+    await queue.drain();
     await queue.drain();
     expect(d.ids()).toEqual(['first']);
+    d.fail.removeItem = 0;
     await queue.drain();
-    expect(sentKeys()).toEqual(['first']);
-
-    d.failWrites = 0;
-    await queue.enqueue(item('later'));
-    expect(d.ids()).toEqual(['later']);
-  });
-
-  it('a message that could not be written is sent once and does not come back', async () => {
-    const d = device([item('waiting')]);
-    const queue = createChatQueue(d, () => ME);
-    d.failWrites = 2;
-    await queue.enqueue(item('new'));
-    expect(d.ids()).toEqual(['waiting']);
-    await queue.drain();
-    await queue.drain();
-    expect(sentKeys()).toEqual(['waiting', 'new']);
     expect(d.ids()).toEqual([]);
-  });
-
-  it('starts over when the stored text is not a queue', async () => {
-    const d = device();
-    d.raw = '{"broken';
-    const queue = createChatQueue(d, () => ME);
-    await queue.enqueue(item('new'));
-    expect(d.ids()).toEqual(['new']);
+    expect(sentKeys()).toEqual(['first']);
   });
 });
 
 describe('chat queue: the key and the account (TG-461)', () => {
   it('sends every attempt of a message under the same key', async () => {
-    const d = device([item('first')]);
-    const queue = createChatQueue(d, () => ME);
+    const d = device(item('first'));
+    const queue = queueOn(d);
     send.mockRejectedValueOnce(new Error('answer lost'));
     await queue.drain();
+    expect(d.ids()).toEqual(['first']);
     await queue.drain();
     expect(sentKeys()).toEqual(['first', 'first']);
     expect(d.ids()).toEqual([]);
   });
 
-  it('leaves the messages of another account waiting for it', async () => {
-    const d = device([item('theirs', OTHER), item('mine')]);
-    let user: string | null = ME;
-    const queue = createChatQueue(d, () => user);
-    d.failReads = 1;
-    await queue.enqueue(item('mine-too'));
+  it('leaves the messages of another account, or of nobody signed in, waiting', async () => {
+    const d = device(item('theirs', OTHER), item('mine'));
+    const queue = queueOn(d);
+    session.userId = null;
     await queue.drain();
-    expect(sentKeys()).toEqual(['mine', 'mine-too']);
-    expect(JSON.parse(d.raw!)).toEqual([item('theirs', OTHER)]);
-
-    user = null;
+    expect(send).not.toHaveBeenCalled();
+    session.userId = ME;
     await queue.drain();
-    expect(send).toHaveBeenCalledTimes(2);
-    user = OTHER;
+    expect(sentKeys()).toEqual(['mine']);
+    expect(d.ids()).toEqual(['theirs']);
+    session.userId = OTHER;
     await queue.drain();
-    expect(sentKeys()).toEqual(['mine', 'mine-too', 'theirs']);
+    expect(sentKeys()).toEqual(['mine', 'theirs']);
   });
 
-  it('an answer "chat closed" after the account changed does not drop the message', async () => {
-    const d = device([item('mine'), item('mine-too')]);
-    let user = ME;
-    const queue = createChatQueue(d, () => user);
-    send.mockImplementationOnce(async () => { user = OTHER; throw new AppError('closed', 'CHAT_CLOSED'); });
-    await queue.drain();
+  it.each([null, OTHER])('an answer "chat closed" after the session became %s does not drop the message', async (next) => {
+    const d = device(item('mine'), item('mine-too'));
+    send.mockImplementationOnce(async () => { session.userId = next; throw new AppError('closed', 'CHAT_CLOSED'); });
+    await queueOn(d).drain();
     expect(send).toHaveBeenCalledTimes(1);
     expect(d.ids()).toEqual(['mine', 'mine-too']);
   });
 
   it('tells the open chat about each message saved or dropped, until it leaves', async () => {
-    const d = device([item('saved'), item('closed')]);
-    const queue = createChatQueue(d, () => ME);
+    const d = device(item('1-saved'), item('2-closed'));
+    const queue = queueOn(d);
     const seen: [string, string | null][] = [];
     const stop = queue.observe((m, message) => seen.push([m.localId, message?.id ?? null]));
     send.mockImplementationOnce(async () => ({ id: 'row' }) as ChatMessage);
     send.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
     await queue.drain();
-    expect(seen).toEqual([['saved', 'row'], ['closed', null]]);
+    expect(seen).toEqual([['1-saved', 'row'], ['2-closed', null]]);
     expect(d.ids()).toEqual([]);
     stop();
     await queue.enqueue(item('later'));

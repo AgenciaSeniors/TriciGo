@@ -39,17 +39,14 @@ export type ChatMessageUI = ChatMessage & {
   _failed?: boolean;
 };
 
-// The account of the open chat. The queue only sends that account's messages.
-let queueUserId: string | null = null;
-// The rules (one drain for all mounted hooks, a failed read never empties it)
-// live in createChatQueue, shared with the two apps.
-const chatQueue = createChatQueue(
-  {
-    read: () => window.localStorage.getItem(QUEUE_KEY),
-    write: (raw) => window.localStorage.setItem(QUEUE_KEY, raw),
-  },
-  () => queueUserId,
-);
+// The rules (one entry per message, one drain for all mounted hooks, only the
+// signed-in account's messages) live in createChatQueue, shared with the two apps.
+const chatQueue = createChatQueue(QUEUE_KEY, {
+  keys: () => Object.keys(window.localStorage),
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+  removeItem: (key) => window.localStorage.removeItem(key),
+});
 
 export interface UseChatResult {
   messages: ChatMessageUI[];
@@ -161,7 +158,6 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       });
     };
     const stopObserving = chatQueue.observe(observer);
-    if (userId) queueUserId = userId;
     const drain = () => { void chatQueue.drain(); };
     if (navigator.onLine) drain();
     window.addEventListener('online', drain);
@@ -199,7 +195,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       });
     } catch (err) {
       // The server gives the same answer on every retry: drop the bubble, say why.
-      if (isFinalChatSendError(err)) {
+      if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(userId))) {
         setMessages((prev) => prev.filter((m) => m.id !== localId));
         setSendError(err instanceof AppError ? err.message : t('chat.send_failed', { defaultValue: 'No se pudo enviar el mensaje.' }));
         return;
@@ -209,7 +205,6 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
         rideId,
         senderId: userId,
         body: trimmed,
-        attemptCount: 1,
         queuedAt: Date.now(),
       });
       // Keep the bubble visible with _pending so the user knows it's queued.

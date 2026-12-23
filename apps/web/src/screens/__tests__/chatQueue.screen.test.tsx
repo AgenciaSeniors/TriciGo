@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { AppError, chatService } from '@tricigo/api';
+import { AppError, chatService, getSupabaseClient } from '@tricigo/api';
 import { flush, renderScreen } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest } from '@tricigo/screen-test/fakeSupabase';
 import { useChat } from '@/hooks/useChat';
 
+// One entry per message, as createChatQueue stores them.
 function saveQueue(queue: QueueItem[]) {
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  for (const m of queue) localStorage.setItem(`${QUEUE_KEY}:${m.senderId}:${m.rideId}:${m.localId}`, JSON.stringify(m));
 }
 function loadQueue(): QueueItem[] {
-  return JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]');
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(`${QUEUE_KEY}:`))
+    .map((key) => JSON.parse(localStorage.getItem(key)!) as QueueItem)
+    .sort((x, y) => x.queuedAt - y.queuedAt || x.localId.localeCompare(y.localId));
 }
 async function reconnect(count = 1) {
   for (let i = 0; i < count; i++) window.dispatchEvent(new Event('online'));
@@ -23,12 +27,11 @@ interface QueueItem {
   rideId: string;
   senderId: string;
   body: string;
-  attemptCount: number;
   queuedAt: number;
 }
 
 function item(localId = 'local-first', rideId = RIDE_ID): QueueItem {
-  return { localId, rideId, senderId: USER_ID, body: localId, attemptCount: 1, queuedAt: 1 };
+  return { localId, rideId, senderId: USER_ID, body: localId, queuedAt: 1 };
 }
 
 function deferred() {
@@ -138,7 +141,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 3 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item()]));
     expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -165,7 +168,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item('local-second'), attemptCount: 2 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item('local-second')]));
     expect(sent).toEqual(['local-first', 'local-second', 'local-first']);
     expect(sendSpy).toHaveBeenCalledTimes(3);
   });
@@ -186,7 +189,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await draining;
       await flush();
     }
-    await vi.waitFor(async () => expect(await loadQueue()).toEqual([{ ...item(), attemptCount: 2 }]));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([item()]));
     expect(sendSpy).toHaveBeenCalledTimes(1);
 
     answer = success;
@@ -281,12 +284,13 @@ describe('a message is saved once and a failed read keeps the queue (TG-461)', (
   let rows: Row[];
   let loseAnswer: boolean;
   let hasColumn: boolean;
+  let backend: ReturnType<typeof installFakeSupabase>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     rows = [];
     loseAnswer = false;
     hasColumn = true;
-    const backend = installFakeSupabase();
+    backend = installFakeSupabase();
     backend.onPath('/rest/v1/', emptyRestResponse);
     backend.onPath('/rest/v1/ride_messages', (req) => {
       if (req.method !== 'POST') return restRowsResponse(req, rows as never);
@@ -305,6 +309,7 @@ describe('a message is saved once and a failed read keeps the queue (TG-461)', (
       }
       return json(row, { status: 201 });
     });
+    await backend.signIn({ id: USER_ID, phone: '+5350000402' });
   });
 
   function setup() {
@@ -340,15 +345,17 @@ describe('a message is saved once and a failed read keeps the queue (TG-461)', (
     expect(chat().messages.map((m) => m.id)).toEqual([rows[0]!.id]);
   });
 
-  it('a failed read while queueing keeps the waiting messages and the bubble', async () => {
+  it('a failed read or write while queueing keeps the waiting messages and the bubble', async () => {
     const { Chat, chat } = setup();
     await renderScreen(Chat);
     await flush();
     saveQueue([item('waiting')]);
     sendSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const readSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => { throw new Error('read failed'); });
+    const writeSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('write failed'); });
     await chat().sendMessage('hola');
     readSpy.mockRestore();
+    writeSpy.mockRestore();
     await flush();
     expect(loadQueue().map((m) => m.body)).toEqual(['waiting', 'hola']);
     expect(chat().messages).toMatchObject([{ body: 'hola', _pending: true }]);
@@ -374,5 +381,42 @@ describe('a message is saved once and a failed read keeps the queue (TG-461)', (
     await vi.waitFor(() => expect(rows.map((r) => r.body)).toEqual(['mine']));
     await flush();
     expect(loadQueue()).toEqual([theirs]);
+  });
+
+  it('sends the list an older version stored, and removes it', async () => {
+    await renderScreen(Probe);
+    localStorage.setItem(QUEUE_KEY, JSON.stringify([{ ...item('old-1'), attemptCount: 3 }, { ...item('old-2'), attemptCount: 1 }]));
+    await reconnect();
+    await vi.waitFor(() => expect(rows.map((r) => r.body)).toEqual(['old-1', 'old-2']));
+    await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
+    expect(localStorage.getItem(QUEUE_KEY)).toBeNull();
+  });
+
+  it('signed out, keeps the message and sends nothing until that account is back', async () => {
+    await renderScreen(Probe);
+    saveQueue([item('mine')]);
+    await getSupabaseClient().auth.signOut({ scope: 'local' });
+    await reconnect();
+    await flush();
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(loadQueue()).toEqual([item('mine')]);
+
+    await backend.signIn({ id: USER_ID, phone: '+5350000402' });
+    await reconnect();
+    await vi.waitFor(() => expect(rows.map((r) => r.body)).toEqual(['mine']));
+  });
+
+  it('a direct send answered "chat closed" after signing out stays queued', async () => {
+    const { Chat, chat } = setup();
+    await renderScreen(Chat);
+    await flush();
+    sendSpy.mockImplementationOnce(async () => {
+      await getSupabaseClient().auth.signOut({ scope: 'local' });
+      throw new AppError('closed', 'CHAT_CLOSED');
+    });
+    await chat().sendMessage('hola');
+    await flush();
+    expect(loadQueue().map((m) => m.body)).toEqual(['hola']);
+    expect(chat().messages).toMatchObject([{ body: 'hola', _pending: true }]);
   });
 });

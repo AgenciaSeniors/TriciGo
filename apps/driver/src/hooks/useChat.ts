@@ -17,15 +17,14 @@ import { useAuthStore } from '@/stores/auth.store';
 // separado per app (no hay collision).
 const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
 
-// The rules (one drain for all mounted hooks, a failed read never empties it)
-// live in createChatQueue, shared with the other app and the web.
-const chatQueue = createChatQueue(
-  {
-    read: () => AsyncStorage.getItem(QUEUE_KEY),
-    write: (raw) => AsyncStorage.setItem(QUEUE_KEY, raw),
-  },
-  () => useAuthStore.getState().user?.id,
-);
+// The rules (one entry per message, one drain for all mounted hooks, only the
+// signed-in account's messages) live in createChatQueue, shared with the other app and the web.
+const chatQueue = createChatQueue(QUEUE_KEY, {
+  keys: () => AsyncStorage.getAllKeys(),
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+});
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
@@ -143,7 +142,7 @@ export function useChatActions(rideId: string) {
       } catch (err) {
         // The server gives the same answer on every retry (the ride's chat
         // closed, or the message is too long): drop the bubble, say why.
-        if (isFinalChatSendError(err)) {
+        if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(user.id))) {
           const cur = useChatStore.getState().messages;
           useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
           Toast.show({
@@ -158,7 +157,6 @@ export function useChatActions(rideId: string) {
           rideId,
           senderId: user.id,
           body: trimmed,
-          attemptCount: 1,
           queuedAt: Date.now(),
         });
         // Update local store: mark as pending (already is, but explicit)
