@@ -358,6 +358,8 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
+export { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter } from './assistant';
+export type { AssistantHeadline, AssistantHeadlineKind, AssistantQuestionKey } from './assistant';
 export * from './rideDetailRoute';
 
 export { SEARCH_CATEGORIES } from './searchCategories';

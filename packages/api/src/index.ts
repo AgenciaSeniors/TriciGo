@@ -229,6 +229,9 @@ export type {
   DriverStatusResult,
 } from './services/onboarding.service';
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
+export { assistantService, ASSISTANT_UNAVAILABLE } from './services/assistant.service';
+export type { ReviewRequestRefusal } from './services/assistant.service';
+export { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from './services/support-faq.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
 export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';

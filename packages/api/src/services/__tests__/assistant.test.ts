@@ -1,0 +1,128 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupportFaqDraft } from '@tricigo/types';
+import { AppError, NetworkError } from '../../errors';
+
+const rpc = vi.fn();
+const from = vi.fn();
+const invoke = vi.fn();
+vi.mock('../../client', () => ({ getSupabaseClient: () => ({ rpc, from, functions: { invoke } }) }));
+
+import { assistantService, ASSISTANT_UNAVAILABLE } from '../assistant.service';
+import { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from '../support-faq.service';
+
+const ok = (data: unknown) => ({ data, error: null });
+const failed = (error: object) => ({ data: null, error });
+const MISSING = failed({ code: 'PGRST202', message: 'Could not find the function' });
+const OFFLINE = failed({ code: '', message: 'TypeError: Network request failed' });
+const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error as AppError);
+
+beforeEach(() => { rpc.mockReset(); from.mockReset(); invoke.mockReset(); });
+afterEach(() => vi.useRealTimers());
+
+describe('assistantService: whether it is there', () => {
+  it('asks for the facts only when the screen needs them', async () => {
+    rpc.mockResolvedValue(ok({ available: true, reason: null, limit: 20, remaining: 18 }));
+    await assistantService.getMine();
+    await assistantService.getMine(true);
+    expect(rpc.mock.calls).toEqual([['get_my_assistant', { p_with_facts: false }], ['get_my_assistant', { p_with_facts: true }]]);
+  });
+  it('is off for a database that does not have it yet, and unknown without a network', async () => {
+    rpc.mockResolvedValueOnce(MISSING).mockResolvedValueOnce(OFFLINE);
+    expect(await assistantService.getMine()).toEqual({ available: false, reason: 'off' });
+    expect(await refusal(assistantService.getMine())).toBeInstanceOf(NetworkError);
+  });
+});
+
+describe('assistantService: a question', () => {
+  const question = { character: 'yani', locale: 'es', text: 'Hola', conversationId: 'c-1', clientMessageId: 'm-1' } as const;
+  it('goes to the function with the id that lets it be repeated', async () => {
+    const reply = { status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 3, answer: { text: 'Hola' } };
+    invoke.mockResolvedValue({ data: reply, error: null });
+    expect(await assistantService.ask(question)).toEqual(reply);
+    expect(invoke).toHaveBeenCalledWith('driver-assistant', {
+      body: { character: 'yani', locale: 'es', text: 'Hola', conversation_id: 'c-1', client_message_id: 'm-1' }, signal: expect.any(AbortSignal),
+    });
+  });
+  it('knows a function that refused from a network that is not there', async () => {
+    invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('non-2xx'), { context: new Response('{}', { status: 403 }) }) });
+    expect(await assistantService.ask(question)).toEqual({ status: 'unavailable' });
+    invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('fetch'), { context: new TypeError('Network request failed') }) });
+    expect(await refusal(assistantService.ask(question))).toBeInstanceOf(NetworkError);
+  });
+  it('does not draw an answer it does not know', async () => {
+    for (const data of [null, {}, { status: 'party' }]) {
+      invoke.mockResolvedValueOnce({ data, error: null });
+      expect(await assistantService.ask(question)).toEqual({ status: 'unavailable' });
+    }
+  });
+  it('stops waiting after 40 seconds', async () => {
+    vi.useFakeTimers();
+    invoke.mockImplementation((_name: string, { signal }: { signal: AbortSignal }) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve({ data: null, error: Object.assign(new Error('aborted'), { context: new Error('aborted') }) }));
+    }));
+    const pending = refusal(assistantService.ask(question));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(await pending).toBeInstanceOf(NetworkError);
+  });
+});
+
+describe('assistantService: what the driver says and asks for', () => {
+  it('rates without ever failing', async () => {
+    rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(false)).mockResolvedValueOnce(OFFLINE);
+    expect(await assistantService.rate('t-1', { helped: false })).toBe(true);
+    expect(await assistantService.rate('t-1', { proposalOutcome: 'confirmed' })).toBe(false);
+    expect(await assistantService.rate('t-1', { helped: true })).toBe(false);
+    expect(rpc.mock.calls[0]).toEqual(['rate_assistant_turn', { p_turn_id: 't-1', p_helped: false, p_proposal_outcome: null }]);
+    expect(rpc.mock.calls[1]![1]).toEqual({ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' });
+  });
+  it('gives the ticket of the review, or why there is none', async () => {
+    rpc.mockResolvedValueOnce(ok({ success: true, ticketId: 'k-1' })).mockResolvedValueOnce(ok({ error: 'too_soon' }));
+    expect(await assistantService.requestReview()).toEqual({ ticketId: 'k-1' });
+    expect(await assistantService.requestReview()).toEqual({ refused: 'too_soon' });
+  });
+});
+
+describe('assistantService: the panel', () => {
+  it('pages the conversations and counts them all', async () => {
+    rpc.mockResolvedValueOnce(ok([{ conversation_id: 'c-1', total_count: 41 }])).mockResolvedValueOnce(ok([]));
+    expect(await assistantService.listConversations({ filter: 'not_helped', search: ' saldo ', page: 2, pageSize: 20 })).toEqual({ rows: [{ conversation_id: 'c-1', total_count: 41 }], total: 41 });
+    expect(rpc).toHaveBeenLastCalledWith('admin_assistant_conversations', { p_filter: 'not_helped', p_search: 'saldo', p_limit: 20, p_offset: 40 });
+    expect(await assistantService.listConversations({ filter: 'all', search: '', page: 0, pageSize: 20 })).toEqual({ rows: [], total: 0 });
+  });
+  it('says that the assistant is not there yet', async () => {
+    rpc.mockResolvedValue(MISSING);
+    for (const promise of [assistantService.getStats(), assistantService.getTurns('c-1'), assistantService.listConversations({ filter: 'all', search: '', page: 0, pageSize: 20 })]) {
+      expect((await refusal(promise))?.code).toBe(ASSISTANT_UNAVAILABLE);
+    }
+  });
+});
+
+describe('supportFaqService', () => {
+  const query = (result: object) => {
+    const chain: Record<string, ReturnType<typeof vi.fn>> = {};
+    for (const name of ['select', 'eq']) chain[name] = vi.fn(() => chain);
+    chain.order = vi.fn().mockReturnValueOnce(chain).mockReturnValueOnce(Promise.resolve(result));
+    from.mockReturnValueOnce(chain);
+    return chain;
+  };
+  it('reads the published questions in the language of the app', async () => {
+    const chain = query(ok([{ topic: 'saldo', question_pt: 'Saldo?', answer_pt: 'Paga a comissão.' }]));
+    expect(await supportFaqService.getDriverFaqs('pt')).toEqual([{ topic: 'saldo', question: 'Saldo?', answer: 'Paga a comissão.' }]);
+    expect(from).toHaveBeenCalledWith('support_faqs');
+    expect(chain.select).toHaveBeenCalledWith('topic, question_pt, answer_pt');
+    expect(chain.eq!.mock.calls).toEqual([['audience', 'driver'], ['is_active', true]]);
+  });
+  it('never gives an empty list for one it could not read', async () => {
+    query(failed({ code: 'PGRST205', message: 'Could not find the table' }));
+    expect((await refusal(supportFaqService.getDriverFaqs('es')))?.code).toBe(SUPPORT_FAQS_UNAVAILABLE);
+    query(OFFLINE);
+    expect(await refusal(supportFaqService.getDriverFaqs('es'))).toBeInstanceOf(NetworkError);
+  });
+  it('saves over the revision it was looking at, and says when somebody saved before', async () => {
+    const draft = { question_es: '¿?', is_active: false } as SupportFaqDraft;
+    rpc.mockResolvedValueOnce(ok({ success: true, revision: 4 })).mockResolvedValueOnce(ok({ error: 'faq_changed', revision: 5 }));
+    expect(await supportFaqService.save('saldo', 3, draft)).toBe(4);
+    expect(rpc).toHaveBeenCalledWith('admin_save_support_faq', { p_audience: 'driver', p_topic: 'saldo', p_expected_revision: 3, p_faq: draft });
+    expect(await refusal(supportFaqService.save('saldo', 3, draft))).toMatchObject({ code: 'faq_changed', details: { revision: 5 } });
+  });
+});
