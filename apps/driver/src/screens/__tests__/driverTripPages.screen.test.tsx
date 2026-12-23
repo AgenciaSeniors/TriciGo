@@ -1,5 +1,5 @@
 import { act, useImperativeHandle } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -438,4 +438,69 @@ it.each(['success', 'failure'])('drops a late append %s after the driver profile
   await waitFor(() => getButton(/Origen 42\b/));
   checkRead(paid);
   expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+});
+
+// Seen on the emulator: coming back from a trip drew the loading rows again and went to the top of the list.
+describe('coming back to the tab', () => {
+  /** Two pages on screen, and the driver comes back from one of the trips. */
+  async function back(rows: ReturnType<typeof trip>[]) {
+    servePages(rows);
+    await renderScreen(TripsScreen);
+    await waitFor(() => getButton(label('load_more')));
+    await press(getButton(label('load_more')));
+    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    return async () => { await act(async () => { refocusScreens(); }); };
+  }
+  const rows = () => Array.from({ length: 80 }, (_, i) => trip(i + 1));
+
+  it('keeps the trips on screen, puts the new one on top and goes on from the same page', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.unshift(trip(0));
+    const release = servePagesHolding(all, [0]);
+    await refocus();
+    expect(getButton(/Origen 1\b/)).toBeTruthy();
+    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    await release(0);
+    expect(getButton(/Origen 0\b/)).toBeTruthy();
+    for (const n of [19, 20, 40]) expect(queryAllButtons(new RegExp(`Origen ${n}\\b`))).toHaveLength(1);
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 40);
+    expect(getButton(/Origen 59\b/)).toBeTruthy();
+  });
+
+  it('keeps them when that read fails', async () => {
+    const refocus = await back(rows());
+    backend.onPath(path, schemaCache);
+    await refocus();
+    await flush();
+    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    expect(screenText()).not.toContain(label('error_title'));
+    expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+  });
+
+  it('"Cargar más" answers while that read is on its way', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    const release = servePagesHolding(all, [0]);
+    await refocus();
+    await press(getButton(label('load_more')));
+    checkRead(paid, 40);
+    expect(getButton(/Origen 60\b/)).toBeTruthy();
+    await release(0);
+    expect(getButton(/Origen 60\b/)).toBeTruthy();
+  });
+
+  it('starts again when so many trips are new that some would be missing in between', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.unshift(...Array.from({ length: 25 }, (_, i) => trip(i - 25)));
+    await refocus();
+    await waitFor(() => getButton(/Origen -25\b/));
+    expect(queryAllButtons(/Origen 1\b/)).toHaveLength(0);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 20);
+    expect(getButton(/Origen 1\b/)).toBeTruthy();
+  });
 });

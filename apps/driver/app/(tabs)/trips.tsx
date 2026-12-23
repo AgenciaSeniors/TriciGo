@@ -62,6 +62,17 @@ const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyConte
 
 const PAGE_SIZE = 20;
 const NO_TRIPS: Ride[] = [];
+
+/** The rows already on screen that go after a new first page: the older ones that it does not bring. */
+function olderThan(rows: Ride[], firstPage: Ride[]): Ride[] {
+  const last = firstPage.at(-1);
+  // A page that is not full is all there is.
+  if (!last || firstPage.length < PAGE_SIZE) return NO_TRIPS;
+  const here = new Set(firstPage.map((trip) => trip.id));
+  // None of the rows is in the page: there are trips between them that nobody read.
+  if (!rows.some((trip) => here.has(trip.id))) return NO_TRIPS;
+  return rows.filter((trip) => !here.has(trip.id) && trip.created_at <= last.created_at);
+}
 type PaidTrip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
 
 // Tabular-nums style for number alignment
@@ -178,19 +189,36 @@ function NativeTripsScreen() {
   const nextPageRef = useRef(1);
   const appendingRef = useRef(false);
   const firstPagePendingRef = useRef(false);
+  const quietRef = useRef(false);
+  const acceptedRef = useRef(accepted);
+  acceptedRef.current = accepted;
 
-  const readTrips = useCallback(async (mode: 'replace' | 'refresh' | 'append') => {
+  /**
+   * `quiet` is the read of coming back to the tab: the trips stay on screen while it is on its way, also
+   * when it fails, and the first page goes on top of the older ones. As `replace` it drew the loading
+   * rows again and lost the place of a driver who had only opened one of the trips.
+   */
+  const readTrips = useCallback(async (mode: 'replace' | 'refresh' | 'quiet' | 'append') => {
     if (!driverProfileId) return;
+    if (mode === 'append' && quietRef.current) {
+      // Asked by hand, so it goes first: the quiet read is dropped.
+      generationRef.current += 1;
+      quietRef.current = false;
+      firstPagePendingRef.current = false;
+    }
     if (mode === 'append' && (appendingRef.current || firstPagePendingRef.current)) return;
     if (mode !== 'append') {
       generationRef.current += 1;
       firstPagePendingRef.current = true;
+      quietRef.current = mode === 'quiet';
       appendingRef.current = false;
       setLoadingMore(false);
-      setError(null);
-      setMoreError(null);
+      if (mode !== 'quiet') {
+        setError(null);
+        setMoreError(null);
+      }
       if (mode === 'refresh') setRefreshing(true);
-      else setLoading(true);
+      else if (mode === 'replace') setLoading(true);
     } else {
       appendingRef.current = true;
       setLoadingMore(true);
@@ -212,6 +240,14 @@ function NativeTripsScreen() {
         dateTo: filters.dateTo,
       });
       if (!isCurrent()) return;
+      if (mode === 'quiet') {
+        const prev = acceptedRef.current;
+        const older = prev.key === key ? olderThan(prev.rows, data) : NO_TRIPS;
+        if (older.length > 0) {
+          setAccepted({ key, rows: [...data, ...older] });
+          return;
+        }
+      }
       setAccepted((prev) => {
         // A first page (replace or refresh) replaces the list and binds it to
         // the selection it was read for.
@@ -232,7 +268,7 @@ function NativeTripsScreen() {
       if (isCurrent()) {
         // TG-390: a page that did not come leaves the trips already here.
         if (mode === 'append') setMoreError(readErrorKey(err, 'driver/trips_more'));
-        else setError(readErrorKey(err, 'driver/trips'));
+        else if (mode !== 'quiet') setError(readErrorKey(err, 'driver/trips'));
       }
     } finally {
       if (isCurrent()) {
@@ -241,6 +277,7 @@ function NativeTripsScreen() {
           setLoadingMore(false);
         } else {
           firstPagePendingRef.current = false;
+          quietRef.current = false;
           setLoading(false);
           setRefreshing(false);
         }
@@ -254,6 +291,7 @@ function NativeTripsScreen() {
       generationRef.current += 1;
       appendingRef.current = false;
       firstPagePendingRef.current = false;
+      quietRef.current = false;
       setAccepted({ key: selectionKey, rows: NO_TRIPS });
       setHasMore(false);
       setLoading(false);
@@ -300,8 +338,9 @@ function NativeTripsScreen() {
       focusedOnceRef.current = true;
       return;
     }
-    readTrips('replace');
-  }, [readTrips]);
+    const { key, rows } = acceptedRef.current;
+    readTrips(key === selectionKey && rows.length > 0 && !error ? 'quiet' : 'replace');
+  }, [readTrips, selectionKey, error]);
   useRefreshOnFocus(refetchTrips);
 
   // Retry reads the first page right away (the focus guard does not apply).
@@ -688,6 +727,8 @@ function NativeTripsScreen() {
                     borderRadius: 16,
                     backgroundColor: palette.bg.elev1,
                     marginBottom: 12,
+                    paddingHorizontal: 16,
+                    justifyContent: 'center',
                     opacity: 1 - i * 0.12,
                   }}
                 >
