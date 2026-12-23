@@ -125,6 +125,26 @@ describe('an answer that arrives late', () => {
     expect(screenText()).not.toMatch(/No pudimos buscar/);
   });
 
+  it('for the same words typed twice does not speak for the search under way', async () => {
+    const waiting: Array<(answer: 'fail' | string[]) => void> = [];
+    backend.onPath(`${RPC}search_pois_smart`, async () => {
+      const answer = await new Promise<'fail' | string[]>((resolve) => { waiting.push(resolve); });
+      return answer === 'fail' ? noInternet() : json(rows(answer));
+    });
+    await openSearch();
+    await search('cafe uno');
+    // One letter less and back, before the first search answers.
+    await typeInto(getField(FIELD), 'cafe un');
+    await search('cafe uno');
+    expect(waiting).toHaveLength(2);
+    await act(async () => waiting[0]!('fail'));
+    await flush();
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+    await act(async () => waiting[1]!(['Café Uno']));
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+
   it('after the box was cleared leaves the panel as it was', async () => {
     held['cafe uno'] = [];
     places = { 'cafe uno': ['Café Uno Viejo'] };

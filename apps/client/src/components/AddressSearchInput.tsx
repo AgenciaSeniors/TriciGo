@@ -301,8 +301,12 @@ function AddressSearchInputInner({
     setIsExpanded(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    // The words are not enough: the same ones typed again, or a second tap on
+    // "Reintentar", start another search, and the aborted one ends as if the
+    // network had failed.
+    const replaced = () => controller.signal.aborted || lastQueryRef.current !== text;
     debounceRef.current = setTimeout(async () => {
-      if (lastQueryRef.current !== text) return;
+      if (replaced()) return;
       try {
         // TG-105: a search that is only a category word ("banco", the
         // "Bancos" quick search) asks for that kind of place, and every
@@ -337,7 +341,7 @@ function AddressSearchInputInner({
           });
           if (cubanParsed.partial === 'waiting_cross1' && cubanParsed.main) {
             const crossStreets = await suggestCrossStreetsSupabase(cubanParsed.main, loc ? { latitude: loc.latitude, longitude: loc.longitude } : undefined);
-            if (lastQueryRef.current !== text) return;
+            if (replaced()) return;
             if (crossStreets.length > 0) {
               setResults(crossStreets.map(cs => mkSuggestion(`${cubanParsed.main} e/ ${cs}`)));
               setSearchFailed(false);
@@ -346,7 +350,7 @@ function AddressSearchInputInner({
             }
           } else if (cubanParsed.partial === 'waiting_cross2' && cubanParsed.cross1) {
             const crossStreets = await suggestCrossStreetsSupabase(cubanParsed.main, loc ? { latitude: loc.latitude, longitude: loc.longitude } : undefined);
-            if (lastQueryRef.current !== text) return;
+            if (replaced()) return;
             // Filter out the first cross-street already typed
             const filtered = crossStreets.filter(cs => cs.toLowerCase() !== cubanParsed.cross1.toLowerCase());
             if (filtered.length > 0) {
@@ -364,7 +368,7 @@ function AddressSearchInputInner({
             cubanParsed.main, cubanParsed.cross1, cubanParsed.cross2,
             userLocation ? { latitude: userLocation.latitude, longitude: userLocation.longitude } : undefined,
           );
-          if (lastQueryRef.current !== text) return;
+          if (replaced()) return;
           if (intersection) {
             setResults([{
               address: intersection.address,
@@ -446,7 +450,7 @@ function AddressSearchInputInner({
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),
         ]);
-        if (lastQueryRef.current !== text) return;
+        if (replaced()) return;
 
         // The category is chosen here, before any dedupe (Codex R1 on #1467):
         // Google listed "Banco Metropolitano" with a type we do not know and
@@ -539,7 +543,7 @@ function AddressSearchInputInner({
         const finalResults: AddressSearchResult[] = searchResults.length > 0 || categorySearch
           ? searchResults
           : await searchAddress(text, 5, userLocation);
-        if (lastQueryRef.current !== text) return;
+        if (replaced()) return;
         // Nothing to show and a source that never answered is not "there is no
         // such place": below, the results saved from an earlier search.
         if (finalResults.length === 0 && outcomes.some((o) => o.failed)) throw new Error('search got no answer');
@@ -555,13 +559,12 @@ function AddressSearchInputInner({
         // used to hand back a re-resolved point that callers wrote over the row
         // the user was about to tap; that point came from a fuzzy 5 km lookup
         // and could land on an unrelated street. See its doc comment.
-        const currentQuery = text;
         const toEnrich = searchResults.filter(r => r.latitude && r.longitude);
         Promise.allSettled(
           toEnrich.map(async (r) => {
             if (!shouldEnrichResult(r)) return null;
             const enriched = await enrichWithCrossStreets(r.latitude, r.longitude);
-            if (enriched && lastQueryRef.current === currentQuery) {
+            if (enriched && !replaced()) {
               const hasBlock = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
               // A row that lost a Plus code takes any Cuban street line, a
               // corner ("X y Y") included: anything beats the bare town name.
@@ -583,7 +586,7 @@ function AddressSearchInputInner({
             return null;
           })
         ).then((settled) => {
-          if (lastQueryRef.current !== currentQuery) return;
+          if (replaced()) return;
           setResults(prev => {
             let changed = false;
             const updated = prev.map((row) => {
@@ -604,11 +607,11 @@ function AddressSearchInputInner({
           });
         });
       } catch {
-        if (lastQueryRef.current !== text) return;
+        if (replaced()) return;
         // Rows an older version cached for a category word were not chosen
         // by category (TG-105).
         const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
-        if (lastQueryRef.current !== text) return;
+        if (replaced()) return;
         setResults(cached);
         setNationalResults(!searchOriginInCuba(userLocation));
         setAttribution(null);
@@ -617,7 +620,7 @@ function AddressSearchInputInner({
         // Only the search for the query still in the box may settle the UI.
         // A slower, older search finishing here used to clear the spinner
         // while the newer one was still in flight — the empty-state flash.
-        if (lastQueryRef.current === text) {
+        if (!replaced()) {
           hasSearchedRef.current = true;
           setIsSearching(false);
         }
