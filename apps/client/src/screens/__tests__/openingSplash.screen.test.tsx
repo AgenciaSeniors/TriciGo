@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { Text } from '@tricigo/ui/Text';
 import { bootMotion, configureMotion, getMotionLevel, OpeningSplash, resetMotionForTests, startMotion, useOpeningVisible } from '@tricigo/ui/motion';
-import { openingTracks, OPENING_MS, track } from '@tricigo/ui/motion/openingTimeline';
+import { openingTracks, OPENING_MS, OPENING_SETTLE_MS, track } from '@tricigo/ui/motion/openingTimeline';
 
 const GB = 1024 ** 3;
 const phone = (gb: number) => ({ os: 'android', totalMemory: gb * GB, apiLevel: 34, yearClass: null });
@@ -66,12 +66,16 @@ describe('how long the opening stays', () => {
     expect(screenText()).toContain('Inicio');
   });
 
-  it('leaves as soon as the app gets ready after the movement', async () => {
+  it('an app that gets ready late is uncovered once its first screen is chosen', async () => {
     await boot();
     await renderScreen(App, { ready: false });
-    await advance(1000);
-    expect(blocks()).toBe(true);
+    await advance(900);
     await act(async () => { setReady(true); });
+    // The redirect to the login or the sign-up runs after this commit.
+    expect(blocks()).toBe(true);
+    await advance(OPENING_SETTLE_MS - 20);
+    expect(blocks()).toBe(true);
+    await advance(30);
     expect(blocks()).toBe(false);
   });
 

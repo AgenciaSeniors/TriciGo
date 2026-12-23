@@ -16,6 +16,13 @@ export const OPENING_MS = { full: 800, simple: 450, basic: 250 } as const satisf
 /** Never longer, ready or not: from here the app shows its own loading. */
 export const OPENING_CAP_MS = 1200;
 
+/**
+ * The first screen is decided in an effect, after the app says it is ready: a
+ * redirect to the login or to the sign-up. Covered until then, so nobody sees
+ * a home that is not theirs for an instant.
+ */
+export const OPENING_SETTLE_MS = 150;
+
 /** The screen opening onto the app, once the opening ends. */
 export const OPENING_EXIT = {
   full: { waveMs: 300, fadeDelayMs: 240, fadeMs: 180 },
