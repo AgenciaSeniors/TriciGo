@@ -5317,7 +5317,7 @@ function SelectingView({ openPicker }: {
 
             {/* Mixed payment slider */}
             {draft.paymentMethod === 'mixed' && (showsFare || keepsFare) && (
-              <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
+              <View style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">
                     {t('ride.mixed_wallet_pct', { defaultValue: 'Billetera: {{pct}}%', pct: Math.round(draft.walletRatio * 100) })}

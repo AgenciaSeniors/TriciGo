@@ -26,6 +26,9 @@ import { scheduleFromField, scheduleToField } from '@tricigo/utils';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
+import { colors } from '@tricigo/theme';
+import { contrast } from './colour';
 import HomeScreen from '../../../app/(tabs)/index';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -219,6 +222,20 @@ describe('rider app, "Programar viaje"', () => {
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
+    }
+  }, 30000);
+
+  it('the split of a mixed payment is readable in the dark theme', async () => {
+    const theme = themeStore.getState().mode;
+    setThemeMode('dark');
+    try {
+      await openBookingSheet();
+      await press(getButton('Mixto'));
+      // The secondary text of the dark theme (dark:text-neutral-400), on the box it is in.
+      const box = getByText(/^Billetera: /).parentElement!.parentElement!;
+      expect(contrast(colors.neutral[400], getComputedStyle(box).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      setThemeMode(theme);
     }
   }, 30000);
 
