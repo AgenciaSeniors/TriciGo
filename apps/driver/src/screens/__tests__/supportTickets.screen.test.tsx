@@ -24,6 +24,13 @@ vi.mock('react-native', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useColorScheme: () => scheme.current,
 }));
+// The ticket detail paints its page and bubbles with NativeWind's scheme (usePageScheme, TG-358).
+vi.mock('nativewind', () => ({
+  useColorScheme: () => ({ colorScheme: scheme.current, setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
+  cssInterop: <T,>(component: T) => component,
+  remapProps: <T,>(component: T) => component,
+  vars: (v: Record<string, string>) => v,
+}));
 
 const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111',

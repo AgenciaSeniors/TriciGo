@@ -1,4 +1,4 @@
-import { describe, it, expect, assert } from 'vitest';
+import { describe, it, expect, assert, vi } from 'vitest';
 import { generateWalletCSV, generateHistoryCSV, rideHistoryStatus } from '../historyExport';
 
 describe('generateWalletCSV', () => {
@@ -81,8 +81,12 @@ describe('generateWalletCSV', () => {
     expect(row).not.toMatch(/,=HYPERLINK/);
   });
 
-  it('header row present', () => {
-    expect(lines[0]).toContain('Monto (TRC)');
+  it.each([
+    ['es', 'Fecha,Tipo,Descripción,Monto (TriciCoin),Balance (TriciCoin)'],
+    ['en', 'Date,Type,Description,Amount (TriciCoin),Balance (TriciCoin)'],
+  ] as const)('labels both wallet columns in %s even without movements', (locale, header) => {
+    expect(generateWalletCSV([], 'me', locale)).toBe(header);
+    expect(generateWalletCSV(txns, 'me', locale).split('\n')[0]).toBe(header);
   });
 });
 
@@ -93,6 +97,25 @@ describe('generateHistoryCSV service labels', () => {
     estimated_fare_trc: null, final_fare_trc: null, estimated_distance_m: 1000, actual_distance_m: null,
     estimated_duration_s: 600, actual_duration_s: null, created_at: '2026-06-07T03:00:00Z',
     completed_at: '2026-06-07T03:10:00Z', canceled_at: null,
+  });
+
+  it.each([
+    ['es', 'Tarifa CUP', 'Tarifa TriciCoin'],
+    ['en', 'Fare CUP', 'Fare TriciCoin'],
+  ] as const)('distinguishes the two fare columns in %s', (locale, pesos, coins) => {
+    const columns = generateHistoryCSV([], locale).split(',');
+    expect(columns).toHaveLength(11);
+    expect(columns.slice(7, 9)).toEqual([pesos, coins]);
+  });
+
+  it('keeps the fare under its header when the date and time have a comma between them', () => {
+    const date = vi.spyOn(Date.prototype, 'toLocaleDateString').mockReturnValueOnce('06/06/2026, 11:10 p.m.');
+    try {
+      const row = generateHistoryCSV([ride('moto_standard')]).split('\n')[1];
+      expect(row).toBe('abcdef12,"06/06/2026, 11:10 p.m.",Completado,Moto,Efectivo,A,B,1000,0,1.0,10');
+    } finally {
+      date.mockRestore();
+    }
   });
 
   it('labels moto_deportiva instead of the raw slug', () => {

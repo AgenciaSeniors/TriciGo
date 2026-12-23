@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar el cupón antes de contactar a un pasajero sin conductor",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "audience": "panel/admin",
   "features": [
     "panel-missed"
@@ -13,7 +13,7 @@
 ---
 
 1. Abre **Pasajeros sin conductor**. En **Por contactar**, el período filtra por la fecha del último pedido sin chofer. En **Contactados**, filtra por la fecha del último contacto registrado. Elige **Todo** para consultar fechas anteriores.
-2. Revisa **Cupón de disculpa** y el **Estado** de la persona. Puede tener ya un cupón automático aunque siga por contactar. Solo se concede uno por teléfono confirmado.
+2. Revisa **Cupón de disculpa** y el **Estado** de la persona. Puede tener ya un cupón automático aunque siga por contactar. Solo se concede uno por teléfono confirmado. Si falla la consulta, pulsa **Volver a cargar el cupón**. También se actualiza la lista de pasajeros. Un error no indica si hay un cupón activo. Espera el resultado antes de proponer otro descuento.
 3. Si falta un cupón activo y necesitas preparar uno, usa **Crearlo en Promociones**. Marca **Cupón de disculpa** al crear la promoción. Es privada y no se limita al primer viaje. Después de crearla ya no puedes cambiar esa opción.
 
 ## Antes de abrir WhatsApp

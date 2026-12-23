@@ -33,6 +33,7 @@ import SharedTrackingPage from '@/app/track/share/[token]/page';
 vi.setConfig({ testTimeout: 30_000 });
 
 const web = (key: string) => tr(key, { ns: 'web' });
+const FULL_RIDE = '/rest/v1/rpc/get_shared_ride_by_token';
 const STATE = '/rest/v1/rpc/get_shared_trip_state';
 let backend: FakeSupabase;
 let live: string;
@@ -56,7 +57,7 @@ const mapDriver = () => {
 
 function shared(status: string) {
   live = status;
-  backend.onPath('/rest/v1/rpc/get_shared_ride_by_token', () => json([{
+  backend.onPath(FULL_RIDE, () => json([{
     id: '44444444-4444-4444-8444-444444444444', status, service_type: 'moto_standard',
     pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
     pickup_address: 'Capitolio', dropoff_address: 'Hotel Nacional', estimated_duration_s: 1380,
@@ -86,13 +87,56 @@ async function holdNextPoll(): Promise<() => Promise<void>> {
 }
 
 afterEach(async () => {
-  await i18n.changeLanguage('es');
+  await act(async () => { await i18n.changeLanguage('es'); });
 });
 
 beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
+});
+
+describe('recipient tracking when a full read returns no ride (TG-18)', () => {
+  it('shows the unavailable message and a way home without starting live updates', async () => {
+    backend.onPath(FULL_RIDE, () => json([]));
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')));
+    expect(document.querySelector('a[href="/"]')?.textContent).toBe(web('track.go_tricigo'));
+    expect(mapDriver()).toBeNull();
+    expect(stateReads()).toBe(0);
+  });
+
+  it('reports a failed load without claiming the link is invalid', async () => {
+    backend.onPath(FULL_RIDE, () => json({ message: 'Request failed' }, { status: 400 }));
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain(web('track.error_loading')));
+    expect(screenText()).not.toContain(web('track.invalid_link'));
+    expect(mapDriver()).toBeNull();
+    expect(stateReads()).toBe(0);
+  });
+
+  it('keeps the route hidden after a full refresh finds no ride and an old update arrives', async () => {
+    shared('in_progress');
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('Capitolio'));
+    await waitFor(() => expect(mapDriver()).not.toBeNull());
+
+    const lateAnswer = await holdNextPoll();
+    const unavailable = web('track.invalid_link');
+    try {
+      // Reapply the current locale to trigger a full read without changing the copy.
+      backend.onPath(FULL_RIDE, () => json([]));
+      await act(async () => { await i18n.changeLanguage('es'); });
+      await waitFor(() => expect(screenText()).toContain(unavailable));
+      expect(mapDriver()).toBeNull();
+      expect(screenText()).not.toContain('Capitolio');
+    } finally {
+      await lateAnswer();
+    }
+    expect(screenText()).toContain(unavailable);
+    expect(mapDriver()).toBeNull();
+    expect(screenText()).not.toContain('Capitolio');
+  });
 });
 
 describe('/track/share/<token>: answers that arrive late', () => {

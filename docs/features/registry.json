@@ -1191,7 +1191,6 @@
     }
   },
   "exceptions": {
-    "apps/admin/src/app/preview/data/page.tsx": "Development preview of panel components using fixtures.",
     "apps/client/app/+not-found.tsx": "Fallback when a link cannot resolve to a screen.",
     "apps/client/app/app/client/profile/corporate.tsx": "Universal link forwarding to the corporate profile.",
     "apps/client/app/app/client/wallet.tsx": "Universal link forwarding to the wallet tab.",

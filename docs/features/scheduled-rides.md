@@ -1,31 +1,32 @@
 # One-off scheduled rides
 
-This note describes the baseline for TG-90. Proposed launch rules and the
-redesign in #1434 are outside this baseline. No switch state was read.
+## Choosing the pickup time
 
-## Entry and time
+The rider home in the 2.0.0 app uses `ScheduleRideRow`. The website
+uses `ScheduleRideField` on `/book`. Both require `scheduled_rides_enabled`.
+Recurring trips have their own switch. The selected wall time is in
+`America/Havana`, independent of the device time zone. The request sends
+an absolute timestamp. Validate against the server clock, from 30 minutes
+to 7 days ahead. After changing the time, review the updated request.
 
-The native rider home has no control that sets the draft departure time.
-The checkbox in `apps/client/app/(tabs)/index.tsx` belongs to the Expo web
-branch. A validation in `useRide` for a scheduled draft does not make that
-control reachable on a phone.
+## Pending and live rides
 
-On the Next.js site, `/book` shows the control only when
-`scheduled_rides_enabled` (00042) resolves true. It is independent of
-`recurring_rides_enabled`. A local date and time are interpreted in the
-browser time zone, then serialized to UTC. The scheduled list on the
-website displays Cuban time. The server separates scheduled trips from
-the active trip lock (00448) and limits pending requests (00655).
-A future request does not establish that a driver has accepted.
+The site sends a scheduled booking to `/rides`. The website and the rider
+history tab load pending rides through `rideService.getScheduledRides`.
+It selects the customer's scheduled rows in `searching` with
+`scheduled_notified = false`, ordered by pickup. The query has no local
+clock cutoff. A missing card alone does not prove that the request failed.
 
-## Finding a request
+The server opens the search 20 minutes before pickup (00739 and 00740).
+An early arrival cannot start the waiting or no-show clock before pickup.
+The detail screens use their respective `ScheduledRideCard`. The free
+cancellation action calls `cancel_scheduled_ride` when available. A driver
+may accept before that call completes. On refusal, open the live ride.
+If cancellation is unavailable, follow the support instructions.
 
-After a scheduled request the site routes to `/rides`. This page and the
-native history tab use `rideService.getScheduledRides` for the rider's
-future, scheduled rides still in `searching`. The time comparison uses
-the database clock. The website catches a failed list read as an empty
-list. An absent card is insufficient evidence to repeat a request.
+## Checks
 
-Check a missing flag and a false flag, a different browser time zone, a
-failed list read, and a ride that has moved from searching to accepted.
-Use synthetic HTTP and inspect the displayed time before testing dispatch.
+Check disabled scheduling and a device abroad, including a different
+calendar date. Verify both window boundaries. Refresh the list as search
+opens and check the detail after an acceptance races a cancellation.
+Use synthetic rides. No live switch or release state is assumed here.

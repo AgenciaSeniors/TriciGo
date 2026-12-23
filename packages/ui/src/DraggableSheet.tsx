@@ -5,9 +5,13 @@ import BottomSheetLib, {
   BottomSheetScrollView,
   BottomSheetBackdrop,
   BottomSheetFooter,
+  BottomSheetHandle,
   type BottomSheetBackdropProps,
+  type BottomSheetBackgroundProps,
   type BottomSheetFooterProps,
+  type BottomSheetHandleProps,
 } from '@gorhom/bottom-sheet';
+import { useTranslation } from '@tricigo/i18n';
 import { cubanDark } from '@tricigo/theme';
 import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
 
@@ -63,6 +67,12 @@ export interface DraggableSheetProps {
    * content, up to 85 % of the screen (TG-8: the map's ornaments sit above it).
    */
   onWebHeight?: (height: number) => void;
+  /**
+   * The measured height of the pinned footer, safe area included, each time it
+   * changes: for a screen whose lowest snap point has to hold all of it (the
+   * driver's trip sheet with the arrival wait above the step action, TG-160).
+   */
+  onFooterHeight?: (height: number) => void;
 }
 
 interface FooterState {
@@ -79,6 +89,27 @@ const FooterContext = createContext<FooterState | null>(null);
 
 function hasContent(node: React.ReactNode): boolean {
   return node !== null && node !== undefined && node !== false;
+}
+
+/**
+ * TG-369: the library announces its background, its content and its handle to a screen reader, the
+ * three of them in English ("Bottom Sheet" twice, "Bottom sheet handle"). The background is only
+ * paint, and what the content holds is read on its own, so only the handle keeps a name.
+ * Both live at module level: a new component type on each render would remount them.
+ */
+function SheetBackground({ pointerEvents, style }: BottomSheetBackgroundProps) {
+  return <View pointerEvents={pointerEvents} accessible={false} style={[styles.background, style]} />;
+}
+
+function SheetHandle(props: BottomSheetHandleProps) {
+  const { t } = useTranslation('common');
+  return (
+    <BottomSheetHandle
+      {...props}
+      accessibilityLabel={t('sheet.handle_label')}
+      accessibilityHint={t('sheet.handle_hint')}
+    />
+  );
 }
 
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -116,6 +147,7 @@ export function DraggableSheet({
   footer,
   topInset = 0,
   onWebHeight,
+  onFooterHeight,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -126,13 +158,19 @@ export function DraggableSheet({
   // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
   const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
   const withFooter = hasContent(footer);
-  const [footerHeight, setFooterHeight] = useState(0);
+  const [footerHeight, setFooterHeightState] = useState(0);
+  const onFooterHeightRef = useRef(onFooterHeight);
+  onFooterHeightRef.current = onFooterHeight;
+  const setFooterHeight = useCallback((height: number) => {
+    setFooterHeightState(height);
+    onFooterHeightRef.current?.(height);
+  }, []);
   // The footer covers the bottom of the sheet (safe area included): the content
   // needs room to scroll its last row above it.
   const contentBottomPad = withFooter ? footerHeight + 16 : 24 + bottomPad;
   const footerState = useMemo<FooterState>(
     () => ({ node: footer, background: sheetColor, bottomPad, onHeight: setFooterHeight }),
-    [footer, sheetColor, bottomPad],
+    [footer, sheetColor, bottomPad, setFooterHeight],
   );
 
   // Dark: the brand's navy page color and its opaque border (cubanDark, TG-101).
@@ -255,7 +293,14 @@ export function DraggableSheet({
         ref={ref}
         snapPoints={snapPoints}
         index={initialIndex}
+        // null, not undefined: undefined brings back the library's "Bottom Sheet". On iOS an
+        // accessible container would also hide its buttons from VoiceOver.
+        accessible={false}
+        accessibilityLabel={null}
+        accessibilityRole={null}
+        backgroundComponent={SheetBackground}
         backgroundStyle={backgroundStyle}
+        handleComponent={SheetHandle}
         handleIndicatorStyle={handleIndicatorStyle}
         backdropComponent={enablePanDownToClose ? renderBackdrop : undefined}
         footerComponent={withFooter ? SheetFooter : undefined}
@@ -287,6 +332,11 @@ export function DraggableSheet({
 }
 
 const styles = StyleSheet.create({
+  // The library's own default background; backgroundStyle goes over it.
+  background: {
+    backgroundColor: 'white',
+    borderRadius: 15,
+  },
   content: {
     flex: 1,
     paddingHorizontal: 20,

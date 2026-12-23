@@ -111,7 +111,9 @@ export default function SharedTrackingPage() {
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Which notice to show, translated while rendering (TG-351): a read that started in
+  // another language and answers last does not bring that language back.
+  const [error, setError] = useState<'invalid_link' | 'error_loading' | null>(null);
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const statusSteps = useStatusSteps();
@@ -135,10 +137,10 @@ export default function SharedTrackingPage() {
         setRide((prev) => keepEnded(prev, rideData));
         setDelivery(deliveryData);
       } else {
-        setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' }));
+        setError('invalid_link');
       }
     } catch {
-      setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' }));
+      setError('error_loading');
     } finally {
       setLoading(false);
     }
@@ -264,7 +266,9 @@ export default function SharedTrackingPage() {
           <IconX />
         </div>
         <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
+        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error === 'invalid_link' ? t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' })
+          : error === 'error_loading' ? t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' })
+          : t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
         <Link href="/" className="track-back-link">{t('track.go_tricigo', { defaultValue: '← Ir a TriciGo' })}</Link>
       </div>
     );

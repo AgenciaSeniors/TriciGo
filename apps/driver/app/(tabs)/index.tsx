@@ -1,4 +1,5 @@
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -78,7 +79,7 @@ import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
 
@@ -1530,10 +1531,14 @@ function NativeDriverHomeScreen() {
       )}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
-      {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
-      <TripActionFeedback />
       <HomeBottomSheet
         onSheetCover={setHomeSheetCover}
+        tripFeedback={<>
+          {offerFailure && offerFailure.driverId === profile?.id && (
+            <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />
+          )}
+          <TripActionFeedback surface="home" style={{ marginBottom: 10 }} />
+        </>}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
         isIneligible={isIneligible}
@@ -1635,6 +1640,9 @@ interface FloatingHeaderProps {
 
 function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
   const reachable = useOnlineStatus();
+  // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
+  // language over the logo. The banner above and the sheet below say it in words.
+  const noSignal = isOnline && !reachable;
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1658,12 +1666,18 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
         )}
 
         {/* Online status pill */}
-        <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline && reachable ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline && reachable ? '#4ade80' : '#9ca3af' }]}>
-            {isOnline ? reachable ? t('home.online') : t('home.reconnecting') : t('home.offline')}
-          </RNText>
-        </View>
+        {noSignal ? (
+          <View accessible accessibilityRole="text" accessibilityLabel={t('home.reconnecting')} style={[styles.statusPill, styles.statusPillOffline]}>
+            <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
+          </View>
+        ) : (
+          <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+            <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
+            <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
+              {isOnline ? t('home.online') : t('home.offline')}
+            </RNText>
+          </View>
+        )}
       </View>
     </View>
   );

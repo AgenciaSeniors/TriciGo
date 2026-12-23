@@ -131,3 +131,18 @@ describe('footer with enlarged text (TG-213)', () => {
     expect(container).toBeLessThan(phone);
   });
 });
+
+describe('store names with enlarged text (TG-314)', () => {
+  it('keeps one line at normal sizes and stacks without an orphan dot below the pair width', () => {
+    expect(declarations(topLevel(CSS), '.footer-stores')).toMatch(/white-space:\s*nowrap/);
+    const block = remMaxWidthBlocks('site-footer').find((b) => /\.footer-stores\s*\{/.test(b.body));
+    expect(block, 'no size fallback for the 8.75rem pair').toBeDefined();
+    const threshold = Number(block!.prelude.match(/([\d.]+)rem/)?.[1]);
+    expect(threshold).toBeGreaterThanOrEqual(8.75);
+    expect(threshold).toBeLessThan(10);
+    const pair = declarations(block!.body, '.footer-stores');
+    expect(pair).toMatch(/display:\s*flex/);
+    expect(pair).toMatch(/flex-direction:\s*column/);
+    expect(declarations(block!.body, '.footer-store-separator')).toMatch(/display:\s*none/);
+  });
+});

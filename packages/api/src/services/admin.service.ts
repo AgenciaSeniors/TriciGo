@@ -98,7 +98,10 @@ import { buildRejectionMessage } from './_driverDocRejectionPresets';
 import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
 import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, type RideListFilters } from './_search';
 import { rideAssistService } from './ride-assist.service';
-import { AppError } from '../errors';
+import { AppError, NetworkError, isPostgrestTransportError } from '../errors';
+
+/** getDriverContract could not read the contract (TG-271). */
+export const CONTRACT_READ_FAILED = 'CONTRACT_READ_FAILED';
 
 /**
  * The admin RPCs raise a Spanish MESSAGE meant for the panel and put a
@@ -1003,23 +1006,36 @@ export const adminService = {
   },
 
   /**
-   * Driver T&C-acceptance contract (migration 00405). Returns null when
-   * the driver has none yet — or when the migration hasn't been applied
-   * (table missing), so the admin UI degrades silently.
+   * Driver T&C-acceptance contract (migration 00405). Resolves null only when
+   * the read succeeded and the driver has no contract. Any failure (refused
+   * read, missing table, no connection) throws, so the panel never presents a
+   * failed read as a driver without a contract (TG-271).
    */
   async getDriverContract(driverId: string): Promise<DriverContract | null> {
+    let result: { data: unknown; error: { code?: string; message?: string } | null };
     try {
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
+      result = await supabase
         .from('driver_contracts')
         .select('*')
         .eq('driver_id', driverId)
         .maybeSingle();
-      if (error) return null;
-      return (data as DriverContract) ?? null;
-    } catch {
-      return null;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError(
+        err instanceof Error ? err.message : 'Contract read failed',
+        CONTRACT_READ_FAILED,
+        500,
+      );
     }
+    const { data, error } = result;
+    if (error) {
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw new AppError(error.message ?? 'Contract read failed', CONTRACT_READ_FAILED, 500, {
+        code: error.code,
+      });
+    }
+    return (data as DriverContract) ?? null;
   },
 
   /**
@@ -1039,7 +1055,8 @@ export const adminService = {
    * Generate (or force-regenerate) a driver's contract through the
    * generate-driver-contract EF. The EF authorizes the caller as
    * admin/super_admin from the session JWT, builds the ES/RO PDFs,
-   * stores them and sends the emails. Returns the fresh contract row.
+   * stores them and sends the emails. Returns the fresh contract row, or null
+   * when the contract was generated but could not be read back.
    */
   async generateDriverContract(driverId: string, force = false): Promise<DriverContract | null> {
     const supabase = getSupabaseClient();
@@ -1049,7 +1066,8 @@ export const adminService = {
     if (error) throw error;
     const payload = data as { ok?: boolean; error?: string } | null;
     if (payload?.error) throw new Error(payload.error);
-    return this.getDriverContract(driverId);
+    // The contract exists now; null only means it could not be read back.
+    return this.getDriverContract(driverId).catch(() => null);
   },
 
   /**
@@ -1601,28 +1619,10 @@ export const adminService = {
 
   // ==================== INCIDENTS ====================
 
-  async getIncidents(
-    status?: string,
-    page = 0,
-    pageSize = 20,
-  ) {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('incident_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (status && status !== 'all') {
-      query = query.eq('status', status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data as Record<string, unknown>[];
+  async getIncidentPage(status: string | undefined, page: number, pageSize: number) {
+    let query = getSupabaseClient().from('incident_reports').select('*');
+    if (status && status !== 'all') query = query.eq('status', status);
+    return readPage<Record<string, unknown>>(query, { page, pageSize }, ['created_at']);
   },
 
   /**

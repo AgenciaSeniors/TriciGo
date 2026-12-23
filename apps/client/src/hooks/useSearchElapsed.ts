@@ -14,10 +14,11 @@ import { searchElapsedSeconds, type SearchStartRide } from '@tricigo/utils';
 export function useSearchElapsedSeconds(ride: SearchStartRide | null | undefined): number {
   const createdAt = ride?.created_at ?? null;
   const scheduledAt = ride?.scheduled_at ?? null;
+  const openedAt = ride?.search_started_at ?? null;
   const mountedAtRef = useRef(Date.now());
 
   const read = () =>
-    searchElapsedSeconds({ created_at: createdAt, scheduled_at: scheduledAt }, serverNowMs())
+    searchElapsedSeconds({ created_at: createdAt, scheduled_at: scheduledAt, search_started_at: openedAt }, serverNowMs())
     ?? Math.max(0, Math.floor((Date.now() - mountedAtRef.current) / 1000));
 
   const [elapsed, setElapsed] = useState(read);
@@ -26,8 +27,8 @@ export function useSearchElapsedSeconds(ride: SearchStartRide | null | undefined
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-    // `read` only depends on the two ride times.
+    // `read` only depends on the ride's times.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createdAt, scheduledAt]);
+  }, [createdAt, scheduledAt, openedAt]);
   return elapsed;
 }

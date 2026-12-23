@@ -33,7 +33,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cuánto cuesta moverse por Viñales y cómo se paga?",
-        "a": "El precio aparece en CUP antes de confirmar cada viaje, así que sabes cuánto vas a pagar desde el inicio y no te claven al final del trayecto. Puedes pagar en efectivo o con TriciCoin, lo que te resulte más cómodo al bajarte en el poblado o en un punto del Valle."
+        "a": "Para ir del poblado al Valle, marca la recogida y el destino. Antes de confirmar verás un estimado en CUP según el recorrido, la hora y el vehículo. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo llega hasta las fincas de tabaco y miradores del Valle de Viñales?",
@@ -69,7 +69,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Puedo saber cuánto cuesta el viaje antes de subirme?",
-        "a": "Sí. TriciGo te muestra el precio en CUP antes de confirmar, calculado según la distancia y el servicio que elijas, para que no te claven al final del viaje. Puedes pagar en efectivo o con TriciCoin, lo que te resulte más cómodo en el momento de moverte por San Antonio de los Baños."
+        "a": "Puedes consultar un estimado en CUP antes de confirmar. En San Antonio de los Baños, el importe depende del recorrido, la hora y el vehículo. Si el conductor tiene que esperar más del tiempo sin costo, se suma el cargo por espera. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo cubre todo San Antonio de los Baños?",
@@ -87,7 +87,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar antes de subirme?",
-        "a": "Antes de confirmar el viaje, TriciGo te muestra el precio en CUP en pantalla. No hay sorpresas ni regateo: ves el monto, eliges triciclo, moto, auto o mensajería, y solo entonces confirmas. Puedes pagar en efectivo o con TriciCoin, lo que te resulte más cómodo en cada recorrido por el centro histórico."
+        "a": "Marca tu recorrido por el centro histórico y compara los vehículos disponibles. Verás un estimado en CUP para esa hora antes de confirmar. Si hay un cargo por espera, se añade al total. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿Es seguro moverse con TriciGo en una zona tan turística como el centro histórico?",
@@ -109,7 +109,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cuánto cuesta pedir un taxi o triciclo en Plaza de la Revolución y cómo se paga?",
-        "a": "El precio depende de la distancia, el tipo de vehículo (triciclo, moto o auto) y el tiempo del trayecto dentro de Plaza de la Revolución o hacia otros municipios. Con TriciGo siempre ves el estimado en CUP antes de confirmar, sin sorpresas al llegar, y sigues el viaje en el mapa en vivo. Puedes pagar en efectivo o con créditos TriciCoin desde la propia app, con conductores verificados y botón SOS en cada viaje."
+        "a": "El estimado en CUP depende de la hora, el vehículo, la distancia y la duración del viaje, tanto dentro de Plaza de la Revolución como hacia otros municipios. Puedes consultarlo antes de confirmar. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con TriciCoin."
       }
     ]
   },
@@ -141,7 +141,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cuánto cuesta moverse por Centro Habana y cómo pago?",
-        "a": "El precio aparece en CUP antes de confirmar el viaje, así que no hay sorpresas ni negociación en la esquina como con el almendrón o el botero. Puedes pagar en efectivo o con TriciCoin directo desde la app. Lo que pagas depende de tu trayecto dentro del municipio y del servicio que elijas: triciclo, moto o auto."
+        "a": "Elige triciclo, moto o auto para ver el estimado en CUP de tu recorrido por Centro Habana. El precio varía según la hora y puede sumarse un cargo por espera. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo cubre todo Centro Habana?",
@@ -163,12 +163,12 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y cómo abono el viaje o un envío en San José de las Lajas?",
-        "a": "TriciGo te muestra el precio en CUP antes de que confirmes, sin sorpresas al final del viaje. Puedes pagar en efectivo o con TriciCoin, viajas con conductores verificados y cuentas con un botón SOS durante todo el trayecto. Así sabes de antemano cuánto cuesta moverte por la ciudad, salir hacia la Autopista o mandar un paquete por mensajería."
+        "a": "Para moverte por San José de las Lajas, salir hacia la Autopista o mandar un paquete, marca el recorrido y elige el servicio. Antes de confirmar verás un estimado en CUP para esa hora. Si se cobra tiempo de espera, se suma al total. Puedes pagar en efectivo o con TriciCoin."
       }
     ]
   },
   "guines": {
-    "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y mira cuánto pagas antes de salir.",
+    "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y revisa el estimado antes de salir.",
     "intro": "Güines es el centro agrícola del valle de Mayabeque, rodeado de campos de caña y de cultivos, al sur de La Habana.",
     "faqs": [
       {
@@ -177,7 +177,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé el precio antes de confirmar el viaje en Güines?",
-        "a": "Apenas marcas tu punto de recogida y tu destino dentro de Güines, la app te muestra el costo estimado en CUP para cada servicio. Ese precio lo ves antes de pedir el viaje, así decides con la información delante y evitas regateos o sorpresas al llegar. Después pagas en efectivo o con TriciCoin, como te quede más cómodo. En Güines TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
+        "a": "Al marcar la recogida y el destino en Güines, puedes comparar el estimado en CUP de cada servicio para esa hora. El total puede incluir un cargo por espera. Puedes pagar en efectivo o con TriciCoin. En Güines TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿TriciGo cubre todo el municipio de Güines?",
@@ -186,7 +186,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     ]
   },
   "matanzas": {
-    "metaDescription": "Cruza la ciudad de los puentes, de Versalles al centro o a Pueblo Nuevo, sin sorpresas: en Matanzas, TriciGo te muestra el precio en CUP antes de confirmar.",
+    "metaDescription": "Cruza la ciudad de los puentes, de Versalles al centro o a Pueblo Nuevo, en Matanzas. TriciGo te muestra el estimado en CUP antes de confirmar.",
     "intro": "Matanzas, la Atenas de Cuba, es la ciudad de los puentes, cruzada por los ríos San Juan y Yumurí antes de llegar a la bahía.",
     "faqs": [
       {
@@ -231,7 +231,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Sé cuánto voy a pagar antes de subir al vehículo en Santa Clara?",
-        "a": "Sí. TriciGo te muestra la tarifa en CUP antes de confirmar el viaje, así que conoces el costo exacto desde el inicio y no hay sorpresas al bajar. Pagas en efectivo o con TriciCoin, lo que te resulte más cómodo, sin regateo ni que nadie te clave el precio."
+        "a": "En Santa Clara el servicio depende de que haya conductores cerca. Antes de confirmar, consulta el estimado en CUP para tu recorrido. Depende de la hora y del vehículo elegido. La espera adicional puede aumentar el importe. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo funciona en toda Santa Clara y la provincia de Villa Clara?",
@@ -253,12 +253,12 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y de qué formas puedo pagar en Cienfuegos?",
-        "a": "El precio en CUP aparece en pantalla antes de confirmar el viaje, así no hay sorpresas ni regateo al subir. Puedes pagar en efectivo o con TriciCoin, y los conductores están verificados; además tienes un botón SOS disponible durante todo el trayecto por la ciudad."
+        "a": "Al elegir el vehículo y el recorrido en Cienfuegos, verás el estimado en CUP para esa hora. Si el conductor tiene que esperar, puede sumarse un cargo por espera. Puedes pagar en efectivo o con TriciCoin."
       }
     ]
   },
   "sancti_spiritus": {
-    "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te dice cuánto vas a pagar en CUP antes de subirte.",
+    "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te muestra un estimado en CUP antes de subirte.",
     "intro": "En Sancti Spíritus, el casco colonial y el Puente Yayabo dan paso a los repartos de la ciudad.",
     "faqs": [
       {
@@ -267,7 +267,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cuánto cuesta moverme por el centro de Sancti Spíritus?",
-        "a": "El precio depende de la distancia y del servicio que elijas, pero siempre lo ves en CUP antes de confirmar el viaje, así que no hay sorpresas ni regateo al bajarte. Para un trayecto corto dentro del casco colonial, por ejemplo del Puente Yayabo a la Parroquial Mayor o al Boulevard de la calle Independencia, el triciclo suele ser la opción más práctica por las calles estrechas y empedradas."
+        "a": "Para ir del Puente Yayabo a la Parroquial Mayor o al bulevar de la calle Independencia, marca el trayecto y compara el estimado en CUP de cada vehículo. Puede variar según la hora y el total puede incluir un cargo por espera."
       },
       {
         "q": "¿Es seguro viajar con TriciGo y cómo puedo pagar?",
@@ -289,7 +289,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y cómo abono en Trinidad?",
-        "a": "Antes de confirmar, la app te muestra el precio del viaje en CUP, así no te claven ni tienes que regatear al subir. Puedes pagar en efectivo o con TriciCoin. Además sigues el viaje en vivo en el mapa, el conductor está verificado y tienes un botón SOS disponible durante todo el trayecto."
+        "a": "Antes de confirmar tu viaje en Trinidad, revisa el estimado en CUP. Depende del recorrido, la hora y el servicio que elijas. Al importe puede sumarse un cargo por espera. Puedes pagar en efectivo o con TriciCoin."
       }
     ]
   },
@@ -321,7 +321,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo me lleva desde Morón hacia Cayo Coco o Cayo Guillermo?",
-        "a": "Para esos traslados largos hacia los Jardines del Rey conviene el servicio de auto, una alternativa cómoda al almendón cuando llevas equipaje. Como es un viaje más largo, el precio en CUP que ves antes de confirmar te evita sorpresas al final. En Morón el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
+        "a": "Para esos traslados largos hacia los Jardines del Rey conviene el servicio de auto, una alternativa cómoda al almendrón cuando llevas equipaje. Consulta el estimado en CUP para tu ruta y la hora de salida antes de confirmar. En Morón el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Cómo pago y qué pasa si necesito enviar un paquete en vez de viajar?",
@@ -335,7 +335,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en el centro histórico de Camagüey?",
-        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino, y eliges triciclo o moto (motorina). Como el casco histórico es un laberinto de calles estrechas, el conductor ve tu ubicación exacta en el mapa y tú lo sigues en vivo hasta que llega. Ves el precio en CUP antes de confirmar el viaje, así sabes cuánto pagarás desde el inicio. Como en Camagüey el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
+        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino, y eliges triciclo o moto (motorina). Como el casco histórico es un laberinto de calles estrechas, el conductor ve tu ubicación exacta en el mapa y tú lo sigues en vivo hasta que llega. Revisa el estimado en CUP antes de confirmar el viaje. Como en Camagüey el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿TriciGo cubre toda la ciudad de Camagüey y los repartos?",
@@ -343,7 +343,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo veo el precio y de qué formas puedo pagar en Camagüey?",
-        "a": "El precio en CUP aparece en pantalla antes de que confirmes, calculado según la distancia y el servicio que elijas (triciclo, moto o auto), así no hay sorpresas ni regateo al final. Pagas en efectivo directamente al conductor o con TriciCoin, el saldo dentro de la app, lo que te resulte más cómodo en cada viaje."
+        "a": "Antes de confirmar, la app te muestra un estimado en CUP según el recorrido por Camagüey, la hora y el vehículo. El total puede incluir un cargo por espera. Puedes pagar en efectivo al conductor o con TriciCoin desde la app."
       }
     ]
   },
@@ -375,7 +375,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cuánto cuesta un viaje en Holguín y cómo se paga?",
-        "a": "El precio aparece en CUP en la pantalla antes de confirmar, calculado según la distancia y el servicio que eliges, así que sabes cuánto vas a pagar sin regatear ni sorpresas al llegar. Puedes pagar en efectivo o con TriciCoin directamente desde la app."
+        "a": "Marca la recogida y el destino en Holguín. Para cada vehículo verás un estimado en CUP que depende del recorrido y de la hora. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo llega a toda la ciudad de Holguín y a zonas como Guardalavaca?",
@@ -393,7 +393,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar antes de subir al viaje en Bayamo?",
-        "a": "TriciGo te muestra el precio del viaje en CUP en la pantalla antes de que confirmes, así sabes exactamente cuánto cuesta llegar al Parque Céspedes, al Hospital Carlos Manuel de Céspedes o a tu barrio. No hay regateo ni cobros sorpresa: pagas lo que viste, en efectivo o con TriciCoin."
+        "a": "Para ir al Parque Céspedes, al Hospital Carlos Manuel de Céspedes o a tu barrio, marca el trayecto y elige el vehículo. La app te muestra un estimado en CUP para esa hora antes de confirmar. El total puede incluir un cargo por espera. Puedes pagar en efectivo o con TriciCoin."
       },
       {
         "q": "¿TriciGo cubre todos los barrios de Bayamo?",
@@ -429,11 +429,11 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Sirve TriciGo para subir las lomas y cuestas de Santiago?",
-        "a": "Sí. Para las calles empinadas y los barrios altos como Vista Alegre, Sueño o la subida de Tivolí, el auto y la moto (motorina) suelen ser las opciones más cómodas, mientras el triciclo conviene para trayectos cortos y planos por el centro histórico. El precio se calcula por la distancia y el tiempo del recorrido, así que ves el estimado en CUP antes de confirmar, sin sorpresas al llegar."
+        "a": "Sí. Para las calles empinadas y los barrios altos como Vista Alegre, Sueño o la subida de Tivolí, el auto y la moto (motorina) suelen ser las opciones más cómodas, mientras el triciclo conviene para trayectos cortos y planos por el centro histórico. La disponibilidad en Santiago depende de que haya conductores cerca. Consulta el estimado en CUP para tu recorrido y la hora de salida antes de confirmar."
       },
       {
         "q": "¿Cómo se paga un viaje en Santiago de Cuba y en qué moneda?",
-        "a": "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin desde la propia app. El precio estimado aparece antes de confirmar el viaje, así sabes cuánto pagarás de antemano y nadie te clava al final del recorrido. Además viajas con conductores verificados y cuentas con botón SOS para mayor seguridad en tus trayectos por la ciudad."
+        "a": "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin desde la propia app. Antes de confirmar, revisa el estimado en CUP. El total puede incluir un cargo por espera."
       }
     ]
   },

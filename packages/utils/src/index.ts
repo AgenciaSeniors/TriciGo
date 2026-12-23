@@ -86,7 +86,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -160,6 +160,15 @@ export { logger, setLogContext, clearLogContext } from './logger';
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
 export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
+export {
+  riderArrivalPrompt,
+  riderArrivalPromptKey,
+  rideWithArrivalAnswer,
+  hasArrivalRequestColumns,
+  isArrivalTarget,
+  ARRIVAL_REQUEST_STATUS,
+} from './arrivalRequest';
+export type { ArrivalTarget, ArrivalRequestRide, RiderArrivalPrompt, ArrivalAnswerResult } from './arrivalRequest';
 export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
@@ -227,6 +236,28 @@ export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutco
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
+  SCHEDULE_MIN_ADVANCE_MIN,
+  SCHEDULE_MAX_ADVANCE_DAYS,
+  SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem,
+  defaultScheduleAt,
+  scheduleLimits,
+  scheduleFromField,
+  scheduleToField,
+  scheduleDayToCalendar,
+  scheduleFromPicker,
+  scheduleToPicker,
+  scheduleWithDay,
+  SCHEDULE_PICKER_TIME_ZONE,
+  formatScheduledAt,
+  isWaitingForItsTime,
+  isScheduledRideLive,
+  scheduledRideMayMove,
+  SCHEDULED_DETAIL_REFRESH_MS,
+  waitStartsAt,
+} from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';
+export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,
   searchWaitStage,
@@ -234,6 +265,7 @@ export {
   searchHelpAvailable,
   searchingDriverCount,
   searchElapsedSeconds,
+  searchStartedAtMs,
   searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
