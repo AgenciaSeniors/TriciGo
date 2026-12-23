@@ -81,7 +81,9 @@ On a phone of 360 points the role was cut ("Condu…"), and with the bell and "F
 the language covered half of the logo. The four parts asked for 442 points and there are 328.
 
 - The role goes under the wordmark. The card is as wide as the wordmark and does not give way.
-- The language is a round button of 44, like the bell. Its menu is solid.
+- The language is a round button of 44, like the bell.
+- Its menu is a sheet, also in the login and the sign-up. Hanging from the button it was outside
+  the box of its parent, and Android gives TalkBack only the part of a view that is inside.
 - Only the state gives way: "Fuera de línea" goes in two lines at 320 points.
 - Everything is 44 high, so `TRIP_HEADER_H` and what hangs from it stay as they were.
 
