@@ -9,11 +9,9 @@ import {
   aboveMapOrnaments,
   coverFromTops,
   createMapboxWebMap,
-  homeMapOrnamentsCover,
   mapOrnamentsStrip,
   mapboxOrnaments,
   setWebMapOrnamentsInset,
-  snapPointPx,
   stripsOverlap,
 } from '../mapOrnaments';
 
@@ -71,37 +69,6 @@ describe('aboveMapOrnaments: where a control on the left edge may start', () => 
   it('clears the strip by one margin', () => {
     const strip = mapOrnamentsStrip(331);
     expect(aboveMapOrnaments(331)).toBe(strip.top + MAP_ORNAMENT_MARGIN);
-  });
-});
-
-describe('snapPointPx: a sheet snap point in points of its container', () => {
-  it('reads percentages of the container and passes numbers through', () => {
-    expect(snapPointPx('45%', 736)).toBeCloseTo(331.2);
-    expect(snapPointPx(300, 736)).toBe(300);
-    expect(snapPointPx('oops', 736)).toBe(0);
-  });
-});
-
-describe('homeMapOrnamentsCover: the driver home map, taller than its container', () => {
-  // 800 pt window, 64 pt tab bar: the screen (and the sheet's container) is 736 pt, the map 800 pt.
-  it.each([
-    ['45%', 736, 0],
-    ['65%', 736, 0],
-    ['85%', 736, 0],
-    ['18%', 736, 0],
-    ['45%', 712, 24],
-  ])('keeps the strip above the sheet at %s (container %d)', (snap, container) => {
-    const map = 800;
-    const sheetPx = snapPointPx(snap, container);
-    const cover = homeMapOrnamentsCover({ mapHeight: map, containerHeight: container, sheetPx });
-    const strip = mapOrnamentsStrip(cover);
-    // The sheet's top, measured up from the map's bottom: under the tab bar, then the sheet.
-    const sheetTopFromMapBottom = map - container + sheetPx;
-    expect(strip.bottom).toBeGreaterThanOrEqual(sheetTopFromMapBottom + MAP_ORNAMENT_MARGIN);
-  });
-
-  it('uses the window height while the container is not measured', () => {
-    expect(homeMapOrnamentsCover({ mapHeight: 800, containerHeight: null, sheetPx: 0 })).toBe(0);
   });
 });
 

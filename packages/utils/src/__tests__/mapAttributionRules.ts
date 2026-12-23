@@ -158,7 +158,7 @@ export function checkCssText(cssIn: string): string[] {
   const declaration = (text: string) => {
     const path = stack.filter((sel) => /mapboxgl-ctrl/.test(sel));
     if (path.length === 0 || text.trim() === '') return;
-    const selector = path[path.length - 1].replace(/\s+/g, ' ').slice(0, 60);
+    const selector = (path.at(-1) ?? '').replace(/\s+/g, ' ').slice(0, 60);
     if (text.includes(INTERP)) {
       out.push(`CSS on a Mapbox control takes an interpolated value: ${selector} { ${text.replaceAll(INTERP, '${…}').trim()} }`);
       return;
@@ -178,7 +178,7 @@ export function checkCssText(cssIn: string): string[] {
       // What came before is the selector, after the last declaration of this level.
       const parts = buf.split(';');
       for (const d of parts.slice(0, -1)) declaration(d);
-      stack.push(parts[parts.length - 1].trim());
+      stack.push((parts.at(-1) ?? '').trim());
       buf = '';
     } else if (ch === '}') {
       declaration(buf);

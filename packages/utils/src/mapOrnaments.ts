@@ -177,34 +177,6 @@ export function aboveMapOrnaments(cover: number): number {
   return mapOrnamentsStrip(cover).top + MAP_ORNAMENT_MARGIN;
 }
 
-/**
- * A bottom-sheet snap point in points of the sheet's container, as
- * @gorhom/bottom-sheet reads it: '45%' is 45 % of the container, a number is
- * points. Anything else is 0.
- */
-export function snapPointPx(snap: string | number, containerHeight: number): number {
-  if (finite(snap)) return Math.max(0, snap);
-  const m = typeof snap === 'string' ? /^\s*(\d+(?:\.\d+)?)\s*%\s*$/.exec(snap) : null;
-  if (!m || !finite(containerHeight)) return 0;
-  return (Number(m[1]) / 100) * Math.max(0, containerHeight);
-}
-
-/**
- * The driver home: the map is as tall as the window, but the sheet lives in the
- * tab screen, above the tab bar. What covers the map is the part under the tab
- * bar plus the sheet. While the screen is not measured, the tab bar is unknown
- * and only the sheet counts.
- */
-export function homeMapOrnamentsCover(m: {
-  mapHeight: number;
-  containerHeight: number | null | undefined;
-  sheetPx: number;
-}): number {
-  const sheet = finite(m.sheetPx) ? Math.max(0, m.sheetPx) : 0;
-  const underTabBar = finite(m.containerHeight) && finite(m.mapHeight) ? Math.max(0, m.mapHeight - m.containerHeight) : 0;
-  return underTabBar + sheet;
-}
-
 /** Where the driver home's sheet is: its top in the tab screen, as the sheet reports it, or a panel's height. */
 export type HomeSheetPlace = { top: number } | { px: number };
 
