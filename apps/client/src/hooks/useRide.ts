@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -253,8 +253,8 @@ export function useRideActions() {
     }
     // TG-357: same for a trip over the longest ride priced. getLocalFareEstimate
     // refuses it (RIDE_TOO_FAR) and "Reintentar" could not change that; the sheet
-    // says to change the pickup or the destination (isTooFarToRide, same rule).
-    if (dist > RIDE_CONFIG.MAX_DISTANCE_M) {
+    // says what to change (tooFarToRide, same rule: the stops count, TG-397).
+    if (rideTooFarCause([draft.pickup.location, ...pricedStops(draft), draft.dropoff.location])) {
       noFares();
       setError(null);
       return;

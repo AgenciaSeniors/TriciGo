@@ -145,6 +145,19 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(isRideTooFarError(err)).toBe(true);
   });
 
+  // TG-397: Capitolio to Hotel Nacional is 4 km, but not through Varadero. Before, it was priced.
+  it.each(['triciclo_basico', 'moto_deportiva'] as const)('refuses a trip whose stops make it longer than 50 km (%s)', async (service_type) => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type,
+      pickup_lat: 23.1352,
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1375,
+      dropoff_lng: -82.3964,
+      waypoints: [{ lat: 23.1267, lng: -82.3497 }, { lat: 23.1557, lng: -81.2442 }],
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
+  });
+
   it('respects min_fare_cup for very short distances', async () => {
     const chain = createMockQueryChain();
     chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
@@ -729,6 +742,54 @@ describe('rideService.addWaypointToActiveRide', () => {
     await expect(
       rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37),
     ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+  });
+
+  // 00797: the server counts the stops too; the screens read the same code as for a price.
+  it('says RIDE_TOO_FAR when the server refuses the stop for its distance', async () => {
+    mockFrom.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          order: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) }),
+        }),
+      }),
+      insert: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          single: vi.fn().mockResolvedValue({
+            data: null, error: { code: 'P0001', message: 'Con las paradas, el viaje mide más de 50 km.', details: 'waypoint_too_far' },
+          }),
+        }),
+      }),
+    });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Varadero', 23.1557, -81.2442))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
+  });
+});
+
+describe('rideService.estimateWaypointAddition, a stop too far (TG-397)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockResolvedValue({ data: { extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1500 }, error: null });
+  });
+
+  it('refuses it before asking the server what it costs', async () => {
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1557, -81.2442, [], ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops' } });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('lets the server decide for a ride read without its coordinates (0,0)', async () => {
+    const zero = { latitude: 0, longitude: 0 };
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1597, -82.2960, [], { pickup: zero, dropoff: ends.dropoff }))
+      .resolves.toMatchObject({ extraFareCup: 300 });
+  });
+
+  it('counts the stops the ride already has', async () => {
+    // Cojímar on the way is fine; after going to Guanabo first, the same stop is not.
+    const cojimar = [23.1597, -82.2960] as const;
+    const guanabo = { latitude: 23.1716, longitude: -82.1287 };
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [], ends)).resolves.toMatchObject({ extraFareCup: 300 });
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [guanabo], ends)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
   });
 });
 
@@ -3578,6 +3639,19 @@ describe('createRide — a fare above the tariff ceiling (00631)', () => {
     );
     expect((err as AppError).code).toBe('FARE_ABOVE_CEILING');
     expect((err as AppError).statusCode).toBe(400);
+  });
+
+  // 00797: create_ride_with_stops undoes the whole booking.
+  it('a booking refused for its stops says RIDE_TOO_FAR, not the words of the server', async () => {
+    mockRpc.mockResolvedValue({
+      data: null, error: { code: 'P0001', message: 'Con las paradas, el viaje mide más de 50 km.', details: 'waypoint_too_far' },
+    });
+    await expect(rideService.createRide({
+      ...BASE,
+      estimated_fare_cup: 2500,
+      waypoints: [{ sort_order: 1, latitude: 23.1557, longitude: -81.2442, address: 'Varadero' }],
+    })).rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
+    expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', expect.anything());
   });
 });
 

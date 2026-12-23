@@ -5471,6 +5471,17 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
 
+### El máximo de 50 km cuenta las paradas (TG-397, 00797, 2026-12-23)
+
+Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
+
+- **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
+- **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje (`estimateWaypointAddition`, que necesita `ends`). Una pantalla nueva que agregue paradas le pasa `ends`.
+- **En el servidor (00797):** `tg_ride_waypoints_client_guard` rechaza la parada de un cliente con DETAIL `waypoint_too_far`, con 100 m de margen para no rechazar nunca una que la app aceptó. Una reserva con una parada así se deshace entera. No toca a los admins, al service role ni a los viajes que ya tienen sus paradas. Cuerpo tras 00797: md5 `8dc2ae6f…`, 4074 caracteres; una migración que lo redefina parte de ese cuerpo y conserva el bloque `-- 00797`.
+- Si cambia el máximo, cambian `RIDE_CONFIG.MAX_DISTANCE_M` y el `50100` y el texto de la 00797.
+- **La 00797 se aplica después de publicar la 2.0.0.** La app del pasajero 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: con la 00797 aplicada, una reserva con una parada lejana quedaría hecha sin sus paradas y sin avisar.
+- Ensayo: `supabase/tests/00797/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
 La política `r_update` deja al pasajero y al conductor asignado hacer UPDATE de su viaje por PostgREST, y los triggers de `rides` lo frenaban solo en parte. El trigger de transiciones no distingue un UPDATE crudo del de una RPC, porque las RPC conservan el JWT de quien llama. Medido en prod con cuentas de prueba, en bloques revertidos:

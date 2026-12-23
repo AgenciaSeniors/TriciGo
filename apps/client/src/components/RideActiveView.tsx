@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -19,7 +19,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
+import { incidentService, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
 import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -660,6 +660,7 @@ export function RideActiveView() {
         location.latitude,
         location.longitude,
         existing,
+        { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
       // The single add-stop sheet swaps from search → confirm purely off
       // `pendingStop`. We intentionally keep `addStopVisible` as-is (no second
@@ -667,6 +668,11 @@ export function RideActiveView() {
       // dismissing race RN has with two overlapping modals.
       setPendingStop({ address, location, extraDistanceKm, extraFareCup });
     } catch (err) {
+      // TG-397: with this stop the ride is too long. The search stays open for a closer one.
+      if (isRideTooFarError(err)) {
+        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
+        return;
+      }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
       // Fall back to adding without a fare preview rather than blocking the
       // feature, but tell the user the preview is missing.
@@ -731,6 +737,9 @@ export function RideActiveView() {
         Alert.alert('', t('ride.max_stops_active', { defaultValue: 'Máximo de paradas alcanzado' }));
         setPendingStop(null);
         setAddStopVisible(false);
+      } else if (isRideTooFarError(err)) {
+        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
+        setPendingStop(null);
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable
