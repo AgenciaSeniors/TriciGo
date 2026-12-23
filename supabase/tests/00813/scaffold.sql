@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of 00812: the tables the two live functions read, with the columns they
+-- Scaffold of the rehearsal of 00813: the tables the two live functions read, with the columns they
 -- use, and those functions as 00725 left them (production's on 2026-12-23, md5 checked at the end).
 -- Production values of that day: the tariff of every service involved.
 SET client_min_messages = warning;
@@ -23,6 +23,8 @@ $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 
 SET ROLE postgres;
+-- As in production: a new function is executable by the clients until a migration revokes it.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
 
 -- Stand-ins for production's role checks: rehearsal.role = 'admin' / 'super_admin' in the session.
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS
@@ -344,9 +346,9 @@ $function$;
 
 CREATE TRIGGER trg_rides_validate_estimated_fare BEFORE INSERT ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_estimated_fare();
-REVOKE ALL ON FUNCTION public._ride_service_change_error(public.rides, text, integer) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public._zone_fare_minimum(text, text, geography, geography) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public._zone_fare_floor_enforced() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._ride_service_change_error(public.rides, text, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._zone_fare_minimum(text, text, geography, geography) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._zone_fare_floor_enforced() FROM PUBLIC, anon, authenticated;
 RESET ROLE;
 
 DO $sig$

@@ -1172,6 +1172,7 @@
     "ledger_unlinked": "Sin vínculo con el movimiento",
     "amount_unknown": "Monto y sentido no disponibles",
     "checking": "Comprobando movimiento…",
+    "field_key": "Nombre anterior",
     "field_status": "Estado",
     "field_driver_status": "Estado del conductor",
     "field_bonus": "Bono de aprobación",

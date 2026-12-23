@@ -1172,6 +1172,7 @@
     "ledger_unlinked": "Not linked to a movement",
     "amount_unknown": "Amount and direction unavailable",
     "checking": "Checking movement…",
+    "field_key": "Previous name",
     "field_status": "Status",
     "field_driver_status": "Driver status",
     "field_bonus": "Approval bonus",

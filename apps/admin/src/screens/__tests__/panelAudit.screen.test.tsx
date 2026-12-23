@@ -301,9 +301,12 @@ describe('audit presentation', () => {
     expect(row(6).querySelector('a[href="/users/' + uuid(6) + '"]')).toBeTruthy();
   });
 
-  it('says which switch changed, from what to what, and who (00812)', async () => {
-    feed([{ ...event('update_feature_flag', 'feature_flag', 0, { value: true }), target_id: 'vehicle_routes_enabled', old_values: { value: false } }]);
+  it('says which switch changed, from what to what, and who (00813)', async () => {
+    feed([{ ...event('update_feature_flag', 'feature_flag', 0, { value: true }), target_id: 'vehicle_routes_enabled', old_values: { value: false } },
+      { ...event('update_feature_flag', 'feature_flag', 1, { value: true }), target_id: 'new_name', old_values: { key: 'old_name', value: true } }]);
     await renderScreen(Audit);
+    expect(row(1).textContent).toContain('Nombre anterior');
+    expect(row(1).textContent).toContain('old_name');
     expect(row().textContent).toContain('Cambió un interruptor');
     expect(row().textContent).toContain(actor.full_name);
     expect(row().textContent).toMatch(/No.*Sí/);

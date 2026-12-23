@@ -1,4 +1,4 @@
--- 00812: the price ceiling for the vehicles that go round the bay, and who turns a
+-- 00813: the price ceiling for the vehicles that go round the bay, and who turns a
 --        feature flag on or off (TG-89)
 --
 -- WHY
@@ -21,18 +21,24 @@
 --
 -- WHY TWICE
 --   Measured on 48 routes between the banks, 4 services and 4 bands (768 honest fares,
---   supabase/tests/00812): today's ceiling refuses 66. The road is 2.7 to 3.6 times the
+--   supabase/tests/00813): today's ceiling refuses 66. The road is 2.7 to 3.6 times the
 --   way round in a straight line; the ceiling already takes the dearest band, 10 km/h and
 --   50 % on top, so twice is enough: none refused, not even 10 % dearer in the rain. 1.5
 --   times is not. Twice the fare of the dearest band is still refused on every route.
 --
 -- A later migration that redefines either of the two live functions must start from
--- these bodies and keep the lines marked 00812.
+-- these bodies and keep the lines marked 00813.
 --
 -- IDEMPOTENT. LOCKS: only feature_flags, for the trigger (SHARE ROW EXCLUSIVE).
 --
--- ROLLBACK: turn vehicle_routes_enabled off (the ceiling is then the previous one). To
---   undo it all, re-create the two functions from 00725, then
+-- A PRICING EXPERIMENT on one of these services multiplies the fare, and the ceiling only
+--   counts it for the zone minimum (00725): at 1.2, 4 of the 768 fares would be refused.
+--   There is none today; check these trips before starting one.
+--
+-- ROLLBACK: turn vehicle_routes_enabled off (the ceiling is then the previous one). The apps
+--   keep the switch for 5 minutes: until then some of them still quote the way round, and
+--   the shortest of those trips are refused with "Vuelve a calcularlo". To undo it all,
+--   re-create the two functions from 00725, then
 --   DROP TRIGGER feature_flags_audit ON public.feature_flags;
 --   DROP FUNCTION public.tg_feature_flags_audit();
 --   DROP FUNCTION public._vehicle_bay_detour_km(text, geography, geography);
@@ -45,14 +51,14 @@ DECLARE v_bad text;
 BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(b.src) || '/' || length(b.src), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('tg_rides_validate_estimated_fare', 'dd6175282efbc6d805c19a77cedba82b/5319', '4405f83a4d5bb7451335b5cfc36ae47e/5947'),
-    ('_ride_service_change_error',       'f0a582bb615ed4c710e4973b7455a419/3825', '209fb9288627654c3efc4829d5921edf/4321')
+    ('tg_rides_validate_estimated_fare', 'dd6175282efbc6d805c19a77cedba82b/5319', 'f5c754091db7d1ffd7b252cac88982ed/5947'),
+    ('_ride_service_change_error',       'f0a582bb615ed4c710e4973b7455a419/3825', '3bbad4cdc70c15000948f8a24fb77c60/4321')
   ) AS e(name, old_sig, new_sig)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
   LEFT JOIN LATERAL (SELECT replace(p.prosrc, chr(13), '') AS src) b ON true
   WHERE coalesce(md5(b.src) || '/' || length(b.src), '') NOT IN (e.old_sig, e.new_sig);
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '00812: a function is not the body this migration was written against: %', v_bad;
+    RAISE EXCEPTION '00813: a function is not the body this migration was written against: %', v_bad;
   END IF;
 END
 $guard$;
@@ -73,7 +79,7 @@ DECLARE
   -- The head of the bay: whoever may not use the tunnel passes south of it.
   c_head constant geography := ST_SetSRID(ST_MakePoint(-82.3425, 23.1185), 4326)::geography;
 BEGIN
-  -- 00812: the shortest way round the bay, in km, for a vehicle that may not use the
+  -- 00813: the shortest way round the bay, in km, for a vehicle that may not use the
   -- tunnel, in a straight line to the head of the bay and from there. NULL when it does
   -- not apply: another vehicle, the switch off, or both ends on the same side.
   IF p_service_type IS NULL OR p_service_type NOT IN (
@@ -88,7 +94,9 @@ BEGIN
   IF COALESCE(ST_NumGeometries(ST_Intersection(ST_MakeLine(p_pickup::geometry, p_dropoff::geometry), c_cut)), 0) % 2 = 0 THEN
     RETURN NULL;
   END IF;
-  RETURN ((ST_Distance(p_pickup, c_head) + ST_Distance(c_head, p_dropoff)) / 1000.0)::numeric;
+  -- At most 12.5 km. Only short trips need it, and between the banks they never reach that;
+  -- the cut runs out to sea, where two points beside it would give 57.
+  RETURN LEAST((ST_Distance(p_pickup, c_head) + ST_Distance(c_head, p_dropoff)) / 1000.0, 12.5)::numeric;
 END;
 $function$;
 
@@ -192,7 +200,7 @@ BEGIN
     ) t;
 
     v_route_km := ST_Distance(NEW.pickup_location, NEW.dropoff_location) / 1000.0 * 4 + 5;
-    -- 00812: from La Punta to El Morro there are 600 m in a straight line and 20 km
+    -- 00813: from La Punta to El Morro there are 600 m in a straight line and 20 km
     -- for a vehicle that may not use the bay tunnel. For it, the route counts as at
     -- least twice the shortest way round. A failed lookup leaves the ceiling as it was.
     BEGIN
@@ -309,7 +317,7 @@ BEGIN
   END IF;
   -- A typo guard: at most five times the larger of the current fare and the new type's minimum
   -- fare. The minimum keeps the bound usable for a ride with a 0 fare and for a much pricier type.
-  -- 00812: a car's fare through the bay tunnel says little about a tricycle's, which goes
+  -- 00813: a car's fare through the bay tunnel says little about a tricycle's, which goes
   -- round the bay: the new type's fare for twice the shortest way round widens the bound.
   BEGIN
     v_around_km := public._vehicle_bay_detour_km(p_service_type, p_ride.pickup_location, p_ride.dropoff_location);
@@ -346,7 +354,7 @@ DECLARE
   -- As tg_platform_config_audit (00603): the platform account when there is no session.
   v_admin uuid := COALESCE(auth.uid(), '00000000-0000-0000-0000-000000000001'::uuid);
 BEGIN
-  -- 00812: who turned a switch on or off, and when. Its description is not a switch.
+  -- 00813: who turned a switch on or off, and when. Its description is not a switch.
   IF TG_OP = 'UPDATE' AND (OLD.key, OLD.value) IS NOT DISTINCT FROM (NEW.key, NEW.value) THEN
     RETURN NULL;
   END IF;
@@ -389,15 +397,15 @@ DECLARE v_bad text;
 BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(p.prosrc) || '/' || length(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('tg_rides_validate_estimated_fare', '4405f83a4d5bb7451335b5cfc36ae47e/5947'),
-    ('_ride_service_change_error', '209fb9288627654c3efc4829d5921edf/4321'),
-    ('_vehicle_bay_detour_km', 'd804a44541f3ee3457439e3ba9c9742c/1478'),
-    ('tg_feature_flags_audit', '8e3b930d4c9317cc7e702b359c8ae4ee/1032')
+    ('tg_rides_validate_estimated_fare', 'f5c754091db7d1ffd7b252cac88982ed/5947'),
+    ('_ride_service_change_error', '3bbad4cdc70c15000948f8a24fb77c60/4321'),
+    ('_vehicle_bay_detour_km', '20e109925acd6e1af7261540df3368b6/1654'),
+    ('tg_feature_flags_audit', '45581ba85b00caaccf1b6c1a1d1719a7/1032')
   ) AS e(name, sig)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
   WHERE coalesce(md5(p.prosrc) || '/' || length(p.prosrc), '') <> e.sig;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '00812: unexpected function body: %', v_bad;
+    RAISE EXCEPTION '00813: unexpected function body: %', v_bad;
   END IF;
 
   IF has_function_privilege('anon', 'public._vehicle_bay_detour_km(text, geography, geography)', 'EXECUTE')
@@ -405,12 +413,12 @@ BEGIN
      OR has_function_privilege('authenticated', 'public._ride_service_change_error(public.rides, text, integer)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.tg_feature_flags_audit()', 'EXECUTE')
      OR NOT has_function_privilege('postgres', 'public._vehicle_bay_detour_km(text, geography, geography)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00812: unexpected grants';
+    RAISE EXCEPTION '00813: unexpected grants';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.feature_flags'::regclass
                    AND tgname = 'feature_flags_audit' AND tgenabled = 'O') THEN
-    RAISE EXCEPTION '00812: the audit trigger is missing';
+    RAISE EXCEPTION '00813: the audit trigger is missing';
   END IF;
 END
 $check$;

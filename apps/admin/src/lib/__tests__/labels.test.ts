@@ -85,7 +85,7 @@ describe('label maps', () => {
 
   it('names the audit actions the audit page showed as codes', () => {
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_platform_config')).toBe('Cambió ajuste de plataforma');
-    // 00812 writes these three when a feature flag changes.
+    // 00813 writes these three when a feature flag changes.
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'insert_feature_flag')).toBe('Agregó un interruptor');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_feature_flag')).toBe('Cambió un interruptor');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'delete_feature_flag')).toBe('Eliminó un interruptor');

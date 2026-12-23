@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearsal of 00812 (the price ceiling for whoever goes round the bay, and who changes a feature
+# Rehearsal of 00813 (the price ceiling for whoever goes round the bay, and who changes a feature
 # flag, TG-89), on the template's contract. Needs PostGIS. With the migration it also proves that its
 # guard stops on another body and that a copy with CRLF line ends installs the same bodies.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)

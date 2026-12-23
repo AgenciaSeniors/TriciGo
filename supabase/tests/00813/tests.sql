@@ -1,4 +1,4 @@
--- Checks of 00812. A failed check inserts a row into rehearsal._t_fail (run.sh).
+-- Checks of 00813. A failed check inserts a row into rehearsal._t_fail (run.sh).
 -- bank_routes: 48 trips between the two banks of the bay, the road a vehicle takes when it may not
 -- use the tunnel (OSRM on OpenStreetMap, 2026-12-23): from, to, metres and seconds.
 CREATE TABLE rehearsal.bank_routes (name text, lat1 float8, lng1 float8, lat2 float8, lng2 float8, m int, s int);
@@ -73,7 +73,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   RETURN v;
 END $$;
--- The ceiling before 00812, for one service and straight distance.
+-- The ceiling before 00813, for one service and straight distance.
 CREATE FUNCTION rehearsal.old_ceiling(p_service text, p geography, q geography) RETURNS numeric LANGUAGE sql AS $$
   SELECT ceil(GREATEST(max(f), max(b) + max(k) * km + max(m) * km * 6) * 1.5)
   FROM (SELECT base_fare_cup b, per_km_rate_cup k, per_minute_rate_cup m, min_fare_cup f FROM public.service_type_configs WHERE slug = p_service
@@ -118,6 +118,15 @@ BEGIN
   LOOP
     v := rehearsal.ask(r.svc, r.p, r.q, rehearsal.old_ceiling(r.svc, r.p, r.q)) || ' ' || rehearsal.ask(r.svc, r.p, r.q, rehearsal.old_ceiling(r.svc, r.p, r.q) + 1);
     IF v <> 'ok fare_above_ceiling' THEN INSERT INTO rehearsal._t_fail VALUES (r.name || ' keeps its ceiling', v); END IF;
+  END LOOP;
+  -- The line goes on out to sea: two points beside it, 200 m apart, are not worth a long trip.
+  v := rehearsal.ask('triciclo_basico', rehearsal.pt(23.39, -82.358), rehearsal.pt(23.39, -82.356), 70000);
+  IF v <> 'fare_above_ceiling' THEN INSERT INTO rehearsal._t_fail VALUES ('C11 two points at sea do not raise it without end', v); END IF;
+  -- Points that are not a trip never break the insert.
+  FOREACH v IN ARRAY ARRAY[
+      rehearsal.ask('triciclo_basico', rehearsal.pt(23.144, -82.352), rehearsal.pt(23.144, -82.352), 1700),
+      rehearsal.ask('triciclo_basico', punta, punta, 1700)] LOOP
+    IF v <> 'ok' THEN INSERT INTO rehearsal._t_fail VALUES ('C12 the same point twice, on the line too', v); END IF;
   END LOOP;
   PERFORM rehearsal.flag(false);
   v := rehearsal.ask('moto_standard', punta, morro, rehearsal.old_ceiling('moto_standard', punta, morro) + 1);
