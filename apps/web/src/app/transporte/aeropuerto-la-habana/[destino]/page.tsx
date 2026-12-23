@@ -6,6 +6,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -83,15 +84,7 @@ export default async function AirportRoutePage({
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <Link href={AIRPORT.hubPath} style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Aeropuerto de La Habana</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <span style={{ color: 'var(--text-secondary)' }}>{r.destino}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana', href: AIRPORT.hubPath }, { name: r.destino }]} />
 
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
         Del aeropuerto de La Habana a {r.destino}
