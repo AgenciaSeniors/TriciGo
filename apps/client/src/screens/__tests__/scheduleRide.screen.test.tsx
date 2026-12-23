@@ -17,7 +17,7 @@ import { Alert, Platform } from 'react-native';
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { calendarDays, dialogOpenings, dismissPicker, openPicker, pickWallClock } from '@tricigo/screen-test/datetimepicker';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -417,6 +417,108 @@ describe('rider app, the detail of a scheduled ride', () => {
   });
 });
 
+describe('TG-395 schedule and seat controls during repricing', () => {
+  const sharing = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Compartir viaje"]');
+  async function start(shared: boolean) {
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(toggle()!);
+    await waitFor(() => expect(sharing()).not.toBeNull());
+    if (shared) await press(sharing()!);
+    await act(async () => { useRideStore.getState().setPassengerCount(2); });
+    await waitFor(() => getByText('Tarifa estimada'));
+  }
+
+  function checkOrder(nested: boolean) {
+    const ordinary = 'Pasajeros';
+    const shared = '¿Cuántos van contigo?';
+    const seats = getByText(nested ? shared : ordinary);
+    expect(screenText()).not.toContain(nested ? ordinary : shared);
+    for (const control of [toggle()!, getButton(/^Día:/), getButton(/^Hora:/)]) {
+      expect.soft(control.compareDocumentPosition(seats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  }
+
+  async function pickDate(y = year, m = month, d = day) {
+    await press(getButton(/^Día:/));
+    await pickWallClock(y, m, d, 12, 0);
+  }
+
+  it.each([true, false])('keeps day and time ahead of both selectors, sharing %s', async (shared) => {
+    await start(shared);
+    checkOrder(shared);
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    let blocked = false;
+    backend.onPath('/rest/v1/service_type_configs', async req => {
+      if (!req.path.includes('slug=eq.triciclo_basico')) return restRowsResponse(req, []);
+      blocked = true;
+      await held;
+      return restRowsResponse(req, [CONFIG]);
+    });
+    try {
+      await pickDate();
+      await waitFor(() => expect(blocked).toBe(true));
+      expect(screenText()).not.toContain('Tarifa estimada');
+      expect(queryAllButtons(/^Programar Triciclo/)).toHaveLength(0);
+      checkOrder(false);
+    } finally {
+      await act(async () => { release(); });
+    }
+    await waitFor(() => getByText('Tarifa estimada'));
+    checkOrder(shared);
+    const draft = useRideStore.getState().draft;
+    expect(scheduleToField(draft.scheduledAt!).slice(0, 10)).toBe(DAY);
+    expect(draft.passengerCount).toBe(2);
+    expect(draft.shareRide).toBe(shared);
+    expect(inserts()).toHaveLength(0);
+  }, 30000);
+
+  it('ignores the first fare when another day wins and keeps the order on a service change', async () => {
+    await start(true);
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    let reads = 0;
+    backend.onPath('/rest/v1/service_type_configs', async req => {
+      if (!req.path.includes('slug=eq.triciclo_basico')) return restRowsResponse(req, []);
+      if (++reads === 1) await held;
+      return restRowsResponse(req, [CONFIG]);
+    });
+    const later = scheduleToField(new Date(Date.now() + 4 * 86_400_000)).slice(0, 10);
+    const [y, m, d] = later.split('-').map(Number) as [number, number, number];
+    try {
+      await pickDate();
+      await waitFor(() => expect(reads).toBe(1));
+      await pickDate(y, m, d);
+      await waitFor(() => getByText('Tarifa estimada'));
+      checkOrder(true);
+    } finally {
+      await act(async () => { release(); });
+    }
+    expect(scheduleToField(useRideStore.getState().draft.scheduledAt!).slice(0, 10)).toBe(later);
+    await act(async () => { useRideStore.getState().setServiceType('auto_standard'); });
+    checkOrder(false);
+    expect(inserts()).toHaveLength(0);
+  }, 30000);
+
+  it('keeps the schedule ahead of passengers after a failure and retry', async () => {
+    await start(true);
+    let fail = true;
+    backend.onPath('/rest/v1/service_type_configs', req => {
+      if (!req.path.includes('slug=eq.triciclo_basico')) return restRowsResponse(req, []);
+      return fail ? json({ message: 'unavailable' }, { status: 400 }) : restRowsResponse(req, [CONFIG]);
+    });
+    await pickDate();
+    const retry = await waitFor(() => getButton('Reintentar'));
+    checkOrder(false);
+    fail = false;
+    await press(retry);
+    await waitFor(() => getByText('Tarifa estimada'));
+    checkOrder(true);
+    expect(inserts()).toHaveLength(0);
+  }, 30000);
+});
+
 // Last: useFeatureFlag keeps the value it read for 5 minutes.
 describe('rider app, with scheduled_rides_enabled off', () => {
   it('the booking sheet has no "Programar viaje"', async () => {
@@ -427,6 +529,7 @@ describe('rider app, with scheduled_rides_enabled off', () => {
       await openBookingSheet();
       await waitFor(() => expect(backend.requests.some((r) => r.path.includes('key=eq.scheduled_rides_enabled'))).toBe(true));
       await waitFor(() => expect(toggle()).toBeNull());
+      expect(getByText('Pasajeros')).toBeDefined();
     } finally {
       clock.mockRestore();
     }

@@ -5258,6 +5258,10 @@ function SelectingView({ openPicker }: {
 
             <NativeGuestRideForm />
 
+            {/* TG-90 / TG-395: repricing can swap the two passenger controls
+                as well as the fare. Keep both below the day and time. */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
                 rider is asked the passenger count only once. */}
@@ -5276,11 +5280,6 @@ function SelectingView({ openPicker }: {
                 </View>
               </View>
             )}
-
-            {/* TG-86: a ride for later. The hour changes the price (its time band), so it goes above
-                the fare: the box below leaves and comes back with every new price, and under it the
-                day and the hour moved while the rider was tapping them (TG-90). */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
 
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}

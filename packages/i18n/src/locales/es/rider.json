@@ -855,6 +855,8 @@
   },
 
   "dispute": {
+    "description_short": "Describe el problema con al menos {{limit}} caracteres.",
+    "description_long": "La descripción no puede tener más de {{limit}} caracteres.",
     "whatsapp_cta": "Escríbenos por WhatsApp",
     "whatsapp_text": "Hola, necesito ayuda con mi viaje {{code}}.",
     "title": "Disputa de viaje",
@@ -1406,6 +1408,8 @@
     "list_delivered": "Entregado"
   },
   "deeplink": {
+    "lookup_failed": "No se pudo consultar el viaje",
+    "lookup_retry": "Comprueba tu conexión y vuelve a intentarlo.",
     "loading": "Cargando...",
     "ride_not_found": "Viaje no encontrado",
     "ride_not_found_desc": "El enlace del viaje no es válido o ha expirado.",
