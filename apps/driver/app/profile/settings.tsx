@@ -632,7 +632,7 @@ export default function DriverSettingsScreen() {
                   ? t('profile.max_distance_none', { defaultValue: 'Sin límite' })
                   : t('profile.max_distance_km', { km: maxDistanceKm })
               }
-              iconBg="warning"
+              iconBg="neutral"
               onPress={prefsSaving ? undefined : handleMaxDistanceChange}
               showBorder={false}
             />

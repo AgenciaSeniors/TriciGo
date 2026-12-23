@@ -64,13 +64,11 @@ export default function AboutScreen() {
         <ProfileSection title={t('profile.about_legal', { defaultValue: 'Legal' })}>
           <ProfileRow
             icon="document-text-outline"
-            tint={tokens.ink.secondary}
             label={t('profile.terms_of_service')}
             onPress={() => router.push('/profile/terms')}
           />
           <ProfileRow
             icon="shield-outline"
-            tint="#3B82F6"
             label={t('profile.privacy_policy')}
             onPress={() => router.push('/profile/privacy')}
             isLast

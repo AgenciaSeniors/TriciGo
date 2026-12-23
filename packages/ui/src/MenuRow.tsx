@@ -3,7 +3,7 @@ import { View, Pressable } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
-import { IconTile } from './IconTile';
+import { IconTile, type IconTone } from './IconTile';
 import { colors } from '@tricigo/theme';
 
 export interface MenuRowProps {
@@ -15,10 +15,10 @@ export interface MenuRowProps {
   value?: string;
   onPress?: () => void;
   /**
-   * Draw the icon in the brand box (IconTile). Since TG-104 every tone draws the
-   * same orange box; the value is kept so callers do not change.
+   * Draw the icon in the shared box (IconTile): `success`, `warning` and `error`
+   * keep their colour, any other tone is the brand orange (TG-104, D26).
    */
-  iconBg?: 'primary' | 'success' | 'warning' | 'error' | 'info' | 'neutral';
+  iconBg?: IconTone;
   /** Show a right chevron (default: true) */
   showChevron?: boolean;
   /** Right-side custom element instead of chevron/value */
@@ -71,7 +71,7 @@ export function MenuRow({
     >
       {/* Icon: the brand box (TG-104) when the row asks for one */}
       {iconBg ? (
-        <IconTile icon={icon} destructive={destructive} forceDark={forceDark} />
+        <IconTile icon={icon} tone={iconBg} destructive={destructive} forceDark={forceDark} />
       ) : (
         <View style={{ width: 24, alignItems: 'center' }}>
           <Ionicons name={icon} size={22} color={iconColor} />

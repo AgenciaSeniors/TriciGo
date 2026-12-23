@@ -8,6 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
@@ -20,7 +21,7 @@ import { router } from 'expo-router';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
-import { colors, type ThemeMode } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP, type ThemeMode } from '@tricigo/theme';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
@@ -109,7 +110,7 @@ function WebProfileScreen() {
   return (
     <Screen scroll bg="cuban" padded edges={screenEdges}>
       <View className="pt-4">
-        <Text variant="h4" className="mb-6">{t('profile.title', { defaultValue: 'Perfil' })}</Text>
+        <ScreenTitle style={{ marginBottom: 20 }}>{t('profile.title', { defaultValue: 'Perfil' })}</ScreenTitle>
         <Card variant="filled" padding="md" className="mb-6 flex-row items-center">
           <View className="mr-4">
             <View style={{
@@ -218,16 +219,6 @@ function NativeProfileScreen() {
     shadowRadius: 18,
     elevation: 10,
   };
-  const tintFor = (bg?: string): string => {
-    switch (bg) {
-      case 'primary': return '#FF4D00';
-      case 'info': return '#3B82F6';
-      case 'success': return '#22C55E';
-      case 'warning': return '#F59E0B';
-      case 'error': return '#EF4444';
-      default: return tokens.ink.secondary;
-    }
-  };
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -334,7 +325,7 @@ function NativeProfileScreen() {
   return (
     <Screen bg="cuban" padded={false} edges={screenEdges}>
       <ScrollView
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16 }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: SCREEN_GUTTER }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -345,15 +336,8 @@ function NativeProfileScreen() {
           />
         }
       >
-        <View
-          className="pt-4"
-          style={{ backgroundColor: tokens.bg.paper, flex: 1 }}
-        >
-          <View className="flex-row items-center justify-between mb-4">
-            <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-              {t('profile.title')}
-            </Text>
-          </View>
+        <View style={{ backgroundColor: tokens.bg.paper, flex: 1, paddingTop: SCREEN_HEADER_TOP }}>
+          <ScreenTitle style={{ marginBottom: 16 }}>{t('profile.title')}</ScreenTitle>
 
           {/* Identity hero — 3-layer (gradient base + orange glow), driver
               parity, no stats row. Avatar keeps its photo + gradient ring. */}
@@ -507,14 +491,14 @@ function NativeProfileScreen() {
             </View>
           </AnimatedCard>
 
-          {/* Menu sections — Cuban cards with tinted icon-box rows. */}
+          {/* Menu sections — Cuban cards; the icon box is the shared one (IconTile). */}
           {menuSections.map((section) => (
             <ProfileSection key={section.title} title={section.title}>
               {section.items.map((item, idx) => (
                 <ProfileRow
                   key={item.label}
                   icon={item.icon}
-                  tint={tintFor(item.iconBg)}
+                  iconBg={item.iconBg}
                   label={item.label}
                   onPress={item.onPress}
                   isLast={idx === section.items.length - 1}

@@ -1,13 +1,20 @@
 import React from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { colors } from '@tricigo/theme';
+import { IconTile, type IconTone } from '@tricigo/ui/IconTile';
 import { Text } from '@tricigo/ui/Text';
 import { useTokens } from '@/hooks/useTokens';
 
 export interface ProfileRowProps {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  /** Icon tint hex (6-digit). Used for the icon + its `${tint}1A` box. Defaults to brand orange. */
+  /**
+   * The icon box's tone, as in MenuRow: `success`, `warning` and `error` keep
+   * their colour, any other is the brand orange (IconTile, TG-104 D26).
+   */
+  iconBg?: IconTone;
+  /** The tone as a hex, for the rows not moved to `iconBg` yet (Settings). Same rule. */
   tint?: string;
   subtitle?: string;
   /** Right slot (e.g. a Switch). Overrides the default value/chevron. */
@@ -25,14 +32,17 @@ export interface ProfileRowProps {
 // The value keeps a gap from the label and never takes more than ~half the row.
 export const VALUE_SLOT = { flexDirection: 'row', alignItems: 'center', marginLeft: 12, maxWidth: '45%' } as const;
 
+const TINT_TONES: Record<string, IconTone> = { '#22C55E': 'success', '#F59E0B': 'warning', '#EF4444': 'error' };
+
 /**
- * Cuban Modern menu row: 36x36 tinted icon-box + label (+ optional subtitle)
+ * Cuban Modern menu row: the shared icon box (IconTile) + label (+ optional subtitle)
  * + right slot (value/chevron or custom). Mirrors the driver profile rows.
  * Designed to live inside a `ProfileSection` card.
  */
 export function ProfileRow({
   icon,
   label,
+  iconBg,
   tint,
   subtitle,
   right,
@@ -43,8 +53,8 @@ export function ProfileRow({
   disabled = false,
 }: ProfileRowProps) {
   const tokens = useTokens();
-  const effectiveTint = destructive ? '#EF4444' : (tint ?? tokens.accent.orange);
-  const labelColor = destructive ? '#EF4444' : tokens.ink.primary;
+  const tone = iconBg ?? TINT_TONES[tint?.toUpperCase() ?? ''] ?? 'primary';
+  const labelColor = destructive ? colors.error.DEFAULT : tokens.ink.primary;
 
   const body = (
     <View
@@ -57,18 +67,8 @@ export function ProfileRow({
         borderBottomColor: tokens.line,
       }}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 11,
-          backgroundColor: `${effectiveTint}1A`,
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginRight: 14,
-        }}
-      >
-        <Ionicons name={icon} size={18} color={effectiveTint} />
+      <View style={{ marginRight: 14 }}>
+        <IconTile icon={icon} tone={tone} destructive={destructive} />
       </View>
       <View style={{ flex: 1 }}>
         {/* TG-336: the label wraps instead of truncating ("Método de pago predeter..." at 360 dp). */}
