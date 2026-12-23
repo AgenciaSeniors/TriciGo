@@ -19,8 +19,8 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
-import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
-import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
+import { cubaTimeZone, formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
@@ -47,7 +47,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function DriverHelpScreen() {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -292,7 +292,7 @@ export default function DriverHelpScreen() {
                 key={cat.value}
                 onPress={() => setCategory(cat.value)}
                 className="px-3 py-1.5 rounded-full"
-                style={{ backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                style={{ minHeight: 44, justifyContent: 'center', backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
               >
                 <Text
                   variant="caption"
@@ -312,7 +312,7 @@ export default function DriverHelpScreen() {
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  const label = ticketRideLabel(ride.created_at, ride.dropoff_address, i18n.language);
                   return (
                     <Pressable
                       key={ride.id}
@@ -321,7 +321,7 @@ export default function DriverHelpScreen() {
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={label}
                       className="px-3 py-1.5 rounded-full"
-                      style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                      style={{ minHeight: 44, justifyContent: 'center', backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
                     >
                       <Text
                         variant="caption"

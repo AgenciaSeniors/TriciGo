@@ -24,7 +24,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
-import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
+import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { helpTicketPreset } from '@/lib/helpTicketPreset';
 
 // Same e-mail support.tsx links to. The WhatsApp numbers: the operator on shift
@@ -58,7 +58,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function HelpScreen() {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const { newTicket, rideId: linkedRideId } = useLocalSearchParams<{ newTicket?: string; rideId?: string }>();
   const { shownAddress } = useShownAddress();
   const tokens = useTokens();
@@ -419,7 +419,8 @@ export default function HelpScreen() {
                   onPress={() => setCategory(cat.value)}
                   style={{
                     paddingHorizontal: 12,
-                    paddingVertical: 6,
+                    minHeight: 44,
+                    justifyContent: 'center',
                     borderRadius: 999,
                     backgroundColor: active ? tokens.accent.orange : tokens.bg.elev2,
                   }}
@@ -444,7 +445,7 @@ export default function HelpScreen() {
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(shownAddress(ride.dropoff_address))}`;
+                  const label = ticketRideLabel(ride.created_at, shownAddress(ride.dropoff_address), i18n.language);
                   return (
                     <Pressable
                       key={ride.id}
@@ -454,7 +455,8 @@ export default function HelpScreen() {
                       accessibilityLabel={label}
                       style={{
                         paddingHorizontal: 12,
-                        paddingVertical: 6,
+                        minHeight: 44,
+                        justifyContent: 'center',
                         borderRadius: 999,
                         backgroundColor: active ? tokens.accent.orange : tokens.bg.elev2,
                       }}
