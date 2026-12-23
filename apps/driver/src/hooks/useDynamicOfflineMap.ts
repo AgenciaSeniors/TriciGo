@@ -11,21 +11,24 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnlineStatus, nearbyService } from '@tricigo/api';
-import { createOfflineMapSync, useDrawableTheme, type MapThemeName, type OfflineMapSdk } from '@tricigo/utils';
+import type { MapThemeName } from '@tricigo/utils/mapBrand';
+import { createOfflineMapSync } from '@tricigo/utils/offlineMapSync';
+import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
 import { useLocationStore } from '@/stores/location.store';
 import { useOnlineStatus } from './useOnlineStatus';
 
 const POLL_MS = 30_000;
 
-/** Null on the web and wherever the native map is not in the build. */
-function nativeOfflineManager(): OfflineMapSdk | null {
-  if (Platform.OS === 'web') return null;
+const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
+/** Null on the web, and in a build without the native map or its token. */
+const mapbox = (() => {
+  if (Platform.OS === 'web' || !MAPBOX_TOKEN) return null;
   try {
-    return require('@rnmapbox/maps').default.offlineManager;
+    return require('@rnmapbox/maps').default;
   } catch {
     return null;
   }
-}
+})();
 
 /**
  * The theme the driver's maps draw. The maps say it themselves, by calling
@@ -35,7 +38,8 @@ function nativeOfflineManager(): OfflineMapSdk | null {
 let drawnByTheMaps: MapThemeName | null = null;
 
 const offlineMap = createOfflineMapSync({
-  sdk: nativeOfflineManager(),
+  sdk: mapbox?.offlineManager ?? null,
+  sdkReady: () => mapbox.setAccessToken(MAPBOX_TOKEN),
   storage: AsyncStorage,
   readPosition: () => {
     const { latitude, longitude } = useLocationStore.getState();

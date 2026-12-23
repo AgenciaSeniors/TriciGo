@@ -59,6 +59,14 @@ describe('@rnmapbox/maps, the JS manager', () => {
 describe('@rnmapbox/maps on Android', () => {
   const startLoading = body(kotlin, 'fun startLoading(', 'private fun convertRegionsToJSON(');
 
+  it('opens its store with the token of that moment, and says when a token is set', () => {
+    expect(flat(kotlin)).toContain(flat('val tileStore: TileStore by lazy { val result = TileStore.create() result.setAccessToken(RNMBXModule.getAccessToken(mReactContext));'));
+    const main = read('android', 'src', 'main', 'java', 'com', 'rnmapbox', 'rnmbx', 'modules', 'RNMBXModule.kt');
+    expect(body(main, 'fun setAccessToken(', 'fun setWellKnownTileServer(')).toContain(
+      flat('mReactContext.runOnUiQueueThread(Runnable { setMapboxAccessToken(reactApplicationContext, accessToken) promise.resolve(accessToken) })'),
+    );
+  });
+
   it('answers createPack when the download starts, and gives failures later as events', () => {
     expect(body(kotlin, 'fun createPack(', 'fun getPackStatus(')).toContain(flat('startLoading(pack = actPack).map {'));
     expect(startLoading).toContain(flat('tileRegionPacks[id]!!.cancelable = task return Result.success(Unit)'));

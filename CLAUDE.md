@@ -1435,6 +1435,17 @@ Con `adjustsFontSizeToFit` y `numberOfLines={1}`, iOS también mira el alto. Si 
 - **Si la cámara siguió al conductor, no vuelve al viaje entero** cuando termina el seguimiento, cuando se pierde la posición ni cuando alguien toca el mapa.
 - **Un mapa con alto y sin ancho mide 0 en una lista que centra su contenido** (`alignItems: 'center'`): así «Buscando conductor» nunca mostró el mapa en iPhone. `RideMapView` se estira solo (`alignSelf: 'stretch'`).
 
+### Mapa sin conexión: un paquete por zona y por tema (TG-8, 2026-12-23)
+
+La decisión está en `packages/utils/src/offlineRegion.ts` (pura) y el motor en `offlineMapSync.ts`, una sola copia para las dos apps. Cada `useDynamicOfflineMap.ts` solo dice de dónde salen la posición, el tema, la conexión y el SDK.
+- **Un mapa que sigue el tema lo pide con `useDrawableMapTheme(tema)`**, y usa lo que devuelve para `mapStyleFor` y `MAP_THEME`. Sin señal devuelve el tema del paquete que está en el teléfono: un estilo que nunca se bajó es un mapa vacío, aunque sus teselas estén. En el conductor, esa llamada es además lo que hace que baje paquetes.
+- **`createPack` de `@rnmapbox/maps` contesta cuando la descarga EMPIEZA.** Un fallo llega después, por el oyente de errores. En Android, una descarga que no tuvo que traer nada termina sin ningún evento, y `deletePack` contesta bien aunque no haya borrado. `offlineManagerFacts.test.ts` lee la librería instalada y falla si una actualización cambia algo de esto.
+- **El token de Mapbox va antes de la primera pregunta al SDK** (`sdkReady`): Android abre su almacén con el token de ese momento, y ponerlo espera un turno del hilo de la pantalla.
+- **Un paquete bueno se borra recién cuando el que lo reemplaza está completo.** Por eso el nombre lleva el estilo y la revisión (`cell_192_-687_dark-v11_r1`): dos temas nunca se pelean por el mismo.
+- **El límite de Mapbox son 750 bloques de teselas, no teselas.** El nuestro es 220 (`OFFLINE_TILE_PACK_BUDGET`); La Habana y sus alrededores son 81.
+- **Si cambia un estilo o los zooms, subir `OFFLINE_MAP_REVISION`.** Le cuesta datos a la gente: los números están en `docs/QA_OFFLINE_MAP.md`, que es también la prueba en el teléfono.
+- Las líneas `[OfflineMap]` salen también en un build de tienda y nunca dicen la zona ni la posición. A PostHog van `offline_map_ready` y `offline_map_failed`.
+
 ### Un `useTranslation` que se renderiza antes de `initI18n` tira la app (1.8.0 del pasajero, verificado 2026-10-17)
 
 **Síntoma:** al abrir la 1.8.0 del pasajero aparece "App Error: Should have a queue. You are likely calling Hooks conditionally…" (Sentry `TRICIGO-MOBILE-19`, stack `AppProviders → useDeepLinkHandler → useTranslation → useState`). Hubo 9 eventos en 8 dispositivos desde el 16/10, prácticamente todas las instalaciones de esa versión.
@@ -2186,9 +2197,18 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
   - **El brillo es una capa aparte, debajo de `road-label-simple`** (`MAP_STYLE_FIRST_LABEL_LAYER_ID`, la primera capa de etiquetas de light-v11 y dark-v11): así queda bajo los nombres de las calles y bajo la ruta, que se agrega encima del estilo. En la app va en la misma `ShapeSource` que la moto, así los dos reciben cada posición juntos; en la web la moto es un marcador DOM (siempre encima de todo) y el brillo una capa a la que `TrackingMap` le pasa la misma posición en cada cuadro (`setData` pasa por el worker de mapbox-gl, así que puede ir un cuadro detrás). Un fallo del brillo en la web solo deja un aviso en la consola: la página de seguimiento sigue y la moto se ve igual (`addDriverGlow` en `apps/web/src/lib/driverMarkerGlow.ts`).
   - **Las dos capas de la moto llevan `key`.** El brillo es condicional y se monta después de la moto; sin `key`, React le pasa la capa nativa de la moto al brillo, Mapbox avisa `Changing id from: driver-marker-glow to driver-marker-icon` y la moto desaparece en «en viaje» (visto en el simulador de iOS el 2026-12-06). Una capa condicional nueva dentro de una `ShapeSource` va con `key` y después de las capas fijas.
   - **Si un estilo nuevo no tiene `road-label-simple`, en la app el brillo no aparece y no hay error:** `@rnmapbox/maps` espera a que exista la capa de `belowLayerID` (`waitForLayer`). La moto se sigue viendo. En la web el brillo queda encima de todo, sobre las etiquetas.
-  - **La imagen la genera `scripts/generate-moto-deportiva-glow.js`** desde el tamaño de `moto.png` (el degradado del mockup: 0,42 → 0,16 → 0 sobre una caja de 1,4 veces la moto). Se dibuja con el mismo tamaño de ícono que la moto. Una imagen nueva del mapa del pasajero va en `apps/client/src/components/mapMarkerImages.ts`: una capa que nombra una imagen no registrada no dibuja nada.
+  - **La imagen la genera `scripts/generate-moto-deportiva-glow.js`** desde el largo de `moto.png` (el degradado del mockup: 0,42 → 0,16 → 0, con la proporción que tenía con la moto del mockup). La corre `generate-vehicle-markers.mjs`. Se dibuja con el mismo tamaño de ícono que la moto. Una imagen nueva del mapa del pasajero va en `apps/client/src/components/mapMarkerImages.ts`: una capa que nombra una imagen no registrada no dibuja nada.
   - **Lo que no cambia:** el piloto en el mapa de vehículos cercanos del inicio sale como moto común (`find_nearby_vehicles` devuelve `vehicle_type` y no sabe de pilotos), y la app del conductor no se tocó.
 - **Límites conocidos, aceptados:** (1) `/settings/service-types` puede cambiar `is_active` de `moto_deportiva` sin pasar por `admin_set_moto_deportiva`, o sea sin fila en `admin_actions` ni aviso a los suscritos. (2) El mínimo de la Moto Deportiva se guarda en USD proporcional al de la moto; después de un cambio de tasa la diferencia de mínimos deja de ser exactamente 200 (el −200 del precio del viaje sí es fijo, porque lo aplica la app).
+
+### Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23)
+
+Los PNG de los marcadores de las dos apps salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
+
+- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`.
+- **Cambiar los dibujos no pide tocar código:** se reemplazan los archivos de esa carpeta (un SVG o un PNG grande con fondo transparente por vehículo) y se corre el script, que recorta, centra y pone el contorno blanco. Para comparar otra versión antes, `--sheet <carpeta>`: aparece en `docs/qa/tg8-vehicles/index.html`, que los dibuja a 28 y 44 puntos, en ocho rumbos, sobre cada superficie y con daltonismo.
+- **La lista de vehículos es una sola: `MAP_VEHICLES`** (`packages/utils/src/markers.ts`). Los registros de las dos apps (`src/components/mapMarkerImages.ts`) se tipan con ella, así que una app no compila si le falta uno, y el nombre de la imagen sale de `vehicleMarkerImage()`.
+- **Un tipo que llega del servidor pasa antes por `isMapVehicle()`.** Con un nombre que nadie registró, Mapbox no dibuja nada y no da error: así, un tipo de vehículo nuevo en la base dejaría al conductor sin marcador en las apps que no lo conocen.
 
 ### Bicicletas y "Solo mensajería" (00779 a 00782, TG-4)
 

@@ -11,7 +11,7 @@ import { act, useEffect } from 'react';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../../tools/vitest/fake-mapbox-offline';
@@ -37,7 +37,8 @@ const before = local.cache[mapbox];
 let manager: unknown;
 beforeAll(async () => {
   manager = await loadOfflineManager();
-  local.cache[mapbox] = { loaded: true, exports: { default: { offlineManager: manager } } } as NodeModule;
+  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken() };
+  local.cache[mapbox] = { loaded: true, exports: { default: library } } as NodeModule;
 });
 afterAll(() => {
   if (before) local.cache[mapbox] = before;
@@ -48,20 +49,27 @@ let phone: FakePhone;
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 12) });
   phone = usePhone(new FakePhone());
+  vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'pk.test');
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  expect(phone.crash).toBeNull();
+  vi.unstubAllEnvs();
 });
 
 type Answer = () => Response | Promise<Response>;
 
 /** Opens the app: every module starts from nothing, as after a cold start. `saved` is what AsyncStorage kept. */
-async function openApp({ theme = 'light', saved = {}, server, online = true }: {
-  theme?: 'light' | 'dark'; saved?: Record<string, unknown>; server?: Answer; online?: boolean;
+async function openApp({ theme = 'light', chosen, saved = {}, server, online = true }: {
+  theme?: 'light' | 'dark'; chosen?: 'light' | 'dark'; saved?: Record<string, unknown>; server?: Answer; online?: boolean;
 } = {}) {
   vi.resetModules();
   restartManager(manager);
   const { default: storage } = await import('@react-native-async-storage/async-storage');
   await storage.setItem('last_known_location', JSON.stringify({ latitude: 23.1357, longitude: -82.3666 }));
+  if (chosen) await storage.setItem('@tricigo/theme_mode', chosen);
   for (const [key, value] of Object.entries(saved)) await storage.setItem(key, JSON.stringify(value));
   const { setOnlineStatus } = await import('@tricigo/api');
   const { installFakeSupabase, json } = await import('@tricigo/screen-test/fakeSupabase');
@@ -197,6 +205,25 @@ describe('the cases of #1930', () => {
     await poll();
     expect(created()).toEqual([DARK_PACK]);
     expect(phone.complete).toEqual([DARK_PACK]);
+  });
+});
+
+describe('what is downloaded', () => {
+  it('is the theme chosen in the app when it is not the phone\'s, from the first download', async () => {
+    const app = await openApp({ theme: 'light', chosen: 'dark' });
+    await renderScreen(app.Root);
+    await poll();
+    await poll();
+    expect(created()).toEqual([DARK_PACK]);
+  });
+
+  it('is nothing in a build without the Mapbox token, and the SDK is not touched', async () => {
+    vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', '');
+    const app = await openApp();
+    await renderScreen(app.Root);
+    await poll();
+    expect(phone.calls).toEqual([]);
+    expect(app.lookUps()).toEqual([]);
   });
 });
 

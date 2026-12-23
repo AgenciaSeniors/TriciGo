@@ -190,18 +190,15 @@ export { POI_SOURCE_ID, POI_SOURCE_LAYER, POI_LAYER_ID, POI_MAKI_HIDDEN, POI_FAL
 // BUG-295: per-vehicle-type rotation offset for misaligned marker assets.
 export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset, MOTO_DEPORTIVA_MARKER, serviceMarkerType, rideDriverMarkerType, driverMarkerLook } from './markers';
 export type { DriverMarkerLook } from './markers';
+// TG-8: the one list of vehicles a map can draw, and the names of their images.
+export { MAP_VEHICLES, vehicleMarkerImage, isMapVehicle } from './markers';
+export type { MapVehicle, VehicleMarkerImage } from './markers';
 // BUG-296: POI category → visual group mapping (9 restrained groups).
 export { POI_VISUAL_GROUPS, POI_OTHER_GROUP, poiVisualGroup } from './poiCategories';
 export type { PoiVisualGroup } from './poiCategories';
 // Pre-launch preview: synthetic moving vehicles for map QA (dev/demo only).
 export { TEST_VEHICLE_TYPES, generateTestVehicles, stepTestVehicles } from './test-vehicles';
 export type { TestVehicle } from './test-vehicles';
-// Offline map packs of the rider and driver apps: what to do (pure), the runner, and
-// the theme a map can draw without signal.
-export { createOfflineMapSync } from './offlineMapSync';
-export type { OfflineMapDeps, OfflineMapSdk, OfflineMapSync } from './offlineMapSync';
-export { useDrawableTheme } from './useDrawableTheme';
-export type { LatLng, RegionBounds } from './offlineRegion';
 
 /**
  * Extract initials from a name (e.g. "Carlos Garcia" → "CG").

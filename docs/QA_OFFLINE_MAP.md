@@ -24,6 +24,7 @@ Si abres el mapa sin señal donde acabas de estar, ves calles **aunque los paque
 ## 0. Preparar
 
 - Emulador `tricigo-test` con el dev client de la app conectado a Metro (`CLAUDE.md`, «Rondas de prueba en el emulador»). Cortar la señal con `iptables` deja vivo a Metro. El modo avión no.
+- Metro con `--clear` la primera vez que traes esta rama: `@tricigo/utils` tiene rutas nuevas en su `exports`.
 - En un teléfono real sin root, usa un build con el JavaScript adentro (tienda o `preview`) y modo avión: el dev client no arranca sin Metro.
 - Sesión iniciada en la app. Las cuentas de las tiendas (María y Carlos) las usa solo Eduardo.
 - El conductor baja paquetes desde que un mapa suyo está en pantalla y dice qué tema dibuja (`useDrawableMapTheme`). Si su `RideMapView` todavía no lo llama, no baja nada y en desarrollo sale `waiting { why: 'no-theme' }`.
@@ -250,11 +251,12 @@ La zona del Capitolio:
 | La zona de al lado | 4 a 6 | 1,5 a 8,5 MB |
 | El otro tema en la misma zona | 0 | Menos de 1 MB, si comparten teselas como creemos |
 | Subir `OFFLINE_MAP_REVISION` | Los que falten | El estilo y lo nuevo. Lo que ya está no se vuelve a bajar |
+| Ir de La Habana a Santiago con la app abierta | 293, en 83 zonas | 40 a 140 MB. El campo pesa menos que la ciudad |
 
 En todo el país, la mitad de las zonas necesita 5 bloques o menos, y la que más, 14.
 
 **Esto es una estimación.** Las cuentas de teselas y de bloques son exactas. De los tamaños solo se midieron dos, en agosto y en La Habana: 1,3 KB por tesela en zoom 16 y 6 KB en zoom 12. Mapbox publica unos 74 MB para Chicago y 136 MB para Berlín en 15 km de radio; con esa densidad de dibujo, el primer paquete de La Habana pesaría de 35 a 60 MB. El paso 9 dice cuál es.
 
-Hoy baja con cualquier red, con Wi-Fi o con datos móviles, igual que antes.
+Hoy baja con cualquier red, con Wi-Fi o con datos móviles, y en cada zona nueva apenas la persona entra. Las dos cosas ya eran así.
 
 Fuentes: [conceptos en Android](https://docs.mapbox.com/android/maps/guides/offline/concepts/), [conceptos en iOS](https://docs.mapbox.com/ios/maps/guides/offline/concepts/), [tamaños que publica Mapbox](https://docs.mapbox.com/android/navigation/guides/advanced/offline/).

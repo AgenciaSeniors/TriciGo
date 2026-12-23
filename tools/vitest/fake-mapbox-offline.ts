@@ -136,6 +136,10 @@ export class FakePhone {
   undeletable = new Set<string>();
   /** Tile packs and styles that came from the network, in order: what the person paid for. */
   fetched: string[] = [];
+  /** How long setting the token takes: the library does it when the UI thread gets to it. */
+  tokenMs = 0;
+  /** What took the app down, null while nothing has. Every test has to end with it null. */
+  crash: string | null = null;
 
   // On the disk: survives a killed app.
   readonly regions = new Map<string, Region>();
@@ -143,6 +147,7 @@ export class FakePhone {
   readonly styles = new Set<string>();
 
   // In the process.
+  private hasToken = false;
   private known = new Map<string, { invalid: boolean; region: Region }>();
   private loads = new Map<string, Load>();
   private listeners = new Map<string, Set<Listener>>();
@@ -178,6 +183,7 @@ export class FakePhone {
 
   /** The system kills the app: loads stop, what was fetched stays. */
   killApp(): void {
+    this.hasToken = false;
     for (const load of this.loads.values()) load.canceled = true;
     this.loads.clear();
     this.known.clear();
@@ -196,11 +202,23 @@ export class FakePhone {
     for (const listener of [...(this.listeners.get(event) ?? [])]) listener({ payload });
   }
 
+  // ── RNMBXModule ──
+
+  setAccessToken = async (): Promise<void> => {
+    if (this.tokenMs) await new Promise((resolve) => setTimeout(resolve, this.tokenMs));
+    this.hasToken = true;
+  };
+
   // ── RNMBXOfflineModule ──
 
   private async answer<T>(asked: Omit<NativeCall, 'at'>, run: () => T): Promise<T> {
     const call: NativeCall = { ...asked, at: Date.now() };
     this.calls.push(call);
+    if (!this.hasToken) {
+      // The store opens with the token of this moment, outside any try of the module.
+      this.crash ??= `${call.op} before the SDK had its token`;
+      throw new Error(this.crash);
+    }
     this.onCall?.(call);
     if (this.muteNext.delete(call.op)) return new Promise<T>(() => {});
     const refusal = this.rejectNext[call.op];
