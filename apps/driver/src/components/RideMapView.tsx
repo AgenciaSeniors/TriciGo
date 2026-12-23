@@ -13,7 +13,7 @@ import { PopularLocationPin } from './PopularLocationPin';
 import { useMapboxReady } from '../hooks/useMapboxReady';
 import { mapLogger } from '@tricigo/utils';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { measuredTripSheet, useTripSheetStore } from '@/stores/tripSheet.store';
 import { tripSheetTopInset, tripMapPadding, tripSheetHeight } from '@/utils/tripSheet';
 import { TripMapLoading } from './trip/TripMapLoading';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
@@ -695,12 +695,14 @@ function RideMapViewInner(
 ) {
   const insets = useSafeAreaInsets();
   const activeTripId = useDriverRideStore((s) => s.activeTrip?.id);
-  const sheetRideId = useTripSheetStore((s) => s.rideId);
-  const measuredSheetHeight = useTripSheetStore((s) => s.height);
+  const activeTripDone = useDriverRideStore((s) => s.activeTrip?.status === 'completed');
+  // TG8-08: only a measure of the sheet on screen now; the trip sheet's is dropped once the
+  // summary replaces it with the same ride.
+  const measuredSheetHeight = useTripSheetStore((s) => measuredTripSheet(s, activeTripId, activeTripDone ? 'complete' : 'trip'));
   const isTripMap = !!rideStatus && !!activeTripId;
   const tripSizes = { windowH: height, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom };
   const sheetHeight = isTripMap
-    ? sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1)
+    ? measuredSheetHeight ?? tripSheetHeight(tripSizes, 1)
     : 0;
   // TG-8: what covers the map's bottom, for the Mapbox logo and the "i" (bottom-left):
   // the trip's measured sheet plus the gap "Recentrar" keeps, or what the home screen

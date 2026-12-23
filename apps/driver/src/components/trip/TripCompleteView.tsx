@@ -50,9 +50,11 @@ interface TripCompleteViewProps {
    * trip sheet (TG-108, R3).
    */
   sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
+  /** Web only: the summary panel's rendered height, each time it changes (TG8-08). */
+  onWebHeight?: (height: number) => void;
 }
 
-export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
+export function TripCompleteView({ sheetMeasure, onWebHeight }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
@@ -277,6 +279,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
       // Stops under the floating header and the map band, like the trip sheet (TG-96 point 12,
       // TG-108): fully up, the camera's center stays in view.
       topInset={sheetTopInset}
+      onWebHeight={onWebHeight}
     >
       {sheetMeasure?.(sheetTopInset)}
       <View style={{ paddingTop: 24, alignItems: 'center' }}>

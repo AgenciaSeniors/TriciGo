@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useBottomSheet } from '@gorhom/bottom-sheet';
 import { runOnJS, useAnimatedReaction, useSharedValue } from 'react-native-reanimated';
-import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { useTripSheetStore, type TripSheetKind } from '@/stores/tripSheet.store';
 
 interface TripSheetViewportProps {
   rideId: string;
   windowHeight: number;
   topInset: number;
+  /** Which sheet it measures (TG8-08): the summary replaces the trip sheet with the same ride. */
+  sheet?: TripSheetKind;
 }
 
 /** At most one UI → JS crossing per this interval while the sheet moves. */
 export const SHEET_REPORT_INTERVAL_MS = 80;
 
 /** Reads the real sheet, including content-sized snap points and positions during a drag. */
-export function TripSheetViewport({ rideId, windowHeight, topInset }: TripSheetViewportProps) {
+export function TripSheetViewport({ rideId, windowHeight, topInset, sheet = 'trip' }: TripSheetViewportProps) {
   const { animatedPosition } = useBottomSheet();
   const latestHeight = useSharedValue<number | null>(null);
   const lastCrossedAt = useSharedValue(-Infinity);
@@ -30,8 +32,8 @@ export function TripSheetViewport({ rideId, windowHeight, topInset }: TripSheetV
   }, [rideId, windowHeight, topInset]);
 
   const store = useCallback((height: number) => {
-    if (alive.current) useTripSheetStore.getState().setHeight(rideId, height);
-  }, [rideId]);
+    if (alive.current) useTripSheetStore.getState().setHeight(rideId, height, sheet);
+  }, [rideId, sheet]);
 
   const report = useCallback((height: number) => {
     store(height);

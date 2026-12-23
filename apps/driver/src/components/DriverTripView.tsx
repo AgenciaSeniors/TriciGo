@@ -882,8 +882,10 @@ export function DriverTripView() {
     return (
       <TripCompleteView
         sheetMeasure={Platform.OS !== 'web'
-          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} sheet="complete" />
           : undefined}
+        // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
+        onWebHeight={(height) => useTripSheetStore.getState().setHeight(activeTrip.id, height, 'complete')}
       />
     );
   }
