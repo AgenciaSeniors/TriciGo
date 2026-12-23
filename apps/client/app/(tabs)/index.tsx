@@ -1830,7 +1830,9 @@ function WebHomeScreen() {
               <p style={{ fontSize: 13, fontWeight: 600, color: c.textMuted, marginBottom: 8 }}>
                 {t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })}
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
+              {/* R1: no `pointerEvents: 'none'` here: a card ignores a click by itself (cannotChoose), and the
+                  Moto Deportiva «Avísame» must take a tap before any route. */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
@@ -1847,10 +1849,15 @@ function WebHomeScreen() {
                   const unavailable = motoLocked || !hasBothLocations || (!est && !isLoadingEst);
                   const cannotChoose = unavailable || isLoadingEst;
 
+                  // R1: a Moto Deportiva that cannot be asked for is never a choice, so it is a group, not a
+                  // button: its «Avísame» is a real button inside it (a button inside a button is invalid HTML).
+                  const CardTag = (motoLocked ? 'div' : 'button') as 'button';
+
                   return (
-                    <button
+                    <CardTag
                       key={svc.slug}
-                      type="button"
+                      type={motoLocked ? undefined : 'button'}
+                      role={motoLocked ? 'group' : undefined}
                       onClick={() => { if (!cannotChoose) setServiceType(svc.slug); }}
                       aria-disabled={cannotChoose}
                       title={unavailable && hasBothLocations && !motoLocked
@@ -1896,15 +1903,18 @@ function WebHomeScreen() {
                                 : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
                             </div>
                             {motoCard.waitlist !== 'none' && (
-                              <span
-                                role="button"
+                              // R1: a real button (focus, Enter and space), its tap target taller than the pill.
+                              <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
-                                style={{ display: 'inline-block', marginTop: 4, padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: colors.brand.orange, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: 0, margin: '-4px 0 -8px', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}
                               >
-                                {motoCard.waitlist === 'join'
-                                  ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
-                                  : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
-                              </span>
+                                <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: colors.brand.orange, fontSize: 11, fontWeight: 600 }}>
+                                  {motoCard.waitlist === 'join'
+                                    ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
+                                    : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
+                                </span>
+                              </button>
                             )}
                           </>
                         ) : isLoadingEst ? (
@@ -1920,7 +1930,7 @@ function WebHomeScreen() {
                           </>
                         ) : null /* No estimate: the «No disponible» label next to the name says it (TG-100). */}
                       </div>
-                    </button>
+                    </CardTag>
                   );
                 })}
               </div>

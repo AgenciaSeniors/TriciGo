@@ -80,7 +80,7 @@ describe.each(['light', 'dark'] as const)('Expo Web home with no trip, %s theme'
 
 const CARDS = ['Triciclo', 'Moto', 'Moto Deportiva', 'Auto', 'Confort'];
 const card = (name: string) => {
-  const button = textElement(name).closest('button');
+  const button = textElement(name).closest<HTMLElement>('button, [role="group"]');
   if (!button) throw new Error(`no card for ${name}`);
   return button;
 };
@@ -131,4 +131,30 @@ it('keeps "Avísame" working on a Moto Deportiva that cannot be asked for', asyn
   expect(card('Moto Deportiva').getAttribute('aria-disabled')).toBe('true');
   await press(notify);
   await waitFor(() => expect(joins).toEqual([{ p_join: true }]), 5000);
+}, 30000);
+
+// R1 (cross-review of #1578): "Avísame" is its own button, outside the card, and takes a real
+// pointer and the keyboard before a route is set; the card stays impossible to choose.
+it('"Avísame" is a separate, focusable button that a pointer reaches before a route', async () => {
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'offline', waiting: false }));
+  const joins: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/set_moto_deportiva_waitlist', (req) => {
+    joins.push(req.body);
+    return json({ waiting: true });
+  });
+  await renderScreen(HomeScreen);
+  const label = await waitFor(() => textElement(tr('moto_deportiva.notify_me', { ns: 'rider' })), 10000);
+  const notify = label.closest('button');
+  expect(notify, 'Avísame is a <button>').not.toBeNull();
+  expect(notify!.getAttribute('type')).toBe('button');
+  expect(notify!.parentElement!.closest('button'), 'not inside another button').toBeNull();
+  expect(notify!.tabIndex, 'reachable with Tab').toBe(0);
+  for (let n: HTMLElement | null = notify; n; n = n.parentElement) {
+    expect(getComputedStyle(n).pointerEvents, `pointer-events on ${n.tagName}`).not.toBe('none');
+  }
+  expect(parseFloat(notify!.style.minHeight), 'a tap target near 44 px').toBeGreaterThanOrEqual(36);
+  await press(notify!);
+  await waitFor(() => expect(joins).toEqual([{ p_join: true }]), 5000);
+  expect(chosen(card('Triciclo')), 'the service did not change').toBe(true);
+  expect(chosen(card('Moto Deportiva'))).toBe(false);
 }, 30000);
