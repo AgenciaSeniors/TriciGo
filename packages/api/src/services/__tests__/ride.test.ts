@@ -761,9 +761,9 @@ describe('rideService.addWaypointToActiveRide', () => {
     const blind = { pickup: { latitude: 0, longitude: 0 }, dropoff: ends.dropoff };
     const ride = vi.fn();
     mockRpc.mockResolvedValue({ data: [], error: null });
-    mockFrom.mockImplementation((table: string) => (table === 'rides'
+    mockFrom.mockImplementation((table?: string) => (table === 'rides'
       ? { select: () => ({ eq: () => ({ maybeSingle: ride }) }) }
-      : { insert: mockInsert }));
+      : { insert: mockInsert }) as never);
 
     ride.mockResolvedValue({ data: { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
     await expect(rideService.addWaypointToActiveRide('r-1', 'Matanzas', 23.13, -81.24, blind)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
