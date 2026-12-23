@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
+import { VEHICLE_ARTWORK_LENGTH, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
 import { DRAWING_PX, downloads, FILE_PX, stubVehicleImages } from '../../../screens/__tests__/support/vehicleImages';
 import { artForLayer, inkBox, loadVehicleArt, paintArt, vehicleImageUrl, vehicleOf, vehicleTurns, type VehicleArt } from '../vehicleArt';
 
@@ -84,7 +84,9 @@ describe('loading a drawing', () => {
     const loading = loadVehicleArt('confort');
     downloads[0]!.done();
     const art: VehicleArt = await loading;
-    expect(art.ink).toEqual({ x: 0, y: (FILE_PX - 80) / 2, width: FILE_PX, height: 80 });
+    // The web ships its files at @2x.
+    const length = VEHICLE_ARTWORK_LENGTH.confort! * 2;
+    expect(art.ink).toEqual({ x: 0, y: (FILE_PX - length) / 2, width: FILE_PX, height: length });
     expect(artForLayer(art, 28)).toBeNull();
   });
 });

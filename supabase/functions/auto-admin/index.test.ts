@@ -8,6 +8,8 @@ const db = vi.hoisted(() => ({
   approveError: null as { message: string } | null,
   writes: [] as string[],
   pushes: 0,
+  legacyClose: undefined as boolean | string | undefined,
+  incidentReads: 0,
 }));
 
 const DRIVER = '00000000-0000-4000-8000-0000000000d1';
@@ -26,7 +28,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
           db.writes.push(`${op} ${table}`);
           return { data: table === 'auto_admin_runs' ? { id: 'run' } : null, error: null };
         }
-        if (table === 'platform_config') return { data: [{ key: 'auto_approve_drivers_enabled', value: 'true' }], error: null };
+        if (table === 'incident_reports') {
+          db.incidentReads++;
+          return { data: [{ id: 'resolved-example' }], error: null };
+        }
+        if (table === 'platform_config') return { data: [
+          { key: 'auto_approve_drivers_enabled', value: 'true' },
+          ...(db.legacyClose === undefined ? [] : [{ key: 'auto_close_incidents_enabled', value: db.legacyClose }]),
+        ], error: null };
         if (table === 'driver_profiles') return { data: [{ id: DRIVER, user_id: 'u1' }], error: null };
         if (table === 'driver_documents') return { data: db.docs, error: null };
         if (table === 'vehicles') return { data: db.vehicle, error: null };
@@ -75,6 +84,8 @@ beforeEach(() => {
   db.approveError = null;
   db.writes = [];
   db.pushes = 0;
+  db.legacyClose = undefined;
+  db.incidentReads = 0;
 });
 
 describe('auto-admin approves a bicycle only with a photo reviewed after the change', () => {
@@ -119,4 +130,13 @@ describe('auto-admin approves a bicycle only with a photo reviewed after the cha
     db.docs.push(doc('drivers_license', '2026-11-02T00:00:00Z'), doc('vehicle_registration', '2026-11-02T00:00:00Z'));
     expect((await run()).drivers_approved).toBe(1);
   });
+});
+
+it.each([undefined, false, true, 'true', 'false'])('D06 leaves resolved incidents untouched, legacy switch %s', async enabled => {
+  db.legacyClose = enabled;
+  expect(await run()).toMatchObject({ success: true, errors: 0, incidents_closed: 0 });
+  expect(db.incidentReads).toBe(0);
+  expect(db.writes).not.toContain('update incident_reports');
+  expect(db.writes).not.toContain('insert admin_actions');
+  expect(db.writes).toContain('update auto_admin_runs');
 });

@@ -32,12 +32,6 @@ const RULES: AutomationRule[] = [
     descKey: 'automation.fraud_resolve_desc',
     threshold: { key: 'auto_resolve_fraud_hours', label: 'automation.hours' },
   },
-  {
-    enabledKey: 'auto_close_incidents_enabled',
-    titleKey: 'automation.incident_close',
-    descKey: 'automation.incident_close_desc',
-    threshold: { key: 'auto_close_incidents_hours', label: 'automation.hours' },
-  },
 ];
 
 /**
@@ -221,6 +215,7 @@ export default function AutomationPage() {
                     type="number"
                     aria-label={t(threshold.label)}
                     className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
+                    disabled={!isSuperAdmin || savingKey === threshold.key}
                     value={thresholdVal}
                     onChange={(e) => handleThresholdChange(threshold.key, e.target.value)}
                   />

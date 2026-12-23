@@ -1056,6 +1056,7 @@ describe('--primary-display is only on large text (TG-57, second round)', () => 
  * orange fill with no color of its own fails the test until it is added here.
  */
 const NO_TEXT_FILLS: Record<string, string> = {
+  '.schedule-toggle input:checked': 'the box of "Programar viaje"; its mark is drawn in black (bookingFields)',
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
@@ -1070,7 +1071,7 @@ const NO_TEXT_FILLS: Record<string, string> = {
  * pseudo-classes from mount(). Undefined when the selector cannot be built.
  */
 function elementFor(selector: string): string | undefined {
-  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(STATE_PSEUDO, '').trim();
+  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/:checked/g, '[type="checkbox"][checked]').replace(STATE_PSEUDO, '').trim();
   if (/[+~]/.test(plain)) return undefined;
   // The theme scope (`:root`, `html`, `[data-theme="dark"]`) is set by mount().
   const compounds = plain.split(/\s*>\s*|\s+/).filter((p) => p && !/^(:root|html)?(\[data-theme[^\]]*\])?$/.test(p));
