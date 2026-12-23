@@ -1,0 +1,169 @@
+// ============================================================
+// driver-assistant (TG-38)
+//
+// Answers a driver's question as one of the four characters of La Piquera.
+//
+//   1. Session: verify_jwt, and auth.getUser() here. The driver is always the caller.
+//   2. assistant_begin_turn (00801, service key): the switch, the daily limit, the monthly cap and
+//      one question at a time. It reserves the worst-case cost before anything is asked.
+//   3. runTurn (engine.ts): the model reads the caller's own account, with the caller's session, and
+//      answers. The figures are drawn by code and the words are checked. It writes nothing.
+//   4. assistant_finish_turn: the answer and the real cost. A driver only reads what was stored.
+//
+// Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, off, unavailable.
+// 400, 401 and 403 are for a caller that is not the app of a driver.
+//
+// Nothing that the driver or the model wrote goes to the logs.
+// ============================================================
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { runTurn } from './engine.ts';
+import { MODELS, RESERVE_MICRO_USD, scaleway } from './provider.ts';
+import { CHARACTERS, LOCALES, type AccountTool, type Character, type Locale, type PastTurn, type PublishedQuestion } from './types.ts';
+
+const MAX_BODY_BYTES = 8 * 1024;
+const MAX_QUESTION = 500;
+/** For the whole request. The app waits 30 s, and the lease of the turn is 60 s (00801). */
+const DEADLINE_MS = 25_000;
+const DATABASE_MS = 5_000;
+
+const ACCOUNT_FUNCTIONS: Record<AccountTool, string> = {
+  mi_aprobacion: 'assistant_my_approval',
+  mi_saldo: 'assistant_my_balance',
+  mis_viajes_y_ofertas: 'assistant_my_trips',
+  mi_reputacion: 'assistant_my_reputation',
+};
+
+const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : '',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  };
+}
+
+interface Question {
+  character: Character;
+  locale: Locale;
+  text: string;
+  conversationId: string | null;
+  clientMessageId: string;
+}
+interface Begun {
+  status: string;
+  limit?: number;
+  turnId?: string;
+  conversationId?: string;
+  remaining?: number;
+  model?: string;
+  answer?: unknown;
+  history?: PastTurn[];
+  faqs?: PublishedQuestion[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = (value: unknown): string | null => (typeof value === 'string' && UUID.test(value) ? value : null);
+
+async function readQuestion(req: Request): Promise<Question | null> {
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return null;
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof body !== 'object' || body === null) return null;
+  // Control characters have no place in a question; line breaks do.
+  // deno-lint-ignore no-control-regex
+  const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim() : '';
+  const clientMessageId = uuid(body.client_message_id);
+  const conversationId = body.conversation_id == null ? null : uuid(body.conversation_id);
+  if (!CHARACTERS.includes(body.character as Character) || !LOCALES.includes(body.locale as Locale)) return null;
+  if (!text || text.length > MAX_QUESTION || !clientMessageId || (body.conversation_id != null && !conversationId)) return null;
+  return { character: body.character as Character, locale: body.locale as Locale, text, conversationId, clientMessageId };
+}
+
+Deno.serve(async (req: Request) => {
+  const startedAt = Date.now();
+  const timeLeft = () => DEADLINE_MS - (Date.now() - startedAt);
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: getCorsHeaders(req) });
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+
+  const authorization = req.headers.get('Authorization') ?? '';
+  const token = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+  if (!token) return json({ error: 'unauthorized' }, 401);
+  const url = Deno.env.get('SUPABASE_URL') ?? '';
+  const session = { autoRefreshToken: false, persistSession: false };
+  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+    auth: session, global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: auth, error: authError } = await caller.auth.getUser(token);
+  if (!auth?.user) {
+    // GoTrue that does not answer is not a session that ended.
+    if (authError && (!authError.status || authError.status >= 500)) return json({ status: 'unavailable' });
+    return json({ error: 'unauthorized' }, 401);
+  }
+
+  const question = await readQuestion(req);
+  if (!question) return json({ error: 'invalid_request' }, 400);
+
+  const key = Deno.env.get('SCALEWAY_API_KEY') ?? '';
+  if (!key) {
+    console.error('[driver-assistant] SCALEWAY_API_KEY is not set');
+    return json({ status: 'unavailable' });
+  }
+
+  const service = createClient(url, getServiceKey(), { auth: session });
+  // The error's code and nothing else: its message can quote the arguments.
+  const rpc = async <T>(client: typeof service, name: string, args: Record<string, unknown> = {}): Promise<T | null> => {
+    const { data, error } = await client.rpc(name, args).abortSignal(AbortSignal.timeout(DATABASE_MS));
+    if (error) console.error(`[driver-assistant] ${name} failed: ${error.code || 'no answer'}`);
+    return error ? null : (data as T);
+  };
+
+  const begun = await rpc<Begun>(service, 'assistant_begin_turn', {
+    p_user_id: auth.user.id, p_client_message_id: question.clientMessageId, p_character: question.character, p_locale: question.locale,
+    p_question: question.text, p_conversation_id: question.conversationId, p_reserve_micro_usd: RESERVE_MICRO_USD,
+  });
+  switch (begun?.status) {
+    case 'ok': break;
+    case 'replay': return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: null, answer: begun.answer });
+    case 'not_driver': return json({ error: 'not_driver' }, 403);
+    case 'busy': return json({ status: 'busy' });
+    case 'daily_limit': return json({ status: 'daily_limit', limit: begun.limit });
+    case 'off': return json({ status: 'off' });
+    default: return json({ status: 'unavailable' });       // month_cap, closed, or the database did not answer
+  }
+
+  const model = begun.model ?? '';
+  let result: Awaited<ReturnType<typeof runTurn>> | null = null;
+  if (MODELS[model]) {
+    try {
+      result = await runTurn(
+        { character: question.character, locale: question.locale, question: question.text, model, faqs: begun.faqs ?? [], history: begun.history ?? [] },
+        { complete: scaleway(key, model), readAccount: (tool) => rpc(caller, ACCOUNT_FUNCTIONS[tool]), timeLeft },
+      );
+    } catch (error) {
+      console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
+    }
+  } else {
+    console.error('[driver-assistant] driver_assistant_model is not in the list of models');
+  }
+
+  const finish = () => rpc<{ status: string }>(service, 'assistant_finish_turn', {
+    p_turn_id: begun.turnId, p_outcome: result?.outcome ?? (MODELS[model] ? 'internal' : 'unknown_model'), p_answer: result?.answer ?? null,
+    p_used_tools: result?.usedTools ?? [], p_model: model, p_input_tokens: result?.inputTokens ?? 0,
+    p_output_tokens: result?.outputTokens ?? 0, p_cost_micro_usd: result?.costMicroUsd ?? 0,
+  });
+  const finished = (await finish()) ?? (await finish());
+  if (!result?.answer || finished?.status !== 'ok') {
+    console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
+    return json({ status: 'unavailable' });
+  }
+  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer });
+});
