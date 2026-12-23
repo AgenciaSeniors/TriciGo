@@ -6,7 +6,7 @@ import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { WalletMigrationBanner } from '@tricigo/ui/WalletMigrationBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Button } from '@tricigo/ui/Button';
+import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
@@ -103,6 +103,12 @@ const tricoinSmall = require('../../assets/coins/tricoin-small.png');
 const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
+
+// "Recargar" and "Regalar".
+const QUICK_ACTION = {
+  width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 18, paddingHorizontal: 12, minHeight: 96,
+} as const;
+const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
 
 // The words of a movement and its amount: side by side while both fit, and the amount under the words
 // when they do not (large text left the words one letter wide).
@@ -679,6 +685,7 @@ function NativeWalletScreen() {
   // style fills the bar reliably and keeps it aligned with the balance card.
   const { width: windowWidth } = useWindowDimensions();
   const quickActionHalf = (windowWidth - 32) / 2;
+  const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -1494,6 +1501,39 @@ function NativeWalletScreen() {
     ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
     : formatTriciCoin(balance.held);
 
+  // One line per figure: in thirds of the screen "Valor de los viajes" took three lines
+  // and its amount had to shrink.
+  const monthCard = monthRides > 0 && (
+    <View
+      style={{
+        backgroundColor: tokens.bg.elev1,
+        borderRadius: 16,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        marginBottom: 24,
+        ...CARD_SHADOW,
+      }}
+    >
+      <Text variant="captionMono" style={{ color: tokens.ink.subtle, marginBottom: 6 }}>
+        {t('wallet.this_month', { defaultValue: 'Este mes' })}
+      </Text>
+      {monthLines.map((line) => (
+        <View
+          key={line.label}
+          testID="month-line"
+          accessible
+          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, paddingVertical: 5 }}
+        >
+          <Text style={{ color: tokens.ink.secondary, fontSize: 14 }}>{line.label}</Text>
+          <Text style={{ color: tokens.ink.primary, fontSize: 15, fontWeight: '700', ...TABULAR }}>{line.value}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  // With nothing of the history to show, its notice goes first: under this card, "Reintentar" was below
+  // the tab bar of a 360 x 800 phone. A chip that fails is already on screen, and nothing moves.
+  const monthBelowNotice = loadFailed && movements.length === 0 && activeFilter === 'all';
+
   return (
     <Screen bg="cuban" padded edges={screenEdges}>
       {netopiaCheckoutElement}
@@ -1594,7 +1634,7 @@ function NativeWalletScreen() {
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
                           />
-                          <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: isDark ? tokens.accent.warm : colors.warning.dark, ...TABULAR }}>
                             {heroSubtitle}
                           </Text>
                         </View>
@@ -1639,7 +1679,7 @@ function NativeWalletScreen() {
                   overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
                   TriciCoin can be sent to another active TriciGo user but stays
                   spend-only (rides), never cashed out. */}
-              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: 24, ...QUICK_ACTIONS_SHADOW }}>
+              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: noGiftBalance ? 8 : 24, ...QUICK_ACTIONS_SHADOW }}>
                 <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
                   <Pressable
                     onPress={handleRecharge}
@@ -1653,18 +1693,10 @@ function NativeWalletScreen() {
                         colors={[colors.brand.orange, tokens.accent.warm]}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
+                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
                       >
                         <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
                           {t('wallet.recharge')}
                         </Text>
                       </LinearGradient>
@@ -1677,68 +1709,40 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
+                    style={{ width: quickActionHalf }}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
-                    {({ pressed }) => (
+                    {({ pressed }) => noGiftBalance ? (
+                      // Its own flat colour: see-through, the bar's shadow was a grey box over it.
+                      <View style={{ ...QUICK_ACTION, backgroundColor: disabledColors.fill }}>
+                        <Ionicons name="gift" size={28} color={disabledColors.label} />
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: disabledColors.label }}>
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    ) : (
                       <LinearGradient
                         colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
+                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
                       >
                         <Ionicons name="gift" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
                           {t('wallet.gift', { defaultValue: 'Regalar' })}
                         </Text>
                       </LinearGradient>
                     )}
                   </Pressable>
                 </View>
-                {noGiftBalance && (
-                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
-                    {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
-                  </Text>
-                )}
               </View>
-
-              {/* One line per figure: in thirds of the screen "Valor de los viajes" took three lines
-                  and its amount had to shrink. */}
-              {monthRides > 0 && (
-                <View
-                  style={{
-                    backgroundColor: tokens.bg.elev1,
-                    borderRadius: 16,
-                    paddingHorizontal: 16,
-                    paddingVertical: 14,
-                    marginBottom: 24,
-                    ...CARD_SHADOW,
-                  }}
-                >
-                  <Text variant="captionMono" style={{ color: tokens.ink.subtle, marginBottom: 6 }}>
-                    {t('wallet.this_month', { defaultValue: 'Este mes' })}
-                  </Text>
-                  {monthLines.map((line) => (
-                    <View
-                      key={line.label}
-                      testID="month-line"
-                      accessible
-                      style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, paddingVertical: 5 }}
-                    >
-                      <Text style={{ color: tokens.ink.secondary, fontSize: 14 }}>{line.label}</Text>
-                      <Text style={{ color: tokens.ink.primary, fontSize: 15, fontWeight: '700', ...TABULAR }}>{line.value}</Text>
-                    </View>
-                  ))}
-                </View>
+              {noGiftBalance && (
+                <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginBottom: 24 }}>
+                  {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+                </Text>
               )}
+
+              {!monthBelowNotice && monthCard}
 
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
                 <Text style={{ color: tokens.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
@@ -1872,12 +1876,23 @@ function NativeWalletScreen() {
           ListEmptyComponent={
             // Only a genuinely empty history explains where cash rides appear.
             loadFailed ? (
-              <EmptyState
-                icon="cloud-offline-outline"
-                title={t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}
-                description={t('wallet.movements_load_failed_desc', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
-                action={{ label: t('retry', { defaultValue: 'Reintentar' }), onPress: () => { void onRefresh(); } }}
-              />
+              <>
+                <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 24, ...CARD_SHADOW }}>
+                  <View style={{ flexDirection: 'row', columnGap: 10, marginBottom: 12 }}>
+                    <Ionicons name="cloud-offline-outline" size={22} color={colors.brand.orange} />
+                    <View style={{ flex: 1 }} accessibilityLiveRegion="polite">
+                      <Text style={{ color: tokens.ink.primary, fontSize: 15, fontWeight: '700' }}>
+                        {t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}
+                      </Text>
+                      <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                        {t('wallet.movements_load_failed_desc', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
+                      </Text>
+                    </View>
+                  </View>
+                  <Button title={t('retry', { defaultValue: 'Reintentar' })} fullWidth onPress={() => { void onRefresh(); }} />
+                </View>
+                {monthBelowNotice && monthCard}
+              </>
             ) : !history ? (
               <View>
                 {[0, 1, 2].map((i) => (
