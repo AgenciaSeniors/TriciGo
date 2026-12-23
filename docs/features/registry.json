@@ -1136,7 +1136,7 @@
       }
     },
     "trip-insurance": {
-      "state": "flag",
+      "state": "off",
       "flags": [
         "trip_insurance_enabled"
       ],

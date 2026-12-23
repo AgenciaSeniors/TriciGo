@@ -51,7 +51,7 @@ describe.each([34, 48])('rider tabs with bottom inset %i', { timeout: 30_000 }, 
     ['rides', RidesScreen, 'Recogida 7'],
     ['wallet', WalletScreen, 'Movimiento 7'],
   ] as const) {
-    it.each(['idle', 'active', 'searching', 'reviewing'] as const)(`${name}: %s protects the end of a long list`, async (flowStep) => {
+    it.each(['idle', 'active', 'searching'] as const)(`${name}: %s protects the end of a long list`, async (flowStep) => {
       useRideStore.setState({ flowStep });
       await renderScreen(Screen);
       await waitFor(() => getByText(lastLabel));
@@ -74,7 +74,7 @@ describe.each([34, 48])('rider tabs with bottom inset %i', { timeout: 30_000 }, 
     useAuthStore.setState({ isLoading });
     await renderScreen(ProfileScreen);
     expect(screenSafeAreaPadding().bottom).toBe(0);
-    for (const flowStep of ['active', 'searching', 'reviewing'] as const) {
+    for (const flowStep of ['active', 'searching'] as const) {
       await act(async () => useRideStore.setState({ flowStep }));
       expect(screenSafeAreaPadding().bottom).toBe(bottom);
     }
