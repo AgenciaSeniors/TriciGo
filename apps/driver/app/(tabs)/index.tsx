@@ -1456,7 +1456,8 @@ function NativeDriverHomeScreen() {
           style={{
             position: 'absolute',
             left: 16,
-            right: 16,
+            // The round buttons keep their column: it covered the first one.
+            right: 68,
             top: insets.top + 64,
             flexDirection: 'row',
             alignItems: 'center',

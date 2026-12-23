@@ -152,6 +152,15 @@ describe('the home over the map', () => {
     expect(reads(notice, theme)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('the demand notice leaves the round buttons their column', async () => {
+    await showHome('light');
+    const notice = await waitFor(() => getByText(tr('home.hotspots_one', D)));
+    let box = notice as HTMLElement;
+    while (getComputedStyle(box).position !== 'absolute') box = box.parentElement!;
+    const button = getComputedStyle(getButton(tr('home.suggest_poi', D)));
+    expect(parseFloat(getComputedStyle(box).right)).toBeGreaterThanOrEqual(parseFloat(button.right) + parseFloat(button.width) + 8);
+  });
+
   it('a trip changes with the phone too', async () => {
     await showHome('light');
     await act(async () => useDriverRideStore.setState({ activeTrip: { id: 'r1', status: 'accepted', service_type: 'moto_standard' } as never }));
