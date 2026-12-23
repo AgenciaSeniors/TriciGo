@@ -20,6 +20,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
@@ -125,6 +126,7 @@ export default function EmpresasRegistroPage() {
   const [size, setSize] = useState<string>('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [contactName, setContactName] = useState('');
   const [estimatedRides, setEstimatedRides] = useState('');
   const [hoursStart, setHoursStart] = useState('');
   const [hoursEnd, setHoursEnd] = useState('');
@@ -193,13 +195,14 @@ export default function EmpresasRegistroPage() {
       try {
         const outcome = await draft.submit({
           name: name.trim(),
+          contact_name: contactName.trim() || undefined,
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
           tax_id: taxId.trim() || undefined,
           sector,
           employees_count_range: size,
-          estimated_rides_per_month: estimatedRides
-            ? parseInt(estimatedRides, 10)
+          estimated_rides_per_month: estimatedRides.trim()
+            ? Number(estimatedRides)
             : undefined,
           operating_hours_start: hoursStart.trim() || undefined,
           operating_hours_end: hoursEnd.trim() || undefined,
@@ -399,6 +402,19 @@ export default function EmpresasRegistroPage() {
           </div>
         </div>
 
+        <div style={{ marginBottom: '1.25rem' }}>
+          <label htmlFor="contact-name" style={labelStyle}>
+            {t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}
+          </label>
+          <input
+            id="contact-name"
+            maxLength={200}
+            style={inputStyle}
+            value={contactName}
+            onChange={(e) => setContactName(e.target.value)}
+          />
+        </div>
+
         {/* Contact phone */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="phone">
@@ -444,10 +460,10 @@ export default function EmpresasRegistroPage() {
           </label>
           <input
             id="rides"
-            type="number"
-            min={0}
+            type="text"
+            inputMode="numeric"
             value={estimatedRides}
-            onChange={(e) => setEstimatedRides(e.target.value)}
+            onChange={(e) => setEstimatedRides(corporateRequestRidesText(e.target.value))}
             placeholder={t('company_signup.rides_placeholder', { defaultValue: 'Ej: 80' })}
             style={inputStyle}
           />

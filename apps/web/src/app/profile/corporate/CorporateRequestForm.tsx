@@ -13,6 +13,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
@@ -157,12 +158,13 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       try {
         const outcome = await draft.submit({
           name: name.trim(),
+          contact_name: contactName.trim() || undefined,
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
           tax_id: taxId.trim() || undefined,
           sector,
           employees_count_range: size,
-          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          estimated_rides_per_month: estimatedRides.trim() ? Number(estimatedRides) : undefined,
           operating_hours_start: hoursStart.trim() || undefined,
           operating_hours_end: hoursEnd.trim() || undefined,
           preferred_payment: payment || undefined,
@@ -251,8 +253,8 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       {/* Contacto */}
       <div style={cardStyle}>
         <h3 style={sectionTitle}>{t('corporate_form.section_contact', { defaultValue: 'Contacto' })}</h3>
-        <label style={labelStyle}>{t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}</label>
-        <input style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
+        <label htmlFor="contact-name" style={labelStyle}>{t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}</label>
+        <input id="contact-name" maxLength={200} style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
         <div style={{ height: '0.75rem' }} />
         <label style={labelStyle}>{t('corporate_form.phone_label', { defaultValue: 'Teléfono *' })}</label>
         <input
@@ -278,7 +280,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       <div style={cardStyle}>
         <h3 style={sectionTitle}>{t('corporate_form.section_operation', { defaultValue: 'Operación' })}</h3>
         <label style={labelStyle}>{t('corporate_form.rides_label', { defaultValue: 'Viajes estimados por mes' })}</label>
-        <input style={inputStyle} type="number" value={estimatedRides} onChange={(e) => setEstimatedRides(e.target.value)} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
+        <input style={inputStyle} type="text" inputMode="numeric" value={estimatedRides} onChange={(e) => setEstimatedRides(corporateRequestRidesText(e.target.value))} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           {/* Fits the card and uses the page font (V13). */}
