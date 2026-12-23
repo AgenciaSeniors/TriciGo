@@ -228,6 +228,60 @@ describe('without internet', () => {
     expect(queryAllButtons(tr('retry'))).toHaveLength(0);
   });
 
+  // The emulator (P13): the places of the last 24 h stay in memory, so a repeated
+  // search had rows and never said that nobody had answered it.
+  it('says so when the rows of a repeated search come from memory', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(queryAllByText(rider('home.offline_results'))).toHaveLength(0);
+
+    connected = false;
+    const failed = () => backend.requests.filter((r) => r.path === `${RPC}search_streets`).length;
+    const before = failed();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => expect(failed()).toBeGreaterThan(before), 4000);
+    await waitFor(() => getByText(rider('home.offline_results')), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+
+    // With the network back, the same words are a new answer again.
+    connected = true;
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(queryAllByText(rider('home.offline_results'))).toHaveLength(0), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+  });
+
+  it('shows the rows in memory when the phone lost the saved ones', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    await clearGeocodeCache();
+    connected = false;
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => getByText(rider('home.offline_results')), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+  });
+
+  it('does not call saved a search that one source answered now', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    backend.onFunction('search-places-google', () => noInternet());
+    const streets = () => backend.requests.filter((r) => r.path === `${RPC}search_streets`).length;
+    const before = streets();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => expect(streets()).toBeGreaterThan(before), 4000);
+    await waitFor(() => getByText('Café Uno'), 4000);
+    await flush();
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+
   it.each(['es', 'en', 'pt'])('with nothing saved says it could not search in %s, never that the place does not exist', async (language) => {
     await i18n.changeLanguage(language);
     connected = false;
@@ -280,6 +334,34 @@ describe('without internet', () => {
     await search('cafe inexistente');
     await waitFor(() => getByText(rider('home.no_address_results')), 4000);
     expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+});
+
+// The emulator (P14): "¿Quisiste decir Capitolio?" for someone who wrote "capitolio".
+describe('a well-known place without results', () => {
+  const question = () => screenText().includes(rider('home.did_you_mean'));
+
+  it.each([['capitolio', 'Capitolio'], ['CAPITOLIO', 'Capitolio'], ['malecon', 'Malecón'], ['plaza de la  revolucion', 'Plaza de la Revolución']])(
+    'offers "%s" as the place it is, without asking', async (written, name) => {
+      const onSelect = await openSearch();
+      connected = false;
+      await search(written);
+      await waitFor(() => getByText(rider('home.search_failed')), 4000);
+      expect(question()).toBe(false);
+      await press(getByText(name));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0]![0]).toContain(name);
+    },
+  );
+
+  it('still asks when the words are only close to the name', async () => {
+    const onSelect = await openSearch();
+    connected = false;
+    await search('capitolo');
+    await waitFor(() => getByText(rider('home.search_failed')), 4000);
+    expect(question()).toBe(true);
+    await press(getByText('Capitolio'));
+    expect(onSelect.mock.calls[0]![0]).toContain('Capitolio');
   });
 });
 

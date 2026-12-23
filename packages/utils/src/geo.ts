@@ -3217,12 +3217,16 @@ export async function searchAddressMapbox(
   query: string,
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 5,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
   const origin = searchOriginInCuba(proximity);
   // Cache lookup
   const key = geocodeCacheKey(query, origin, limit);
   const cached = geocodeCache.get(key);
-  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) return cached.results;
+  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
+    return cached.results;
+  }
 
   try {
     const token =
@@ -3314,11 +3318,12 @@ export async function searchAddress(
   query: string,
   limit = 5,
   proximity: { latitude: number; longitude: number } | null = null,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
   if (!query || query.trim().length < 2) return [];
 
   // Try Mapbox first (faster, no rate limit)
-  const mapboxResults = await searchAddressMapbox(query, proximity, limit);
+  const mapboxResults = await searchAddressMapbox(query, proximity, limit, outcome);
   if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
 
   // Fallback to Nominatim
@@ -3712,9 +3717,13 @@ export function tricigoCategoryEmoji(category?: string | null): string {
  * list when they get no answer (no network, a timeout, an error status), so a
  * caller that has to tell "there is no such place" from "we could not ask"
  * passes one of these and reads `failed` afterwards (TG-408).
+ *
+ * `saved` says that the rows come from a copy in memory: nobody was asked now,
+ * so they do not prove that there is a connection.
  */
 export interface SearchOutcome {
   failed?: boolean;
+  saved?: boolean;
 }
 
 /** Notes that a service got no answer. It still returns its usual empty list. */
@@ -4315,6 +4324,7 @@ export async function searchPoisSupabase(
   const cacheKey = poisSearchCacheKey(query, origin, limit);
   const cached = poisSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < POIS_SEARCH_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
     return cached.results;
   }
 

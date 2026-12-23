@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult, SearchOutcome } from '@tricigo/utils';
@@ -307,6 +307,8 @@ function AddressSearchInputInner({
     const replaced = () => controller.signal.aborted || lastQueryRef.current !== text;
     debounceRef.current = setTimeout(async () => {
       if (replaced()) return;
+      // What the copies in memory had, for a search nobody answered.
+      let kept: AddressSearchResult[] = [];
       try {
         // TG-105: a search that is only a category word ("banco", the
         // "Bancos" quick search) asks for that kind of place, and every
@@ -540,13 +542,24 @@ function AddressSearchInputInner({
         // Nominatim fallback (free, slower) so the user gets *something*.
         // Not for a category search: that geocoder answers by name and its
         // rows carry no category, so an empty list stays empty (TG-105).
+        const fallback: SearchOutcome = {};
         const finalResults: AddressSearchResult[] = searchResults.length > 0 || categorySearch
           ? searchResults
-          : await searchAddress(text, 5, userLocation);
+          : await searchAddress(text, 5, userLocation, fallback);
         if (replaced()) return;
         // Nothing to show and a source that never answered is not "there is no
-        // such place": below, the results saved from an earlier search.
-        if (finalResults.length === 0 && outcomes.some((o) => o.failed)) throw new Error('search got no answer');
+        // such place": below, the results saved from an earlier search. Rows
+        // that only came from memory while nobody answered are saved ones too:
+        // without a connection a repeated search showed them as if they were new.
+        const asked = gridOnly ? [outcomes[2]!] : outcomes;
+        const failed = asked.some((o) => o.failed);
+        const answeredNow = !!cornerHit
+          || asked.some((o) => !o.failed && !o.saved)
+          || (searchResults.length === 0 && finalResults.length > 0 && !fallback.saved);
+        if (failed && (finalResults.length === 0 || !answeredNow)) {
+          kept = finalResults;
+          throw new Error('search got no answer');
+        }
         setResults(finalResults);
         setNationalResults(national);
         setAttribution(externalAttribution);
@@ -612,7 +625,7 @@ function AddressSearchInputInner({
         // by category (TG-105).
         const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
         if (replaced()) return;
-        setResults(cached);
+        setResults(cached.length > 0 ? cached : kept);
         setNationalResults(!searchOriginInCuba(userLocation));
         setAttribution(null);
         setSearchFailed(true);
@@ -1065,17 +1078,18 @@ function AddressSearchInputInner({
     });
   })();
 
-  // "Did you mean?" — fuzzy match against presets when no results
-  const didYouMean = useMemo(() => {
+  // With no results, a well-known place the words are close to. Words that are
+  // already its name are not a mistake to ask about ("capitolio" for Capitolio):
+  // that one is offered as the place it is.
+  const knownPlace = useMemo(() => {
     if (!hasActiveQuery || mergedResults.length > 0 || isSearching) return null;
     const q = query.trim();
     if (q.length < 3) return null;
-    for (const preset of HAVANA_PRESETS) {
-      if (fuzzyMatch(q, preset.label, 0.4) || fuzzyMatch(q, preset.address, 0.4)) {
-        return preset;
-      }
-    }
-    return null;
+    const plain = (text: string) => stripAccents(text).toLowerCase().trim().replace(/\s+/g, ' ');
+    const named = HAVANA_PRESETS.find((preset) => plain(preset.label) === plain(q));
+    if (named) return { preset: named, sameName: true };
+    const close = HAVANA_PRESETS.find((preset) => fuzzyMatch(q, preset.label, 0.4) || fuzzyMatch(q, preset.address, 0.4));
+    return close ? { preset: close, sameName: false } : null;
   }, [hasActiveQuery, mergedResults.length, isSearching, query]);
 
   const rowKeys = searchRowKeys(mergedResults);
@@ -1149,7 +1163,7 @@ function AddressSearchInputInner({
       )}
 
       {/* Merged ranked results (query >= 2 chars) — max 5 */}
-      {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!didYouMean || !!onPickOnMap) && (
+      {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!knownPlace || !!onPickOnMap) && (
         <View className="bg-white dark:bg-cuban-dark-elev1 rounded-xl mt-1 border border-neutral-200 dark:border-cuban-dark-border overflow-hidden">
           <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
             {mergedResults.map((item, index) => (
@@ -1253,17 +1267,32 @@ function AddressSearchInputInner({
                     </Text>
                   </>
                 )}
-                {didYouMean && (
+                {knownPlace?.sameName && (
                   <Pressable
                     className="flex-row items-center mt-2 py-2"
                     style={{ minHeight: 44 }}
                     accessibilityRole="button"
-                    onPress={() => handleSelectPreset(didYouMean)}
+                    accessibilityLabel={searchResultA11yLabel(knownPlace.preset.label, knownPlace.preset.address)}
+                    onPress={() => handleSelectPreset(knownPlace.preset)}
+                  >
+                    <Ionicons name="location-outline" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[500]} />
+                    <View className="flex-1 ml-2">
+                      <Text variant="body" className="font-semibold">{knownPlace.preset.label}</Text>
+                      <Text variant="caption" color="secondary">{knownPlace.preset.address}</Text>
+                    </View>
+                  </Pressable>
+                )}
+                {knownPlace && !knownPlace.sameName && (
+                  <Pressable
+                    className="flex-row items-center mt-2 py-2"
+                    style={{ minHeight: 44 }}
+                    accessibilityRole="button"
+                    onPress={() => handleSelectPreset(knownPlace.preset)}
                   >
                     <Ionicons name="help-circle-outline" size={16} color={colors.brand.orange} />
                     <Text variant="bodySmall" color="accent" className="ml-2">
                       {t('home.did_you_mean', { defaultValue: '¿Quisiste decir' })}{' '}
-                      <Text variant="bodySmall" className="font-semibold">{didYouMean.label}</Text>?
+                      <Text variant="bodySmall" className="font-semibold">{knownPlace.preset.label}</Text>?
                     </Text>
                   </Pressable>
                 )}

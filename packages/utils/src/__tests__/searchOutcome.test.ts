@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearPoiCaches,
+  searchAddress,
   searchAddressGoogle,
   searchAddressSearchBox,
   searchAddressUnified,
@@ -55,6 +56,30 @@ describe.each(services)('%s', (_, search, emptyAnswer) => {
     const outcome: SearchOutcome = {};
     expect(await search(outcome)).toEqual([]);
     expect(outcome.failed).toBeUndefined();
+  });
+});
+
+describe('a copy in memory', () => {
+  it('of our places is not an answer of the server', async () => {
+    globalThis.fetch = answer([{ name: 'Hotel Nacional', address: 'Calle O', latitude: 23.1, longitude: -82.3 }]) as unknown as typeof fetch;
+    const first: SearchOutcome = {};
+    await searchPoisSupabase('hotel', null, 6, undefined, first);
+    expect(first).toEqual({});
+    globalThis.fetch = noNetwork() as unknown as typeof fetch;
+    const again: SearchOutcome = {};
+    expect((await searchPoisSupabase('hotel', null, 6, undefined, again)).map((row) => row.place_name)).toEqual(['Hotel Nacional']);
+    expect(again).toEqual({ saved: true });
+  });
+
+  it('of the last-resort geocoder is not one either', async () => {
+    globalThis.fetch = answer({ features: [{ properties: { full_address: 'Calle Martí, Baracoa' }, geometry: { coordinates: [-74.5, 20.35] } }] }) as unknown as typeof fetch;
+    const first: SearchOutcome = {};
+    expect(await searchAddress('marti baracoa', 5, null, first)).toHaveLength(1);
+    expect(first).toEqual({});
+    globalThis.fetch = noNetwork() as unknown as typeof fetch;
+    const again: SearchOutcome = {};
+    expect(await searchAddress('marti baracoa', 5, null, again)).toHaveLength(1);
+    expect(again).toEqual({ saved: true });
   });
 });
 
