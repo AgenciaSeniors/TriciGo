@@ -27,7 +27,7 @@ Si abres el mapa sin señal donde acabas de estar, ves calles **aunque los paque
 - Metro con `--clear` la primera vez que traes esta rama: `@tricigo/utils` tiene rutas nuevas en su `exports`.
 - En un teléfono real sin root, usa un build con el JavaScript adentro (tienda o `preview`) y modo avión: el dev client no arranca sin Metro.
 - Sesión iniciada en la app. Las cuentas de las tiendas (María y Carlos) las usa solo Eduardo.
-- El conductor baja paquetes desde que un mapa suyo está en pantalla y dice qué tema dibuja (`useDrawableMapTheme`). Si su `RideMapView` todavía no lo llama, no baja nada y en desarrollo sale `waiting { why: 'no-theme' }`.
+- El conductor baja paquetes desde que un mapa suyo está en pantalla, en el estilo que ese mapa dibuja. Sin ningún mapa abierto no baja nada y en desarrollo sale `waiting { why: 'no-style' }`. Con el mapa de antes de TG-8, en esta guía donde dice `theme: 'light'` o `'dark'` sale `'navigation-night-v1'`, y el paso 4 no aplica.
 
 En todo lo que sigue, `app.tricigo.client` es el pasajero y `app.tricigo.driver`, el conductor.
 
@@ -91,7 +91,7 @@ adb shell cmd uimode night no
 Abre la app. En menos de 45 segundos:
 
 ```
-[OfflineMap] packs on this phone { complete: 0, half: 0, tile_packs: 0 }
+[OfflineMap] packs on this phone { complete: 0, half: 0, styles_drawn: 'none', tile_packs: 0 }
 [OfflineMap] downloading { theme: 'light', resumed: false, tile_packs: 7 }
 [OfflineMap] pack ready { theme: 'light', mb: …, downloaded_mb: …, seconds: …, resumed: false }
 ```
@@ -100,7 +100,9 @@ Abre la app. En menos de 45 segundos:
 
 Repítelo desde cero con el teléfono en oscuro (`adb shell cmd uimode night yes`): la primera línea de descarga tiene que decir `theme: 'dark'`, y nunca `'light'`. Era el fallo de #1930.
 
-Deja pasar tres minutos sin moverte: no puede haber otra línea `downloading`. En esos minutos el paquete se confirma: Mapbox avisa que terminaron las teselas, y el estilo todavía puede fallar. Si cierras la app antes, al reabrirla lo termina de confirmar (`resumed: true`), sin volver a bajar las teselas.
+Deja pasar tres minutos sin moverte: no puede haber otra línea `downloading`. Mapbox avisa que terminaron las teselas, y el estilo todavía puede fallar.
+
+Al reabrir la app sale una vez `downloading { …, resumed: true }` y después `pack gone over`: le pide a Mapbox que repase el paquete, por si el estilo quedó a medias. Las teselas no se vuelven a bajar: `downloaded_mb` tiene que ser 0. Lo repite cada vez más espaciado, hasta una vez por día, y deja de hacerlo cuando el estilo queda comprobado (final del paso 3).
 
 ## 3. Sirve sin señal, donde la caché nunca estuvo
 
@@ -112,7 +114,11 @@ Deja pasar tres minutos sin moverte: no puede haber otra línea `downloading`. E
 3. Ve a **Marianao**. **Tienen que verse las calles con sus nombres.** Las sirve el paquete: por ahí el mapa nunca pasó.
 4. Ve a **Santiago**. **No puede haber calles.** Si se ven, la señal no está cortada y la prueba no vale.
 
-Entre las dos, por ejemplo en Matanzas, es normal ver la costa y las carreteras grandes, borrosas: el bloque de zoom 6 a 10 cubre cientos de kilómetros. En zoom 17 y 18 las calles se ven algo borrosas en todos lados, porque el paquete llega a 16.
+Entre Marianao y Santiago, por ejemplo en Matanzas, es normal ver la costa y las carreteras grandes, borrosas: el bloque de zoom 6 a 10 cubre cientos de kilómetros. En zoom 17 y 18 las calles se ven algo borrosas en todos lados, porque el paquete llega a 16.
+
+**Sin ninguna red.** Con el paquete listo, reabre la app en modo avión, en un build que tenga el JavaScript adentro. Al dibujarse el mapa sale `a map without signal { theme: 'light', style: 'drawn' }`, y desde entonces `packs on this phone` dice `styles_drawn: 'light'`. Con `iptables` esa línea no puede salir: el teléfono sigue teniendo red.
+
+Esa línea es la única prueba de que el estilo está en el teléfono, porque Mapbox no avisa cuando termina de bajarlo. Hasta que sale, no se borra ningún paquete bueno. Depende de que el `RideMapView` de esa app use `useDrawableMapTheme`.
 
 ## 4. Cambio de tema
 
@@ -125,6 +131,8 @@ adb shell cmd uimode night yes
 Sin moverte, en menos de 45 segundos sale `downloading { theme: 'dark', … }` y después `pack ready { theme: 'dark', … }`. Espera tres minutos y reabre la app: `packs on this phone { complete: 2, half: 0, tile_packs: 7 }`. Siguen siendo 7 porque los dos temas usan las mismas teselas. **Anota el `downloaded_mb` del segundo: si no es casi 0, esa suposición es falsa** y cambia la decisión de tener los dos.
 
 **Sin señal y sin ese paquete.** Desde cero, baja solo el claro, corta la señal y pon el teléfono en oscuro. **El mapa se queda en claro, no en blanco.** Al devolver la señal pasa a oscuro y baja su paquete.
+
+**Sin señal y con un estilo que no llegó.** Si el mapa no recibe su estilo en 15 segundos, pasa al otro tema y sale `a map without signal { …, style: 'missing' }`. No hay forma sencilla de provocarlo. Si aparece, al volver la señal ese paquete se termina solo.
 
 **La señal va y viene.** Con el paquete claro listo, pasa a oscuro con señal y, apenas se dibuje el mapa oscuro, corta y devuelve la señal tres veces: el mapa no puede cambiar de color.
 
@@ -190,8 +198,9 @@ Después, deja la hora como estaba (lo mismo con `-3600`). Si repites este paso,
 
 Instala o carga primero la versión anterior, deja que baje su paquete (`cell_192_-687`, sin el tema en el nombre) y después pasa a esta.
 
-- **Pasajero en claro:** `packs on this phone { complete: 1, … }` y nada más. No vuelve a bajar.
-- **Conductor:** baja el del tema que se ve y **recién después**, a los dos minutos, sale `pack deleted { theme: 'navigation-night-v1', why: 'replaced' }`. Si el borrado sale antes del `pack ready`, es un fallo.
+- **Pasajero en claro:** `packs on this phone { complete: 1, … }` y el repaso, con `downloaded_mb: 0`. No vuelve a bajar las teselas.
+- **Conductor con el mapa de antes:** lo mismo. Su paquete es `navigation-night-v1`, que es lo que ese mapa dibuja.
+- **Conductor con el mapa nuevo:** baja el del tema que se ve y el viejo **se queda**. Sale `pack deleted { theme: 'navigation-night-v1', why: 'replaced' }` recién después de `a map without signal { …, style: 'drawn' }` (final del paso 3). Si el borrado sale antes de esa línea, es un fallo.
 - **Cerrar la sesión y entrar con otra cuenta:** no borra ni baja nada. Los paquetes son del teléfono: no guardan datos de la persona, y volver a bajarlos cuesta dinero.
 
 ## 9. Medir el espacio con un estilo y con dos
@@ -203,6 +212,7 @@ adb shell du -sh /data/data/app.tricigo.client/files/.mapbox
 1. Desde cero, en claro, espera `pack ready`. Mide la carpeta (**A**).
 2. Pon el teléfono en oscuro, espera el segundo `pack ready`. Mide otra vez (**B**).
 3. Ve a Miramar y espera otro `pack ready`. Mide (**C**).
+   En el conductor, mide también con el paquete de antes y el nuevo a la vez: es el espacio de más que ocupa hasta que un mapa se dibuje sin red.
 4. Repite 1 y 2 empezando en oscuro: el orden no debería importar.
 
 | | Carpeta | `mb` | `downloaded_mb` | `seconds` |
@@ -232,11 +242,13 @@ En un build de tienda, la consola no puede mostrar ninguna línea con `cell_`: l
 | Línea | Qué pasó | Qué hacer |
 |---|---|---|
 | Ninguna con `[OfflineMap]` en un minuto | La app no monta el hook, o es la versión web | Revisar `app/_layout.tsx` |
-| `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-theme`: ningún mapa del conductor dijo su tema. `offline`: la app se cree sin señal | Lo que diga |
+| `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-style`: el conductor no tiene ningún mapa abierto. `offline`: la app se cree sin señal | Lo que diga |
 | `no streets in this area, nothing to download` | El servidor no tiene calles en esa zona | Probar en el Capitolio |
 | `could not ask for the streets of this area` | Falló `get_offline_region_for_point` | Mirar la API. Se reintenta solo |
 | `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta) u `other` | En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
-| `pack deleted { why }` | `replaced`: ya estaba el que lo reemplaza. `over-budget`: zona vieja, para hacer lugar. `broken`: dos intentos de terminarlo no avanzaron. Pasa una vez por sesión y zona, como mucho | Normal |
+| `pack gone over` | Mapbox repasó un paquete que ya estaba, por si su estilo quedó a medias | Normal. `downloaded_mb` tiene que ser 0 |
+| `a map without signal { style }` | `drawn`: un mapa dibujó ese tema sin ninguna red, así que su estilo está en el teléfono. `missing`: lo pidió sin señal y no llegó en 15 segundos | Con `missing`, el mapa usa el otro tema y el paquete se termina con la próxima señal |
+| `pack deleted { why }` | `replaced`: ya estaba el que lo reemplaza, y un mapa lo dibujó sin red. `over-budget`: zona vieja, para hacer lugar. `broken`: dos intentos de terminarlo no avanzaron. Pasa una vez por sesión y zona, como mucho | Normal |
 | `the phone did not delete a pack` | Android contestó bien y no borró | Se vuelve a pedir al reabrir la app |
 | `Unable to set pack observer` | Ruido de la librería al retomar un paquete en Android | Nada |
 

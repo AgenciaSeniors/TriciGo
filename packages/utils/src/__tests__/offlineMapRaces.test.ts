@@ -47,6 +47,10 @@ class World {
   mounted = false;
   private stop = () => {};
   private pending: (() => void)[] = [];
+  /** A style was slow or got lost with nobody to say so. Then only opening the app again, or a map without signal, puts it right. */
+  lateStyles = false;
+  /** Themes that a map drew without signal, on this phone. */
+  readonly seen = new Set<MapThemeName>();
   /** The server answers at once, or when the test says so. */
   slowServer = false;
   private sync = this.build();
@@ -61,11 +65,12 @@ class World {
         // The one thing that cannot be undone without signal.
         const here = offlinePackName(this.cell, mapStyleFor(this.theme));
         rule(!this.phone.isComplete(name) || (name.startsWith(this.cell) && this.phone.isComplete(here)), 'a good pack without its replacement');
+        rule(!this.phone.isComplete(name) || this.seen.has(this.theme), 'a good pack for one that no map has drawn');
         return;
       }
       rule(this.phone.online, 'without signal');
       // The tiles, which are what weighs: a style can still be on its way.
-      const busy = this.phone.downloading.filter((other) => other !== name && !this.phone.hasTiles(other));
+      const busy = this.phone.fetchingTiles.filter((other) => other !== name);
       rule(busy.length === 0, 'with another download in progress');
       if (op === 'createPack') {
         rule(call.styleURL === mapStyleFor(this.theme), 'in a theme that is not the active one');
@@ -83,8 +88,9 @@ class World {
       sdkReady: () => this.phone.setAccessToken(),
       storage: { getItem: async (key) => this.disk.get(key) ?? null, setItem: async (key, value) => void this.disk.set(key, value) },
       readPosition: async () => this.at,
-      theme: () => this.theme,
+      styleURL: () => mapStyleFor(this.theme),
       isOnline: () => this.phone.online,
+      watchNetwork: () => () => {},
       lookUpRegion: (point) => {
         if (!this.phone.online || !this.mounted) this.broken.push('look-up without signal or after unmount');
         const cellKey = gridCellKey(point.lat, point.lng);
@@ -112,6 +118,13 @@ class World {
     this.sync = this.build();
     this.mount();
   }
+  /** A map is opened without signal, in the theme of now. It finds its style on the phone or it does not. */
+  openMap(): void {
+    if (this.phone.online || !this.sync.getSnapshot().ready.some((p) => p.theme === this.theme)) return;
+    const drew = this.phone.styles.has(mapStyleFor(this.theme));
+    if (drew) this.seen.add(this.theme);
+    this.sync.drewWithoutSignal(this.theme, drew);
+  }
   serverAnswers(): void {
     this.pending.splice(0).forEach((answer) => answer());
   }
@@ -125,6 +138,7 @@ class World {
     this.phone.failLoads.clear();
     this.phone.failStyles.clear();
     this.phone.freePacks = Infinity;
+    this.phone.styleMs = null;
     this.phone.rejectNext = {};
     this.slowServer = false;
     this.serverAnswers();
@@ -133,11 +147,17 @@ class World {
     const drawable = () => this.sync.getSnapshot().ready.some((p) => !p.unsure && p.theme === this.theme && p.cellKey === this.cell);
     // The longest wait after a failure is six hours.
     for (let minutes = 0; minutes < 380 && !(this.phone.isComplete(wanted) && drawable()); minutes++) await pass(60_000);
+    for (let day = 0; this.lateStyles && day < 3 && !(this.phone.isComplete(wanted) && drawable()); day++) {
+      vi.setSystemTime(Date.now() + 24 * 3_600_000);
+      this.restart();
+      await pass(10 * 60_000);
+    }
     if (!this.phone.isComplete(wanted)) this.broken.push(`${wanted} never arrived`);
     if (!drawable()) this.broken.push(`the maps never heard of ${wanted}`);
     if (this.phone.crash) this.broken.push(this.phone.crash);
     // Time for a style to fail, and then nothing can be called ready that the phone cannot draw.
     await pass(5 * 60_000);
+    if (this.lateStyles) return;
     for (const { theme, cellKey, unsure } of this.sync.getSnapshot().ready) {
       if (unsure) continue;
       const whole = this.phone.complete.some((name) => name.startsWith(cellKey!) && this.phone.regions.get(name)!.styleURI === mapStyleFor(theme));
@@ -212,8 +232,14 @@ describe('long days', () => {
     'the server is fast': (w) => { w.slowServer = false; w.serverAnswers(); },
     'the server never answers what it was asked': (w) => w.serverForgets(),
     'the token will take long the next time': (w) => { w.phone.tokenMs = 3_000; },
+    'a map is opened without signal': (w) => { if (!w.phone.online) w.openMap(); },
     'the clock is moved an hour ahead': () => { vi.setSystemTime(Date.now() + 3_600_000); },
     'the clock is moved an hour back': () => { vi.setSystemTime(Date.now() - 3_600_000); },
+  };
+  const LATE_STYLES: Record<string, (w: World) => void> = {
+    'the styles get slow': (w) => { w.phone.styleMs = 400_000; w.lateStyles = true; },
+    'the styles get lost on the way': (w) => { w.phone.styleMs = Infinity; w.lateStyles = true; },
+    'the styles are fast': (w) => { w.phone.styleMs = null; },
   };
   /** The same days on every run: a failure can be repeated. */
   const dice = (seed: number) => () => {
@@ -223,7 +249,6 @@ describe('long days', () => {
 
   it.each(['android', 'ios'] as const)('200 of them on %s, 40 things each', async (platform) => {
     const broken: string[] = [];
-    const names = Object.keys(MORE);
     for (let day = 1; day <= 200; day++) {
       vi.setSystemTime(Date.UTC(2026, 11, 23, 12));
       const random = dice(day * 7_919);
@@ -234,10 +259,12 @@ describe('long days', () => {
       world.phone.styleLast = day % 3 === 0;
       world.restart();
       const story: string[] = [];
+      const events = day % 5 < 2 ? { ...MORE, ...LATE_STYLES } : MORE;
+      const names = Object.keys(events);
       for (let i = 0; i < 40; i++) {
         const name = names[Math.floor(random() * names.length)]!;
         story.push(name);
-        MORE[name]!(world);
+        events[name]!(world);
         const gap = [null, 0, 700, 4_000, 31_000, 140_000][Math.floor(random() * 6)]!;
         if (gap !== null) await pass(gap);
       }

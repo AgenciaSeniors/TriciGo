@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initAnalytics } from '../analytics';
 import { createOfflineMapSync, keepOfflineLogsPrivate, type OfflineMapDeps, type OfflineMapSdk } from '../offlineMapSync';
+import { mapStyleFor } from '../mapBrand';
 import { gridCellKey, offlinePackName, OFFLINE_TILE_PACK_BUDGET, type LatLng, type RegionBounds } from '../offlineRegion';
 import { MAP_STYLE_DARK as DARK, MAP_STYLE_LIGHT as LIGHT, MAP_STYLE_NAV_NIGHT as NIGHT } from '../mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../tools/vitest/fake-mapbox-offline';
@@ -67,8 +68,9 @@ function open(given: Partial<OfflineMapDeps> = {}) {
     sdkReady: () => phone.setAccessToken(),
     storage: { getItem: async (key) => disk.get(key) ?? null, setItem: async (key, value) => void disk.set(key, value) },
     readPosition: async () => person.at,
-    theme: () => person.theme,
+    styleURL: () => person.theme && mapStyleFor(person.theme),
     isOnline: () => phone.online,
+    watchNetwork: () => () => {},
     lookUpRegion: lookUp,
     ...given,
   });
@@ -238,8 +240,11 @@ describe('a pack that is not whole', () => {
     const app = open();
     await pass(5 * MIN);
     expect(phone.fetched).toEqual([]);
-    expect(app.ready()).toEqual(['light']);
-    // A renewed pack: the old one went only after that.
+    expect(app.ready()).toEqual(['light', 'light']);
+    // A renewed pack: the old one goes when a map draws the new one without signal.
+    expect(asked('deletePack')).toEqual([]);
+    app.sync.drewWithoutSignal('light', true);
+    await pass(1_000);
     expect(asked('deletePack')).toEqual(['cell_192_-687_light-v11_r0']);
     expect(phone.complete).toEqual([LIGHT_PACK]);
   });
@@ -704,6 +709,171 @@ describe('iOS, where the style is loaded apart', () => {
   });
 });
 
+describe.each(['android', 'ios'] as const)('a good pack, until the new one is known to be whole with its style (%s)', (platform) => {
+  // The tiles of the new one are done at 140 s, and its style takes long after that.
+  beforeEach(() => {
+    phone.platform = platform;
+    phone.styleLast = true;
+    phone.fetchMs = 20_000;
+    phone.styleMs = 400_000;
+    phone.store(CELL, NIGHT, STREETS.ne, STREETS.sw);
+    person.theme = 'dark';
+  });
+  const tilesAlone = () => phone.hasTiles(DARK_PACK) && !phone.isComplete(DARK_PACK);
+
+  it('stays while the style takes more than two minutes', async () => {
+    const app = open();
+    await pass(6 * MIN);
+    expect(tilesAlone()).toBe(true);
+    expect(app.ready()).toEqual(['dark']); // all the SDK has to say
+    expect(phone.complete).toEqual([CELL]);
+    await pass(60 * MIN);
+    expect(phone.complete).toEqual([CELL, DARK_PACK]);
+    expect(asked('deletePack')).toEqual([]);
+  });
+
+  it('stays through a cut of the signal and two restarts, and the new one is finished without paying its tiles again', async () => {
+    const first = open();
+    await pass(3 * MIN);
+    phone.online = false;
+    await pass(10 * MIN);
+    phone.online = true;
+    await pass(5 * MIN);
+    expect(tilesAlone()).toBe(true);
+    const paid = phone.fetched.length;
+    first.kill();
+    vi.setSystemTime(Date.now() + 60 * MIN);
+    const second = open();
+    await pass(5 * MIN);
+    expect(tilesAlone()).toBe(true);
+    expect(phone.complete).toEqual([CELL]);
+    second.kill();
+    vi.setSystemTime(Date.now() + 2 * 60 * MIN);
+    open();
+    await pass(10 * MIN);
+    expect(phone.complete).toEqual([CELL, DARK_PACK]);
+    expect(phone.fetched.slice(paid)).toEqual([DARK]);
+    expect(asked('deletePack')).toEqual([]);
+  });
+
+  it('stays if the style never arrives and nobody says so, and the SDK is asked for it once a day in the end', async () => {
+    phone.styleMs = Infinity;
+    const triesOf = async (days: number) => {
+      const before = asked('resumePackDownload').length;
+      for (let opening = 0; opening < 4 * days; opening++) {
+        const app = open();
+        await pass(10 * MIN);
+        app.kill();
+        vi.setSystemTime(Date.now() + (5 * 60 + 50) * MIN);
+      }
+      return asked('resumePackDownload').length - before;
+    };
+    expect(await triesOf(3)).toBeLessThanOrEqual(7);
+    expect(await triesOf(10)).toBeGreaterThanOrEqual(8);
+    expect(await triesOf(10)).toBeLessThanOrEqual(11);
+    expect(phone.complete).toEqual([CELL]);
+    expect(asked('deletePack')).toEqual([]);
+    expect(asked('createPack')).toEqual([DARK_PACK]);
+  });
+
+  it('goes when a map has drawn the new one without signal, in this cell and in every other one', async () => {
+    const santiago = REGIONS['cell_166_-632']!;
+    phone.store('cell_166_-632', NIGHT, santiago.ne, santiago.sw);
+    const first = open();
+    await pass(30 * MIN);
+    expect(phone.complete).toEqual([CELL, 'cell_166_-632', DARK_PACK]);
+    first.sync.drewWithoutSignal('dark', true);
+    await pass(1_000);
+    expect(asked('deletePack')).toEqual([CELL]);
+    first.kill();
+    // It is remembered, and the style is one for all the cells.
+    person.at = SANTIAGO;
+    const second = open();
+    await pass(30 * MIN);
+    expect(asked('deletePack')).toEqual([CELL, 'cell_166_-632']);
+    expect(phone.complete).toEqual([DARK_PACK, offlinePackName('cell_166_-632', DARK)]);
+    second.kill();
+    const calls = phone.calls.length;
+    vi.setSystemTime(Date.now() + 3 * 24 * 60 * MIN);
+    open();
+    await pass(10 * MIN);
+    expect(phone.calls.slice(calls).map((c) => c.op).filter((op) => op !== 'getPacks' && op !== 'getPackStatus')).toEqual([]);
+  });
+
+  it('does not go for a style seen in an earlier revision of the maps', async () => {
+    disk.set('@tricigo/offline-style-drawn:dark', '0');
+    open();
+    await pass(30 * MIN);
+    expect(asked('deletePack')).toEqual([]);
+  });
+
+  it('stays when a map could not draw the new one, which is asked for as soon as there is signal', async () => {
+    phone.styleMs = Infinity;
+    const app = open();
+    await pass(6 * MIN);
+    phone.online = false;
+    await pass(MIN);
+    app.sync.drewWithoutSignal('dark', false);
+    expect(app.ready()).toEqual([]);
+    expect(app.unsure()).toEqual(['dark']);
+    await pass(MIN);
+    expect(asked('resumePackDownload')).toEqual([]);
+    phone.styleMs = 1_000;
+    phone.online = true;
+    await pass(5 * MIN);
+    expect(asked('resumePackDownload')).toEqual([DARK_PACK]);
+    expect(app.ready()).toEqual(['dark']);
+    expect(phone.complete).toEqual([CELL, DARK_PACK]);
+    expect(asked('deletePack')).toEqual([]);
+  });
+
+  it('is not given up for a style that was seen drawn and later was not there', async () => {
+    disk.set('@tricigo/offline-style-drawn:dark', '1');
+    const first = open();
+    await pass(1_000);
+    first.sync.drewWithoutSignal('dark', false);
+    await pass(30 * MIN);
+    first.kill();
+    open();
+    await pass(30 * MIN);
+    expect(asked('deletePack')).toEqual([]);
+  });
+});
+
+describe('going over a whole pack', () => {
+  const tries = () => asked('resumePackDownload').length;
+  beforeEach(() => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw);
+  });
+
+  it('is not one more pack in the numbers', async () => {
+    open();
+    await pass(10 * MIN);
+    expect(tries()).toBe(1);
+    expect(said('pack gone over')).toHaveLength(1);
+    expect(tracked).toEqual([]);
+  });
+
+  it('happens too after a day in which the clock of the phone was ahead', async () => {
+    disk.set('@tricigo/offline-pack-meta', JSON.stringify({ [LIGHT_PACK]: { lastUsedAt: 1, goneOver: { times: 9, at: Date.now() + 300 * 24 * 60 * MIN } } }));
+    open();
+    await pass(10 * MIN);
+    expect(tries()).toBe(1);
+  });
+
+  it('that never ends well waits longer each time, and the pack is not thrown away', async () => {
+    phone.styles.clear();
+    phone.failLoads.set(LIGHT_PACK, 'Unexpected response');
+    const first = open();
+    await pass(24 * 60 * MIN);
+    expect(tries()).toBeLessThanOrEqual(13);
+    // Nor when a map has said that the style is missing.
+    first.sync.drewWithoutSignal('light', false);
+    await pass(24 * 60 * MIN);
+    expect(asked('deletePack')).toEqual([]);
+  });
+});
+
 describe('packs of earlier builds', () => {
   it('a light one is kept as it is by a rider in light', async () => {
     phone.store(CELL, LIGHT, STREETS.ne, STREETS.sw);
@@ -715,25 +885,10 @@ describe('packs of earlier builds', () => {
     expect(asked('deletePack')).toEqual([]);
   });
 
-  it.each(['android', 'ios'] as const)('the driver\'s navigation-night one goes when the dark one is whole, its style too, not before (%s)', async (platform) => {
-    phone.platform = platform;
-    phone.store(CELL, NIGHT, STREETS.ne, STREETS.sw);
-    person.theme = 'dark';
-    const held: string[][] = [];
-    phone.onCall = ({ op }) => { if (op === 'deletePack') held.push(phone.complete); };
-    open();
-    await pass(4_000);
-    expect(asked('deletePack')).toEqual([]);
-    await pass(5 * MIN);
-    expect(asked('deletePack')).toEqual([CELL]);
-    expect(held).toEqual([[CELL, DARK_PACK]]);
-    expect(phone.complete).toEqual([DARK_PACK]);
-  });
-
   it('a delete that Android answers and does not do is noticed, said once and not repeated', async () => {
     phone.store(CELL, NIGHT, STREETS.ne, STREETS.sw);
     phone.undeletable.add(CELL);
-    open();
+    open().sync.drewWithoutSignal('light', true);
     await pass(30 * MIN);
     expect(asked('deletePack')).toEqual([CELL]);
     expect(said('did not delete')).toHaveLength(1);

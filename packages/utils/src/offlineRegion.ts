@@ -211,16 +211,21 @@ export interface OfflinePack {
   cellKey: string | null;
   styleURL: string;
   revision: number;
-  /** The SDK has every resource and nothing failed since. Only then can a map count on it. */
+  /** The SDK has all its tiles and nothing failed since. Of its style the SDK says nothing: see `provenStyles`. */
   complete: boolean;
   /** All its tiles are here, whatever is known of its style. */
-  hasTiles?: boolean;
+  hasTiles: boolean;
   /** What it adds to the limit (offlineTilePacks). */
   tilePacks: string[];
   /** Epoch ms; 0 when unknown. */
   lastUsedAt: number;
   /** Just completed, at this `onlineFor`: its style can still fail. */
   unsettledSince?: number;
+  /**
+   * How many times the SDK has gone over it with all its tiles already here, and when it last did (epoch
+   * ms). Undefined for a pack made in this session: that is for the next one.
+   */
+  goneOver?: { times: number; at: number };
   /** Tries to finish it that got nothing further and were not the network's fault. */
   brokenAttempts?: number;
   /** The phone did not delete it when asked. It keeps counting, and is not asked again until the app restarts. */
@@ -249,8 +254,10 @@ export interface OfflineMapSituation {
   online: boolean;
   /** Cell where the person is, null until the first position. */
   cellKey: string | null;
-  /** Theme the maps draw, null while no map has said it. */
-  theme: MapThemeName | null;
+  /** Style the maps draw, null while it is not known. */
+  styleURL: string | null;
+  /** Styles that a map has drawn without signal, so they are on the phone. The SDK never says it. */
+  provenStyles: string[];
   /** Packs on the phone, null until they have been read. */
   packs: OfflinePack[] | null;
   /** Streets of each cell already asked for; null where there are none. */
@@ -272,7 +279,7 @@ export type OfflineMapAction =
   | { do: 'wait'; why: OfflineMapWait };
 
 export type OfflineMapWait =
-  | 'no-position' | 'no-theme' | 'offline' | 'no-streets' | 'downloading' | 'retry-later' | 'ready';
+  | 'no-position' | 'no-style' | 'offline' | 'no-streets' | 'downloading' | 'retry-later' | 'ready';
 
 /** Quiet time after which the SDK is asked how the download goes: some ends send no event. */
 export const CHECK_AFTER_MS = 60_000;
@@ -282,6 +289,11 @@ const STALLED_AFTER_MS = 20 * 60_000;
 const TOUCH_AFTER_MS = 60 * 60_000;
 /** After this without an error the style, whose end nobody announces, is taken as loaded. */
 const SETTLES_AFTER_MS = 2 * 60_000;
+/**
+ * How long until the SDK goes again over a pack whose style nobody has seen drawn. A style cut in the
+ * middle takes a few short sessions on a bad line, and one that is here is only checked with the server.
+ */
+const goOverAgainAfterMs = (times: number): number => (times ? Math.min(60 * 60_000 * 2 ** (times - 1), 24 * 60 * 60_000) : 0);
 const BROKEN_AFTER_ATTEMPTS = 2;
 
 /**
@@ -289,7 +301,8 @@ const BROKEN_AFTER_ATTEMPTS = 2;
  * everything again and asks again after each step, so an answer that arrives
  * late never acts on what was true when it was asked.
  *
- * Deleting comes last, when the pack the map needs here is already complete.
+ * Deleting comes last, when the pack the map needs here is already complete. And one that a map
+ * could draw goes only when the style of the new one has been drawn without signal (packToDelete).
  */
 export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction {
   const wait = (why: OfflineMapWait): OfflineMapAction => ({ do: 'wait', why });
@@ -309,26 +322,31 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   }
 
   if (!s.cellKey) return wait('no-position');
-  if (!s.theme) return wait('no-theme');
-  const cellKey = s.cellKey;
-  const styleURL = mapStyleFor(s.theme);
+  if (!s.styleURL) return wait('no-style');
+  const { cellKey, styleURL } = s;
   const needed = s.packs.find((p) => p.cellKey === cellKey && p.styleURL === styleURL && p.revision === OFFLINE_MAP_REVISION);
 
-  if (needed?.complete) {
-    const { unsettledSince, lastUsedAt } = needed;
-    const settling = unsettledSince !== undefined && s.onlineFor - unsettledSince < SETTLES_AFTER_MS;
-    // Nothing is deleted on account of a pack that can still turn out to have no style.
-    if (settling) return wait('ready');
-    if (unsettledSince !== undefined || s.now - lastUsedAt >= TOUCH_AFTER_MS) return { do: 'touch', name: needed.name };
-    return packToDelete(s.packs, needed, cellKey) ?? wait('ready');
-  }
-
-  if (!s.online) return wait('offline');
+  const name = needed?.name ?? offlinePackName(cellKey, styleURL);
   const phoneIsFull = Object.keys(s.failures).some(
     (key) => (s.failures[key]!.reason === 'no-space' || s.failures[key]!.reason === 'limit') && holds(key),
   );
-  const name = needed?.name ?? offlinePackName(cellKey, styleURL);
-  if (phoneIsFull || holds(name)) return wait('retry-later');
+  const held = phoneIsFull || holds(name);
+
+  if (needed?.complete) {
+    const { unsettledSince, lastUsedAt, goneOver } = needed;
+    const settling = unsettledSince !== undefined && s.onlineFor - unsettledSince < SETTLES_AFTER_MS;
+    // Nothing is deleted on account of a pack that can still turn out to have no style.
+    if (settling) return wait('ready');
+    if (unsettledSince !== undefined || s.now - lastUsedAt >= TOUCH_AFTER_MS) return { do: 'touch', name };
+    const proven = s.provenStyles.includes(styleURL);
+    // Its style can have been cut in the middle with nobody to say so. Asking for it again is what brings it.
+    const due = !proven && !!goneOver && s.now - goneOver.at >= goOverAgainAfterMs(goneOver.times);
+    if (due && s.online && !held) return { do: 'resume', name };
+    return packToDelete(s.packs, needed, proven) ?? wait('ready');
+  }
+
+  if (!s.online) return wait('offline');
+  if (held) return wait('retry-later');
 
   if (needed) {
     const broken = (needed.brokenAttempts ?? 0) >= BROKEN_AFTER_ATTEMPTS && !needed.stuck;
@@ -341,29 +359,31 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   return { do: 'download', name, cellKey, styleURL, bounds: region };
 }
 
-/** Whether some map still draws this style. */
-function isDrawn(styleURL: string): boolean {
-  return styleURL === mapStyleFor('light') || styleURL === mapStyleFor('dark');
-}
-
-/** Called only with `needed` complete and settled, which is what makes deleting safe. */
-function packToDelete(packs: OfflinePack[], needed: OfflinePack, cellKey: string): OfflineMapAction | null {
+/**
+ * Called only with `needed`, the pack of this cell that the maps draw, complete and settled. `proven`
+ * is whether its style is known to be here. Without that nothing goes that could be drawn when it cannot.
+ */
+function packToDelete(packs: OfflinePack[], needed: OfflinePack, proven: boolean): OfflineMapAction | null {
   const others = packs.filter((p) => p !== needed && !p.stuck);
+  const isDrawn = ({ styleURL }: OfflinePack): boolean =>
+    styleURL === needed.styleURL || styleURL === mapStyleFor('light') || styleURL === mapStyleFor('dark');
 
   // The other theme of this cell stays: its tiles are these same ones, and
   // automatic dark mode asks for it again every evening.
   const replaced = others.find(
-    (p) => p.cellKey === cellKey && (!isDrawn(p.styleURL) || (p.styleURL === needed.styleURL && p.revision !== needed.revision)),
+    (p) => p.cellKey === needed.cellKey && (!isDrawn(p) || (p.styleURL === needed.styleURL && p.revision !== needed.revision)),
   );
-  if (replaced) return { do: 'delete', name: replaced.name, why: 'replaced' };
+  if (replaced && proven) return { do: 'delete', name: replaced.name, why: 'replaced' };
 
   if (new Set(packs.flatMap((p) => p.tilePacks)).size <= OFFLINE_TILE_PACK_BUDGET) return null;
-  const worth = (p: OfflinePack): number => (!p.cellKey ? 0 : !isDrawn(p.styleURL) ? 1 : !p.complete ? 2 : 3);
+  // Mapbox keeps each style once for all the packs: a pack in the style of `needed` can be drawn only if `needed` can.
+  const canGo = (p: OfflinePack): boolean => proven || !p.hasTiles || p.styleURL === needed.styleURL;
+  const worth = (p: OfflinePack): number => (!p.cellKey ? 0 : !isDrawn(p) ? 1 : !p.hasTiles ? 2 : 3);
   // By cell and not by pack: two themes share their tiles, so one alone frees nothing.
   const cellUsedAt = (p: OfflinePack): number =>
     Math.max(...packs.filter((q) => q.cellKey === p.cellKey).map((q) => q.lastUsedAt));
   const [first] = others
-    .filter((p) => p.cellKey !== cellKey)
+    .filter((p) => p.cellKey !== needed.cellKey && packs.every((q) => q.cellKey !== p.cellKey || canGo(q)))
     .sort((a, b) => worth(a) - worth(b) || cellUsedAt(a) - cellUsedAt(b) || a.lastUsedAt - b.lastUsedAt || (a.name < b.name ? -1 : 1));
   return first ? { do: 'delete', name: first.name, why: 'over-budget' } : null;
 }
@@ -386,18 +406,23 @@ export interface ThemeInCell {
  * `shown` is what this map has already loaded, and in which cell. It wins over
  * the other theme's pack, so a signal that comes and goes does not flip the
  * colours back and forth.
+ *
+ * `failed` are the themes that this map asked for without signal and did not get. The SDK does
+ * not say whether the style of a pack is on the phone, so the map tries, and then takes the other.
  */
-export function drawableMapTheme({ wanted, online, cellKey, ready, shown }: {
+export function drawableMapTheme({ wanted, online, cellKey, ready, shown, failed }: {
   wanted: MapThemeName;
   online: boolean;
   cellKey: string | null;
   ready: ThemeInCell[];
   shown: ThemeInCell | null;
+  failed: MapThemeName[];
 }): MapThemeName {
   if (online) return wanted;
   const other: MapThemeName = wanted === 'dark' ? 'light' : 'dark';
-  const here = (theme: MapThemeName, unsure = false) => ready.some((p) => p.theme === theme && p.cellKey === cellKey && !!p.unsure === unsure);
-  const anywhere = (theme: MapThemeName) => ready.some((p) => p.theme === theme);
+  const packs = ready.filter((p) => !failed.includes(p.theme));
+  const here = (theme: MapThemeName, unsure = false) => packs.some((p) => p.theme === theme && p.cellKey === cellKey && !!p.unsure === unsure);
+  const anywhere = (theme: MapThemeName) => packs.some((p) => p.theme === theme);
   if (here(wanted)) return wanted;
   if (shown && shown.cellKey === cellKey) return shown.theme;
   if (here(other)) return other;

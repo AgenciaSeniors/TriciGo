@@ -52,6 +52,8 @@ interface Load {
   /** Progress already sent to JS. Android sends no event at the end without one. */
   told: boolean;
   fetchedBytes: number;
+  /** Waiting for its style, which takes `styleMs`. */
+  styleAsked?: boolean;
 }
 
 export interface NativeCall {
@@ -117,6 +119,8 @@ export class FakePhone {
   offlineLoads: 'fail' | 'hang' = 'fail';
   /** Time to fetch one tile pack or one style. */
   fetchMs = 1_000;
+  /** Time to fetch a style, when it is not that one. Infinity: it never arrives and nothing says so. */
+  styleMs: number | null = null;
   /** Tile packs that still fit on the disk. */
   freePacks = Infinity;
   /** The SDK's own limit of different tile packs. */
@@ -173,6 +177,10 @@ export class FakePhone {
   /** Names being downloaded right now. */
   get downloading(): string[] {
     return [...this.loads.keys()];
+  }
+  /** Of those, the ones that have tiles to fetch and are not waiting for their style. */
+  get fetchingTiles(): string[] {
+    return this.downloading.filter((name) => !this.hasTiles(name) && !this.loads.get(name)!.styleAsked);
   }
   hasTiles(name: string): boolean {
     const needs = this.regions.get(name)?.needs ?? [];
@@ -355,10 +363,15 @@ export class FakePhone {
       const { _rnmapbox: own } = JSON.parse(region.metadata) as { _rnmapbox: { zoomRange: Corner } };
       region.needs = tilePacksOf(region.styleURI, region.ne, region.sw, ...own.zoomRange);
     }
-    const again = () => setTimeout(() => this.step(load), this.fetchMs);
     const missing = region.needs.find((p) => !this.tilePacks.has(p));
     const style = this.platform === 'android' && !this.styles.has(region.styleURI) && !(missing && this.styleLast);
     if (!missing && !style) return this.end(load, region);
+    const again = () => setTimeout(() => this.step(load), this.fetchMs);
+    if (style && this.styleMs !== null && load.styleAsked === undefined) {
+      load.styleAsked = true;
+      if (Number.isFinite(this.styleMs)) setTimeout(() => this.step(load), this.styleMs);
+      return;
+    }
 
     if (!this.online) {
       if (this.offlineLoads === 'hang') return void again();
@@ -379,6 +392,7 @@ export class FakePhone {
     }
     if (style) {
       this.styles.add(region.styleURI);
+      load.styleAsked = false;
     } else {
       this.tilePacks.add(missing!);
       load.fetchedBytes += bytesOf(missing!);
@@ -404,6 +418,8 @@ export class FakePhone {
   /** iOS asks for the style in a second task; its error has the name of the pack too. */
   private loadStyleApart(id: string): void {
     const { process } = this;
+    const takes = this.styleMs ?? this.fetchMs * 20;
+    if (!Number.isFinite(takes)) return;
     setTimeout(() => {
       const region = this.regions.get(id);
       if (process !== this.process || !region || !this.known.has(id) || this.styles.has(region.styleURI)) return;
@@ -411,7 +427,7 @@ export class FakePhone {
       if (refusal) return this.emit(ERROR, { name: id, message: refusal });
       this.styles.add(region.styleURI);
       this.fetched.push(region.styleURI);
-    }, this.fetchMs * 20);
+    }, takes);
   }
 }
 
