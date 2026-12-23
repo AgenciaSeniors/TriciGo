@@ -170,8 +170,10 @@ export interface OfflineFailure {
   reason: OfflineFailureReason;
   /** Failures in a row that got nothing further. */
   attempts: number;
-  /** Epoch ms of the last one. */
+  /** When the last one was, in the `now` of the situation. */
   at: number;
+  /** A pack, and not a question to the server or the phone: trying again can cost the person data. */
+  download: boolean;
 }
 
 /**
@@ -188,17 +190,16 @@ export function offlineFailureReason(message: string): OfflineFailureReason | 'c
 
 /** Under the 30 s poll of the driver app, so the next poll is already the first retry. */
 const RETRY_FIRST_MS = 25_000;
+/** The signal comes back, and asking costs nothing. */
 const RETRY_MAX_MS = 30 * 60_000;
+/** What fails for another reason can fail all day, and every try can fetch what the phone then loses. */
+const RETRY_MAX_DOWNLOAD_MS = 6 * 60 * 60_000;
 
 /** How long to wait after a failure. A full phone does not get better in seconds. */
-export function offlineRetryWaitMs({ reason, attempts }: OfflineFailure): number {
-  if (reason === 'no-space' || reason === 'limit') return RETRY_MAX_MS;
-  return Math.min(RETRY_FIRST_MS * 2 ** (attempts - 1), RETRY_MAX_MS);
-}
-
-/** Time between two readings of the phone's clock, which people in Cuba move by an hour. */
-function elapsed(now: number, since: number): number {
-  return Math.abs(now - since);
+export function offlineRetryWaitMs({ reason, attempts, download }: OfflineFailure): number {
+  const first = reason === 'no-space' || reason === 'limit' ? RETRY_MAX_MS : RETRY_FIRST_MS;
+  const most = download && reason !== 'network' ? RETRY_MAX_DOWNLOAD_MS : RETRY_MAX_MS;
+  return Math.min(first * 2 ** (attempts - 1), most);
 }
 
 // ── The next step ────────────────────────────────────────────
@@ -212,12 +213,14 @@ export interface OfflinePack {
   revision: number;
   /** The SDK has every resource and nothing failed since. Only then can a map count on it. */
   complete: boolean;
+  /** All its tiles are here, whatever is known of its style. */
+  hasTiles?: boolean;
   /** What it adds to the limit (offlineTilePacks). */
   tilePacks: string[];
   /** Epoch ms; 0 when unknown. */
   lastUsedAt: number;
-  /** Just completed, and its style can still fail. */
-  unsettled?: boolean;
+  /** Just completed, at this `onlineFor`: its style can still fail. */
+  unsettledSince?: number;
   /** Tries to finish it that got nothing further and were not the network's fault. */
   brokenAttempts?: number;
   /** The phone did not delete it when asked. It keeps counting, and is not asked again until the app restarts. */
@@ -227,16 +230,22 @@ export interface OfflinePack {
 /** The download in progress. The SDK is given one at a time. */
 export interface OfflineDownload {
   name: string;
-  /** Last time the SDK said anything about it. */
+  /** `onlineFor` when the SDK last said anything about it, or when the signal came back. */
   heardAt: number;
-  /** Last time it got something further. */
+  /** `onlineFor` when it last got something further. */
   gainedAt: number;
   /** The SDK said it ended. Its store has the last word. */
   ended: boolean;
 }
 
 export interface OfflineMapSituation {
+  /** Epoch ms. It never goes back: people in Cuba move their phone's clock by an hour. */
   now: number;
+  /**
+   * How long this session has had the app running and a connection, in ms. A download is
+   * timed with this: it gets nothing in a phone without signal or with the app closed.
+   */
+  onlineFor: number;
   online: boolean;
   /** Cell where the person is, null until the first position. */
   cellKey: string | null;
@@ -271,7 +280,7 @@ export const CHECK_AFTER_MS = 60_000;
 const STALLED_AFTER_MS = 20 * 60_000;
 /** How often the pack in use is marked as used. */
 const TOUCH_AFTER_MS = 60 * 60_000;
-/** After this without an error, a style whose end nobody announces is taken as loaded. */
+/** After this without an error the style, whose end nobody announces, is taken as loaded. */
 const SETTLES_AFTER_MS = 2 * 60_000;
 const BROKEN_AFTER_ATTEMPTS = 2;
 
@@ -286,7 +295,7 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   const wait = (why: OfflineMapWait): OfflineMapAction => ({ do: 'wait', why });
   const holds = (key: string): boolean => {
     const failure = s.failures[key];
-    return !!failure && elapsed(s.now, failure.at) < offlineRetryWaitMs(failure);
+    return !!failure && s.now - failure.at < offlineRetryWaitMs(failure);
   };
 
   // Also without signal: a map has to know what it can draw.
@@ -294,9 +303,8 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
 
   if (s.download) {
     const { name, ended, heardAt, gainedAt } = s.download;
-    if (ended) return { do: 'check', name };
-    if (s.online && elapsed(s.now, gainedAt) >= STALLED_AFTER_MS) return { do: 'give-up', name };
-    if (elapsed(s.now, heardAt) >= CHECK_AFTER_MS) return { do: 'check', name };
+    if (ended || s.onlineFor - heardAt >= CHECK_AFTER_MS) return { do: 'check', name };
+    if (s.onlineFor - gainedAt >= STALLED_AFTER_MS) return { do: 'give-up', name };
     return wait('downloading');
   }
 
@@ -307,9 +315,11 @@ export function decideOfflineMapAction(s: OfflineMapSituation): OfflineMapAction
   const needed = s.packs.find((p) => p.cellKey === cellKey && p.styleURL === styleURL && p.revision === OFFLINE_MAP_REVISION);
 
   if (needed?.complete) {
-    if (elapsed(s.now, needed.lastUsedAt) >= (needed.unsettled ? SETTLES_AFTER_MS : TOUCH_AFTER_MS)) {
-      return { do: 'touch', name: needed.name };
-    }
+    const { unsettledSince, lastUsedAt } = needed;
+    const settling = unsettledSince !== undefined && s.onlineFor - unsettledSince < SETTLES_AFTER_MS;
+    // Nothing is deleted on account of a pack that can still turn out to have no style.
+    if (settling) return wait('ready');
+    if (unsettledSince !== undefined || s.now - lastUsedAt >= TOUCH_AFTER_MS) return { do: 'touch', name: needed.name };
     return packToDelete(s.packs, needed, cellKey) ?? wait('ready');
   }
 
@@ -336,7 +346,7 @@ function isDrawn(styleURL: string): boolean {
   return styleURL === mapStyleFor('light') || styleURL === mapStyleFor('dark');
 }
 
-/** Called only with `needed` complete, which is what makes deleting safe. */
+/** Called only with `needed` complete and settled, which is what makes deleting safe. */
 function packToDelete(packs: OfflinePack[], needed: OfflinePack, cellKey: string): OfflineMapAction | null {
   const others = packs.filter((p) => p !== needed && !p.stuck);
 
@@ -364,6 +374,8 @@ function packToDelete(packs: OfflinePack[], needed: OfflinePack, cellKey: string
 export interface ThemeInCell {
   theme: MapThemeName;
   cellKey: string | null;
+  /** Its tiles are here, and its style may not be: the app was closed before that was known. */
+  unsure?: boolean;
 }
 
 /**
@@ -384,11 +396,12 @@ export function drawableMapTheme({ wanted, online, cellKey, ready, shown }: {
 }): MapThemeName {
   if (online) return wanted;
   const other: MapThemeName = wanted === 'dark' ? 'light' : 'dark';
-  const here = (theme: MapThemeName) => ready.some((p) => p.theme === theme && p.cellKey === cellKey);
+  const here = (theme: MapThemeName, unsure = false) => ready.some((p) => p.theme === theme && p.cellKey === cellKey && !!p.unsure === unsure);
   const anywhere = (theme: MapThemeName) => ready.some((p) => p.theme === theme);
   if (here(wanted)) return wanted;
   if (shown && shown.cellKey === cellKey) return shown.theme;
   if (here(other)) return other;
+  if (here(wanted, true)) return wanted;
   if (shown) return shown.theme;
   return !anywhere(wanted) && anywhere(other) ? other : wanted;
 }

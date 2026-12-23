@@ -100,7 +100,7 @@ Abre la app. En menos de 45 segundos:
 
 Repítelo desde cero con el teléfono en oscuro (`adb shell cmd uimode night yes`): la primera línea de descarga tiene que decir `theme: 'dark'`, y nunca `'light'`. Era el fallo de #1930.
 
-Deja pasar dos minutos sin moverte: no puede haber otra línea `downloading`.
+Deja pasar tres minutos sin moverte: no puede haber otra línea `downloading`. En esos minutos el paquete se confirma: Mapbox avisa que terminaron las teselas, y el estilo todavía puede fallar. Si cierras la app antes, al reabrirla lo termina de confirmar (`resumed: true`), sin volver a bajar las teselas.
 
 ## 3. Sirve sin señal, donde la caché nunca estuvo
 
@@ -122,7 +122,7 @@ Entre las dos, por ejemplo en Matanzas, es normal ver la costa y las carreteras 
 adb shell cmd uimode night yes
 ```
 
-Sin moverte, en menos de 45 segundos sale `downloading { theme: 'dark', … }` y después `pack ready { theme: 'dark', … }`. Al reabrir la app: `packs on this phone { complete: 2, half: 0, tile_packs: 7 }`. Siguen siendo 7 porque los dos temas usan las mismas teselas. **Anota el `downloaded_mb` del segundo: si no es casi 0, esa suposición es falsa** y cambia la decisión de tener los dos.
+Sin moverte, en menos de 45 segundos sale `downloading { theme: 'dark', … }` y después `pack ready { theme: 'dark', … }`. Espera tres minutos y reabre la app: `packs on this phone { complete: 2, half: 0, tile_packs: 7 }`. Siguen siendo 7 porque los dos temas usan las mismas teselas. **Anota el `downloaded_mb` del segundo: si no es casi 0, esa suposición es falsa** y cambia la decisión de tener los dos.
 
 **Sin señal y sin ese paquete.** Desde cero, baja solo el claro, corta la señal y pon el teléfono en oscuro. **El mapa se queda en claro, no en blanco.** Al devolver la señal pasa a oscuro y baja su paquete.
 
@@ -150,7 +150,7 @@ Desde cero. Apenas salga `downloading`, corta la señal y no te muevas:
 
 Mientras la app se crea con señal, los intentos se espacian: 25, 50, 100 segundos, hasta 30 minutos. Si avanzó algo entre uno y otro, vuelve a 25. Sin señal no intenta nada. Al devolverla, termina solo: `downloading { …, resumed: true }` y `pack ready`.
 
-Si no sale ningún error, Mapbox se quedó esperando la señal. También vale: al volver, sigue y termina.
+Si no sale ningún error, Mapbox se quedó esperando la señal. También vale: al volver, sigue y termina. El tiempo sin señal o con la app cerrada no cuenta como fallo: déjala media hora sin señal y no puede salir ningún `stalled`.
 
 ## 7. El teléfono lleno
 
@@ -170,18 +170,28 @@ Desde cero, con señal:
 [OfflineMap] pack failed { …, reason: 'no-space', attempt: 1, retry_in_s: 1800 }
 ```
 
-Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí. Libera el espacio y reabre la app: baja y termina.
+Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí.
+
+Reabre la app dos veces: **no puede intentarlo de nuevo.** Con el teléfono lleno espera 30 minutos, después una hora, y así hasta seis, aunque se abra la app muchas veces.
+
+Libera el espacio y adelanta una hora el reloj del emulador, que vale como esperarla. Baja y termina:
 
 ```bash
 adb shell rm /data/local/tmp/lleno
 ```
+
+```bash
+adb shell 'date @$(($(date +%s)+3600))'
+```
+
+Después, deja la hora como estaba (lo mismo con `-3600`). Si repites este paso, la espera anterior sigue contando aunque empieces de cero: vuelve a adelantar el reloj.
 
 ## 8. Lo que ya tenía la gente
 
 Instala o carga primero la versión anterior, deja que baje su paquete (`cell_192_-687`, sin el tema en el nombre) y después pasa a esta.
 
 - **Pasajero en claro:** `packs on this phone { complete: 1, … }` y nada más. No vuelve a bajar.
-- **Conductor:** baja el del tema que se ve y **recién después** sale `pack deleted { theme: 'navigation-night-v1', why: 'replaced' }`. Si el borrado sale antes del `pack ready`, es un fallo.
+- **Conductor:** baja el del tema que se ve y **recién después**, a los dos minutos, sale `pack deleted { theme: 'navigation-night-v1', why: 'replaced' }`. Si el borrado sale antes del `pack ready`, es un fallo.
 - **Cerrar la sesión y entrar con otra cuenta:** no borra ni baja nada. Los paquetes son del teléfono: no guardan datos de la persona, y volver a bajarlos cuesta dinero.
 
 ## 9. Medir el espacio con un estilo y con dos
@@ -215,6 +225,8 @@ du -sh "$(xcrun simctl get_app_container booted app.tricigo.client data)/Library
 
 En iPhone el estilo baja aparte y puede fallar después de `pack ready`: sale `the style of a pack failed` y se vuelve a intentar solo. Corta la señal justo al ver `pack ready` para comprobarlo.
 
+En un build de tienda, la consola no puede mostrar ninguna línea con `cell_`: la librería escribe ahí el nombre del paquete, que es la zona, y la app lo calla.
+
 ## Qué significa cada línea
 
 | Línea | Qué pasó | Qué hacer |
@@ -223,8 +235,8 @@ En iPhone el estilo baja aparte y puede fallar después de `pack ready`: sale `t
 | `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-theme`: ningún mapa del conductor dijo su tema. `offline`: la app se cree sin señal | Lo que diga |
 | `no streets in this area, nothing to download` | El servidor no tiene calles en esa zona | Probar en el Capitolio |
 | `could not ask for the streets of this area` | Falló `get_offline_region_for_point` | Mirar la API. Se reintenta solo |
-| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar) u `other` | En `other`, leer `the SDK said` en desarrollo |
-| `pack deleted { why }` | `replaced`: ya estaba el que lo reemplaza. `over-budget`: zona vieja, para hacer lugar. `broken`: dos intentos de terminarlo no avanzaron | Normal |
+| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta) u `other` | En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
+| `pack deleted { why }` | `replaced`: ya estaba el que lo reemplaza. `over-budget`: zona vieja, para hacer lugar. `broken`: dos intentos de terminarlo no avanzaron. Pasa una vez por sesión y zona, como mucho | Normal |
 | `the phone did not delete a pack` | Android contestó bien y no borró | Se vuelve a pedir al reabrir la app |
 | `Unable to set pack observer` | Ruido de la librería al retomar un paquete en Android | Nada |
 

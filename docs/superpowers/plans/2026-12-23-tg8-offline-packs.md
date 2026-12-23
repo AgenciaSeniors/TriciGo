@@ -41,8 +41,12 @@ library changes any of these.
   the phone, Android reports the end without progress and sends **no** event.
 - `state: 'complete'` only means `completed === required`, so an empty region
   (0 of 0) says complete too.
-- The error of the style (iOS loads it apart from the tiles) can arrive after the
-  tiles are complete, and by then the JS listeners are gone.
+- The event of the last tile pack already says complete, on both systems, and the end
+  says it again. The JS manager stops listening at each one, so the error of a style
+  that is still on its way (iOS loads it apart from the tiles) is lost unless it is
+  asked to listen again.
+- iOS writes the name of a pack, which is its cell, and the SDK's own text to the
+  console, in a release build too.
 - `resume()` loads the same region again: only what is missing is downloaded.
 - Android answers `deletePack` the same way when it could not delete.
 - `getPacks()` blocks Android's UI thread while it reads: once per session, not per tick.
@@ -85,19 +89,26 @@ Rules:
    ask for the same tilesets), so deleting it frees almost nothing and automatic dark
    mode would download it again every evening.
 4. Complete means the SDK's own store says so, with at least one resource, and no
-   error since.
-5. A failure waits 25 s, then twice as much each time, up to 30 min; an attempt that
-   got something further starts the wait over. No space or over the limit waits 30 min.
-   The person does not have to move.
-6. The budget is 220 tile packs. The limit is 750 and the SDK does not say whether a
+   error since. Those counts are of the tiles, so nothing is deleted on account of a new
+   pack until two minutes have passed without its style failing.
+5. A failure waits 25 s, then twice as much each time; an attempt that got something
+   further starts the wait over. The person does not have to move. Up to 30 min when it
+   was the signal or a question that costs nothing. Up to 6 h, starting at 30 min with a
+   full phone, when it was anything else: each of those tries can fetch what the phone
+   then loses. That wait is remembered, so opening the app again is not one more try.
+6. A pack that two tries could not get any further is started over once per session. If
+   that did not help, doing it again only costs more data.
+7. A download is timed only while the app is open and there is signal. Hours in a
+   pocket, without signal, or an hour the person moved on the clock are not a failure.
+8. The budget is 220 tile packs. The limit is 750 and the SDK does not say whether a
    style made of three tilesets counts as one or as three: 220 plus the pack being
    downloaded fits both ways. Havana and its surroundings are 81.
-7. `OFFLINE_MAP_REVISION` goes up when a style changes under the same URL. Every phone
+9. `OFFLINE_MAP_REVISION` goes up when a style changes under the same URL. Every phone
    then renews its packs as it visits each cell, and the old one stays until then.
-8. The lookup asks for the centre of the cell, not for where the person is.
-9. Release logs say theme, reason, percent, MB, attempt and next wait. Never the cell,
+10. The lookup asks for the centre of the cell, not for where the person is.
+11. Release logs say theme, reason, percent, MB, attempt and next wait. Never the cell,
    the coordinates or the SDK's message (it can carry the URL with the token). Those
-   only appear in development builds.
+   only appear in development builds. What the library writes on its own is held back too.
 
 ## Contract with the maps
 
@@ -118,7 +129,8 @@ call. A test in each app fails when its map follows the theme without calling it
 - `offlineMapSync.test.ts`: the runner on the library's **real** JS manager over a fake
   of the native store (`tools/vitest/fake-mapbox-offline.ts`), with lost events, half
   regions, a killed app, a full disk and deletes that do nothing.
-- `offlineMapRaces.test.ts`: theme, network, cell, unmount and SDK answers in every order.
+- `offlineMapRaces.test.ts`: theme, network, cell, unmount and SDK answers in every order,
+  and random days where the clock is also moved an hour.
 - One file per app: the 8 cases of #1930 and the 8 of #1985, plus what only the hook knows.
 - `docs/QA_OFFLINE_MAP.md`: the phone check for both apps, and how to measure space with
   one and with two styles.
