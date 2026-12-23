@@ -4227,6 +4227,13 @@
     "evidence_truncated": "Only part of the data is shown.",
     "fit_points": "Fit points"
   },
+  "panel_map": {
+    "not_configured": "The map is not configured",
+    "not_configured_hint": "The streets are missing. Tell whoever runs the panel.",
+    "incomplete": "Parts of the map are missing: they could not be loaded.",
+    "improve": "Improve this map",
+    "logo": "Mapbox (opens its site)"
+  },
   "metrics": {
     "choose_period": "Choose the period",
     "last_days": "Last {{count}} days",

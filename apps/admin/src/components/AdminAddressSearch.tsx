@@ -10,12 +10,10 @@
 // predictions and no cross-street completion, so this consumes the same engine
 // with a fraction of the surface and returns the same results.
 //
-// NO MAPBOX TOKEN NEEDED, and that is load-bearing: the admin deploy workflow
-// never passes NEXT_PUBLIC_MAPBOX_TOKEN (a mapbox-gl screen once shipped as an
-// empty box in every deployed build because of it). searchAddressUnified hits
-// Google through the Edge Function first and only falls back to Mapbox, and
-// searchAddressSearchBox returns [] when there is no token — so the fallback
-// no-ops silently instead of breaking.
+// It works without a Mapbox token: searchAddressUnified asks Google first,
+// through the Edge Function, and falls back to Mapbox only when Google has
+// nothing. The panel's build carries NEXT_PUBLIC_MAPBOX_TOKEN for its maps, so
+// that fallback answers here too; without the token it returns [].
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';

@@ -1,0 +1,130 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import PartnerPlacePicker from '@/components/PartnerPlacePicker';
+import RideRecordMapCanvas from '@/components/panel/RideRecordMapCanvas';
+import { ThemeProvider, useTheme } from '@/components/layout/ThemeProvider';
+
+// The real Leaflet, in a box with a size: jsdom gives every element 0 × 0 and
+// Leaflet asks for no tile there. The tiles are the <img> it creates.
+const TOKEN = 'pk.panel-test';
+const onChange = vi.fn();
+
+function Toggle() {
+  const { toggle } = useTheme();
+  return <button type="button" onClick={toggle}>theme</button>;
+}
+function Picker() {
+  return (
+    <ThemeProvider>
+      <Toggle />
+      <PartnerPlacePicker latitude={23.1136} longitude={-82.3666} radiusM={80} onChange={onChange} />
+    </ThemeProvider>
+  );
+}
+const tiles = () => [...document.querySelectorAll<HTMLImageElement>('img.leaflet-tile')];
+const settle = (outcome: (index: number) => 'load' | 'error') =>
+  act(async () => { tiles().forEach((tile, index) => tile.dispatchEvent(new Event(outcome(index)))); });
+const clickAt = (element: Element) => act(async () => {
+  for (const type of ['mousedown', 'mouseup', 'click']) {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 200, clientY: 100 }));
+  }
+});
+
+beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', TOKEN);
+  localStorage.setItem('admin-theme', 'light');
+  onChange.mockClear();
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(960);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.removeItem('admin-theme'); });
+
+describe('the ground of the maps of the panel', () => {
+  it('asks Mapbox for the light style in tiles of 512 px, one zoom below', async () => {
+    await renderScreen(Picker);
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) {
+      expect(tile.src).toMatch(new RegExp(`^https://api\\.mapbox\\.com/styles/v1/mapbox/light-v11/tiles/512/15/\\d+/\\d+(@2x)?\\?access_token=${TOKEN.replace('.', '\\.')}$`));
+      expect(tile.style.width).toBe('512px');
+    }
+  });
+
+  it('changes to the dark style when the panel turns dark with the map open', async () => {
+    await renderScreen(Picker);
+    await press(getButton('theme'));
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) expect(tile.src).toContain('/mapbox/dark-v11/');
+  });
+
+  it('shows the Mapbox logo and the credits of Mapbox and OpenStreetMap', async () => {
+    await renderScreen(Picker);
+    const credits = [...document.querySelectorAll<HTMLAnchorElement>('.leaflet-control-attribution a')].map((a) => a.href);
+    expect(credits).toEqual(expect.arrayContaining([
+      'https://www.mapbox.com/about/maps/', 'https://www.openstreetmap.org/copyright', 'https://apps.mapbox.com/feedback/',
+    ]));
+    expect(document.querySelector('.leaflet-control-attribution')?.textContent).not.toContain('Leaflet');
+    expect(document.querySelector('.leaflet-bottom.leaflet-left a')?.getAttribute('aria-label')).toBe(tr('admin:panel_map.logo'));
+  });
+
+  it('without a token says the map is not configured, asks for no tile and keeps the points', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', '  ');
+    const point = { latitude: 23.1136, longitude: -82.3666 };
+    await renderScreen(() => <RideRecordMapCanvas endpoints={{ pickup: point, dropoff: null }} segments={[]} />);
+    expect(screenText()).toContain(tr('admin:panel_map.not_configured'));
+    expect(tiles()).toHaveLength(0);
+    expect(document.querySelectorAll('path.leaflet-interactive')).toHaveLength(1);
+  });
+
+  it('says when part of the ground did not load, and asks again', async () => {
+    await renderScreen(Picker);
+    await settle(() => 'load');
+    expect(screenText()).not.toContain(tr('admin:panel_map.incomplete'));
+    await press(getButton('theme'));
+    await settle((index) => (index === 0 ? 'error' : 'load'));
+    expect(screenText()).toContain(tr('admin:panel_map.incomplete'));
+
+    const before = tiles();
+    await press(getButton(tr('admin:records.retry')));
+    expect(tiles().some((tile) => !before.includes(tile))).toBe(true);
+    await settle(() => 'load');
+    expect(screenText()).not.toContain(tr('admin:panel_map.incomplete'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a click on the logo or on the notice does not move the pin of the picker', async () => {
+    await renderScreen(Picker);
+    await settle(() => 'error');
+    const logo = document.querySelector('.panel-map-logo')!;
+    logo.addEventListener('click', (event) => event.preventDefault());
+    await clickAt(logo);
+    await clickAt(document.querySelector('.panel-map-notice')!);
+    expect(onChange).not.toHaveBeenCalled();
+    await clickAt(document.querySelector('.leaflet-container')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('guards', () => {
+  const src = resolve(import.meta.dirname, '../..');
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
+
+  it('no map of the panel brings its own tiles', () => {
+    const own = files.filter((name) => /\bTileLayer\b|tile\.openstreetmap|tiles\/(256|512)/.test(readFileSync(join(src, name), 'utf8')));
+    expect(own.sort()).toEqual(['components/maps/PanelTiles.tsx']);
+  });
+
+  it('every page with a map draws the common ground', () => {
+    const maps = files.filter((name) => /<\/MapContainer>/.test(readFileSync(join(src, name), 'utf8')));
+    expect(maps.length).toBeGreaterThan(0);
+    for (const name of maps) expect(readFileSync(join(src, name), 'utf8'), name).toMatch(/<PanelTiles(Dynamic)? \/>/);
+  });
+
+  it('the deploy of the panel passes the token to the build', () => {
+    const deploy = readFileSync(join(src, '../../../.github/workflows/deploy-admin.yml'), 'utf8');
+    expect(deploy).toContain('NEXT_PUBLIC_MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}');
+  });
+});
