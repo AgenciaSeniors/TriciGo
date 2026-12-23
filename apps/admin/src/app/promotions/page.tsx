@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
@@ -107,6 +107,9 @@ export default function PromotionsAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  // One request per Save (R1-01 of #2023): the ref stops the second click before React renders.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Pick<Promotion, 'id' | 'revision' | 'is_active'> | null>(null);
   const editingId = editing?.id;
@@ -239,11 +242,14 @@ export default function PromotionsAdminPage() {
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     const invalid = validateForm();
     if (invalid) {
       showToast('error', invalid);
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     try {
       // bonus_credit is percentage-based server-side (validate_promo_code and
       // the rides trigger read discount_percent for it) — only fixed_discount
@@ -320,6 +326,9 @@ export default function PromotionsAdminPage() {
             })
           : raw,
       );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -613,6 +622,7 @@ export default function PromotionsAdminPage() {
                 : t('promotions.new', { defaultValue: 'Nueva promoción' })}
             </p>
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-md p-1.5 text-ink-muted hover:bg-surface-sunken hover:text-ink"
               aria-label={t('promotions.close', { defaultValue: 'Cerrar' })}
@@ -809,12 +819,14 @@ export default function PromotionsAdminPage() {
 
           <div className="mt-4 flex justify-end gap-2">
             <button
+              disabled={saving}
               onClick={resetForm}
               className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
             >
               {t('promotions.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
+              disabled={saving}
               onClick={() => void handleSave()}
               className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
             >
@@ -848,7 +860,7 @@ export default function PromotionsAdminPage() {
         pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
-        rowActions={canWrite ? [
+        rowActions={canWrite && !saving ? [
           { label: t('promotions.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },
           {
             label: t('promotions.action_activate', { defaultValue: 'Activar' }),
