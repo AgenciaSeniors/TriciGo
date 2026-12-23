@@ -339,8 +339,9 @@ export default function NotificationsScreen() {
         style={{ paddingHorizontal: GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${item.body}`}
-        // The orange dot, for whoever does not see it.
-        aria-valuetext={item.read ? undefined : t('notifications.unread_one')}
+        // The orange dot, for whoever does not see it. Empty and not undefined: without the
+        // text, Android keeps saying «No leída» on a row that was read.
+        aria-valuetext={item.read ? '' : t('notifications.unread_one')}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
           {icon.family === 'mci'

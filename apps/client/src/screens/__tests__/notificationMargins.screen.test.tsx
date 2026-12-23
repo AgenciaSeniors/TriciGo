@@ -147,7 +147,8 @@ describe.each(['es', 'en', 'pt'])('the actions of the inbox in %s', (lng) => {
     expect(targets[0]!.getAttribute('aria-selected')).toBe('true');
     expect(targets[1]!.getAttribute('aria-selected')).toBe('false');
     expect(getButton('Aviso nuevo: Detalle').getAttribute('aria-valuetext')).toBe(t('unread_one'));
-    expect(getButton('Aviso leído: Detalle').getAttribute('aria-valuetext')).toBeNull();
+    // Empty, not missing: without the text, Android keeps saying the last one on a row that was read.
+    expect(getButton('Aviso leído: Detalle').getAttribute('aria-valuetext')).toBe('');
   });
 
   it('has nothing to mark when everything is read', async () => {
@@ -305,7 +306,7 @@ describe('opening a notice', () => {
     expect(marks()).toHaveLength(1);
 
     await act(async () => slow.release(new Response(null, { status: 204 })));
-    await waitFor(() => expect(getButton('Aviso nuevo: Detalle').getAttribute('aria-valuetext')).toBeNull());
+    await waitFor(() => expect(getButton('Aviso nuevo: Detalle').getAttribute('aria-valuetext')).toBe(''));
   });
 
   it('answers again when the browser could not open the panel', async () => {
