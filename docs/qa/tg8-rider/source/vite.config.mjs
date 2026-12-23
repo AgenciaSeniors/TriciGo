@@ -15,11 +15,17 @@ const require = createRequire(join(REPO, 'package.json'));
 const standIn = (file) => join(here, 'stand-ins', file);
 const token = JSON.parse(readFileSync(join(REPO, 'apps/client/eas.json'), 'utf8')).build.base.env.EXPO_PUBLIC_MAPBOX_TOKEN;
 
+// ENTRY=live is the page a person opens; the default is what capture.mjs photographs.
+const LIVE = process.env.ENTRY === 'live';
+
 const REPLACED = {
+  ...(LIVE ? { '@tricigo/i18n': standIn('i18n-es.ts') } : null),
   'react-native': standIn('react-native.ts'),
   vitest: standIn('vitest.ts'),
   '@expo/vector-icons': standIn('vector-icons.tsx'),
   '@gorhom/bottom-sheet': standIn('bottom-sheet.tsx'),
+  nativewind: standIn('nativewind.ts'),
+  'mapbox-gl': standIn('mapbox-gl.ts'),
   '@rnmapbox/maps': join(here, 'mapbox-native.tsx'),
   'tg8-jsx/jsx-runtime': standIn('jsx-runtime.ts'),
   'tg8-jsx/jsx-dev-runtime': standIn('jsx-runtime.ts'),
@@ -43,6 +49,7 @@ function tree() {
       const pkg = /^@tricigo\/([^/]+)(\/.*)?$/.exec(source);
       if (pkg) {
         const root = join(pkg[1] === 'screen-test' ? REPO : TREE, 'packages', pkg[1]);
+        if (pkg[2]?.startsWith('/src/')) return join(root, pkg[2]);
         const { exports, main } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
         const to = exports?.[`.${pkg[2] ?? ''}`] ?? (pkg[2] ? undefined : main);
         return join(root, typeof to === 'string' ? to : to.default);
@@ -128,7 +135,7 @@ export default defineConfig({
     emptyOutDir: true,
     minify: process.env.MINIFY === 'no' ? false : 'oxc',
     assetsInlineLimit: 1e8,
-    lib: { entry: join(here, 'main.tsx'), formats: ['iife'], name: 'tg8', fileName: () => 'sheet.js' },
+    lib: { entry: join(here, LIVE ? 'live.tsx' : 'main.tsx'), formats: ['iife'], name: 'tg8', fileName: () => (LIVE ? 'live.js' : 'sheet.js') },
     rollupOptions: { external: [] },
   },
 });

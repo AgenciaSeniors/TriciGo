@@ -30,6 +30,7 @@ vi.mock('@tricigo/utils', async (original) => {
 });
 
 import { useAuthStore } from '@/stores/auth.store';
+import { layOut } from './mapStandIn';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -105,6 +106,26 @@ describe('the addresses over the booking map', () => {
     }, 5000);
     // The same disc as the pin under the card: it was green, a colour the brand does not have.
     expect(getComputedStyle(dot).backgroundColor).toBe('rgb(17, 17, 17)');
+  }, 30_000);
+});
+
+describe('how to move a pin', () => {
+  it('is said under the addresses, not behind them', async () => {
+    const draft = useRideStore.getState().draft;
+    useRideStore.setState({
+      flowStep: 'selecting',
+      draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
+    });
+    await renderScreen(HomeScreen);
+    const hint = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-testid="drag-hint"]');
+      if (!found) throw new Error('no hint');
+      return found;
+    }, 5000);
+    const card = document.querySelector('[data-testid="address-bar"]');
+    // Two addresses with their notes and "Agregar parada": 178 points, not 100.
+    expect(await layOut(card, { width: 336, height: 178, x: 12, y: 36 })).toBe(true);
+    expect(parseFloat(getComputedStyle(hint).top)).toBeGreaterThanOrEqual(36 + 178);
   }, 30_000);
 });
 

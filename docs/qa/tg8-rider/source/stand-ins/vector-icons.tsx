@@ -2,7 +2,6 @@
 import { createElement } from 'react';
 import { Text } from 'react-native-web';
 import ionicons from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json';
-import material from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/MaterialCommunityIcons.json';
 
 const iconSet = (family: string, glyphs: Record<string, number>) =>
   function Icon({ name = '', size = 12, color, style, ...rest }: Record<string, any>) {
@@ -13,7 +12,8 @@ const iconSet = (family: string, glyphs: Record<string, number>) =>
   };
 
 export const Ionicons = iconSet('Ionicons', ionicons as Record<string, number>);
-export const MaterialCommunityIcons = iconSet('MaterialCommunityIcons', material as Record<string, number>);
+// The screens of the sheet draw Ionicons only.
+export const MaterialCommunityIcons = iconSet('MaterialCommunityIcons', {});
 export const MaterialIcons = MaterialCommunityIcons;
 export const FontAwesome = MaterialCommunityIcons;
 export const FontAwesome5 = MaterialCommunityIcons;

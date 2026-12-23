@@ -18,7 +18,6 @@ const FONTS = [
   ['Bricolage Grotesque', '700', join(FONT, 'bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf')],
   ['BricolageGrotesque_700Bold', '700', join(FONT, 'bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf')],
   ['Ionicons', 'normal', join(ICONS, 'Ionicons.ttf')],
-  ['MaterialCommunityIcons', 'normal', join(ICONS, 'MaterialCommunityIcons.ttf')],
 ];
 const PAGE = `<!doctype html><html lang="es"><meta charset="utf-8"><link rel="stylesheet" href="/mapbox-gl.css"><style>
 ${FONTS.map(([family, weight], i) => `@font-face{font-family:'${family}';font-weight:${weight};src:url(/font/${i})}`).join('\n')}

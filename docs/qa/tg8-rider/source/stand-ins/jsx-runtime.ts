@@ -2,10 +2,11 @@
 // react-native-web prints as classes. The Tailwind of the app is compiled apart (vite.config.mjs).
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as RNW from 'react-native-web';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const NATIVE = new Set<unknown>([
   RNW.View, RNW.Text, RNW.Pressable, RNW.Image, RNW.TextInput, RNW.ScrollView, RNW.FlatList, RNW.TouchableOpacity, RNW.ActivityIndicator,
-  RNW.Animated.View, RNW.Animated.Text, RNW.Animated.Image, RNW.Animated.ScrollView, RNW.KeyboardAvoidingView, RNW.SafeAreaView,
+  RNW.Animated.View, RNW.Animated.Text, RNW.Animated.Image, RNW.Animated.ScrollView, RNW.KeyboardAvoidingView, SafeAreaView,
 ]);
 
 type Factory = (type: unknown, props: Record<string, unknown>, key?: unknown) => unknown;

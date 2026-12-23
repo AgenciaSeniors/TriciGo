@@ -5,6 +5,7 @@ import tailwind from 'virtual:tailwind';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { i18n, initI18n } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
+import { darkColors } from '@tricigo/theme';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
@@ -94,7 +95,7 @@ function Page({ children }: { children?: ReactNode }) {
     }, 200);
     return () => clearInterval(timer);
   }, []);
-  return createElement('div', { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' } }, shown);
+  return createElement('div', { style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', backgroundColor: theme === 'dark' ? darkColors.background.primary : '#FFFFFF' } }, shown);
 }
 
 void start();

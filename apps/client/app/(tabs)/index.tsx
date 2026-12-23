@@ -4692,6 +4692,7 @@ function SelectingView({ openPicker }: {
       {/* Floating top bar: [X] + compact address summary */}
       {!searchingField && (
         <View
+          testID="address-bar"
           onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
           style={{ position: 'absolute', top: topInset + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
         >
@@ -4816,7 +4817,7 @@ function SelectingView({ openPicker }: {
 
       {/* One-time hint: the drag starts with a long-press on the pin. */}
       {!searchingField && showDragHint && (
-        <View pointerEvents="none" style={{ position: 'absolute', top: topInset + 8 + 100, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+        <View testID="drag-hint" pointerEvents="none" style={{ position: 'absolute', top: (topBarBottom ?? topInset + 8 + 100) + 8, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
