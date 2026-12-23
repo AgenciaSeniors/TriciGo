@@ -116,20 +116,26 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
 
       {/* Days of week */}
       <Text variant="label" className="mb-2">{t('recurring.days_label')}</Text>
-      <View className="flex-row gap-1.5 mb-4">
+      <View className="flex-row mb-4">
         {[1, 2, 3, 4, 5, 6, 7].map((day) => {
           const isActive = selectedDays.includes(day);
           return (
             <Pressable
               key={day}
               onPress={() => toggleDay(day)}
-              className={`w-9 h-9 rounded-full items-center justify-center ${
-                isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
-              }`}
+              accessibilityRole="checkbox"
+              aria-checked={isActive}
+              style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
             >
-              <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                {t(`recurring.${DAY_KEYS[day - 1]}`)}
-              </Text>
+              <View
+                className={`w-9 h-9 rounded-full items-center justify-center ${
+                  isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                }`}
+              >
+                <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                  {t(`recurring.${DAY_KEYS[day - 1]}`)}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -212,25 +218,26 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
         ))}
       </View>
 
-      {/* Save button */}
-      <Button
-        title={t('recurring.save_changes', { defaultValue: 'Guardar cambios' })}
-        size="lg"
-        fullWidth
-        onPress={handleSave}
-        loading={saving}
-        disabled={!canSave || saving}
-        disabledReason={ride && selectedDays.length === 0 ? t('recurring.days_missing') : ''}
-        className="mb-2"
-      />
-      <Button
-        title={t('common:cancel')}
-        variant="outline"
-        size="lg"
-        fullWidth
-        onPress={onClose}
-        disabled={saving}
-      />
+      {/* The room between them is the box's: what is missing to save is under the first one. */}
+      <View style={{ gap: 12 }}>
+        <Button
+          title={t('recurring.save_changes', { defaultValue: 'Guardar cambios' })}
+          size="lg"
+          fullWidth
+          onPress={handleSave}
+          loading={saving}
+          disabled={!canSave || saving}
+          disabledReason={ride && selectedDays.length === 0 ? t('recurring.days_missing') : ''}
+        />
+        <Button
+          title={t('common:cancel')}
+          variant="outline"
+          size="lg"
+          fullWidth
+          onPress={onClose}
+          disabled={saving}
+        />
+      </View>
     </BottomSheet>
   );
 }

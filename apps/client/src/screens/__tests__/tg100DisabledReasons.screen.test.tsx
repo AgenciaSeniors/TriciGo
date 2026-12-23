@@ -91,6 +91,29 @@ it('explains which route details and days are missing when creating a recurring 
   expectReason(title);
 });
 
+// Seen on the emulator (P22): what is missing to save touched the "Cancelar" button.
+it.each([
+  ['creating', CreateRecurringRideSheet, 'recurring.save', { onCreated: noop }],
+  ['editing', EditRecurringRideSheet, 'recurring.save_changes', {
+    onUpdated: noop,
+    ride: { id: 'recurring-1', days_of_week: [], time_of_day: '08:00', service_type: 'triciclo_basico', payment_method: 'cash' } as never,
+  }],
+])('%s a recurring ride: what is missing leaves room before Cancelar, and the days are easy to touch', async (_, Sheet, save, props) => {
+  await renderScreen(Sheet as typeof CreateRecurringRideSheet, { visible: true, onClose: noop, ...props } as never);
+  expect(getByText(new RegExp(rider('recurring.days_missing')))).toBeDefined();
+  const cancel = getButton(tr('cancel'));
+  const box = cancel.parentElement!;
+  expect(getButton(rider(save)).parentElement!.parentElement).toBe(box);
+  expect(parseFloat(getComputedStyle(box).rowGap || getComputedStyle(box).gap)).toBeGreaterThanOrEqual(12);
+
+  const days = Array.from(document.querySelectorAll<HTMLElement>('[role="checkbox"]'));
+  expect(days).toHaveLength(7);
+  for (const day of days) expect(parseFloat(getComputedStyle(day).minHeight)).toBeGreaterThanOrEqual(44);
+  expect(days[0]!.getAttribute('aria-checked')).toBe('false');
+  await press(days[0]!);
+  expect(days[0]!.getAttribute('aria-checked')).toBe('true');
+});
+
 it('asks for a day when editing a recurring ride after its last day is removed', async () => {
   await renderScreen(EditRecurringRideSheet, {
     visible: true,
