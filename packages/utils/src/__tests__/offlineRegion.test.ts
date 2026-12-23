@@ -28,6 +28,8 @@ const HAV_CELL = 'cell_192_-687';
 const HAV_STREETS: RegionBounds = { sw: [-82.44, 23.04001], ne: [-82.32, 23.15983] };
 const NOW = Date.UTC(2026, 11, 23, 12);
 const MIN = 60_000;
+/** The session has had two hours of signal, with the app open. */
+const UP = 120 * MIN;
 
 describe('the grid', () => {
   it('gives the same cell to two points close together, and another one past its edge', () => {
@@ -128,16 +130,22 @@ describe('what counts against the limit of the phone', () => {
 });
 
 describe('the wait after a failure', () => {
-  const waits = (reason: 'network' | 'stalled' | 'other' | 'no-space' | 'limit') =>
-    [1, 2, 3, 4, 5, 6, 7, 8, 50].map((attempts) => offlineRetryWaitMs({ reason, attempts, at: 0 }) / 1000);
+  const waits = (reason: 'network' | 'stalled' | 'other' | 'no-space' | 'limit', download = true) =>
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 50].map((attempts) => offlineRetryWaitMs({ reason, attempts, at: 0, download }) / 1000);
 
-  it('grows and has a ceiling', () => {
-    expect(waits('network')).toEqual([25, 50, 100, 200, 400, 800, 1600, 1800, 1800]);
-    expect(waits('stalled')).toEqual(waits('network'));
+  it('grows, up to half an hour when it is the signal or a question that costs nothing', () => {
+    expect(waits('network')).toEqual([25, 50, 100, 200, 400, 800, 1600, 1800, 1800, 1800]);
+    expect(waits('other', false)).toEqual(waits('network'));
+  });
+
+  it('grows up to six hours for a pack that fails for another reason: each try can cost data', () => {
+    expect(waits('stalled')).toEqual([25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 21_600]);
+    expect(waits('other')).toEqual(waits('stalled'));
+    expect(waits('no-space')).toEqual([1800, 3600, 7200, 14_400, 21_600, 21_600, 21_600, 21_600, 21_600, 21_600]);
   });
 
   it('the first one is over by the next poll of either app (30 s)', () => {
-    expect(offlineRetryWaitMs({ reason: 'network', attempts: 1, at: 0 })).toBeLessThan(30_000);
+    expect(offlineRetryWaitMs({ reason: 'network', attempts: 1, at: 0, download: true })).toBeLessThan(30_000);
   });
 
   it('is the long one from the start where trying again soon changes nothing', () => {
@@ -182,6 +190,7 @@ const pack = (over: Partial<OfflinePack> = {}): OfflinePack => {
 };
 const situation = (over: Partial<OfflineMapSituation> = {}): OfflineMapSituation => ({
   now: NOW,
+  onlineFor: UP,
   online: true,
   cellKey: HAV_CELL,
   theme: 'light',
@@ -192,7 +201,7 @@ const situation = (over: Partial<OfflineMapSituation> = {}): OfflineMapSituation
   ...over,
 });
 const download = (over: Partial<OfflineDownload> = {}): OfflineDownload => ({
-  name: offlinePackName(HAV_CELL, LIGHT), heardAt: NOW, gainedAt: NOW, ended: false, ...over,
+  name: offlinePackName(HAV_CELL, LIGHT), heardAt: UP, gainedAt: UP, ended: false, ...over,
 });
 
 describe('what to do next', () => {
@@ -250,34 +259,35 @@ describe('what to do next', () => {
     const at = (over: Partial<OfflineDownload>, more: Partial<OfflineMapSituation> = {}) =>
       decideOfflineMapAction(situation({ download: download(over), ...more }));
     expect(at({ ended: true })).toEqual({ do: 'check', name: offlinePackName(HAV_CELL, LIGHT) });
-    expect(at({ heardAt: NOW - 59_000 })).toEqual({ do: 'wait', why: 'downloading' });
-    expect(at({ heardAt: NOW - 60_000 })).toEqual({ do: 'check', name: offlinePackName(HAV_CELL, LIGHT) });
+    expect(at({ heardAt: UP - 59_000 })).toEqual({ do: 'wait', why: 'downloading' });
+    expect(at({ heardAt: UP - 60_000 })).toEqual({ do: 'check', name: offlinePackName(HAV_CELL, LIGHT) });
     // 1 MB takes a while at 2G speed: a download that is moving is left alone.
-    expect(at({ gainedAt: NOW - 19 * MIN })).toEqual({ do: 'wait', why: 'downloading' });
-    expect(at({ gainedAt: NOW - 20 * MIN })).toEqual({ do: 'give-up', name: offlinePackName(HAV_CELL, LIGHT) });
-    expect(at({ gainedAt: NOW - 20 * MIN }, { online: false })).toEqual({ do: 'wait', why: 'downloading' });
+    expect(at({ gainedAt: UP - 19 * MIN })).toEqual({ do: 'wait', why: 'downloading' });
+    expect(at({ gainedAt: UP - 20 * MIN })).toEqual({ do: 'give-up', name: offlinePackName(HAV_CELL, LIGHT) });
+    // It is asked first: it may have ended without a word.
+    expect(at({ heardAt: UP - 20 * MIN, gainedAt: UP - 20 * MIN })).toMatchObject({ do: 'check' });
+    // The clock of the wall says nothing about what it could have downloaded.
+    expect(at({}, { now: NOW + 10 * 60 * MIN })).toEqual({ do: 'wait', why: 'downloading' });
   });
 
   it('waits after a failure and then tries again, with the person in the same place', () => {
     const name = offlinePackName(HAV_CELL, LIGHT);
-    const failed = (ago: number, attempts = 1) => situation({ failures: { [name]: { reason: 'network', attempts, at: NOW - ago } } });
+    const failed = (ago: number, attempts = 1) => situation({ failures: { [name]: { reason: 'network', attempts, at: NOW - ago, download: true } } });
     expect(decideOfflineMapAction(failed(24_000))).toEqual({ do: 'wait', why: 'retry-later' });
     expect(decideOfflineMapAction(failed(25_000))).toMatchObject({ do: 'download' });
     expect(decideOfflineMapAction(failed(60_000, 3))).toEqual({ do: 'wait', why: 'retry-later' });
     expect(decideOfflineMapAction(failed(100_000, 3))).toMatchObject({ do: 'download' });
-    // The phone's clock can jump an hour back (Cuba, 2026-11-01): that is not a wait of one hour.
-    expect(decideOfflineMapAction(failed(-60 * MIN))).toMatchObject({ do: 'download' });
   });
 
   it('the failure of one pack does not hold another one, but a full phone holds them all', () => {
     const other = offlinePackName('cell_1_1', LIGHT);
-    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'network', attempts: 9, at: NOW } } }))).toMatchObject({ do: 'download' });
-    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'no-space', attempts: 1, at: NOW } } }))).toEqual({ do: 'wait', why: 'retry-later' });
-    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'limit', attempts: 1, at: NOW - 30 * MIN } } }))).toMatchObject({ do: 'download' });
+    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'network', attempts: 9, at: NOW, download: true } } }))).toMatchObject({ do: 'download' });
+    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'no-space', attempts: 1, at: NOW, download: true } } }))).toEqual({ do: 'wait', why: 'retry-later' });
+    expect(decideOfflineMapAction(situation({ failures: { [other]: { reason: 'limit', attempts: 1, at: NOW - 30 * MIN, download: true } } }))).toMatchObject({ do: 'download' });
   });
 
   it('waits before asking the server or the phone again when that is what failed', () => {
-    const failure = { reason: 'network' as const, attempts: 1, at: NOW };
+    const failure = { reason: 'network' as const, attempts: 1, at: NOW, download: false };
     expect(decideOfflineMapAction(situation({ regions: {}, failures: { [`look-up ${HAV_CELL}`]: failure } }))).toEqual({ do: 'wait', why: 'retry-later' });
     expect(decideOfflineMapAction(situation({ packs: null, failures: { 'read-packs': failure } }))).toEqual({ do: 'wait', why: 'retry-later' });
   });
@@ -286,9 +296,14 @@ describe('what to do next', () => {
     expect(decideOfflineMapAction(situation({ packs: [pack({ lastUsedAt: NOW - 59 * MIN })] }))).toEqual({ do: 'wait', why: 'ready' });
     const old = pack({ lastUsedAt: NOW - 60 * MIN });
     expect(decideOfflineMapAction(situation({ packs: [old], online: false }))).toEqual({ do: 'touch', name: old.name });
-    // iOS: the style can still fail after the tiles are done. It settles after two quiet minutes.
-    const fresh = pack({ unsettled: true, lastUsedAt: NOW - 2 * MIN });
-    expect(decideOfflineMapAction(situation({ packs: [fresh] }))).toEqual({ do: 'touch', name: fresh.name });
+  });
+
+  it('takes a pack as settled after two minutes without its style failing, and deletes nothing before', () => {
+    const night = pack({ name: HAV_CELL, styleURL: NIGHT, revision: 1 });
+    const at = (ago: number) => pack({ unsettledSince: UP - ago });
+    expect(decideOfflineMapAction(situation({ packs: [night, at(119_000)] }))).toEqual({ do: 'wait', why: 'ready' });
+    expect(decideOfflineMapAction(situation({ packs: [night, at(120_000)] }))).toEqual({ do: 'touch', name: at(0).name });
+    expect(decideOfflineMapAction(situation({ packs: [night, pack()] }))).toEqual({ do: 'delete', name: HAV_CELL, why: 'replaced' });
   });
 });
 
@@ -402,6 +417,16 @@ describe('the theme a map can draw', () => {
 
   it('without signal, the wanted one when its pack is here', () => {
     expect(draw({ ready: [at('light'), at('dark')], shown: at('light') })).toBe('dark');
+  });
+
+  it('a pack whose style is not known to be here counts when there is nothing better', () => {
+    const unsure = (theme: 'light' | 'dark') => ({ ...at(theme), unsure: true });
+    expect(draw({ ready: [unsure('light')] })).toBe('light');
+    expect(draw({ ready: [unsure('light'), unsure('dark')] })).toBe('dark');
+    expect(draw({ ready: [at('light'), unsure('dark')] })).toBe('light');
+    expect(draw({ ready: [unsure('light'), at('dark')] })).toBe('dark');
+    // What the map has already drawn is sure.
+    expect(draw({ ready: [unsure('light')], shown: at('dark') })).toBe('dark');
   });
 
   it('without signal and without its pack, the one that is here instead of a blank map', () => {

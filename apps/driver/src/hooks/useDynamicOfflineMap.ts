@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnlineStatus, nearbyService } from '@tricigo/api';
 import type { MapThemeName } from '@tricigo/utils/mapBrand';
-import { createOfflineMapSync } from '@tricigo/utils/offlineMapSync';
+import { createOfflineMapSync, keepOfflineLogsPrivate } from '@tricigo/utils/offlineMapSync';
 import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
 import { useLocationStore } from '@/stores/location.store';
 import { useOnlineStatus } from './useOnlineStatus';
@@ -37,6 +37,8 @@ const mapbox = (() => {
  */
 let drawnByTheMaps: MapThemeName | null = null;
 
+keepOfflineLogsPrivate(mapbox?.Logger);
+
 const offlineMap = createOfflineMapSync({
   sdk: mapbox?.offlineManager ?? null,
   sdkReady: () => mapbox.setAccessToken(MAPBOX_TOKEN),
@@ -48,7 +50,6 @@ const offlineMap = createOfflineMapSync({
   theme: () => drawnByTheMaps,
   isOnline: getOnlineStatus,
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
-  styleLoadsApart: Platform.OS === 'ios',
 });
 
 /** Mount once at the app root. */

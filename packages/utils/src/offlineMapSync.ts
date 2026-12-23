@@ -16,11 +16,13 @@
 // - createPack resolves when the download STARTS. A failure is a later event.
 // - The end can come with no event at all, when nothing had to be fetched.
 // - "complete" is `completed === required` of the tiles: an empty region says it
-//   too, and so does one whose style never arrived.
+//   too, and so does the last tile pack with the style still on its way. The
+//   library stops listening at every "complete", so it has to be told again.
 // - A download cut by a killed app stays half done until it is resumed.
 //
 // Release logs never carry the cell, the position or the SDK's message (it can
-// hold the tile URL with the token). Those only show in development builds.
+// hold the tile URL with the token). Those only show in development builds. The
+// library writes some of that on its own: keepOfflineLogsPrivate stops it.
 // ============================================================
 
 import { trackEvent } from './analytics';
@@ -106,8 +108,6 @@ export interface OfflineMapDeps {
   isOnline(): boolean;
   /** Streets of the cell around a point (get_offline_region_for_point), null where there are none. */
   lookUpRegion(point: LatLng): Promise<(RegionBounds & { cellKey: string }) | null>;
-  /** iOS: the library loads the style apart from the tiles, and it can fail after it says complete. */
-  styleLoadsApart: boolean;
 }
 
 /** What the maps read: where the person is and what can be drawn there without signal. */
@@ -134,6 +134,9 @@ const ANSWER_MS = 60_000;
 const NO_ANSWER = 'no answer';
 /** Only a bug gets here: every step changes what the next one is decided from. */
 const MAX_STEPS = 200;
+/** Both apps look more often than this. A longer time between two looks is an app that was closed, or a clock that was moved. */
+const CLOSED_AFTER_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 /** A failure is told to analytics when it stops looking like a bad moment of the line. */
 const REPORT_AT_ATTEMPT = 3;
 
@@ -153,6 +156,8 @@ interface SavedPack {
   styleURL?: string;
   /** Started, and not seen to end well: the next session finishes it, which is free if nothing is missing. */
   unfinished?: boolean;
+  /** Why it could not be downloaded, so opening the app again is not one more try. Not kept when it was the signal. */
+  failure?: OfflineFailure;
 }
 
 function answer<T>(asked: T | Promise<T>): Promise<T> {
@@ -186,15 +191,23 @@ function isWhole(completed: number | undefined, required: number | undefined): b
   return !!required && (completed ?? 0) >= required;
 }
 
+/**
+ * On iPhone the library writes the name of a pack, which is its cell, and the SDK's own
+ * text to the console, and what is there can end in a crash report. Give it `Logger`.
+ */
+export function keepOfflineLogsPrivate(
+  logger: { setLogCallback(taken: (log: { message: string }) => boolean): void } | undefined,
+): void {
+  logger?.setLogCallback(({ message }) => !__DEV__ && /cell_|RNMBXOfflineModule/.test(message));
+}
+
 const megabytes = (bytes: number): number => Math.round(bytes / 100_000) / 10;
 
 export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
-  const { sdk, storage, styleLoadsApart } = deps;
+  const { sdk, storage } = deps;
 
   let mounts = 0;
   let running = false;
-  /** Last time a step found the phone offline. */
-  let offlineAt = 0;
   let waiting: OfflineMapWait | null = null;
 
   let cellKey: string | null = null;
@@ -205,8 +218,10 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   const regions: Record<string, RegionBounds | null> = {};
   const failures: Record<string, OfflineFailure> = {};
   const handles = new Map<string, OfflinePackHandle>();
-  /** Resources each pack has had on the phone, to know if a new try got any further. */
+  /** The most each pack has ever had on the phone, to know if a new try got any further. */
   const reached = new Map<string, number>();
+  /** Packs deleted because finishing them got nowhere. If that did not help, doing it again only costs more data. */
+  const startedOver = new Set<string>();
   let saved: Record<string, SavedPack> | null = null;
 
   let snapshot: OfflineMapSnapshot = { cellKey: null, ready: [] };
@@ -218,11 +233,33 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     const ready: ThemeInCell[] = [];
     for (const pack of packs) {
       const theme = (['light', 'dark'] as const).find((t) => mapStyleFor(t) === pack.styleURL);
-      if (pack.complete && pack.cellKey && theme) ready.push({ theme, cellKey: pack.cellKey });
+      if (!pack.cellKey || !theme) continue;
+      if (pack.complete) ready.push({ theme, cellKey: pack.cellKey });
+      else if (pack.hasTiles) ready.push({ theme, cellKey: pack.cellKey, unsure: true });
     }
     if (JSON.stringify(snapshot) === JSON.stringify({ cellKey, ready })) return;
     snapshot = { cellKey, ready };
     listeners.forEach((listener) => listener());
+  }
+
+  // ── Time ──
+
+  let now = Date.now();
+  let onlineFor = 0;
+  let lookedAt = now;
+  let wasOnline = false;
+
+  function lookAtTheClock(): void {
+    const at = Date.now();
+    const passed = Math.max(0, at - lookedAt);
+    const online = deps.isOnline();
+    now += passed;
+    if (online && wasOnline && passed <= CLOSED_AFTER_MS) onlineFor += passed;
+    // A download that waits for its style without signal is as quiet as one that ended without a
+    // word. So its quiet minute starts when the signal is back.
+    if (!online && download) download.heardAt = onlineFor;
+    lookedAt = at;
+    wasOnline = online;
   }
 
   // ── Storage ──
@@ -236,10 +273,17 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     }
   }
 
-  async function save(name: string, pack: SavedPack | null): Promise<void> {
+  /** Keeps what the next session has to know of a pack, as it is now. */
+  async function save(name: string): Promise<void> {
     saved ??= {};
-    if (pack) saved[name] = pack;
-    else delete saved[name];
+    const pack = find(name);
+    const failure = failures[name]?.reason === 'network' ? undefined : failures[name];
+    if (pack || failures[name] || download?.name === name) {
+      const unfinished = !pack?.complete || pack.unsettledSince !== undefined || undefined;
+      saved[name] = { lastUsedAt: pack?.lastUsedAt ?? 0, styleURL: pack?.styleURL, unfinished, failure };
+    } else {
+      delete saved[name];
+    }
     try {
       await answer(storage.setItem(META_KEY, JSON.stringify(saved)));
     } catch {
@@ -249,9 +293,11 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   // ── Failures ──
 
-  function fail(key: string, what: string, reason: OfflineFailureReason, gained: boolean, details: Record<string, string | number | boolean>): void {
+  /** `details` only for a pack: what failed was a download, and not a question. */
+  function fail(key: string, what: string, reason: OfflineFailureReason, gained = false, details?: Record<string, string | number>): void {
+    lookAtTheClock();
     const before = failures[key];
-    const failure: OfflineFailure = { reason, attempts: before && !gained ? before.attempts + 1 : 1, at: Date.now() };
+    const failure: OfflineFailure = { reason, attempts: before && !gained ? before.attempts + 1 : 1, at: now, download: !!details };
     failures[key] = failure;
     const facts = { ...details, reason, attempt: failure.attempts };
     logger.warn(`[OfflineMap] ${what}`, { ...facts, retry_in_s: offlineRetryWaitMs(failure) / 1000 });
@@ -263,7 +309,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (download === mine) download = null;
     const pack = find(mine.name);
     const partial = !isWhole(mine.completed, mine.required);
-    if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other')) {
+    if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
       pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
     }
     fail(mine.name, 'pack failed', reason, mine.gained, {
@@ -271,6 +317,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       percent: mine.required ? Math.floor((100 * mine.completed) / mine.required) : 0,
       downloaded_mb: megabytes(mine.fetched),
     });
+    void save(mine.name);
   }
 
   // ── What the SDK says ──
@@ -278,7 +325,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function hear(mine: Download, status: OfflinePackStatus): void {
     const completed = status.completedResourceCount ?? 0;
     const fetched = status.loadedResourceSize ?? 0;
-    mine.heardAt = Date.now();
+    lookAtTheClock();
+    mine.heardAt = onlineFor;
     if (completed > mine.completed || fetched > mine.fetched) mine.gainedAt = mine.heardAt;
     // Only what stays on the phone: bytes that arrive and are lost must not start the waits over.
     if (completed > (reached.get(mine.name) ?? 0)) {
@@ -293,6 +341,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   const onProgress: OnProgress = (pack, status) => {
     handles.set(status.name, pack);
+    // The library stops listening right after this.
+    if (status.state === 'complete') void Promise.resolve().then(() => listen(status.name));
     if (download?.name !== status.name) return;
     hear(download, status);
     if (status.state === 'complete') {
@@ -314,10 +364,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       pack.complete = false;
       publish();
       fail(pack.name, 'the style of a pack failed', reason, false, { theme: themeOf(pack.styleURL) });
-    } else {
-      return;
+      void save(pack.name);
     }
-    void save(error.name, { lastUsedAt: pack?.lastUsedAt ?? 0, styleURL: pack?.styleURL, unfinished: true });
     void run();
   };
 
@@ -338,23 +386,34 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       Array.isArray(read) && read.length === 4 && read.every(Number.isFinite)
         ? { ne: [read[0], read[1]], sw: [read[2], read[3]] }
         : named.cellKey ? cellBounds(named.cellKey) : null;
+    const hasTiles = isWhole(status?.completedResourceCount, status?.requiredResourceCount);
     return {
       name: handle.name,
       cellKey: named.cellKey,
       styleURL,
       revision: named.revision,
       // The counts are of the tiles. A download that was not seen to end can be without its style.
-      complete: isWhole(status?.completedResourceCount, status?.requiredResourceCount) && !memory?.unfinished,
+      complete: hasTiles && !memory?.unfinished,
+      hasTiles,
       tilePacks: bounds ? offlineTilePacks(bounds, styleURL) : [],
-      lastUsedAt: memory?.lastUsedAt ?? 0,
+      // A date to come is from a clock that was wrong, and would keep the pack forever. An hour more is only a clock that was moved.
+      lastUsedAt: memory && memory.lastUsedAt < now + DAY_MS ? memory.lastUsedAt : 0,
     };
   }
 
-  /** On Android this stops the screen for an instant, so it runs once per session, and after a failure. */
+  /** What an earlier session could not download, and why. After a day it starts from zero. */
+  function recall(memory: Record<string, SavedPack>): void {
+    for (const [name, { failure }] of Object.entries(memory)) {
+      if (failure && failure.at <= now && now - failure.at < DAY_MS) failures[name] = failure;
+    }
+  }
+
+  /** On Android this stops the screen for an instant, so it runs once per session, and after some failures. */
   async function readPacks(): Promise<void> {
     try {
       await answer(deps.sdkReady());
-      const memory = (saved ??= await loadSaved());
+      if (!saved) recall((saved = await loadSaved()));
+      const memory = saved;
       const found = (await answer(sdk!.getPacks())).filter((handle) => !!handle?.name);
       const read = await Promise.all(found.map(async (handle) => {
         // Known to the library and not to the phone's store: half a pack, to be loaded again.
@@ -366,7 +425,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       // What only this session knows about a pack.
       packs = read.map((pack) => ({ ...pack, brokenAttempts: find(pack.name)?.brokenAttempts, stuck: find(pack.name)?.stuck }));
       packsRead = true;
-      for (const name of Object.keys(memory)) if (!find(name)) delete memory[name];
+      for (const name of Object.keys(memory)) if (!find(name) && !failures[name]) delete memory[name];
       delete failures['read-packs'];
       logger.info('[OfflineMap] packs on this phone', {
         complete: read.filter((p) => p.complete).length,
@@ -374,7 +433,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         tile_packs: new Set(read.flatMap((p) => p.tilePacks)).size,
       });
     } catch (error) {
-      fail('read-packs', 'could not read the packs on this phone', reasonOf(error), false, {});
+      fail('read-packs', 'could not read the packs on this phone', reasonOf(error));
     }
     publish();
   }
@@ -387,21 +446,21 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       if (!region) logger.info('[OfflineMap] no streets in this area, nothing to download');
     } catch (error) {
       logger.debug('[OfflineMap] look-up', { cell: key, message: textOf(error) });
-      fail(`look-up ${key}`, 'could not ask for the streets of this area', reasonOf(error), false, {});
+      fail(`look-up ${key}`, 'could not ask for the streets of this area', reasonOf(error));
     }
   }
 
   /** From here a download is in progress, before anything is awaited. */
   function begin(name: string, styleURL: string, resumed: boolean): Download {
-    const now = Date.now();
+    lookAtTheClock();
     download = {
-      name, styleURL, resumed, startedAt: now, heardAt: now, gainedAt: now, ended: false,
+      name, styleURL, resumed, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
       completed: 0, required: 0, bytes: 0, fetched: 0, gained: false,
     };
     return download;
   }
 
-  /** The library only hears about packs created since the app opened, and stops when their tiles are done. */
+  /** The library only hears about packs created since the app opened, and until it says one is complete. */
   function listen(name: string): void {
     sdk!.subscribe(name, onProgress, onError).catch(() => {});
   }
@@ -416,6 +475,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   async function create({ name, cellKey: cell, styleURL, bounds }: Extract<OfflineMapAction, { do: 'download' }>): Promise<void> {
     const mine = begin(name, styleURL, false);
+    // Before it exists: an app killed right now would leave a pack that nobody knows is without its style.
+    void save(name);
     const options = {
       name, styleURL, bounds: [bounds.ne, bounds.sw] as [number[], number[]], minZoom: OFFLINE_PACK_MIN_ZOOM, maxZoom: OFFLINE_PACK_MAX_ZOOM,
     };
@@ -426,10 +487,9 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       return;
     }
     const tilePacks = offlineTilePacks(bounds, styleURL);
-    const lastUsedAt = Date.now();
-    packs = [...packs, { name, cellKey: cell, styleURL, revision: OFFLINE_MAP_REVISION, complete: false, tilePacks, lastUsedAt }];
+    packs = [...packs, { name, cellKey: cell, styleURL, revision: OFFLINE_MAP_REVISION, complete: false, tilePacks, lastUsedAt: now }];
     logger.info('[OfflineMap] downloading', { theme: themeOf(styleURL), resumed: false, tile_packs: tilePacks.length });
-    await save(name, { lastUsedAt, styleURL, unfinished: true });
+    await save(name);
   }
 
   /** The library's object for a pack made in this session. */
@@ -457,53 +517,50 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       return;
     }
     logger.info('[OfflineMap] downloading', { theme: themeOf(pack.styleURL), resumed: true, tile_packs: pack.tilePacks.length });
-    await save(name, { lastUsedAt: pack.lastUsedAt, styleURL: pack.styleURL, unfinished: true });
+    await save(name);
   }
 
   async function check(name: string): Promise<void> {
     const mine = download!;
-    mine.heardAt = Date.now();
+    mine.heardAt = onlineFor;
     const status = await handleOf(name).then((handle) => handle && answer(handle.status())).catch(() => undefined);
     // An error, or a new try, arrived meanwhile.
     if (download !== mine) return;
     if (status) hear(mine, status);
-    // A download that had nothing to fetch ends without a word. One that waits for its style
-    // without signal looks the same, so a quiet end only counts after a while online.
-    const quiet = deps.isOnline() && Date.now() - offlineAt >= CHECK_AFTER_MS;
-    const whole = !!status && isWhole(status.completedResourceCount, status.requiredResourceCount);
-    if (whole && (mine.ended || quiet)) return finish(mine);
+    // Also without having said that it ended: one that had nothing to fetch ends without a word.
+    if (status && isWhole(status.completedResourceCount, status.requiredResourceCount)) return finish(mine);
     if (mine.ended) downloadFailed(mine, 'other');
   }
 
   async function finish(mine: Download): Promise<void> {
     download = null;
-    delete failures[mine.name];
     const pack = find(mine.name);
     if (!pack) return;
-    pack.complete = true;
+    pack.complete = pack.hasTiles = true;
     pack.brokenAttempts = 0;
-    // Until a while without errors: the style can still fail when it is loaded apart, or when the end was only guessed.
-    pack.unsettled = styleLoadsApart || !mine.ended;
-    pack.lastUsedAt = Date.now();
+    // All the counts are of the tiles. Its style can be on its way, and fail. Until that is known the
+    // failures before this one still count, or a style that never arrives would be tried every minute.
+    pack.unsettledSince = onlineFor;
+    pack.lastUsedAt = now;
     publish();
     const facts = {
       theme: themeOf(mine.styleURL),
       mb: megabytes(mine.bytes),
       downloaded_mb: megabytes(mine.fetched),
-      seconds: Math.round((Date.now() - mine.startedAt) / 1000),
+      seconds: Math.round((now - mine.startedAt) / 1000),
       resumed: mine.resumed,
     };
     logger.info('[OfflineMap] pack ready', facts);
     trackEvent('offline_map_ready', facts);
-    if (styleLoadsApart) listen(pack.name);
-    await save(pack.name, { lastUsedAt: pack.lastUsedAt, styleURL: pack.styleURL, unfinished: pack.unsettled || undefined });
+    await save(pack.name);
   }
 
   async function touch(name: string): Promise<void> {
     const pack = find(name)!;
-    pack.lastUsedAt = Date.now();
-    pack.unsettled = false;
-    await save(name, { lastUsedAt: pack.lastUsedAt, styleURL: pack.styleURL });
+    pack.lastUsedAt = now;
+    pack.unsettledSince = undefined;
+    delete failures[name];
+    await save(name);
   }
 
   async function remove(name: string, why: string): Promise<void> {
@@ -520,10 +577,12 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     }
     packs = packs.filter((p) => p !== pack);
     handles.delete(name);
-    reached.delete(name);
+    // What it had is not forgotten: starting it over is only a gain if it gets further.
+    if (why === 'broken') startedOver.add(name);
+    else reached.delete(name);
     publish();
     logger.info('[OfflineMap] pack deleted', facts);
-    await save(name, null);
+    await save(name);
   }
 
   function perform(action: Exclude<OfflineMapAction, { do: 'wait' }>): Promise<void> {
@@ -547,11 +606,11 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         const point = await answer(Promise.resolve().then(deps.readPosition)).catch(() => null);
         if (!mounts) return;
         cellKey = point && gridCellKey(point.lat, point.lng);
-        if (!deps.isOnline()) offlineAt = Date.now();
+        lookAtTheClock();
         publish();
         // No await from here to the first line of the step: what is decided is still true when it starts.
         const action = decideOfflineMapAction({
-          now: Date.now(), online: deps.isOnline(), cellKey, theme: deps.theme(), packs: packsRead ? packs : null, regions, download, failures,
+          now, onlineFor, online: deps.isOnline(), cellKey, theme: deps.theme(), packs: packsRead ? packs : null, regions, download, failures,
         });
         if (action.do === 'wait') {
           if (action.why !== waiting) logger.debug('[OfflineMap] waiting', { why: action.why, cell: cellKey });

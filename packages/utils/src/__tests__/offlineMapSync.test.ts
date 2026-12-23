@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initAnalytics } from '../analytics';
-import { createOfflineMapSync, type OfflineMapDeps, type OfflineMapSdk } from '../offlineMapSync';
+import { createOfflineMapSync, keepOfflineLogsPrivate, type OfflineMapDeps, type OfflineMapSdk } from '../offlineMapSync';
 import { gridCellKey, offlinePackName, OFFLINE_TILE_PACK_BUDGET, type LatLng, type RegionBounds } from '../offlineRegion';
 import { MAP_STYLE_DARK as DARK, MAP_STYLE_LIGHT as LIGHT, MAP_STYLE_NAV_NIGHT as NIGHT } from '../mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../tools/vitest/fake-mapbox-offline';
@@ -20,6 +20,9 @@ const LIGHT_PACK = offlinePackName(CELL, LIGHT);
 const DARK_PACK = offlinePackName(CELL, DARK);
 const POLL = 30_000;
 const MIN = 60_000;
+
+// They take a second or two here. CI runs the suites of every package at once, and is several times slower.
+vi.setConfig({ testTimeout: 60_000 });
 
 let manager: OfflineMapSdk;
 let phone: FakePhone;
@@ -67,11 +70,11 @@ function open(given: Partial<OfflineMapDeps> = {}) {
     theme: () => person.theme,
     isOnline: () => phone.online,
     lookUpRegion: lookUp,
-    styleLoadsApart: phone.platform === 'ios',
     ...given,
   });
   const close = sync.start(POLL);
-  return { sync, close, kill: () => { close(); phone.killApp(); }, ready: () => sync.getSnapshot().ready.map((p) => p.theme) };
+  const themes = (unsure: boolean) => sync.getSnapshot().ready.filter((p) => !!p.unsure === unsure).map((p) => p.theme);
+  return { sync, close, kill: () => { close(); phone.killApp(); }, ready: () => themes(false), unsure: () => themes(true) };
 }
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const asked = (op: Parameters<FakePhone['names']>[0]) => phone.names(op);
@@ -87,7 +90,7 @@ describe('the pack of the cell', () => {
     await pass(6_000);
     expect(phone.complete).toEqual([LIGHT_PACK]);
     expect(app.sync.getSnapshot()).toEqual({ cellKey: CELL, ready: [{ theme: 'light', cellKey: CELL }] });
-    expect(tracked).toEqual([{ event: 'offline_map_ready', facts: { theme: 'light', mb: 5.6, downloaded_mb: 5.6, seconds: 9, resumed: false } }]);
+    expect(tracked).toEqual([{ event: 'offline_map_ready', facts: { theme: 'light', mb: 5.6, downloaded_mb: 5.6, seconds: 8, resumed: false } }]);
   });
 
   it('is asked for once: nothing more from the server or the SDK while the person stays', async () => {
@@ -233,7 +236,7 @@ describe('a pack that is not whole', () => {
     // Everything is already on the phone, so the download ends without one event.
     phone.store('cell_192_-687_light-v11_r0', LIGHT, STREETS.ne, STREETS.sw);
     const app = open();
-    await pass(2 * MIN);
+    await pass(5 * MIN);
     expect(phone.fetched).toEqual([]);
     expect(app.ready()).toEqual(['light']);
     // A renewed pack: the old one went only after that.
@@ -401,6 +404,149 @@ describe('a failure', () => {
   });
 });
 
+describe('time that a download did not have', () => {
+  /** The app is closed, or the phone sleeps: nothing runs, and the clock goes on. */
+  const closedFor = (ms: number) => { vi.setSystemTime(Date.now() + ms); };
+
+  it('hours without signal do not count against it: no failure, and the half pack is not thrown away', async () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw, 2);
+    phone.offlineLoads = 'hang';
+    phone.fetchMs = 30_000;
+    const app = open();
+    for (let i = 0; i < 4; i++) {
+      await pass(10_000);
+      phone.online = false;
+      await pass(50 * MIN);
+      phone.online = true;
+    }
+    await pass(10 * MIN);
+    expect(app.ready()).toEqual(['light']);
+    expect(said('pack failed')).toEqual([]);
+    expect(asked('resumePackDownload')).toEqual([LIGHT_PACK]);
+    expect(asked('deletePack')).toEqual([]);
+    expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+  });
+
+  it('nor does the time the app was closed: opened a minute every hour, it gets there and pays once', async () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw, 5);
+    phone.fetchMs = 70_000;
+    const app = open();
+    for (let i = 0; i < 10; i++) {
+      await pass(MIN);
+      closedFor(59 * MIN);
+    }
+    await pass(1_000);
+    expect(app.ready()).toEqual(['light']);
+    expect(asked('resumePackDownload')).toEqual([LIGHT_PACK]);
+    expect(asked('deletePack')).toEqual([]);
+    expect(phone.fetched).toHaveLength(3);
+  });
+
+  it('a clock moved an hour, either way, does not stop a download that is moving', async () => {
+    phone.fetchMs = 20_000;
+    const app = open();
+    await pass(50_000);
+    vi.setSystemTime(Date.now() + 60 * MIN);
+    await pass(50_000);
+    vi.setSystemTime(Date.now() - 60 * MIN);
+    await pass(3 * MIN);
+    expect(app.ready()).toEqual(['light']);
+    expect(said('pack failed')).toEqual([]);
+    expect(phone.calls.filter((c) => c.op === 'createPack' || c.op === 'resumePackDownload')).toHaveLength(1);
+  });
+
+  it('a clock moved an hour back does not make a failure wait an hour more', async () => {
+    phone.failLoads.set(LIGHT_PACK, 'Connection timed out');
+    const app = open();
+    await pass(5_000);
+    expect(said('pack failed')).toHaveLength(1);
+    phone.failLoads.clear();
+    vi.setSystemTime(Date.now() - 60 * MIN);
+    await pass(90_000);
+    expect(app.ready()).toEqual(['light']);
+  });
+
+  it('nor does it hide an end that the SDK does not tell', async () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw);
+    phone.styles.add(DARK);
+    phone.online = false;
+    const app = open();
+    await pass(MIN);
+    phone.online = true;
+    person.theme = 'dark';
+    vi.setSystemTime(Date.now() - 60 * MIN);
+    await pass(3 * MIN);
+    expect(app.ready().sort()).toEqual(['dark', 'light']);
+  });
+});
+
+describe('a download that never ends well', () => {
+  const tries = () => phone.calls.filter((c) => c.op === 'createPack' || c.op === 'resumePackDownload').length;
+
+  it('because of one tile pack: it is started over once, not every hour', async () => {
+    phone.badTilePack = { place: 4, message: 'Unexpected response' };
+    phone.forgetsTiles = true;
+    open();
+    await pass(24 * 60 * MIN);
+    expect(asked('createPack')).toHaveLength(2);
+    // The style, and twice the four tile packs that come before the bad one.
+    expect(phone.fetched).toHaveLength(9);
+    // Starting over is not getting further: the waits go on growing.
+    expect(tries()).toBeLessThanOrEqual(13);
+  });
+
+  it('because the phone is full: a few tries a day', async () => {
+    phone.wastedLoads.set(LIGHT_PACK, 'No space left on device');
+    open();
+    await pass(24 * 60 * MIN);
+    expect(tries()).toBeGreaterThanOrEqual(4);
+    expect(tries()).toBeLessThanOrEqual(8);
+  });
+
+  it.each([
+    ['a full phone', 'No space left on device', 2],
+    ['an answer nobody understands', 'Unexpected response', 8],
+  ])('%s: opening the app again is not a reason to try again', async (_what, message, most) => {
+    phone.wastedLoads.set(LIGHT_PACK, message);
+    for (let i = 0; i < 20; i++) {
+      const app = open();
+      await pass(2 * MIN);
+      app.kill();
+    }
+    expect(tries()).toBeLessThanOrEqual(most);
+    // There is room again: it is not forgotten either.
+    phone.wastedLoads.clear();
+    const app = open();
+    await pass(6 * 60 * MIN);
+    expect(app.ready()).toEqual(['light']);
+    expect(remembered()[LIGHT_PACK]).toEqual({ lastUsedAt: expect.any(Number), styleURL: LIGHT });
+  });
+
+  it('after a day it starts from zero', async () => {
+    phone.wastedLoads.set(LIGHT_PACK, 'No space left on device');
+    const first = open();
+    await pass(12 * 60 * MIN);
+    first.kill();
+    vi.setSystemTime(Date.now() + 25 * 60 * MIN);
+    vi.mocked(console.warn).mockClear();
+    open();
+    await pass(MIN);
+    expect(said('pack failed')).toHaveLength(1);
+    expect(said('pack failed')[0]).toContain('"attempt":1');
+  });
+
+  it('because of the signal: opening the app again is, and that wait is not kept', async () => {
+    phone.failLoads.set(LIGHT_PACK, 'Connection timed out');
+    const first = open();
+    await pass(20 * MIN);
+    first.kill();
+    phone.failLoads.clear();
+    const second = open();
+    await pass(15_000);
+    expect(second.ready()).toEqual(['light']);
+  });
+});
+
 describe('something that never answers', () => {
   const never = () => new Promise<never>(() => {});
 
@@ -466,18 +612,54 @@ describe('the style, which the counts of a pack do not include', () => {
     expect(second.ready().sort()).toEqual(['dark', 'light']);
   });
 
+  it.each(['before the SDK has answered', 'before the style has settled'])('is not taken as arrived when the app is killed %s', async (when) => {
+    if (when.startsWith('before the SDK')) phone.lateNext.createPack = 5_000;
+    const first = open();
+    await pass(when.startsWith('before the SDK') ? 2_500 : MIN);
+    expect(asked('createPack')).toEqual([DARK_PACK]);
+    first.kill();
+    phone.online = false;
+    const second = open();
+    await pass(MIN);
+    expect(second.ready()).toEqual(['light']);
+    // All its tiles are here, so it is better than nothing.
+    expect(second.unsure()).toEqual(['dark']);
+  });
+
   it('that waits for the signal is not taken as arrived because everything is quiet', async () => {
     phone.offlineLoads = 'hang';
+    phone.fetchMs = 68_000;
     const app = open();
-    await pass(500);
+    // Half of the quiet minute has passed when the signal goes. It has to start over when it is back.
+    await pass(46_000);
     phone.online = false;
-    await pass(30 * MIN);
-    expect(asked('getPackStatus').length).toBeGreaterThan(5);
+    await pass(27 * 68_000 + 1_000 - 46_000);
     expect(app.ready()).toEqual(['light']);
     phone.online = true;
-    await pass(5_000);
+    await pass(54_000);
+    expect(phone.isComplete(DARK_PACK)).toBe(false);
+    expect(app.ready()).toEqual(['light']);
+    await pass(3 * MIN);
     expect(phone.isComplete(DARK_PACK)).toBe(true);
     expect(app.ready().sort()).toEqual(['dark', 'light']);
+  });
+});
+
+describe('Android, where the last tile pack says complete with the style still on its way', () => {
+  it('a style that fails then is noticed, and loaded again', async () => {
+    phone.styleLast = true;
+    const app = open();
+    await pass(7_500);
+    expect(phone.tilePacks.size).toBe(7);
+    phone.failLoads.set(LIGHT_PACK, 'Connection reset');
+    await pass(1_000);
+    expect(phone.complete).toEqual([]);
+    expect(app.ready()).toEqual([]);
+    expect(said('the style of a pack failed')).toHaveLength(1);
+    phone.failLoads.clear();
+    await pass(2 * MIN);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
+    expect(app.ready()).toEqual(['light']);
   });
 });
 
@@ -496,6 +678,15 @@ describe('iOS, where the style is loaded apart', () => {
     await pass(5 * MIN);
     expect(phone.complete).toEqual([LIGHT_PACK]);
     expect(app.ready()).toEqual(['light']);
+  });
+
+  it('a style that never arrives is tried a few times a day, not every minute', async () => {
+    phone.failStyles.set(LIGHT_PACK, 'Unexpected response');
+    phone.tellsAll = true;
+    const app = open();
+    await pass(24 * 60 * MIN);
+    expect(asked('resumePackDownload').length).toBeLessThanOrEqual(14);
+    expect(app.ready()).toEqual([]);
   });
 
   it('a kill before the style arrives is not taken as a whole pack the next time', async () => {
@@ -524,7 +715,8 @@ describe('packs of earlier builds', () => {
     expect(asked('deletePack')).toEqual([]);
   });
 
-  it('the driver\'s navigation-night one goes when the dark one is whole, not before', async () => {
+  it.each(['android', 'ios'] as const)('the driver\'s navigation-night one goes when the dark one is whole, its style too, not before (%s)', async (platform) => {
+    phone.platform = platform;
     phone.store(CELL, NIGHT, STREETS.ne, STREETS.sw);
     person.theme = 'dark';
     const held: string[][] = [];
@@ -532,7 +724,7 @@ describe('packs of earlier builds', () => {
     open();
     await pass(4_000);
     expect(asked('deletePack')).toEqual([]);
-    await pass(MIN);
+    await pass(5 * MIN);
     expect(asked('deletePack')).toEqual([CELL]);
     expect(held).toEqual([[CELL, DARK_PACK]]);
     expect(phone.complete).toEqual([DARK_PACK]);
@@ -562,6 +754,9 @@ describe('the limit of the phone', () => {
       phone.store(offlinePackName(key, LIGHT), LIGHT, bounds.ne, bounds.sw);
       memory[offlinePackName(key, LIGHT)] = { lastUsedAt: 1_000 + ((n * 7) % 40) };
     }
+    // From a day when the phone's clock was a year ahead: that date says nothing, and must not keep a pack forever.
+    const ahead = offlinePackName(full(3).key, LIGHT);
+    memory[ahead] = { lastUsedAt: Date.now() + 365 * 24 * 60 * MIN };
     disk.set('@tricigo/offline-pack-meta', JSON.stringify(memory));
     const used = () => new Set([...phone.regions.values()].flatMap((r) => r.needs)).size;
     expect(used()).toBeGreaterThan(OFFLINE_TILE_PACK_BUDGET);
@@ -569,11 +764,13 @@ describe('the limit of the phone', () => {
     let wholeAtFirstDelete: boolean | null = null;
     phone.onCall = ({ op }) => { if (op === 'deletePack') wholeAtFirstDelete ??= phone.isComplete(LIGHT_PACK); };
     open();
-    await pass(2 * MIN);
+    await pass(5 * MIN);
     expect(wholeAtFirstDelete).toBe(true);
     expect(used()).toBeLessThanOrEqual(OFFLINE_TILE_PACK_BUDGET);
     const order = asked('deletePack') as string[];
     expect(order.length).toBeGreaterThan(0);
+    expect(order[0]).toBe(ahead);
+    memory[ahead] = { lastUsedAt: 0 };
     const byAge = Object.keys(memory).sort((a, b) => (memory[a] as { lastUsedAt: number }).lastUsedAt - (memory[b] as { lastUsedAt: number }).lastUsedAt);
     expect(order).toEqual(byAge.slice(0, order.length));
     // One less would have been over: it stops as soon as it fits.
@@ -625,12 +822,13 @@ describe('what the maps read', () => {
 
   it('keeps the same object while nothing changes, and does not blink when the phone is read again', async () => {
     phone.store(DARK_PACK, DARK, STREETS.ne, STREETS.sw);
+    person.at = SANTIAGO;
     const app = open();
     await pass(100);
     const before = app.sync.getSnapshot();
     const changes: unknown[] = [];
     app.sync.subscribe(() => changes.push(app.sync.getSnapshot()));
-    phone.failLoads.set(LIGHT_PACK, 'Connection timed out');
+    phone.failLoads.set(offlinePackName('cell_166_-632', LIGHT), 'Connection timed out');
     phone.rejectNext.resumePackDownload = 'Unknown offline pack';
     await pass(5 * MIN);
     expect(asked('getPacks').length).toBeGreaterThan(1);
@@ -660,6 +858,18 @@ describe('the logs', () => {
     for (const line of [...logs(), ...tracked.map((t) => JSON.stringify(t))]) {
       expect(line).not.toMatch(/cell_|192|687|23\.1|82\.3|mapbox\.com|pk\.|access_token/);
     }
+  });
+
+  it('of the library neither: on iPhone it writes the name of a pack, which is its cell, and the text of the SDK', () => {
+    let taken: (log: { message: string }) => boolean = () => false;
+    keepOfflineLogsPrivate({ setLogCallback: (callback) => { taken = callback; } });
+    expect(taken({ message: `Unable to fetch region for ${LIGHT_PACK}` })).toBe(true);
+    expect(taken({ message: `RNMBXOfflineModule: startLoading: error loading tile region: ${URL_WITH_TOKEN}` })).toBe(true);
+    // The rest of the map keeps saying what it says.
+    expect(taken({ message: 'Failed to load tile 12/1108/1783' })).toBe(false);
+    vi.stubGlobal('__DEV__', true);
+    expect(taken({ message: `Unable to fetch region for ${LIGHT_PACK}` })).toBe(false);
+    expect(() => keepOfflineLogsPrivate(undefined)).not.toThrow();
   });
 
   it('of a development build do', async () => {

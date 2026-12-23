@@ -35,9 +35,10 @@ const local = createRequire(import.meta.url);
 const mapbox = local.resolve('@rnmapbox/maps');
 const before = local.cache[mapbox];
 let manager: unknown;
+const setLogCallback = vi.fn<(taken: (log: { message: string }) => boolean) => void>();
 beforeAll(async () => {
   manager = await loadOfflineManager();
-  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken() };
+  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken(), Logger: { setLogCallback } };
   local.cache[mapbox] = { loaded: true, exports: { default: library } } as NodeModule;
 });
 afterAll(() => {
@@ -238,6 +239,8 @@ describe('the theme the driver\'s maps draw', () => {
     await app.show('dark');
     await poll();
     await poll();
+    expect(whole).toEqual([]); // its style can still fail for two minutes
+    await pass(3 * 60_000);
     expect(whole).toEqual([[CELL, DARK_PACK]]);
     expect(phone.complete).toEqual([DARK_PACK]);
   });
@@ -252,6 +255,14 @@ describe('the theme the driver\'s maps draw', () => {
     await pass(1_000);
     expect(app.map.theme).toBe('dark');
   });
+});
+
+it('takes what the library would write on its own about the packs: on iPhone, their cell', async () => {
+  vi.stubGlobal('__DEV__', false);
+  await openApp();
+  const [taken] = setLogCallback.mock.lastCall!;
+  expect(taken({ message: `Unable to fetch region for ${DARK_PACK}` })).toBe(true);
+  vi.unstubAllGlobals();
 });
 
 /**
