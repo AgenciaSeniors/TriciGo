@@ -984,7 +984,8 @@ function NativeRidesScreen() {
                       <View className="flex-1">
                         <Text
                           variant="bodySmall"
-                          style={{ color: tokens.accent.orange, fontWeight: '600' }}
+                          // TG-399: brand orange is 3.33:1 on white; light uses the link orange (TG-371).
+                          style={{ color: isDark ? tokens.accent.orange : colors.link.onLight, fontWeight: '600' }}
                         >
                           {ride.scheduled_at
                             ? formatTimestamp(ride.scheduled_at, 'absolute')

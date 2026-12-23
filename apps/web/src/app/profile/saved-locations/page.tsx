@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { enrichWithCrossStreets, reverseGeocode, savedPlaceLabel, usablePosition } from '@tricigo/utils';
+import { enrichWithCrossStreets, reverseGeocode, heldFixedSlot, kindAfterEdit, savedPlaceLabel, usablePosition } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { completeLine, presetLabel, saysItsBlock } from '@/lib/pickedLocation';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
@@ -79,6 +79,8 @@ export default function SavedLocationsPage() {
   const [showForm, setShowForm] = useState(false);
   const [formLabel, setFormLabel] = useState('');
   const [formAddress, setFormAddress] = useState('');
+  // An inferred shortcut is not an explicit choice of the highlighted chip.
+  const [chosenKind, setChosenKind] = useState<NonNullable<SavedLocation['kind']> | null>(null);
   const [formKind, setFormKind] = useState<'home' | 'work' | 'other'>('other');
   const [formDetails, setFormDetails] = useState('');
   const [formLat, setFormLat] = useState(0);
@@ -221,12 +223,16 @@ export default function SavedLocationsPage() {
     const composed = await formLineRef.current;
     if (gen !== formGenRef.current) return;
     const details = formDetails.replace(/\s+/g, ' ').trim().slice(0, 200);
+    const kind = editing
+      ? kindAfterEdit(editing, heldFixedSlot(locations, locations.indexOf(editing)), chosenKind, formLabel.trim())
+      : formKind;
     const newLoc: SavedLocation = {
+      ...editing,
       label: formLabel.trim(),
       address: (composed ?? formAddressRef.current).trim(),
       latitude: formLat,
       longitude: formLng,
-      kind: formKind,
+      kind,
       details: details || null,
     };
 
@@ -253,6 +259,7 @@ export default function SavedLocationsPage() {
       setFormLabel('');
       dropFormPlace();
       setFormKind('other');
+      setChosenKind(null);
       setFormDetails('');
       setMessage({ tone: 'success', text: t('web.location_saved', { defaultValue: 'Ubicación guardada.' }) });
       setScrollTo('list');
@@ -296,7 +303,8 @@ export default function SavedLocationsPage() {
     setEditing(loc);
     setFormLabel(loc.label);
     setFormAddress(loc.address);
-    setFormKind(loc.kind ?? 'other');
+    setChosenKind(null);
+    setFormKind(loc.kind ?? heldFixedSlot(locations, locations.indexOf(loc)) ?? 'other');
     setFormDetails(loc.details ?? '');
     setFormLat(loc.latitude);
     setFormLng(loc.longitude);
@@ -314,6 +322,7 @@ export default function SavedLocationsPage() {
     dropFormPlace();
     setAddressEditing(false);
     setFormKind('other');
+    setChosenKind(null);
     setFormDetails('');
   }
 
@@ -323,6 +332,7 @@ export default function SavedLocationsPage() {
     dropFormPlace();
     setAddressEditing(false);
     setFormKind('other');
+    setChosenKind(null);
     setFormDetails('');
     setShowForm(true);
     setSelectMode(false);
@@ -582,6 +592,7 @@ export default function SavedLocationsPage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
+                    setChosenKind(k);
                     setFormKind(k);
                     if (k !== 'other' && !formLabel.trim()) setFormLabel(label);
                   }}

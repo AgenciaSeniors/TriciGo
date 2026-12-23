@@ -507,6 +507,7 @@
     "arrival_manual_confirm": "Do you confirm the passenger reached their destination? We will save your location.",
     "arrival_manual_confirm_yes": "Yes, confirm",
     "arrival_rejected": "The passenger said they cannot see you. Call them or ask support for help.",
+    "arrival_rejected_destination": "The passenger said you have not reached the destination yet. Call them or ask support for help.",
     "arrival_manual_failed": "The arrival could not be marked. Please try again.",
     "arrival_manual_no_gps": "We do not have your location. Check the GPS and try again."
   },

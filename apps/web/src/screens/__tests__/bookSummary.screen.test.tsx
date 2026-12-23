@@ -199,3 +199,28 @@ describe('web /book, the news', () => {
     expect(h.router.push).not.toHaveBeenCalled();
   });
 });
+
+describe('TG-129 explicit service and restored route', () => {
+  it.each([
+    ['mensajeria', false, 'mensajeria'],
+    ['moto_standard', true, 'moto_standard'],
+    ['', true, 'moto_standard'],
+    ['unknown', true, 'moto_standard'],
+    ['mensajeria', true, 'mensajeria'],
+    ['auto_standard', true, 'auto_standard'],
+    ['triciclo_basico', true, 'triciclo_basico'],
+  ] as const)('service=%s, saved moto=%s, expect %s', async (service, moto, expected) => {
+    window.history.replaceState({}, '', service ? '/book?service=' + service : '/book');
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      ...DRAFT, serviceType: moto ? 'moto_standard' : undefined,
+    }));
+    await renderScreen(BookPage);
+    await waitFor(() => {
+      expect(h.map.props?.pickup).toMatchObject({ latitude: DRAFT.pickup.latitude });
+      expect(h.map.props?.dropoff).toMatchObject({ latitude: DRAFT.dropoff.latitude });
+    });
+    expect(sessionStorage.getItem('tricigo_book_draft')).toBeNull();
+    if (expected === 'mensajeria') expect.soft(() => getField('¿Qué envías?')).not.toThrow();
+    expect(h.map.props?.selectedServiceType).toBe(expected);
+  });
+});

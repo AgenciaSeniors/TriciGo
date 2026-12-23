@@ -299,6 +299,7 @@
     "amounts_load_error": "No pudimos cargar los montos.",
     "amounts_retry": "Reintentar",
     "amounts_invalid": "Los montos tienen que ser números enteros, 0 o más.",
+    "amounts_saved_unavailable": "Los montos se guardaron. Vuelve a cargar los datos para verlos.",
     "amounts_saved": "Montos guardados. Se aplican a los próximos referidos que se paguen.",
     "amounts_discard": "Descartar cambios",
     "amounts_saving": "Guardando…",
@@ -1444,6 +1445,7 @@
     "action_approve": "Aprobar y activar",
     "pending_strip": "Promociones esperando aprobación: {{count}}",
     "pending_dot": "Hay promociones esperando aprobación",
+    "edit_conflict": "La promoción cambió o ya no existe. Revisa la lista antes de editarla nuevamente.",
     "changed_since_loaded": "La promoción cambió mientras la revisabas. Revisa la versión nueva antes de activarla.",
     "toast_saved_inactive": "Promoción guardada, pero quedó apagada. Un administrador tiene que activarla.",
     "field_grant_only": "Cupón de disculpa",
@@ -2515,6 +2517,7 @@
     "auto_close_incident": "Incidente auto-cerrado"
   },
   "reviews": {
+    "summary_incomplete": "No se pudieron cargar todas las cifras del resumen.",
     "title": "Reseñas",
     "stat_total": "Total de reseñas",
     "stat_average": "Calificación promedio",
@@ -2631,6 +2634,9 @@
     "export_error": "No se pudo exportar: {{message}}"
   },
   "campaigns": {
+    "discard_title": "¿Descartar el borrador?",
+    "discard_body": "Perderás el contenido y las opciones de esta campaña sin guardar.",
+    "discard_submit": "Descartar borrador",
     "title": "Campañas",
     "new_campaign": "Nueva campaña",
     "no_campaigns": "No hay campañas",
@@ -2919,6 +2925,7 @@
     "editing_eyebrow": "Contenido · editando",
     "slug_terms_title": "Términos y Condiciones",
     "slug_terms_subtitle": "Base legal del servicio",
+    "terms_contract_reminder": "Si cambias los términos, coordina la actualización del contrato en rumano.",
     "slug_privacy_title": "Política de Privacidad",
     "slug_privacy_subtitle": "Cómo manejamos los datos",
     "lang_es": "Español",

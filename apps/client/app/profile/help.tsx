@@ -221,7 +221,8 @@ export default function HelpScreen() {
               <Text variant="body" className="font-semibold" numberOfLines={1} style={{ color: tokens.ink.primary }}>
                 {item.subject}
               </Text>
-              <Text variant="caption" style={{ color: tokens.ink.subtle, marginTop: 2 }}>
+              {/* TG-399: ink.subtle is 4.29:1 on the dark card; secondary passes. Light keeps subtle (5.5:1). */}
+              <Text variant="caption" style={{ color: isDark ? tokens.ink.secondary : tokens.ink.subtle, marginTop: 2 }}>
                 {formatTimestamp(item.created_at, 'short')}
               </Text>
             </View>
