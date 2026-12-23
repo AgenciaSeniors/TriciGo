@@ -238,21 +238,75 @@ export function safetyHistoryCases(
       checkOnlyShows('open');
     });
 
-    it('does not read again while the first read, or a retry, is still open', async () => {
+    /** The screen of `first`, with its first read still open. */
+    async function openWaiting(...next: Promise<Response>[]) {
       const initial = heldRead();
-      const retry = heldRead();
-      const backend = serve(initial.response, retry.response);
+      const backend = serve(initial.response, ...next);
       setUser(first);
-      await renderScreen(Screen);
-      await comeBack.screen();
-      await comeBack.app();
+      const view = await renderScreen(Screen);
+      await flush();
       expect(backend.reads()).toHaveLength(1);
-      await answer(initial, failure());
+      return { ...backend, view, initial };
+    }
+
+    it.each(['screen', 'app'] as const)('reads once more after the first read when the person came back during it (another %s)', async (from) => {
+      const again = heldRead();
+      const backend = await openWaiting(again.response);
+      await comeBack[from]();
+      await comeBack[from]();
+      expect(backend.reads()).toHaveLength(1);
+      await answer(backend.initial, report('open'));
+      checkOnlyShows('open');
+      expect(backend.reads()).toHaveLength(2);
+      await answer(again, report('resolved'));
+      checkOnlyShows('resolved');
+      expect(backend.reads()).toHaveLength(2);
+      checkToast(null);
+      backend.checkReadOnly();
+    });
+
+    it.each(['success', 'failure'])('does not show a first read that failed before the person came back, only the next one (%s)', async (outcome) => {
+      const again = heldRead();
+      const error = label('errors.safety_load_failed');
+      const backend = await openWaiting(again.response);
+      await comeBack.app();
+      await answer(backend.initial, failure());
+      expect(backend.reads()).toHaveLength(2);
+      expect(screenText()).not.toContain(error);
+      expect(screenText()).not.toContain(label('safety.no_reports'));
+      checkToast(null);
+      await answer(again, outcome === 'success' ? report('resolved') : failure());
+      expect(backend.reads()).toHaveLength(2);
+      if (outcome === 'success') checkOnlyShows('resolved');
+      else {
+        expect(queryAllByText(error)).toHaveLength(1);
+        getButton(label('retry'));
+      }
+    });
+
+    it('reads once more after a retry when the person came back during it', async () => {
+      const [retry, again] = [heldRead(), heldRead()];
+      const backend = await open(failure(), retry.response, again.response);
       await press(getButton(label('retry')));
+      await comeBack.screen();
       await comeBack.app();
       expect(backend.reads()).toHaveLength(2);
       await answer(retry, report('open'));
       checkOnlyShows('open');
+      expect(backend.reads()).toHaveLength(3);
+      await answer(again, report('resolved'));
+      checkOnlyShows('resolved');
+      expect(backend.reads()).toHaveLength(3);
+    });
+
+    it.each(['another account', 'no account', 'leaving the screen'])('forgets that the person came back: %s', async (change) => {
+      const backend = await openWaiting(Promise.resolve(json([])));
+      await comeBack.app();
+      if (change === 'leaving the screen') await backend.view.unmount();
+      else await switchUser(change === 'no account' ? null : second);
+      await answer(backend.initial, report('open'));
+      expect(backend.reads()).toHaveLength(change === 'another account' ? 2 : 1);
+      checkToast(null);
     });
 
     it.each(['success', 'failure'])('waits for the retry when an older read ends first (%s)', async (outcome) => {

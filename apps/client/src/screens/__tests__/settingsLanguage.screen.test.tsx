@@ -456,11 +456,14 @@ describe('TG-462 a language the profile has not confirmed', () => {
   /** The app starts again: new memory, the same phone storage and the same server. */
   async function nextStart() {
     vi.resetModules();
-    vi.doMock('@react-native-async-storage/async-storage', () => ({ default: AsyncStorage }));
     try {
-      const [api, preferences, auth] = await Promise.all([
+      const [api, preferences, auth, storage] = await Promise.all([
         import('@tricigo/api'), import('@/lib/profilePreferences'), import('@/stores/auth.store'),
+        import('@react-native-async-storage/async-storage'),
       ]);
+      expect(auth.useAuthStore).not.toBe(useAuthStore);
+      expect(storage.default).not.toBe(AsyncStorage);
+      expect(await storage.default.getItem(key)).toBe(en.code);
       api.setSupabaseClient(backend.client);
       auth.useAuthStore.getState().setUser(rider);
       const before = writes().length;
@@ -468,7 +471,6 @@ describe('TG-462 a language the profile has not confirmed', () => {
       await flush();
       return languages().slice(before);
     } finally {
-      vi.doUnmock('@react-native-async-storage/async-storage');
       vi.resetModules();
     }
   }
