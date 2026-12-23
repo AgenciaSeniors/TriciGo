@@ -12,7 +12,7 @@ import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -167,8 +167,8 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
           title={t('profile.help_title')}

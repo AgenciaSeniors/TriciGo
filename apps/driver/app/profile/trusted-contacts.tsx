@@ -14,7 +14,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
 import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
@@ -95,8 +95,8 @@ export default function TrustedContactsScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
@@ -110,8 +110,8 @@ export default function TrustedContactsScreen() {
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
         showsVerticalScrollIndicator={false}

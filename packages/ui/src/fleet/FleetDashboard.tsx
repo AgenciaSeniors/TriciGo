@@ -22,7 +22,7 @@ import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -172,13 +172,13 @@ export function FleetDashboard({
       scroll
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
-      padded
+      padded={false}
       edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.brand.orange} />
       }
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('fleet.screen_title', { defaultValue: 'Corporativo' })}

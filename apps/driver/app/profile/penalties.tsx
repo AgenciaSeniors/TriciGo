@@ -12,7 +12,7 @@ import { driverService } from '@tricigo/api';
 import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CancellationPenalty } from '@tricigo/types';
@@ -105,8 +105,8 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (read.status === 'error') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
           <ScreenHeader
             title={t('penalties.title', { defaultValue: 'Penalidades' })}
             onBack={() => router.back()}
@@ -118,9 +118,9 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
-      <View className="pt-4 px-5 flex-1">
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
+      <View className="pt-4 flex-1">
         <ScreenHeader
           title={t('penalties.title', { defaultValue: 'Penalidades' })}
           onBack={() => router.back()}

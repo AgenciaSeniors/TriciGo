@@ -11,7 +11,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, midnightEmber, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { MAX_VEHICLES_PER_DRIVER, getErrorMessage } from '@tricigo/utils';
 import type { Vehicle } from '@tricigo/types';
@@ -117,8 +117,8 @@ export default function VehiclesScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error && !vehicles) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: 32 + insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
             onBack={() => router.back()}
@@ -139,8 +139,8 @@ export default function VehiclesScreen() {
       : null;
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: 32 + insets.bottom }} className="pt-4">
         <ProfileScreenHeader
           title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
           onBack={() => router.back()}

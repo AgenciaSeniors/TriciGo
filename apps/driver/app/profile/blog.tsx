@@ -11,7 +11,7 @@ import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
@@ -73,11 +73,11 @@ export default function BlogScreen() {
       scroll
       bg={isDark ? 'dark' : 'white'}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
-      padded
+      padded={false}
       edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.brand.orange} />}
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('profile.blog', { defaultValue: 'Blog' })}
