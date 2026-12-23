@@ -28,6 +28,8 @@ const browserLocks = () => {
   };
 };
 const setLocks = (locks: unknown) => { (globalThis as Record<symbol, unknown>)[LOCKS] = locks; };
+/** A browser without them. Not undefined: the code would take the ones of Node 24. */
+const NO_LOCKS = {};
 beforeEach(() => setLocks(browserLocks()));
 beforeEach(async () => { server = await serveRide({ status: 'searching', driver_id: null }); });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -156,7 +158,7 @@ describe('one tap, one action', () => {
       ['with the lock of the browser', true],
       ['in a browser without it', false],
     ])('a browser that cannot keep the mark sends none, and says why, %s', async (_name, withLock) => {
-      if (!withLock) setLocks(undefined);
+      if (!withLock) setLocks(NO_LOCKS);
       const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
       server.backend.onPath('/rest/v1/rpc/add_tip', () => { server.ride = { ...server.ride, tip_amount: 100 }; return json('tip-id'); });
       await sendIt();
@@ -172,7 +174,7 @@ describe('one tap, one action', () => {
     // Review of #2065: the turn takes more room than the mark. Both tabs failed to write their turn, both
     // kept the mark and two tips went out.
     it('two tabs with room for the mark and not for the turn send none, without the lock of the browser', async () => {
-      setLocks(undefined);
+      setLocks(NO_LOCKS);
       const keep = Storage.prototype.setItem;
       const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name: string, value: string) {
         if (name.length + value.length > 60) throw new DOMException('full', 'QuotaExceededError');
@@ -267,7 +269,7 @@ describe('one tap, one action', () => {
         ['with the lock of the browser', true],
         ['in a browser without it', false],
       ])('two tabs that do not see yet what the other wrote send one, %s', async (_name, withLock) => {
-        if (!withLock) setLocks(undefined);
+        if (!withLock) setLocks(NO_LOCKS);
         server.backend.onPath('/rest/v1/rpc/add_tip', () => { server.ride = { ...server.ride, tip_amount: 100 }; return json('tip-id'); });
         await renderScreen(Tabs);
         const kept = Storage.prototype.getItem;
