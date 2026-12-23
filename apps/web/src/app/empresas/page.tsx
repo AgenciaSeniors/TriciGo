@@ -152,9 +152,9 @@ export default function EmpresasPage() {
             el teléfono de su cuenta de TriciGo.
           </li>
           <li>
-            <strong>Tus empleados viajan</strong> seleccionando «Corporativo»
-            como método de pago. El costo se descuenta de tu billetera y
-            recibes la factura al fin de mes.
+            <strong>Tus empleados viajan</strong> con «Corporativo» como método
+            de pago. El costo se descuenta de tu billetera y descargas la
+            factura de cada mes.
           </li>
         </ol>
       </Section>

@@ -68,6 +68,12 @@ describe('business page with enlarged text', () => {
     return root.querySelector('main')!;
   }
 
+  it('says the invoice is downloaded: nobody sends it at the end of the month', () => {
+    const text = page().textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('descargas la factura de cada mes');
+    expect(text).not.toMatch(/recib\w+ la factura/);
+  });
+
   it('keeps all six business benefits readable without announcing decorative icons', () => {
     const features = page().querySelector('section')!;
     const headings = Array.from(features.querySelectorAll('h3'));
