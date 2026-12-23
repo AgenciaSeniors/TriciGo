@@ -1398,7 +1398,7 @@
     "headline_document_rejected": "Hay que subir otra vez: {{documents}}.",
     "headline_document_missing": "Te falta subir: {{documents}}.",
     "headline_under_review": "Tu solicitud está en revisión y no te falta nada. La decide una persona del equipo.",
-    "headline_vehicle_rejected": "Tu vehículo no pasó la revisión. Corrígelo y vuelve a revisión.",
+    "headline_vehicle_rejected": "Tu vehículo no pasó la revisión. Corrígelo y lo revisamos otra vez.",
     "headline_balance_short": "Tu saldo no alcanza para la comisión de ningún viaje. Te faltan {{amount}}.",
     "headline_paused": "Tienes una pausa de ofertas por cancelar viajes. Te quedan {{time}}.",
     "headline_offline": "Estás fuera de línea. Las ofertas te pueden llegar cuando te conectes.",

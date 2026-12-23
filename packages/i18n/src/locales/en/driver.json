@@ -1398,7 +1398,7 @@
     "headline_document_rejected": "You need to upload again: {{documents}}.",
     "headline_document_missing": "You still need to upload: {{documents}}.",
     "headline_under_review": "Your application is under review and nothing is missing. A person on the team decides.",
-    "headline_vehicle_rejected": "Your vehicle didn’t pass the review. Fix it and it goes back to review.",
+    "headline_vehicle_rejected": "Your vehicle didn’t pass the review. Fix it and we’ll review it again.",
     "headline_balance_short": "Your balance doesn’t cover the commission of any trip. You’re {{amount}} short.",
     "headline_paused": "You have an offer pause for canceling trips. {{time}} left.",
     "headline_offline": "You’re offline. Offers can reach you once you go online.",

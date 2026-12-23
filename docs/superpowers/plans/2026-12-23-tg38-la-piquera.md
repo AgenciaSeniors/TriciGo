@@ -15,6 +15,10 @@ evaluation tools (#1825, #1968). Those four branches land with this one.
 - An open model, not the Claude API. Delivery in parts: this one is Help, the written assistant
   and the pictures. Voice comes later, in its own delivery.
 - Drivers first. Passengers are out of scope.
+- On 2026-12-23 he saw every picture and every Spanish sentence in one page and approved them: the four
+  characters, the sentences, the twelve published questions, the texts of the screen and the privacy
+  text. He reworded six sentences. The rest of the app moves to flat drawings, so he also saw the
+  same four drawn flat, and kept the plasticine.
 
 ## Why the model is hosted by Scaleway
 
@@ -32,7 +36,7 @@ URL, models and prices, and the model is one row of `platform_config`.
 2. **The assistant**: tables, account tools, Edge Function, limits, switch (off).
 3. **The app**: La Piquera, the conversation, and its entry points.
 4. **The panel**: editor of the questions, page "Asistente", settings.
-5. Privacy text for Eduardo to approve, runbook, evaluation notes.
+5. Privacy text, runbook, evaluation notes.
 
 Out of scope: voice, passengers, any action that moves money or changes an approval, a trip or an
 account.
@@ -181,7 +185,7 @@ writing. It understands the question, reads what it needs and chooses from one t
 
 | Sentences | Where they are written | Who approves them |
 | --- | --- | --- |
-| Openings of each character (hello, I am sorry, let us see…) and general sentences (it is automatic, it does not know, no deadline, a person decides) | `phrases.ts`, three languages | Eduardo, with this delivery |
+| Openings of each character (hello, I am sorry, let us see…) and general sentences (it is automatic, it does not know, no deadline, a person decides) | `phrases.ts`, three languages | Eduardo, on 2026-12-23 |
 | Answers of the published questions, one id per sentence | `support_faqs` | whoever edits them in the panel |
 | The guide that it opened, one id per sentence | `docs/help/conductor` | the team, with each screen |
 | About this account: "Tu solicitud está en revisión…" | `facts.ts`, from the fields read in this turn | the code, from the database |

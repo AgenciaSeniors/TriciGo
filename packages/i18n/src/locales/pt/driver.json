@@ -1398,7 +1398,7 @@
     "headline_document_rejected": "É preciso enviar de novo: {{documents}}.",
     "headline_document_missing": "Falta enviar: {{documents}}.",
     "headline_under_review": "Sua solicitação está em análise e não falta nada. Quem decide é uma pessoa da equipe.",
-    "headline_vehicle_rejected": "Seu veículo não passou na análise. Corrija e ele volta para a análise.",
+    "headline_vehicle_rejected": "Seu veículo não passou na análise. Corrija e nós analisamos de novo.",
     "headline_balance_short": "Seu saldo não cobre a comissão de nenhuma viagem. Faltam {{amount}}.",
     "headline_paused": "Você tem uma pausa de ofertas por cancelar viagens. Faltam {{time}}.",
     "headline_offline": "Você está offline. As ofertas podem chegar quando você ficar online.",

@@ -47,7 +47,7 @@ describe('approval', () => {
       vehiculo: 'Tu vehículo: Moto · En revisión', otra_revision: 'Pedir que la revisen: Ya puedes',
     });
     expect(says('mi_aprobacion', APPROVAL)).toEqual([
-      'Tu vehículo está en revisión.', 'Tu solicitud está en revisión y no le falta nada: falta la decisión de una persona del equipo.', 'Ya puedes pedir que revisen tu solicitud.',
+      'Tu vehículo está en revisión.', 'Tu solicitud está completa y en revisión: la decide una persona del equipo.', 'Ya puedes pedir que revisen tu solicitud.',
     ]);
     expect(read('mi_aprobacion', APPROVAL).canRequestReview).toBe(true);
   });
@@ -81,7 +81,7 @@ describe('approval', () => {
       'Tu solicitud está en revisión, pero antes hay que completar lo que falta.',
     ]);
     expect(says('mi_aprobacion', { status: 'approved', inReview: ['selfie'], vehicle: { type: 'moto', review: 'rejected', reason: 'x' } }).slice(1)).toEqual([
-      'Tienes documentos por revisar.', 'Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.',
+      'El equipo todavía está revisando algunos de tus documentos.', 'Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.',
     ]);
   });
   it('does not say that nothing is missing with a rejected vehicle', () => {
@@ -91,7 +91,7 @@ describe('approval', () => {
     expect(values('mi_aprobacion', data)).not.toHaveProperty('otra_revision');
   });
   it('does not invent the reason of a suspension', () => {
-    expect(says('mi_aprobacion', { status: 'suspended', reason: null })).toEqual(['Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'No hay un motivo escrito.']);
+    expect(says('mi_aprobacion', { status: 'suspended', reason: null })).toEqual(['Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'El equipo no escribió el motivo.']);
     expect(says('mi_aprobacion', { status: 'suspended', reason: 'Quejas' })[1]).toBe('Abajo está el motivo que escribió el equipo.');
     expect(values('mi_aprobacion', { status: 'suspended', reason: 'Quejas' }).motivo).toBe('Motivo: Quejas');
   });
@@ -172,7 +172,7 @@ describe('reputation', () => {
     expect(values('mi_reputacion', { ...REPUTATION, pauseMinutesLeft: 75 }).pausa).toBe('Pausa de ofertas: Te quedan 1 h 15 min');
     expect(values('mi_reputacion', { ...REPUTATION, stars: null, reviews: 0 }).estrellas).toBe('Tus estrellas: Todavía sin opiniones');
     expect(says('mi_reputacion', REPUTATION)).toEqual(['Abajo están tus estrellas.', 'No tienes ninguna pausa de ofertas.']);
-    expect(says('mi_reputacion', { pauseMinutesLeft: 5 })).toEqual(['Tienes una pausa de ofertas por cancelar viajes: termina sola y nadie la puede quitar desde aquí.']);
+    expect(says('mi_reputacion', { pauseMinutesLeft: 5 })).toEqual(['Tienes una pausa de ofertas por cancelar viajes: termina sola y desde aquí no se puede quitar.']);
   });
 });
 

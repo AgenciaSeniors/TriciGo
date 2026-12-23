@@ -68,7 +68,7 @@ export const PHRASES: Record<string, { text: Text } & Needs> = {
   no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.') },
   equipo: { text: text('Eso lo tiene que ver una persona del equipo.', 'Somebody on the team has to look at that.', 'Uma pessoa da equipe precisa ver isso.'), person: true },
   no_prometo: { text: text('No puedo prometerte viajes, descuentos, devoluciones ni una aprobación.', "I can't promise you trips, discounts, refunds or an approval.", 'Não posso prometer viagens, descontos, reembolsos nem uma aprovação.') },
-  sin_plazo: { text: text('No tengo un plazo que darte.', "I don't have a time frame to give you.", 'Não tenho um prazo para informar.') },
+  sin_plazo: { text: text('No puedo darte un plazo.', "I can't give you a time frame.", 'Não posso informar um prazo.') },
   reclamo: { text: text('Si crees que te cobraron de más, manda un ticket: una persona del equipo revisa el movimiento y decide si corresponde una devolución.', 'If you think you were overcharged, send a ticket: somebody on the team checks the entry and decides whether a refund applies.', 'Se você acha que cobraram a mais, envie um ticket: uma pessoa da equipe confere a transação e decide se cabe um reembolso.'), person: true },
   no_hago: { text: text('Yo no puedo cambiar nada en tu cuenta.', "I can't change anything in your account.", 'Eu não posso mudar nada na sua conta.') },
   boton: { text: text('Si quieres seguir, toca el botón de abajo.', 'If you want to go on, tap the button below.', 'Se quiser continuar, toque no botão abaixo.'), button: true },

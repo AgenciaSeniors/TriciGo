@@ -199,7 +199,7 @@ function approval(data: Data, locale: Locale): Reading {
     out.say(text('Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'Your account is suspended, and only a person on the team can review it.',
       'Sua conta está suspensa, e só uma pessoa da equipe pode rever isso.'), 'estado');
     if (line(data.reason)) out.say(text('Abajo está el motivo que escribió el equipo.', 'The reason the team wrote is below.', 'Abaixo está o motivo que a equipe escreveu.'), 'motivo');
-    else out.say(text('No hay un motivo escrito.', 'No reason was written.', 'Não há um motivo escrito.'));
+    else out.say(text('El equipo no escribió el motivo.', 'The team did not write the reason.', 'A equipe não escreveu o motivo.'));
     out.notes.push('Ofrece un ticket.');
   }
   if (missing.length) out.say(text('Te faltan documentos por subir: abajo ves cuáles.', 'You still have documents to upload: see below which ones.', 'Faltam documentos para enviar: veja abaixo quais.'), 'faltan');
@@ -207,7 +207,7 @@ function approval(data: Data, locale: Locale): Reading {
     out.say(text('Tienes documentos rechazados: corrige lo que dice el motivo y vuelve a subirlos.', 'You have rejected documents: correct what the reason says and upload them again.',
       'Você tem documentos recusados: corrija o que diz o motivo e envie de novo.'), ...rejected.map((_, index) => `rechazado_${index + 1}`));
   }
-  if (!waiting && inReview.length) out.say(text('Tienes documentos por revisar.', 'You have documents waiting for review.', 'Você tem documentos aguardando análise.'), 'por_revisar');
+  if (!waiting && inReview.length) out.say(text('El equipo todavía está revisando algunos de tus documentos.', 'The team is still reviewing some of your documents.', 'A equipe ainda está analisando alguns dos seus documentos.'), 'por_revisar');
   if (vehicleName && vehicle.review === 'pending') out.say(text('Tu vehículo está en revisión.', 'Your vehicle is under review.', 'Seu veículo está em análise.'), 'vehiculo');
   if (vehicleName && vehicle.review === 'rejected') {
     out.say(text('Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.', 'Your vehicle was rejected: open My vehicles and correct what the reason says.',
@@ -215,8 +215,8 @@ function approval(data: Data, locale: Locale): Reading {
   }
   if (waiting && complete) {
     out.canRequestReview = canRequest;
-    out.say(text('Tu solicitud está en revisión y no le falta nada: falta la decisión de una persona del equipo.', 'Your application is under review and nothing is missing: a person on the team has to decide.',
-      'Sua solicitação está em análise e não falta nada: falta a decisão de uma pessoa da equipe.'), 'estado');
+    out.say(text('Tu solicitud está completa y en revisión: la decide una persona del equipo.', 'Your application is complete and under review: a person on the team decides.',
+      'Sua solicitação está completa e em análise: quem decide é uma pessoa da equipe.'), 'estado');
     if (canRequest) out.say(text('Ya puedes pedir que revisen tu solicitud.', 'You can now ask for a review of your application.', 'Você já pode pedir a análise da sua solicitação.'), 'otra_revision');
     else {
       out.say(text('Pediste la revisión hace poco: todavía no puedes volver a pedirla.', 'You asked for a review recently: you cannot ask again yet.',
@@ -400,8 +400,8 @@ function reputation(data: Data, locale: Locale): Reading {
       ? { es: `Te quedan ${duration(pause, 'es')}`, en: `${duration(pause, 'en')} left`, pt: `Faltam ${duration(pause, 'pt')}` }
       : text('No tienes', 'None', 'Nenhuma'), true);
     out.say(pause > 0
-      ? text('Tienes una pausa de ofertas por cancelar viajes: termina sola y nadie la puede quitar desde aquí.', 'You have an offer pause for canceling trips: it ends by itself and nobody can lift it from here.',
-        'Você tem uma pausa de ofertas por cancelar viagens: ela termina sozinha e ninguém pode tirá-la daqui.')
+      ? text('Tienes una pausa de ofertas por cancelar viajes: termina sola y desde aquí no se puede quitar.', 'You have an offer pause for canceling trips: it ends by itself and cannot be lifted from here.',
+        'Você tem uma pausa de ofertas por cancelar viagens: ela termina sozinha e não dá para tirá-la por aqui.')
       : text('No tienes ninguna pausa de ofertas.', 'You do not have any offer pause.', 'Você não tem nenhuma pausa de ofertas.'), 'pausa');
   }
   return out;

@@ -45,8 +45,8 @@ in their page, or write to them on WhatsApp.
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the eight of the folder,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
-6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, approved and published in the
-   privacy policy (panel: Contenido).
+6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
+   lawyer and published in the privacy policy (panel: Contenido).
 7. **Evaluation.** The 90 questions with the real model (`docs/qa/driver-assistant.md`), with an
    approved amount. A person grades them.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.

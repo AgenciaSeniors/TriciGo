@@ -1,8 +1,8 @@
-# Privacy text for the driver assistant (TG-38): draft, to be approved
+# Privacy text for the driver assistant (TG-38)
 
 The privacy policy lives in the database (`cms_content`, page `privacy`) and is edited in the panel.
-This is the paragraph to add before the assistant is turned on. It is a proposal: Eduardo approves
-the text, and a lawyer should read it because the provider is in the European Union.
+This is the paragraph to add before the assistant is turned on. Eduardo approved the Spanish text on
+2026-12-23. A lawyer should still read it, because the provider is in the European Union.
 
 ## Español
 

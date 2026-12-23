@@ -263,7 +263,7 @@ describe('what the model can and cannot do', () => {
     ], { mi_aprobacion: under });
     expect(requests).toHaveLength(2);
     expect(requests[1].messages.at(-1)!.content).toContain('Espera a leer los datos');
-    expect(result.answer!.text).toBe('Tu solicitud está en revisión y no le falta nada: falta la decisión de una persona del equipo.');
+    expect(result.answer!.text).toBe('Tu solicitud está completa y en revisión: la decide una persona del equipo.');
   });
 
   it('says that it could not read, instead of guessing', async () => {
