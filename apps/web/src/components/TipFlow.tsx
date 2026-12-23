@@ -24,7 +24,7 @@ import Link from 'next/link';
 import { getSupabaseClient, rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
-import { forgetTipSent, isTipUnanswered, rememberTipSent, tipWasRefused } from '@/lib/tipAttempt';
+import { forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, tipWasRefused } from '@/lib/tipAttempt';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import './tip-flow.css';
@@ -57,7 +57,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   // Sent, and nobody knows how it ended: it is never offered again from here (lib/tipAttempt.ts).
   const [unanswered, setUnanswered] = useState(() => isTipUnanswered(rideId));
   const [notYet, setNotYet] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState(() => isTipDone(rideId));
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
 
@@ -66,7 +66,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
 
   const oneAtATime = useOneAtATime();
   const thank = () => {
-    forgetTipSent(rideId);
+    rememberTipDone(rideId);
     setSuccess(true);
     // Give the user a beat to see the "Gracias" badge before the
     // parent refetches and unmounts us.
@@ -74,12 +74,12 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   };
   /** A tip on the ride proves that it went out. None proves nothing: it may still be on its way. */
   const wentOut = async () => {
-    try {
-      return await tipOnRide(rideId) > 0;
-    } catch (err) {
+    const onRide = await tipOnRide(rideId).catch((err: unknown) => {
       console.error('[TipFlow] the tip could not be read back:', err);
-      return false;
-    }
+      return 0;
+    });
+    // Or another tab was told so meanwhile.
+    return onRide > 0 || isTipDone(rideId);
   };
   const check = () => oneAtATime(async () => {
     setSending(true);
@@ -102,15 +102,8 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       setError('amount');
       return;
     }
-    // Sent from another tab meanwhile.
-    if (isTipUnanswered(rideId)) {
-      setUnanswered(true);
-      return;
-    }
     setSending(true);
     setError(null);
-    // First of all, so another tab does not send one meanwhile.
-    rememberTipSent(rideId);
     try {
       // This page can be older than a tip given from another tab or from the app.
       let already: number;
@@ -118,11 +111,21 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         already = await tipOnRide(rideId);
       } catch (err) {
         console.error('[TipFlow] the ride could not be read before the tip:', err);
-        forgetTipSent(rideId);
         setError('failed');
         return;
       }
-      if (already <= 0) await rideService.addTip(rideId, userId, amount);
+      // What another tab did while this one read the ride. Nothing waits between this and the mark, so
+      // of two tabs only one goes on; and a page closed while it read the ride leaves no mark behind.
+      if (already > 0 || isTipDone(rideId)) {
+        thank();
+        return;
+      }
+      if (isTipUnanswered(rideId)) {
+        setUnanswered(true);
+        return;
+      }
+      rememberTipSent(rideId);
+      await rideService.addTip(rideId, userId, amount);
       thank();
     } catch (err) {
       // What the server says is for the log, in English and about its tables.
@@ -161,7 +164,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   return (
     <section className="tip-flow">
       <h2>{t('ride.tip_title', { defaultValue: '¿Quieres dejar propina?' })}</h2>
-      <p>{t('ride.tip_subtitle', { defaultValue: 'El 100% va para tu conductor' })}</p>
+      <p>{t('ride.tip_subtitle', { defaultValue: 'El 100% va para el conductor' })}</p>
 
       {/* Each one says how much it is, not only the percentage. */}
       {showPctChips && (

@@ -10,6 +10,7 @@ import { RateDriverCard } from '@/components/RateDriverCard';
 import { TipFlow } from '@/components/TipFlow';
 import { DRIVER_USER_ID, RIDE_ID, RIDER_ID, serveRide, type TrackServer } from './trackServer';
 
+const TIP_KEY = `tricigo_tip:${RIDE_ID}`;
 const twice = async (button: HTMLElement) => { await act(async () => { button.click(); button.click(); }); await flush(); };
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a> }));
 let server: TrackServer;
@@ -86,7 +87,7 @@ describe('one tap, one action', () => {
     });
 
     it('refused in the tab that sent it: «Comprobar» offers it again here', async () => {
-      localStorage.setItem(`tricigo_tip_sent:${RIDE_ID}`, '1');
+      localStorage.setItem(TIP_KEY, 'sent');
       await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
       await unknown();
       localStorage.clear();
@@ -129,7 +130,7 @@ describe('one tap, one action', () => {
 
     it('nor from another tab that was already open', async () => {
       await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
-      localStorage.setItem(`tricigo_tip_sent:${RIDE_ID}`, '1');
+      localStorage.setItem(TIP_KEY, 'sent');
       await press(queryAllButtons(/%/)[0]!);
       await unknown();
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
@@ -144,7 +145,85 @@ describe('one tap, one action', () => {
       balance = 1;
       await press(queryAllButtons(/%/)[0]!);
       await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
-      expect(localStorage.getItem(`tricigo_tip_sent:${RIDE_ID}`)).toBeNull();
+      expect(localStorage.getItem(TIP_KEY)).toBe('done');
+    });
+
+    describe('the ride is read before it goes out', () => {
+      /** The reads of the ride wait for `go`; each one answers what the ride was when it was asked. */
+      const holdReads = () => {
+        const waiting: (() => void)[] = [];
+        server.backend.onPath('/rest/v1/rides', (req) => {
+          const then = { ...server.ride };
+          return new Promise<Response>((resolve) => { waiting.push(() => resolve(restRowsResponse(req, [then]))); });
+        });
+        return waiting;
+      };
+      const Tabs = () => (
+        <>
+          <TipFlow rideId={RIDE_ID} userId={RIDER_ID} fareCup={1000} />
+          <TipFlow rideId={RIDE_ID} userId={RIDER_ID} fareCup={1000} />
+        </>
+      );
+      const go = async (...reads: (() => void)[]) => { await act(async () => { reads.forEach((read) => read()); }); await flush(); };
+
+      it('a page closed meanwhile never sent it, so it can be sent later', async () => {
+        const waiting = holdReads();
+        server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
+        const closed = await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+        await press(queryAllButtons(/%/)[0]!);
+        await waitFor(() => expect(waiting).toHaveLength(1));
+        expect(localStorage.getItem(TIP_KEY)).toBeNull();
+        await closed.unmount();
+        server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [server.ride]));
+        await sendIt();
+        await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+        expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+      });
+
+      it('and it is marked before the request leaves', async () => {
+        const marks: (string | null)[] = [];
+        server.backend.onPath('/rest/v1/rpc/add_tip', () => { marks.push(localStorage.getItem(TIP_KEY)); return json('tip-id'); });
+        await sendIt();
+        await waitFor(() => expect(marks).toEqual(['sent']));
+      });
+
+      it('two tabs that read it at the same time send one', async () => {
+        const waiting = holdReads();
+        server.backend.onPath('/rest/v1/rpc/add_tip', lost);
+        await renderScreen(Tabs);
+        await press(queryAllButtons(/%/)[0]!);
+        await press(queryAllButtons(/%/)[3]!);
+        await waitFor(() => expect(waiting).toHaveLength(2));
+        // The one that sends it reads the ride again after the lost answer.
+        server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [server.ride]));
+        await go(...waiting);
+        await waitFor(() => expect(queryAllButtons(/%/)).toHaveLength(0));
+        expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+      });
+
+      it('a tab whose read took longer than the whole tip of another does not send a second one', async () => {
+        const waiting = holdReads();
+        server.backend.onPath('/rest/v1/rpc/add_tip', () => { server.ride = { ...server.ride, tip_amount: 100 }; return json('tip-id'); });
+        await renderScreen(Tabs);
+        await press(queryAllButtons(/%/)[0]!);
+        await press(queryAllButtons(/%/)[3]!);
+        await waitFor(() => expect(waiting).toHaveLength(2));
+        await go(waiting[0]!);
+        await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+        // It answers now what it saw before: a ride without a tip.
+        await go(waiting[1]!);
+        await waitFor(() => expect(queryAllButtons(/%/)).toHaveLength(0));
+        expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+      });
+
+      it('«Comprobar» believes another tab that was told that it went out', async () => {
+        localStorage.setItem(TIP_KEY, 'sent');
+        await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
+        await unknown();
+        localStorage.setItem(TIP_KEY, 'done');
+        await press(getButton(tr('ride.tip_check', { ns: 'web' })));
+        await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      });
     });
 
     it('is only checked while nobody knows', async () => {
