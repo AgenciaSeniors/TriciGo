@@ -188,16 +188,6 @@ export default function BookPage() {
   const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
     && !walletCoversFare(walletBalance, selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup);
 
-  // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
-  // it (announcementCtaWebHref maps "Enviar paquete" → /book?service=mensajeria)
-  // and it makes the booking link shareable with a service preselected.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const param = new URLSearchParams(window.location.search).get('service');
-    if (param && SERVICE_TYPE_KEYS.some((s) => s.slug === param)) {
-      setServiceType(param as ServiceTypeSlug);
-    }
-  }, []);
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
@@ -624,9 +614,12 @@ export default function BookPage() {
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
 
-  // Coming back from "Cambiar a Moto" (track page): restore the same trip with
-  // the regular moto preselected.
+  // A supported campaign link takes priority over the previous trip's
+  // motorcycle preference. Both can use the same saved endpoints.
   useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('service');
+    const requested = SERVICE_TYPE_KEYS.find(service => service.slug === param);
+    if (requested) setServiceType(requested.slug);
     try {
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
@@ -641,7 +634,7 @@ export default function BookPage() {
       };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
-      if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
+      if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
