@@ -2555,6 +2555,11 @@ export const rideService = {
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
     dateTo?: string;
+    /**
+     * An answer without a list (null, an empty body) is an error instead of no rides. For a caller
+     * that decides something from "no rides" (TG-84: the home's first-booking promotion).
+     */
+    requireList?: boolean;
   }): Promise<Ride[]> {
     const supabase = getSupabaseClient();
     const page = params.page ?? 0;
@@ -2610,6 +2615,7 @@ export const rideService = {
     };
     const { data, error } = await readRideWithGuest(read);
     if (error) throw error;
+    if (params.requireList && !Array.isArray(data)) throw new Error('ride history: the answer had no list');
     // Geography columns come back as WKB hex. "¿Volver a [destino]?" hands
     // dropoff_location to the ride draft, so it must be a GeoPoint (R3-01).
     return (data ?? []).map((r) => transformRideCoordinates(r as Record<string, unknown>));
