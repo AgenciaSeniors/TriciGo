@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ScrollView, Alert, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,6 +49,12 @@ function formatLastSeen(iso: string): string {
 }
 
 export default function DevicesScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <DeviceList key={owner} />;
+}
+
+function DeviceList() {
+  const latestRead = useRef(0);
   const { t } = useTranslation('common');
   const tokens = useTokens();
   const reset = useAuthStore((s) => s.reset);
@@ -59,22 +65,36 @@ export default function DevicesScreen() {
   const [signingOutAll, setSigningOutAll] = useState(false);
 
   const loadDevices = useCallback(() => {
+    const read = ++latestRead.current;
     setLoading(true);
     setError(null);
-    deviceService
-      .listMyDevices()
-      .then(setDevices)
-      .catch((err) => setError(getErrorMessage(err)))
-      .finally(() => setLoading(false));
+    deviceService.listMyDevices().then(
+      rows => {
+        if (read !== latestRead.current) return;
+        setDevices(rows);
+        setError(null);
+        setLoading(false);
+      },
+      err => {
+        if (read !== latestRead.current) return;
+        setError(getErrorMessage(err));
+        setLoading(false);
+      },
+    );
   }, []);
 
   useEffect(() => {
     loadDevices();
+    const reads = latestRead;
+    return () => { reads.current++; };
+  }, [loadDevices]);
+
+  useEffect(() => {
     // Resolve this install's device id so we can flag the matching row.
     getOrCreateDeviceId()
       .then(setCurrentDeviceId)
       .catch(() => {});
-  }, [loadDevices]);
+  }, []);
 
   // Stale-on-mount: refetch the device list on focus / app foreground (a device
   // revoked from another session / admin should drop off without a restart).

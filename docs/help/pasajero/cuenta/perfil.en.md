@@ -1,7 +1,7 @@
 ---
 {
   "title": "Update your passenger name, email and photo",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "profile"
@@ -15,9 +15,13 @@
 }
 ---
 
-1. Open your profile in the passenger app and tap **Edit profile**.
-2. Check **Full name** and **Email**. Use at least two characters for your name. **Phone** is read-only on this screen.
-3. Tap **Save** in the app or **Save changes** on the web. If the app button is disabled, check that you entered a full name and changed at least one field.
-4. If you changed your email, open the confirmation link sent to the new address. If you see an error, check the address you entered. Your name may already be saved.
+1. Open your profile and tap **Edit profile**.
+2. Change your **Full name** or **Email**. The name needs at least two letters. **Phone** cannot be changed here.
+3. Tap **Save** in the app or **Save changes** on the website. In the app, the button stays off until you change something.
+4. If you changed your email, open the link sent to the new address. It lasts 24 hours. If it does not arrive or has expired, go back to your profile and tap **Resend link** next to your email.
 
-To update your photo in the app, tap **Change photo**, take a picture or select one and adjust the crop. Confirming the crop starts the upload. Wait until you see the new photo before leaving.
+If you see an error when saving, check the email you entered. Your name may already be saved.
+
+The email is for receipts and notices about your account. To sign in as a rider, use your phone, Google or Apple.
+
+To change your photo in the app, tap **Change photo**, take one or pick an image and adjust the crop. Wait until you see the new photo before leaving.

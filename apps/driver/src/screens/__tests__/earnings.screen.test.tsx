@@ -17,6 +17,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dimensions } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -173,6 +174,37 @@ describe('driver Earnings tab', () => {
       expect(Number(rect.getAttribute('x')) + Number(rect.getAttribute('width'))).toBeLessThanOrEqual(svgWidth);
     }
     dims.mockRestore();
+  });
+
+  // TG-36: trips that could not be read said "Te quedan 0 CUP" and "Aún sin ganancias hoy".
+  it('says the trips could not be read, not that there were none, and reads them again', async () => {
+    backend.onPath('/rest/v1/rides', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await renderScreen(EarningsScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('earnings.load_error', { ns: 'driver' })));
+    expect(screenText()).toContain('Te quedan—');
+    expect(screenText()).not.toContain('0 CUP');
+    expect(screenText()).not.toContain(tr('earnings.no_earnings_today_title', { ns: 'driver' }));
+
+    answerRides([todaysTrip()]);
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Te quedan1,700 CUP'));
+  });
+
+  it('a subsidy that could not be read: the day has a dash in the chart, and the goal says it is not known', async () => {
+    await AsyncStorage.setItem('@tricigo/earnings_goal', '1000');
+    answerRides([{ ...todaysTrip(), discount_amount_cup: 200, shared_ride_discount_cup: 0 }]);
+    backend.onPath('/rest/v1/ledger_transactions', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderScreen(EarningsScreen);
+    await waitFor(() => expect(screenText()).toContain('No se pudo leer / 1,000 CUP'));
+    expect(screenText()).not.toContain('de la meta');
+    expect(screenText()).not.toContain('1,700');
+
+    await press(periodTab(tr('earnings.week', { ns: 'driver' })));
+    const svg = await waitForChart();
+    expect(svg.querySelectorAll('rect')).toHaveLength(6);
+    expect(Array.from(svg.querySelectorAll('text')).map((t) => t.textContent)).toContain('—');
   });
 
   it('11: the day goal shows under "Hoy" and not under "Semana"', async () => {

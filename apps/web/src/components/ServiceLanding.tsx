@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { StoreButtons } from '@/components/ui/StoreButtons';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
@@ -75,11 +76,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>{def.label}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: def.label }]} />
 
       {/* Hero */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
@@ -105,7 +102,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
       />
 
       <Link
-        href="/book"
+        href={`/book?service=${def.bookingService}`}
         style={{
           display: 'inline-block',
           padding: '0.85rem 1.75rem',

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comparar el precio de una ruta con La Nave o CINCO",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-competitors"
@@ -11,6 +11,10 @@
   ]
 }
 ---
+
+Por ahora esta página no está en uso: no aparece en el menú y no tiene precios que mostrar. Las tarifas de TriciGo están en **Ajustes**, en **Reglas de tarifa**.
+
+## Cuando la página esté en uso
 
 1. Abre **Competencia**. Elige **La Nave** o **CINCO** y busca la ruta. Comprueba la provincia y la categoría antes de comparar dos filas.
 2. Revisa **Capturado**. Esa es la fecha del dato de la fila. Si no ves la columna, amplía la ventana. La antigüedad que aparece arriba corresponde al dato más reciente de toda la tabla.
