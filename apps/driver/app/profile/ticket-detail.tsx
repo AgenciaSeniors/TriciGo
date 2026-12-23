@@ -9,7 +9,7 @@ import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -259,7 +259,7 @@ export default function DriverTicketDetailScreen() {
               accessibilityLiveRegion="polite"
               accessibilityRole="alert"
             >
-              <Text variant="caption" color="error">
+              <Text variant="caption" color="error" style={{ color: colors.error.dark }}>
                 {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>

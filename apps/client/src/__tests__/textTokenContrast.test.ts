@@ -288,3 +288,72 @@ describe('TG-100 component surfaces', () => {
     expect(contrast(colors.neutral[400], header!)).toBeGreaterThan(contrast('#9A9A9A', header!));
   });
 });
+
+// ---------- TG-100: the red of `<Text color="error">` ----------
+
+/** Preset hex of `text-error`, `text-error-dark` or `text-error-light`. */
+function errorClassColor(cls: string): string {
+  const m = /^text-error(?:-(dark|light))?$/.exec(cls);
+  if (!m) throw new Error(`Unknown error text class ${cls}`);
+  const scale = (presetColors as unknown as { error: Record<string, string> }).error;
+  return scale[m[1] ?? 'DEFAULT']!;
+}
+
+function textErrorColors(): { light: string; dark: string } {
+  const src = readFileSync(join(REPO, 'packages/ui/src/Text.tsx'), 'utf8');
+  const line = /\n\s*error: '([^']+)',/.exec(src);
+  if (!line) throw new Error('error colour not found in Text.tsx');
+  const classes = line[1]!.split(/\s+/);
+  const light = classes.find((c) => c.startsWith('text-'));
+  const dark = classes.find((c) => c.startsWith('dark:text-'))?.slice('dark:'.length);
+  if (!light) throw new Error('No light error class in Text.tsx');
+  return { light: errorClassColor(light), dark: errorClassColor(dark ?? light) };
+}
+
+describe('TG-100 error text reaches AA in both themes', () => {
+  const ink = textErrorColors();
+  // The surfaces that follow the theme, with the tinted error boxes
+  // (`bg-error-light` in light, `dark:bg-error/20` in dark).
+  const light: Record<string, string> = {
+    ...textComponentLightSurfaces,
+    errorLight: colors.error.light,
+    driverScreenCanvas: midnightEmberScreen.bg.canvas,
+    driverScreenSunken: midnightEmberScreen.bg.sunken,
+  };
+  const darkBase: Record<string, string> = {
+    ...textComponentDarkSurfaces,
+    neutral900: presetColors.neutral['900']!,
+    neutral950: presetColors.neutral['950']!,
+    driverDark: driverDarkColors.background.primary,
+    driverDarkSecondary: driverDarkColors.background.secondary,
+  };
+  const dark: Record<string, string> = { ...darkBase };
+  for (const [name, bg] of Object.entries(darkBase)) dark[`${name}+error/20`] = blend(colors.error.DEFAULT, 0.2, bg);
+
+  it.each(Object.entries(light))('light ink on %s', (_name, bg) => {
+    expect(contrast(ink.light, bg)).toBeGreaterThanOrEqual(AA);
+  });
+  it.each(Object.entries(dark))('dark ink on %s', (_name, bg) => {
+    expect(contrast(ink.dark, bg)).toBeGreaterThanOrEqual(AA);
+  });
+  it('uses the inks of the shared Input error, so a form shows one red', () => {
+    expect(ink).toEqual({ light: colors.error.dark, dark: colors.error.light });
+  });
+  it('the fixed inks read on the fixed surfaces of either theme', () => {
+    // Always-dark driver screens (Screen bg="dark") take the light ink.
+    expect(contrast(colors.error.light, '#0d0d1a')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.light, cubanDark.bg.elev1)).toBeGreaterThanOrEqual(AA);
+    // Always-light boxes (bg-red-50, the driver's white ticket bar) take the dark ink.
+    expect(contrast(colors.error.dark, '#FEF2F2')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.dark, midnightEmberScreen.bg.surface)).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+describe('TG-100 the home error box keeps the dark red', () => {
+  it('the bg-red-50 box (light in both themes) draws its text in colors.error.dark', () => {
+    const src = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
+    const box = /<View className="bg-red-50[^"]*"[^>]*>[\s\S]*?<Text\b([^>]*)>/.exec(src);
+    expect(box?.[1]).toContain('color="error"');
+    expect(box?.[1]).toContain('style={{ color: colors.error.dark }}');
+  });
+});

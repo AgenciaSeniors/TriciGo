@@ -5888,7 +5888,7 @@ function ReviewingView() {
       ) : error && (
         <View className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 mb-4 flex-row items-center">
           <Ionicons name="alert-circle" size={20} color="#DC2626" />
-          <Text variant="bodySmall" color="error" className="flex-1 ml-2">
+          <Text variant="bodySmall" color="error" style={{ color: colors.error.dark }} className="flex-1 ml-2">
             {error}
           </Text>
           <Pressable

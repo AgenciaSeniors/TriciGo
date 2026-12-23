@@ -13,7 +13,7 @@ import { Card } from '@tricigo/ui/Card';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
@@ -395,7 +395,7 @@ export default function VehicleInfoScreen() {
                 </Text>
               ) : null}
               {shownErrors.type ? (
-                <Text variant="caption" color="error" className="mb-3 -mt-2">{shownErrors.type}</Text>
+                <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mb-3 -mt-2">{shownErrors.type}</Text>
               ) : null}
             </AnimatedCard>
 
@@ -589,7 +589,7 @@ export default function VehicleInfoScreen() {
                           })}
                         </View>
                         {shownErrors.cargo_categories ? (
-                          <Text variant="caption" color="error" className="mt-1">{shownErrors.cargo_categories}</Text>
+                          <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mt-1">{shownErrors.cargo_categories}</Text>
                         ) : null}
                       </View>
                     )}

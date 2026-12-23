@@ -11,7 +11,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
 import { documentUploadErrorMessage, uploadFailedText } from '@/lib/documentUploadError';
@@ -410,7 +410,7 @@ export default function DocumentsScreen() {
             className="flex-row items-center mb-4"
           >
             <Ionicons name="refresh" size={16} color={midnightEmber.state.danger} />
-            <Text variant="caption" color="error" className="ml-2">
+            <Text variant="caption" color="error" style={{ color: colors.error.light }} className="ml-2">
               {t('onboarding.profile_setup_retry', { defaultValue: 'No pudimos preparar tu perfil. Toca para reintentar.' })}
             </Text>
           </Pressable>
@@ -450,7 +450,7 @@ export default function DocumentsScreen() {
                   )}
                 </View>
                 {pickErrors[doc.document_type] || doc.error ? (
-                  <Text variant="caption" color="error">{pickErrors[doc.document_type] || doc.error}</Text>
+                  <Text variant="caption" color="error" style={{ color: colors.error.light }}>{pickErrors[doc.document_type] || doc.error}</Text>
                 ) : doc.uploaded && doc.mimeType === 'application/pdf' ? (
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (

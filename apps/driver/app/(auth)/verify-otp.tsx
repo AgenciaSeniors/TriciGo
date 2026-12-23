@@ -5,6 +5,7 @@ import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { colors } from '@tricigo/theme';
 import { Input } from '@tricigo/ui/Input';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { Button } from '@tricigo/ui/Button';
@@ -221,7 +222,7 @@ export default function VerifyOTPScreen() {
             />
 
             {error ? (
-              <Text variant="bodySmall" color="error" className="mb-2">
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.light }} className="mb-2">
                 {error}
               </Text>
             ) : null}

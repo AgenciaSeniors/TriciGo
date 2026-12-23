@@ -319,7 +319,8 @@ describe('the form to edit a fleet, with errors, in the dark theme', () => {
     const box = container.querySelector('input')!.parentElement!;
     expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
     expect(paints(box, 'borderColor', nw, 'dark')?.from).toBe('border-error');
-    const messages = textsIn(container).filter((el) => classesOf(el).includes('text-error'));
+    // <Text color="error"> is text-error-dark dark:text-error-light since TG-100; the Input error is text-error.
+    const messages = textsIn(container).filter((el) => classesOf(el).some((c) => /^(dark:)?text-error(-dark|-light)?$/.test(c)));
     // The name, the vehicle types and the line by the button.
     expect(messages).toHaveLength(3);
     for (const el of messages) {

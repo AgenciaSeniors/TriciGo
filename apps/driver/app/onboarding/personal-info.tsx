@@ -13,7 +13,7 @@ import { Card } from '@tricigo/ui/Card';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, isRateLimitError, isSmsPausedError, referralService } from '@tricigo/api';
 import type { InviteCodeResult } from '@tricigo/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -84,7 +84,7 @@ function SelectField({
         />
       </Pressable>
       {error && (
-        <Text variant="caption" color="error" className="mt-1">
+        <Text variant="caption" color="error" style={{ color: colors.error.light }} className="mt-1">
           {error}
         </Text>
       )}
@@ -937,7 +937,7 @@ export default function PersonalInfoScreen() {
             />
 
             {otpError ? (
-              <Text variant="bodySmall" color="error" className="mb-2">{otpError}</Text>
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.light }} className="mb-2">{otpError}</Text>
             ) : null}
 
             <Button
