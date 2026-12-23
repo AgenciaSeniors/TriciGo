@@ -395,10 +395,12 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
         </List>
       )}
       {people.data && people.data.rows.length < people.data.total && (
-        <div className={styles.after}>
+        <>
           {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
-          <Button wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
-        </div>
+          <div className={styles.after}>
+            <Button wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
+          </div>
+        </>
       )}
       {error && <FormMessage tone="error">{error}</FormMessage>}
       {isAdmin && people.data && (
