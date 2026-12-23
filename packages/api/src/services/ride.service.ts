@@ -104,7 +104,7 @@ const pendingBookings = new Map<string, {
 }>();
 
 // The tip whose answer never came, by rider and ride: sending it again repeats the attempt, so
-// add_tip_once (00818) charges it once. Closing the app forgets it.
+// add_tip_once (00818) charges it once. Closing the app forgets it; the ride read again has the tip.
 const openTipAttempts = new Map<string, string>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -3342,8 +3342,9 @@ export const rideService = {
    * Add a tip to a completed ride (100% to driver, no commission).
    *
    * Calling it again after a lost answer repeats the same attempt, and add_tip_once (00818) charges an
-   * attempt once: the wallet is never charged twice for one tip. If that tip had gone through with
-   * another amount, it throws `TIP_ALREADY_SENT` with `details.amount`, what was charged.
+   * attempt once. If that tip had gone through with another amount, it throws `TIP_ALREADY_SENT` with
+   * `details.amount`, what was charged. The attempt lives in memory: a screen that opens the ride again
+   * looks at its `tip_amount` before offering a tip.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();

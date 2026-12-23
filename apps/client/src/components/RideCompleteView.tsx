@@ -903,7 +903,9 @@ export function RideCompleteView() {
                TRC amount off the fare and a single primary CTA always
                carries the exact amount, so the rider sees what they're
                about to add before it's charged. */}
-          {activeRide.payment_method !== 'cash' && !tipSent && (
+          {/* Not for a ride that already has its tip: the one whose answer was lost shows up when the
+               ride is read again, also after closing the app. */}
+          {activeRide.payment_method !== 'cash' && !tipSent && !((activeRide.tip_amount ?? 0) > 0) && (
             <View className="w-full mb-4">
               <Text variant="bodySmall" color="secondary" className="text-center">
                 {t('ride.tip_title')}

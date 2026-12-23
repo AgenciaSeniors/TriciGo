@@ -3,7 +3,7 @@
 // ones, against a fake backend that loses the first answer.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -81,5 +81,22 @@ describe('a tip whose answer was lost', () => {
     expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({
       type: 'info', text1: t('ride.tip_already_sent'), text2: expect.stringContaining('100 TriciCoin'),
     });
+  });
+
+  // The attempt id lives in memory. After closing the app, the finished ride comes back as the server has
+  // it, with the tip that was charged.
+  it('is not offered again once the ride comes back with it', async () => {
+    const id = '44444444-4444-4444-8444-000000000003';
+    await loseTheFirst(id, () => json('tip-2'));
+    await cleanupScreens();
+    useRideStore.getState().resetAll();
+    const ride = { ...RIDE, id, tip_amount: 100 };
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setRideWithDriver({ ...ride, ...DRIVER } as never);
+    useRideStore.getState().setFlowStep('completed');
+    await renderScreen(RideCompleteView);
+    await waitFor(() => expect(screenText()).toContain('100 TriciCoin'));
+    expect(queryAllButtons(/^\d+% ·/)).toHaveLength(0);
+    expect(screenText()).not.toContain(t('ride.tip_title'));
   });
 });
