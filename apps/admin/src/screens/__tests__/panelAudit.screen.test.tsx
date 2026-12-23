@@ -331,7 +331,7 @@ describe('audit presentation', () => {
       await press(summary);
       expect(element.querySelector('details')?.open).toBe(true);
       expect(element.textContent).toMatch(/Antes.*En revisión.*Después.*Aprobado/);
-      expect(element.textContent).toContain('80 CUP');
+      expect(element.textContent).toContain('80 TriciCoin');
     }
     expect(row(1).textContent).toMatch(/Propuesta.*90 CUP/);
     expect(row(2).textContent).toContain('0 TriciCoin');
@@ -391,9 +391,56 @@ describe('approval bonus snapshot', () => {
     const secret = 'bonus-transaction-fixture';
     feed([event('approve_driver', 'driver_profile', 0, { status: 'approved', bonus: { status: 'paid', amount_cup: 80, transaction_id: secret } })]);
     await renderScreen(Audit);
-    expect(row().textContent).toMatch(/Pagado · 80 CUP/);
+    expect(row().textContent).toMatch(/Pagado · 80 TriciCoin/);
     expect(row().querySelector('details')?.textContent).toContain('Valor protegido');
     expect(document.body.innerHTML).not.toContain(secret);
+  });
+});
+
+// TG-470: what a wallet received or paid is TriciCoin, as its balance. A fare, cash and a setting stay in CUP.
+describe('units of the amounts in a snapshot', () => {
+  const bonus = (n: number, value: object | null) => event('approve_driver', 'driver_profile', n, { status: 'approved', bonus: value });
+  const completed = (n: number, payment_method: string, cash_amount_cup: number | null, wallet_amount_cup: number | null) =>
+    event('support_complete_ride', 'ride', n, { status: 'completed', final_fare_cup: 900, payment_method, cash_amount_cup, wallet_amount_cup });
+  const field = (n: number, name: string) => {
+    const label = [...row(n).querySelectorAll('dt')].find(dt => dt.textContent === name)!;
+    return label.parentElement!.querySelector('dd')!.lastElementChild!.textContent;
+  };
+
+  it('splits a mixed ride into cash in CUP and wallet in TriciCoin', async () => {
+    feed([completed(0, 'mixed', 200, 700), completed(1, 'cash', 900, 0), completed(2, 'tricicoin', null, null)]);
+    await renderScreen(Audit);
+    expect(field(0, 'Tarifa final')).toBe('Después900 CUP');
+    expect(field(0, 'Efectivo')).toBe('Después200 CUP');
+    expect(field(0, 'Billetera')).toBe('Después700 TriciCoin');
+    // A ride that used no wallet, and one whose split was never stored.
+    expect(field(1, 'Efectivo')).toBe('Después900 CUP');
+    expect(field(1, 'Billetera')).toBe('Después0 TriciCoin');
+    expect(field(2, 'Billetera')).toBe('DespuésSin valor');
+  });
+
+  it('writes the paid approval bonus in TriciCoin and no amount when nothing was paid', async () => {
+    feed([bonus(0, { status: 'paid', amount_cup: 500 }), bonus(1, { status: 'disabled', amount_cup: 500 }), bonus(2, null)]);
+    await renderScreen(Audit);
+    expect(field(0, 'Bono de aprobación')).toBe('DespuésPagado · 500 TriciCoin');
+    expect(field(1, 'Bono de aprobación')).toBe('DespuésDesactivado');
+    expect(field(2, 'Bono de aprobación')).toBe('DespuésSin valor');
+  });
+
+  it('keeps fares, discounts, waiting charges and the bonus settings in CUP', async () => {
+    feed([
+      event('support_change_service', 'ride', 0, { estimated_fare_cup: 800, discount_amount_cup: 60, service_type: 'moto_standard' }),
+      event('support_advance_ride', 'ride', 1, { wait_cup: 70 }),
+      { ...event('update_platform_config', 'platform_config', 2, { value: 5 }), target_id: 'driver_approval_bonus_cup' },
+      event('update_signup_driver_bonus', 'acquisition_code', 3, { driver_bonus_cup: 40 }),
+    ]);
+    await renderScreen(Audit);
+    expect(field(0, 'Tarifa estimada')).toBe('Después800 CUP');
+    expect(field(0, 'Descuento')).toBe('Después60 CUP');
+    expect(field(1, 'Cargo por espera')).toBe('Después70 CUP');
+    expect(field(2, 'Valor')).toBe('Después5 CUP');
+    expect(field(3, 'Bono del conductor')).toBe('Después40 CUP');
+    expect(document.querySelector('tbody')!.textContent).not.toContain('TriciCoin');
   });
 });
 
@@ -420,10 +467,11 @@ describe('audit movement validation', () => {
       for (const element of [row(i), card(i)]) {
         expect(element.textContent).toContain('Movimiento vinculado');
         for (const amount of amounts) {
-          expect(element.textContent).toContain((amount > 0 ? '+' : '') + amount + ' CUP');
-          expect(element.textContent).toContain('100 CUP');
-          expect(element.textContent).toContain(100 + amount + ' CUP');
+          expect(element.textContent).toContain((amount > 0 ? '+' : '') + amount + ' TriciCoin');
+          expect(element.textContent).toContain('100 TriciCoin');
+          expect(element.textContent).toContain(100 + amount + ' TriciCoin');
         }
+        expect(element.textContent).not.toContain('CUP');
       }
     }
     // One read per kind: a hung kind never holds back another one.
@@ -468,7 +516,7 @@ describe('audit movement validation', () => {
     await flush();
     expect(row().textContent).toContain(action.reason);
     expect(row().textContent).toContain('Monto y sentido no disponibles');
-    expect(row().textContent).not.toMatch(/Movimiento vinculado|CUP/);
+    expect(row().textContent).not.toMatch(/Movimiento vinculado|Crédito|Débito|CUP/);
     expect(row().querySelector('button')?.textContent).toContain('Reintentar');
     expect(calls('ledger_transactions')).toHaveLength(1);
   });
@@ -483,7 +531,7 @@ describe('audit movement validation', () => {
     for (const i of [0, 2, 4]) expect(row(i).textContent).toContain('Movimiento vinculado');
     for (const i of [1, 3, 5]) {
       expect(row(i).textContent).toContain('Monto y sentido no disponibles');
-      expect(row(i).textContent).not.toMatch(/Movimiento vinculado|CUP/);
+      expect(row(i).textContent).not.toMatch(/Movimiento vinculado|Crédito|Débito|CUP/);
     }
   });
 
@@ -495,11 +543,11 @@ describe('audit movement validation', () => {
     await renderScreen(Audit);
     await flush();
     expect(row().textContent).toContain('Monto y sentido no disponibles');
-    expect(row().textContent).not.toContain('CUP');
+    expect(row().textContent).not.toMatch(/CUP|TriciCoin/);
     await click('Página siguiente');
     await flush();
     expect(row().textContent).toContain('Movimiento vinculado');
-    expect(row().textContent).toContain('+50 CUP');
+    expect(row().textContent).toContain('+50 TriciCoin');
   });
 
   it('keeps a valid recharge when the dispute lookup on the same page never answers', async () => {
@@ -512,7 +560,7 @@ describe('audit movement validation', () => {
     expect(row().textContent).toContain('Monto y sentido no disponibles');
     expect(row().querySelector('button')?.textContent).toContain('Reintentar');
     expect(row(1).textContent).toContain('Movimiento vinculado');
-    expect(row(1).textContent).toContain('+50 CUP');
+    expect(row(1).textContent).toContain('+50 TriciCoin');
     expect(row(1).querySelector('button')).toBeNull();
   });
 
@@ -528,7 +576,7 @@ describe('audit movement validation', () => {
     ledger();
     await press(row().querySelector('button')!);
     await flush();
-    expect(row().textContent).toContain('+50 CUP');
+    expect(row().textContent).toContain('+50 TriciCoin');
     expect(calls()).toHaveLength(1);
     const later = deferred();
     backend.onPath('/rest/v1/ledger_transactions', () => later.promise);
@@ -539,7 +587,7 @@ describe('audit movement validation', () => {
     later.resolve(json([ledger().topup]));
     pending.resolve(json([]));
     await flush();
-    expect(row().textContent).not.toContain('CUP');
+    expect(row().textContent).not.toMatch(/CUP|TriciCoin/);
   });
 
   it('cancels the account lookup after a role change even when the same event reappears', async () => {

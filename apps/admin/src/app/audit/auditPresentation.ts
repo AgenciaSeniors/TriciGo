@@ -81,7 +81,8 @@ const bonus: Formatter = (v, t) => {
   if (!snapshot(v) || v.redacted) return;
   const result = bonusStatus(v.status, t);
   if (!result) return;
-  const amount = v.status === 'paid' ? cup(v.amount_cup, t) : undefined;
+  // 00691 pays it into the driver's tricicoin wallet.
+  const amount = v.status === 'paid' ? trc(v.amount_cup, t) : undefined;
   if (v.status === 'paid' && !amount) return;
   const text = amount ? result + ' · ' + amount : result;
   // 00691 also stores transaction_id. Only say that something was left out, never what.
@@ -123,7 +124,7 @@ const fields: Partial<Record<Action, Record<string, Formatter>>> = {
   support_propose_service: fare,
   support_release_ride: { status: ride, offers_reopened: count },
   support_advance_ride: { status: ride, driver_arrived_at: date, pickup_at: date, wait_minutes: count, wait_cup: cup },
-  support_complete_ride: { status: ride, final_fare_cup: cup, payment_method: label(PAYMENT_LABEL), cash_amount_cup: cup, wallet_amount_cup: cup },
+  support_complete_ride: { status: ride, final_fare_cup: cup, payment_method: label(PAYMENT_LABEL), cash_amount_cup: cup, wallet_amount_cup: trc },
   support_shift_on: shift,
   support_shift_off: shift,
   support_shift_number: shift,
