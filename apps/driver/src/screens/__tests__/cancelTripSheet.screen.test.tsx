@@ -196,6 +196,7 @@ describe('driver cancel sheet', () => {
   });
 
   it('asks again when the verdict changes by itself (the grace runs out)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
     let calls = 0;
     backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
       calls += 1;
@@ -203,8 +204,12 @@ describe('driver cancel sheet', () => {
     });
     await open();
     await press(getButton(tr('trip.cancel_reason_too_far', D)));
-    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_grace', D)));
-    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'), 5000);
+    // The 200 ms hint is shorter than the sheet's 250 ms minimum recheck.
+    await advance(249);
+    expect(calls).toBe(1);
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+    await advance(1);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
     expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
     expect(calls).toBe(2);
   });

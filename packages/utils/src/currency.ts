@@ -225,7 +225,8 @@ export function balanceUsdValue(
  * credits are `unbacked_cup` (00446). Showing the anchor next to the whole balance read as if
  * 5,371 CUP were worth $1.48.
  *
- *  - `protectedUsd`: the anchor in dollars, or null when there is none (or nothing to protect).
+ *  - `protectedUsd`: the anchor in dollars, or null when there is none, nothing to protect, or it
+ *    rounds to $0.00: "$0.00 con valor protegido" protects nothing (TG-122).
  *  - `allProtected`: the whole balance is anchored (no unbacked part). An unknown unbacked part is
  *    never read as "all of it".
  */
@@ -238,7 +239,7 @@ export function walletUsdBreakdown(input: {
   const equivalentUsd = trcToUsd(input.balanceCup, input.usdCupRate);
   const anchor = input.anchorUsdCents;
   const protectedUsd =
-    input.balanceCup > 0 && anchor != null && Number.isFinite(anchor) && anchor > 0 ? anchor / 100 : null;
+    input.balanceCup > 0 && anchor != null && Number.isFinite(anchor) && Math.round(anchor) >= 1 ? anchor / 100 : null;
   const allProtected = protectedUsd != null && input.unbackedCup === 0;
   return { equivalentUsd, protectedUsd, allProtected };
 }

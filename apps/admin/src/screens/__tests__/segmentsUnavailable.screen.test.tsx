@@ -18,7 +18,6 @@ let backend: FakeSupabase;
 
 beforeEach(() => {
   backend = installFakeSupabase();
-  backend.onPath('/rest/v1/cities', () => json([]));
 });
 
 it('explains that segments are unavailable when the count RPC is missing', async () => {
