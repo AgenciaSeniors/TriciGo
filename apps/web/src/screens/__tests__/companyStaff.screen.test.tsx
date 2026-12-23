@@ -376,6 +376,68 @@ describe('a person who was added stays in sight', () => {
   });
 });
 
+describe('the focus of who presses "Ver más"', () => {
+  /** With the keyboard: the button has the focus when it is pressed. */
+  const pressMore = async () => {
+    const button = await waitFor(() => { const b = card(A).button(more()); expect(b).toBeDefined(); return b!; });
+    await act(async () => { button.focus(); });
+    await press(button);
+    return button;
+  };
+  const focused = () => document.activeElement?.closest('li')?.querySelector(`.${styles.rowTitle}`)?.textContent;
+
+  it('stays on the button while there are more, and goes to the first of the last people when it leaves', async () => {
+    people[A.id] = staff('Trigal', 45);
+    await open();
+    const button = await pressMore();
+    await waitFor(() => expect(card(A).names()).toHaveLength(40));
+    expect(document.activeElement).toBe(button);
+    await pressMore();
+    await waitFor(() => expect(card(A).names()).toHaveLength(45));
+    expect(card(A).button(more())).toBeUndefined();
+    expect(focused()).toBe('Trigal 041');
+  });
+
+  it('is not taken from who went to another place meanwhile', async () => {
+    people[A.id] = staff('Trigal', 21);
+    await open();
+    await waitFor(() => expect(card(A).names()).toHaveLength(20));
+    const slow = late();
+    answer = () => slow.promise;
+    await pressMore();
+    const elsewhere = card(A).button(add)!;
+    await act(async () => { elsewhere.focus(); });
+    await slow.release(pageOf({ path: '/?is_active=eq.true', headers: { prefer: 'count=exact' } } as unknown as FakeRequest, people[A.id]!));
+    await waitFor(() => expect(card(A).names()).toHaveLength(21));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('goes to the last person when nobody new came: somebody left the company from another device', async () => {
+    people[A.id] = staff('Trigal', 21);
+    await open();
+    await waitFor(() => expect(card(A).names()).toHaveLength(20));
+    people[A.id]![4]!.is_active = false;
+    people[A.id]![20]!.is_active = false;
+    await pressMore();
+    await waitFor(() => expect(card(A).names()).toHaveLength(19));
+    expect(focused()).toBe('Trigal 020');
+  });
+
+  it('skips who was added here, who is on top since before', async () => {
+    people[A.id] = staff('Trigal', 41);
+    people[A.id]!.push({ ...people[A.id]![1]!, id: uuid(7_000), user_id: uuid(777), full_name: 'Nora Gil', is_active: false, created_at: '2026-01-01T00:00:00.000Z' });
+    await open();
+    await card(A).press(add);
+    await typeInto(card(A).phone()!, '55512345');
+    await press([...card(A).employees().querySelectorAll<HTMLElement>('form button')].find((b) => b.textContent === add)!);
+    await waitFor(() => expect(card(A).names()[0]).toBe('Nora Gil'));
+    await pressMore();
+    await waitFor(() => expect(card(A).names()).toHaveLength(42));
+    expect(card(A).button(more())).toBeUndefined();
+    expect(focused()).toBe('Trigal 021');
+  });
+});
+
 describe('the staff that could not be read', () => {
   it('says so, never "No hay empleados", and "Reintentar" brings it', async () => {
     answer = failed;
