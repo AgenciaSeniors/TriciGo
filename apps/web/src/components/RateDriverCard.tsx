@@ -149,7 +149,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
         <>
           {tagsEnabled && (
             <div style={{ marginBottom: '0.75rem' }}>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t('web:track.rating_tags_title')}</p>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t(positive ? 'web:track.rating_tags_title' : 'web:track.rating_tags_title_low')}</p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
                 {(positive ? positiveTags : negativeTags).slice(0, 3).map((key) => {
                   const on = tags.includes(key);
