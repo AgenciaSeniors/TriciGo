@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { launchPulseService, type LaunchPulse, type LaunchPulseWeek } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelRole } from '@/lib/panelRole';
@@ -568,7 +568,7 @@ export default function LaunchPulsePage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className={KPI_GRID}>
               <KpiCard
                 label={t('launch_pulse.kpi_requests', { defaultValue: 'Pedidos' })}
                 value={latest ? num(latest.requests) : dash}
