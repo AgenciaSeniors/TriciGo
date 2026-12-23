@@ -9,23 +9,26 @@ import pt from '../../../i18n/src/locales/pt/common.json';
 import ptRider from '../../../i18n/src/locales/pt/rider.json';
 import ptWeb from '../../../i18n/src/locales/pt/web.json';
 
-// Both apps share the profile answer. Public web support has its own copy.
+// Both apps share the profile answer. Public web support has its own copy, with the web's own
+// names for the two car services.
 describe.each([
   { lang: 'es', app: es, web: esWeb, search: 'precio', band: /hora del día/i, weather: /mal tiempo/i,
-    floor: /tarifa mínima/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
+    floor: /tarifa mínima/i, stops: /paradas/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
   { lang: 'en', app: en, web: enWeb, search: 'price', band: /time of day/i, weather: /bad weather/i,
-    floor: /minimum fare/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
+    floor: /minimum fare/i, stops: /stops/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
   { lang: 'pt', app: pt, web: ptWeb, search: 'preço', band: /horário|hora do dia/i, weather: /mau tempo/i,
-    floor: /tarifa mínima/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
-])('fare FAQ in $lang (TG-36)', ({ app, web, search, band, weather, floor, cars, pickup, wait }) => {
+    floor: /tarifa mínima/i, stops: /paradas/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
+])('fare FAQ in $lang (TG-36)', ({ app, web, search, band, weather, floor, stops, cars, pickup, wait }) => {
   const answer = app.profile.faq_a2;
 
   it('remains searchable by the word for price in Help', () => {
     expect(`${app.profile.faq_q2} ${answer}`.toLowerCase()).toContain(search);
   });
 
-  it('keeps the public answer aligned with the time and weather explanation in both apps', () => {
-    expect(web.support.faq_a2).toBe(answer);
+  it('says the same on the web, except for its names of the car services', () => {
+    const neutral = (text: string, car: string, confort: string) => text.replace(car, '<car>').replace(confort, '<confort>');
+    expect(neutral(web.support.faq_a2, web.book.service_auto, web.book.service_confort))
+      .toBe(neutral(answer, cars.auto_standard, cars.auto_confort));
     expect(answer).toContain('CUP');
     expect(answer).toMatch(band);
     expect(answer).toMatch(weather);
@@ -33,9 +36,13 @@ describe.each([
 
   it('names the airport minimum and pickup wait without hardcoding changing amounts', () => {
     expect(answer).toContain('José Martí');
-    for (const label of new Set([cars.auto_standard, cars.auto_confort, web.book.service_auto, web.book.service_confort])) {
-      expect(answer.split(/[^\p{L}]+/u)).toContain(label);
+    for (const [text, labels] of [
+      [answer, [cars.auto_standard, cars.auto_confort]],
+      [web.support.faq_a2, [web.book.service_auto, web.book.service_confort]],
+    ] as const) {
+      for (const label of labels) expect(text.split(/[^\p{L}]+/u)).toContain(label);
     }
+    expect(answer).toMatch(stops);
     expect(answer).toMatch(floor);
     expect(answer).toMatch(pickup);
     expect(answer).toMatch(wait);
