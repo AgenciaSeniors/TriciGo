@@ -7,6 +7,7 @@
 import type {
   CorporateAccount,
   CorporateEmployee,
+  CorporateEmployeeRole,
   CorporateEmployeeWithUser,
   CorporateRide,
   CorporateBillingSummary,
@@ -114,6 +115,12 @@ async function listCompanyEmployees(accountId: string): Promise<CorporateEmploye
   return ((data ?? []) as EmployeeRow[]).map(withUser);
 }
 
+/**
+ * The person of an employee row. added_by points to users too, and PostgREST
+ * refuses an embed that does not say which of the two it is (PGRST201).
+ */
+const ITS_USER = 'users!corporate_employees_user_id_fkey(full_name, phone)';
+
 /** A row of get_corporate_employees. */
 type EmployeeRow = CorporateEmployee & { full_name: string | null; phone: string | null };
 
@@ -142,7 +149,7 @@ export async function readEmployeeNames(accountId: string): Promise<Map<string, 
   if (!employees) {
     const { data, error } = await getSupabaseClient()
       .from('corporate_employees')
-      .select('user_id, users(full_name, phone)')
+      .select(`user_id, ${ITS_USER}`)
       .eq('corporate_account_id', accountId);
     if (error) throw error;
     employees = (data ?? []) as unknown as Array<{ user_id: string; users: { full_name: string; phone: string } | null }>;
@@ -472,7 +479,7 @@ export const corporateService = {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('corporate_employees')
-      .select('*, users(full_name, phone)')
+      .select(`*, ${ITS_USER}`)
       .eq('corporate_account_id', accountId)
       .eq('is_active', true)
       .order('created_at', { ascending: false })
@@ -483,28 +490,24 @@ export const corporateService = {
 
   /**
    * The newest `limit` people of the company and how many it has, in one answer
-   * (TG-444). An employee gets what RLS lets them read: their own row.
+   * (TG-444). `role` is the one of who asks: the function answers only to who
+   * manages the company, and RLS leaves an employee their own row.
    */
-  async readEmployees(accountId: string, limit: number): Promise<{ rows: CorporateEmployeeWithUser[]; total: number }> {
+  async readEmployees(accountId: string, limit: number, role: CorporateEmployeeRole): Promise<{ rows: CorporateEmployeeWithUser[]; total: number }> {
     const rows: CorporateEmployeeWithUser[] = [];
-    let own = false;
     // More than one round only past max_rows.
     for (;;) {
-      const query = own
-        ? getSupabaseClient().from('corporate_employees').select('*, users(full_name, phone)', { count: 'exact' })
-          .eq('corporate_account_id', accountId).eq('is_active', true)
-        : currentEmployees(accountId, 'exact');
+      const query = role === 'admin'
+        ? currentEmployees(accountId, 'exact')
+        : getSupabaseClient().from('corporate_employees').select(`*, ${ITS_USER}`, { count: 'exact' })
+          .eq('corporate_account_id', accountId).eq('is_active', true);
       const { data, count, error } = await query
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
         .range(rows.length, limit - 1);
-      if (error) {
-        if (own || !(isMissingFunctionError(error) || error.code === '42501')) throw error;
-        own = true;
-        continue;
-      }
+      if (error) throw error;
       const part = (data ?? []) as unknown[];
-      rows.push(...(own ? part as CorporateEmployeeWithUser[] : (part as EmployeeRow[]).map(withUser)));
+      rows.push(...(role === 'admin' ? (part as EmployeeRow[]).map(withUser) : part as CorporateEmployeeWithUser[]));
       const total = count ?? rows.length;
       if (part.length === 0 || rows.length >= Math.min(limit, total)) return { rows, total };
     }

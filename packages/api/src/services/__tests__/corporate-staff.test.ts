@@ -32,6 +32,10 @@ async function postgrest(input: RequestInfo | URL, init?: RequestInit): Promise<
   requests.push({ method, path, query, prefer, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
   const other = instead(path, method);
   if (other) return other;
+  // user_id and added_by both point to users: an embed that does not name one is refused.
+  if (path === 'corporate_employees' && /\busers\(/.test(query.get('select') ?? '')) {
+    return error(300, { code: 'PGRST201', message: "Could not embed because more than one relationship was found for 'corporate_employees' and 'users'" });
+  }
   const all = rows
     .filter((r) => query.get('is_active') !== 'eq.true' || r.is_active)
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
@@ -64,7 +68,7 @@ beforeEach(() => {
 describe('readEmployees', () => {
   it.each([[19, 19], [20, 20], [21, 20]])('of %i people brings the newest %i and says how many there are', async (count, shown) => {
     rows = [...Array.from({ length: count }, (_, i) => person(i)), person(90, false), person(91, false)];
-    const read = await corporateService.readEmployees(COMPANY, 20);
+    const read = await corporateService.readEmployees(COMPANY, 20, 'admin');
     expect(read.total).toBe(count);
     expect(read.rows.map((r) => r.id)).toEqual(rows.slice(0, shown).map((r) => r.id));
     expect(read.rows[1]).toMatchObject({ user_id: 'u-1', role: 'employee', users: { full_name: 'Persona 1', phone: '+5355000001' } });
@@ -77,25 +81,39 @@ describe('readEmployees', () => {
 
   it('goes past the 1000 rows the server sends at once, without repeating or missing anybody', async () => {
     rows = Array.from({ length: 1_015 }, (_, i) => person(i));
-    const read = await corporateService.readEmployees(COMPANY, 1_020);
+    const read = await corporateService.readEmployees(COMPANY, 1_020, 'admin');
     expect(read.total).toBe(1_015);
     expect(new Set(read.rows.map((r) => r.id)).size).toBe(1_015);
     expect(read.rows).toHaveLength(1_015);
     expect(requests).toHaveLength(2);
   });
 
-  it('gives an employee, whom the function refuses, what RLS lets them read', async () => {
-    instead = (path) => (path.startsWith('rpc/') ? error(403, { code: '42501', message: 'not_corporate_admin' })
-      : new Response(JSON.stringify([{ ...person(3), users: { full_name: 'Persona 3', phone: '+5355000003' } }]), { headers: { 'Content-Range': '0-0/1' } }));
-    const read = await corporateService.readEmployees(COMPANY, 20);
-    expect(read).toMatchObject({ total: 1, rows: [{ user_id: 'u-3', users: { full_name: 'Persona 3' } }] });
-    expect(requests[1]!.query.get('corporate_account_id')).toBe(`eq.${COMPANY}`);
-    expect(requests[1]!.query.get('is_active')).toBe('eq.true');
+  it('gives an employee what RLS lets them read, without asking the function that refuses them', async () => {
+    // What the server has left after RLS: their own row, with their own name.
+    rows = [{ ...person(3), users: { full_name: 'Persona 3', phone: '+5355000003' } }];
+    const read = await corporateService.readEmployees(COMPANY, 20, 'employee');
+    expect(read).toMatchObject({ total: 1, rows: [{ user_id: 'u-3', users: { full_name: 'Persona 3', phone: '+5355000003' } }] });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.path).toBe('corporate_employees');
+    expect(requests[0]!.query.get('corporate_account_id')).toBe(`eq.${COMPANY}`);
+    expect(requests[0]!.query.get('is_active')).toBe('eq.true');
+  });
+
+  it('does not take the own row of somebody who no longer manages the company for its staff', async () => {
+    instead = (path) => (path.startsWith('rpc/') ? error(403, { code: '42501', message: 'not_corporate_admin' }) : undefined);
+    rows = [person(3)];
+    await expect(corporateService.readEmployees(COMPANY, 20, 'admin')).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('the list of the app reads an employee too, whom the function refuses', async () => {
+    instead = (path) => (path.startsWith('rpc/') ? error(403, { code: '42501', message: 'not_corporate_admin' }) : undefined);
+    rows = [{ ...person(3), users: { full_name: 'Persona 3', phone: '+5355000003' } }];
+    expect((await corporateService.getEmployees(COMPANY)).map((e) => e.users.full_name)).toEqual(['Persona 3']);
   });
 
   it('throws when it could not be read: that is not an empty company', async () => {
     instead = () => error(500, { code: 'XX000', message: 'failed' });
-    await expect(corporateService.readEmployees(COMPANY, 20)).rejects.toMatchObject({ code: 'XX000' });
+    await expect(corporateService.readEmployees(COMPANY, 20, 'admin')).rejects.toMatchObject({ code: 'XX000' });
   });
 });
 

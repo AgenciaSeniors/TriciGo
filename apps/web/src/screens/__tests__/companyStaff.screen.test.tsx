@@ -100,17 +100,27 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/corporate_employees', (req) => {
     const accountId = eq(req, 'corporate_account_id');
     if (req.method === 'POST') {
+      // One row for each person of a company, former ones included.
+      const { corporate_account_id, user_id } = req.body as { corporate_account_id: string; user_id: string };
+      if (people[corporate_account_id]!.some((p) => p.user_id === user_id)) return json({ code: '23505', message: 'duplicate key' }, { status: 409 });
       const row = { id: uuid(888), is_active: true, created_at: new Date().toISOString(), ...(req.body as { corporate_account_id: string }) };
       people[row.corporate_account_id]!.push({ ...row, full_name: 'Nora Gil', phone: '+5355512345' } as unknown as Person);
       return json(row, { status: 201 });
+    }
+    if (req.method === 'PATCH' && (req.body as { is_active: boolean }).is_active) {
+      const back = people[accountId]!.filter((p) => p.user_id === eq(req, 'user_id') && !p.is_active);
+      for (const person of back) Object.assign(person, req.body);
+      return json(back.map(({ full_name: _name, phone: _phone, ...row }) => row));
     }
     if (req.method === 'PATCH') {
       const gone = people[accountId]!.filter((p) => p.user_id === eq(req, 'user_id'));
       for (const person of gone) person.is_active = false;
       return json(gone.map(({ id }) => ({ id })));
     }
+    // user_id and added_by both point to users: PostgREST refuses an embed that does not name one.
+    if (/\busers\(/.test(query(req).get('select') ?? '')) return json({ code: 'PGRST201', message: 'more than one relationship was found' }, { status: 300 });
     // What RLS leaves to an employee of the company: their own row, with their own name.
-    if (query(req).get('select')?.includes('users(')) {
+    if (query(req).get('select')?.includes('users!')) {
       return json(people[accountId]!.filter((p) => p.user_id === ANA.id)
         .map(({ full_name, phone, ...row }) => ({ ...row, role: roles[accountId], users: { full_name, phone } })));
     }
@@ -284,6 +294,20 @@ describe('everyone who works in the company', () => {
     expect(card(A).button(more())).toBeUndefined();
   });
 
+  it('is never "No hay empleados" while there are more to bring', async () => {
+    people[A.id] = staff('Trigal', 21);
+    await open();
+    await waitFor(() => expect(card(A).names()).toHaveLength(20));
+    for (const name of card(A).names()) {
+      await remove(A, name);
+      await waitFor(() => expect(card(A).names()).not.toContain(name));
+    }
+    expect(card(A).title()).toBe(titleOf(1));
+    expect(card(A).text()).not.toContain(web('corporate_no_employees'));
+    await card(A).press(more());
+    await waitFor(() => expect(card(A).names()).toEqual(['Ana Pérez']));
+  });
+
   it('a longer list asked before a removal does not bring the person back', async () => {
     people[A.id] = staff('Trigal', 30);
     await open();
@@ -319,6 +343,39 @@ describe('everyone who works in the company', () => {
   });
 });
 
+describe('a person who was added stays in sight', () => {
+  const addNora = async () => {
+    await card(A).press(add);
+    await typeInto(card(A).phone()!, '55512345');
+    await press([...card(A).employees().querySelectorAll<HTMLElement>('form button')].find((b) => b.textContent === add)!);
+    await waitFor(() => expect(card(A).names()[0]).toBe('Nora Gil'));
+  };
+
+  it('and "Ver más" brings twenty more than what is there', async () => {
+    people[A.id] = staff('Trigal', 50);
+    await open();
+    await addNora();
+    expect(card(A).names()).toHaveLength(21);
+    await card(A).press(more());
+    await waitFor(() => expect(card(A).names()).toHaveLength(41));
+  });
+
+  it('also somebody who comes back, whom the server lists by the day they first came', async () => {
+    people[A.id] = staff('Trigal', 50);
+    people[A.id]!.push({ ...people[A.id]![1]!, id: uuid(7_000), user_id: uuid(777), full_name: 'Nora Gil', is_active: false, created_at: '2026-01-01T00:00:00.000Z' });
+    await open();
+    await addNora();
+    expect(card(A).title()).toBe(titleOf(51));
+    await card(A).press(more());
+    await waitFor(() => expect(card(A).names()).toHaveLength(42));
+    expect(card(A).names()[0]).toBe('Nora Gil');
+    await card(A).press(more());
+    await waitFor(() => expect(card(A).names()).toHaveLength(51));
+    expect(card(A).names().filter((name) => name === 'Nora Gil')).toHaveLength(1);
+    expect(card(A).button(more())).toBeUndefined();
+  });
+});
+
 describe('the staff that could not be read', () => {
   it('says so, never "No hay empleados", and "Reintentar" brings it', async () => {
     answer = failed;
@@ -346,6 +403,17 @@ describe('the staff that could not be read', () => {
     await waitFor(() => expect(card(A).names()).toHaveLength(21));
     expect(card(A).alerts()).toBe('');
   });
+});
+
+it('who stopped managing the company is told that the rest could not be read, never that nobody else is there', async () => {
+  people[A.id] = staff('Trigal', 21);
+  await open();
+  await waitFor(() => expect(card(A).names()).toHaveLength(20));
+  roles[A.id] = 'employee';
+  await card(A).press(more());
+  await waitFor(() => expect(card(A).alerts()).toContain(web('account.company_employees_more_error')));
+  expect(card(A).title()).toBe(titleOf(21));
+  expect(card(A).names()).toHaveLength(20);
 });
 
 describe('the budget of the company', () => {

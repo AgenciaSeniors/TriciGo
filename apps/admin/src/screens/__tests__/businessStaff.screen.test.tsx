@@ -18,12 +18,12 @@ import Business from '@/app/businesses/[id]/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 import { countResponse, deferred, params } from './pagingFixture';
 
-const route = vi.hoisted(() => ({ id: 'company-a' }));
+const route = vi.hoisted(() => ({ id: 'company-a', userId: 'qa-reviewer' }));
 vi.mock('@/components/FleetReview', () => ({ FleetReview: () => null }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: route.id }), useRouter: () => ({}) }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: 'admin', loading: false }) }));
-vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'qa-reviewer' }) }));
+vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: route.userId }) }));
 
 const admin = (key: string) => tr(key, { ns: 'admin' });
 const failed = () => json({ code: 'XX000', message: 'internal' }, { status: 400 });
@@ -40,10 +40,10 @@ let people: Record<string, ReturnType<typeof staff>>;
 /** What answers instead: the staff, or anything else of a company. */
 let staffAnswer: (accountId: string, req: FakeRequest) => Response | Promise<Response> | undefined;
 let companyAnswer: (accountId: string) => Response | Promise<Response> | undefined;
-let show: (id: string) => Promise<void>;
+let show: (id: string, userId?: string) => Promise<void>;
 
 beforeEach(() => {
-  route.id = 'company-a';
+  Object.assign(route, { id: 'company-a', userId: 'qa-reviewer' });
   people = { 'company-a': staff('Trigal', 3), 'company-b': staff('Luz', 2) };
   staffAnswer = () => undefined;
   companyAnswer = () => undefined;
@@ -74,7 +74,7 @@ beforeEach(() => {
 async function open() {
   function Host() {
     const [, again] = useState(0);
-    show = (id) => act(async () => { route.id = id; again((n) => n + 1); });
+    show = (id, userId = route.userId) => act(async () => { Object.assign(route, { id, userId }); again((n) => n + 1); });
     return <AdminToastProvider><Business /></AdminToastProvider>;
   }
   await renderScreen(Host);
@@ -151,6 +151,18 @@ describe('from one company to another', () => {
     await flush();
     expect(rows()).toEqual(['Luz 001', 'Luz 002']);
     expect(title()).toBe(`${admin('businesses.employees_title')} (2)`);
+  });
+
+  it('nor the staff the person before could read, when another one signs in', async () => {
+    const late = deferred();
+    await open();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    staffAnswer = () => late.promise;
+    await show('company-a', 'somebody-else');
+    expect(section().textContent).not.toContain('Trigal 001');
+    await act(async () => { late.release(json({ code: '42501', message: 'not_corporate_admin' }, { status: 403 })); });
+    await waitFor(() => expect(section().textContent).toContain(admin('businesses.employees_error')));
+    expect(section().textContent).not.toContain('Trigal 001');
   });
 
   it('nor the company of A in the page of B, with its actions', async () => {
