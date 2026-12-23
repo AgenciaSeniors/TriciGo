@@ -24,7 +24,7 @@ import Link from 'next/link';
 import { getSupabaseClient, rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
-import { forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, tipWasRefused } from '@/lib/tipAttempt';
+import { forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn, tipWasRefused } from '@/lib/tipAttempt';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import './tip-flow.css';
@@ -105,6 +105,14 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     setSending(true);
     setError(null);
     try {
+      await sendInTurn(rideId, (isMyTurn) => send(amount, isMyTurn));
+    } finally {
+      setSending(false);
+    }
+  });
+  /** In the turn of this tab: nobody else sends a tip of this ride until it ends. */
+  const send = async (amount: number, isMyTurn: () => boolean) => {
+    try {
       // This page can be older than a tip given from another tab or from the app.
       let already: number;
       try {
@@ -114,14 +122,18 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         setError('failed');
         return;
       }
-      // What another tab did while this one read the ride. Nothing waits between this and the mark, so
-      // of two tabs only one goes on; and a page closed while it read the ride leaves no mark behind.
+      // What another tab did before. The mark goes right before the tip: a page closed while it read the
+      // ride leaves none behind.
       if (already > 0 || isTipDone(rideId)) {
         thank();
         return;
       }
       if (isTipUnanswered(rideId)) {
         setUnanswered(true);
+        return;
+      }
+      if (!isMyTurn()) {
+        setError('failed');
         return;
       }
       rememberTipSent(rideId);
@@ -138,10 +150,8 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       } else {
         setUnanswered(true);
       }
-    } finally {
-      setSending(false);
     }
-  });
+  };
 
   if (success) {
     return <div className="tip-flow"><h2 role="status">{t('ride.thanks_tip', { defaultValue: 'Gracias por tu propina' })}</h2></div>;

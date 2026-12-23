@@ -5,6 +5,11 @@
 //   nothing   no tip went out from here, or the server refused it: it can be sent
 //   'sent'    one went out and nobody knows how it ended
 //   'done'    the ride has it: a tab that read the ride before that does not send another
+//
+// Two tabs can read the mark at the same instant, before either writes it. So a tab has the turn of the
+// ride from the moment it looks until it knows how its tip ended (sendInTurn).
+
+import { CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE, webLocks } from '@tricigo/api';
 
 type TipState = 'sent' | 'done';
 
@@ -43,6 +48,34 @@ export function forgetTipSent(rideId: string): void {
 export const isTipUnanswered = (rideId: string): boolean => read(rideId) === 'sent';
 
 export const isTipDone = (rideId: string): boolean => read(rideId) === 'done';
+
+/** Longer than what a browser takes to show one tab what another one wrote. */
+const TURN_MS = 300;
+
+/** Without the browser's lock (before 2022): the last tab to write has the turn, and keeps it until another writes. */
+async function turnByWriting(rideId: string): Promise<() => boolean> {
+  const name = `${key(rideId)}:turn`;
+  const mine = `${Date.now()}-${Math.random()}`;
+  // A browser that keeps nothing has nothing to compare: each tab only knows its own tips.
+  try { window.localStorage.setItem(name, mine); } catch { return () => true; }
+  await new Promise((resolve) => { setTimeout(resolve, TURN_MS); });
+  return () => window.localStorage.getItem(name) === mine;
+}
+
+/**
+ * Runs `send` in the turn of this tab. With the browser's lock, another tab with the same ride waits for
+ * the answer of this one and then reads the ride again. Without it, `isMyTurn` says, right before the tip
+ * goes out, whether another tab took the turn meanwhile.
+ */
+export async function sendInTurn(rideId: string, send: (isMyTurn: () => boolean) => Promise<void>): Promise<void> {
+  try {
+    return await webLocks().run(key(rideId), () => send(() => true));
+  } catch (err) {
+    // It fails with this before running anything.
+    if ((err as { code?: unknown } | null)?.code !== CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) throw err;
+  }
+  return send(await turnByWriting(rideId));
+}
 
 /**
  * Whether the error is the server saying that it did not take the tip. An error of the database undoes

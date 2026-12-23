@@ -14,6 +14,21 @@ const TIP_KEY = `tricigo_tip:${RIDE_ID}`;
 const twice = async (button: HTMLElement) => { await act(async () => { button.click(); button.click(); }); await flush(); };
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a> }));
 let server: TrackServer;
+
+/** The lock every tab of a browser shares (navigator.locks), where the web keeps it (webLockManager.ts). */
+const LOCKS = Symbol.for('tricigo.originalWebLocks');
+const browserLocks = () => {
+  const last = new Map<string, Promise<unknown>>();
+  return {
+    request: <T,>(name: string, _options: { mode: 'exclusive' }, fn: () => Promise<T>): Promise<T> => {
+      const run = (last.get(name) ?? Promise.resolve()).then(fn);
+      last.set(name, run.catch(() => undefined));
+      return run;
+    },
+  };
+};
+const setLocks = (locks: unknown) => { (globalThis as Record<symbol, unknown>)[LOCKS] = locks; };
+beforeEach(() => setLocks(browserLocks()));
 beforeEach(async () => { server = await serveRide({ status: 'searching', driver_id: null }); });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -174,6 +189,8 @@ describe('one tap, one action', () => {
         await waitFor(() => expect(waiting).toHaveLength(1));
         expect(localStorage.getItem(TIP_KEY)).toBeNull();
         await closed.unmount();
+        // The browser frees the lock of a page that closes.
+        setLocks(browserLocks());
         server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [server.ride]));
         await sendIt();
         await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
@@ -193,7 +210,8 @@ describe('one tap, one action', () => {
         await renderScreen(Tabs);
         await press(queryAllButtons(/%/)[0]!);
         await press(queryAllButtons(/%/)[3]!);
-        await waitFor(() => expect(waiting).toHaveLength(2));
+        // The second waits for the turn of the first.
+        await waitFor(() => expect(waiting).toHaveLength(1));
         // The one that sends it reads the ride again after the lost answer.
         server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [server.ride]));
         await go(...waiting);
@@ -201,18 +219,22 @@ describe('one tap, one action', () => {
         expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
       });
 
-      it('a tab whose read took longer than the whole tip of another does not send a second one', async () => {
-        const waiting = holdReads();
+      // Review of #2065: two tabs read the mark at the same instant, before either had written it.
+      it.each([
+        ['with the lock of the browser', true],
+        ['in a browser without it', false],
+      ])('two tabs that do not see yet what the other wrote send one, %s', async (_name, withLock) => {
+        if (!withLock) setLocks(undefined);
         server.backend.onPath('/rest/v1/rpc/add_tip', () => { server.ride = { ...server.ride, tip_amount: 100 }; return json('tip-id'); });
         await renderScreen(Tabs);
-        await press(queryAllButtons(/%/)[0]!);
-        await press(queryAllButtons(/%/)[3]!);
-        await waitFor(() => expect(waiting).toHaveLength(2));
-        await go(waiting[0]!);
+        const kept = Storage.prototype.getItem;
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, name: string) {
+          return name === TIP_KEY ? null : kept.call(this, name);
+        });
+        const chips = queryAllButtons(/%/);
+        await act(async () => { chips[0]!.click(); chips[3]!.click(); });
         await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
-        // It answers now what it saw before: a ride without a tip.
-        await go(waiting[1]!);
-        await waitFor(() => expect(queryAllButtons(/%/)).toHaveLength(0));
+        await waitFor(() => expect(queryAllButtons(/%/).every((button) => !isDisabled(button))).toBe(true));
         expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
       });
 
