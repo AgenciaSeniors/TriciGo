@@ -1252,6 +1252,8 @@
     "fetch_error": "Erro ao carregar o saldo",
     "receipt_open_failed": "Não foi possível abrir o comprovante",
     "export_no_account": "Não há conta para exportar",
+    "export_limit": "O CSV inclui até 1.000 movimentações recentes.",
+    "history_retry": "Não foi possível carregar o histórico. Tentar novamente",
     "export_empty_title": "Nada para exportar",
     "export_empty": "Você ainda não tem transações.",
     "export_failed": "Não foi possível exportar o CSV",

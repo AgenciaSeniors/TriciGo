@@ -1252,6 +1252,8 @@
     "fetch_error": "Couldn't load the balance",
     "receipt_open_failed": "We couldn't open the receipt",
     "export_no_account": "No account to export",
+    "export_limit": "The CSV includes up to 1,000 recent movements.",
+    "history_retry": "Could not load history. Try again",
     "export_empty_title": "Nothing to export",
     "export_empty": "You don't have any transactions yet.",
     "export_failed": "Couldn't export the CSV",
