@@ -9,6 +9,9 @@
 --
 --   1. Those four read the service whether it is on or off. Nothing else in them changes: a ride with an
 --      estimate is charged its estimate, and the prices of a service that is off keep following the rate.
+--      So does the function that writes that estimate (_write_ride_estimate_snapshot): it runs after the
+--      INSERT, so with the service turned off in between, the ride was left without the price it was
+--      requested at, and would now be charged by its GPS trail.
 --   2. A new ride of a service that is off is refused at the INSERT, for everybody. Until now nothing
 --      refused it: the ride was created, offered, and nobody could accept it. The rider may have had its
 --      price on screen when the service was turned off.
@@ -17,7 +20,7 @@
 -- and the stops quoted before a request (preview_stops_surcharge) too.
 --
 -- Patches the live body under an md5 guard: an unknown body stops the migration, with nothing applied.
--- A later migration that replaces one of these four starts from the bodies named below and keeps the
+-- A later migration that replaces one of these five starts from the bodies named below and keeps the
 -- "-- 00814" lines.
 -- Rehearsal: supabase/tests/00814/run.sh
 
@@ -77,6 +80,13 @@ SELECT pg_temp.m00814_patch('public._waypoint_pricing(uuid,double precision,doub
   $t$       WHERE slug = v_ride.service_type AND is_active = true LIMIT 1)$t$,
   $t$       WHERE slug = v_ride.service_type LIMIT 1)  -- 00814: also when it was turned off after the request$t$);
 
+SELECT pg_temp.m00814_patch('public._write_ride_estimate_snapshot(public.rides,boolean)',
+  '905f31df5ec0eaab9024d9dda088d407', '904b3b10a4ca9ef41a57296f7f1d74dd',
+  $t$  WHERE slug = p_ride.service_type AND is_active = true
+  LIMIT 1;$t$,
+  $t$  WHERE slug = p_ride.service_type  -- 00814: also when it is turned off while the ride is being created
+  LIMIT 1;$t$);
+
 -- ── 2. A new request ─────────────────────────────────────────
 -- SECURITY DEFINER: what a client may read of the catalogue must not decide this.
 CREATE OR REPLACE FUNCTION public.tg_rides_service_on()
@@ -108,7 +118,8 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY[
     'public.accept_ride_v2(uuid,uuid)', 'public.admin_assign_ride_to_driver(uuid,uuid,text)',
     'public.complete_ride_and_pay(uuid,uuid,integer,integer)',
-    'public._waypoint_pricing(uuid,double precision,double precision)']::regprocedure[]
+    'public._waypoint_pricing(uuid,double precision,double precision)',
+    'public._write_ride_estimate_snapshot(public.rides,boolean)']::regprocedure[]
   LOOP
     IF (SELECT prosrc ~ 'service_type_configs[^;]*is_active' OR NOT prosecdef FROM pg_proc WHERE oid = v_fn) THEN
       RAISE EXCEPTION '00814: % still asks whether the service is on, or lost SECURITY DEFINER', v_fn;
@@ -118,6 +129,7 @@ BEGIN
      OR has_function_privilege('anon', 'public.accept_ride_v2(uuid,uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.admin_assign_ride_to_driver(uuid,uuid,text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._waypoint_pricing(uuid,double precision,double precision)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._write_ride_estimate_snapshot(public.rides,boolean)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.tg_rides_service_on()', 'EXECUTE') THEN
     RAISE EXCEPTION '00814: a client can execute a function it could not';
   END IF;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rehearsal of 00814: turning a service off stops new requests, not the rides already requested.
-# scaffold.sql builds what the four functions read and write, with their production bodies;
+# scaffold.sql builds what the five functions read and write, with their production bodies;
 # tests.sql takes the same rides through both, with the service on and off, and compares them.
 #   supabase/tests/00814/run.sh none                         -> must FAIL (exit 1)
 #   supabase/tests/00814/run.sh supabase/migrations/00814_requested_rides_outlive_their_service.sql
@@ -67,7 +67,8 @@ if [ "$MIG" != none ]; then
   gone
 
   for fn in 'accept_ride_v2(uuid,uuid)' 'admin_assign_ride_to_driver(uuid,uuid,text)' \
-            'complete_ride_and_pay(uuid,uuid,integer,integer)' '_waypoint_pricing(uuid,double precision,double precision)'; do
+            'complete_ride_and_pay(uuid,uuid,integer,integer)' '_waypoint_pricing(uuid,double precision,double precision)' \
+            '_write_ride_estimate_snapshot(public.rides,boolean)'; do
     fresh neg
     db -v fn="public.$fn" >/dev/null <<'SQL' || { echo "could not change the body ($DB)"; exit 2; }
 SET ROLE postgres;
