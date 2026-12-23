@@ -1,7 +1,9 @@
 // TG-96 point 12: the trip sheet stops under the header, and its lowest height still holds the
 // handle and the pinned step action.
 import { describe, expect, it } from 'vitest';
-import { SHEET_HANDLE_H, STEP_FOOTER_H, tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset } from '../tripSheet';
+import {
+  ARRIVAL_PANEL_GAP, arrivalPanelMaxHeight, SHEET_HANDLE_H, STEP_ACTION_H, STEP_FOOTER_H, tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset,
+} from '../tripSheet';
 
 describe('tripSheetSnapPoints', () => {
   it('keeps 20 % of the height below the map reserve when it holds the pinned action', () => {
@@ -31,6 +33,28 @@ describe('a footer near the room below the header (TG-160 R2)', () => {
   });
   it('a footer taller than the room gets all of it at every snap, never more', () => {
     for (const h of heights(600)) expect(h).toBe(below);
+  });
+});
+
+describe('the arrival wait over the step action (TG-403)', () => {
+  // The step action of one line, of two at 200 % text, and a phone with 3-button navigation.
+  it.each([
+    { windowH: 720, topInset: 84, bottomInset: 0, stepH: STEP_ACTION_H },
+    { windowH: 720, topInset: 84, bottomInset: 48, stepH: 130 },
+    { windowH: 568, topInset: 80, bottomInset: 0, stepH: 130 },
+  ])('at its tallest, the footer still fits in the room below the header: %o', ({ stepH, ...sizes }) => {
+    const wait = arrivalPanelMaxHeight(sizes, stepH)!;
+    const footerH = STEP_FOOTER_H - STEP_ACTION_H + sizes.bottomInset + wait + ARRIVAL_PANEL_GAP + stepH;
+    const below = sizes.windowH - tripSheetMapTopInset(sizes);
+    expect(footerH + SHEET_HANDLE_H).toBe(below);
+    for (let snap = 0; snap < 3; snap++) expect(tripSheetHeight({ ...sizes, footerH }, snap)).toBe(below);
+    // Room for the wait and its two buttons at 100 % (200 dp), and for its first lines on the smallest phone.
+    expect(wait).toBeGreaterThanOrEqual(sizes.windowH === 568 ? 180 : 300);
+  });
+
+  it('is never negative, and there is no limit until the window has a height', () => {
+    expect(arrivalPanelMaxHeight({ windowH: 300, topInset: 84, bottomInset: 48 }, 130)).toBe(0);
+    expect(arrivalPanelMaxHeight({ windowH: 0, topInset: 84, bottomInset: 0 }, STEP_ACTION_H)).toBeUndefined();
   });
 });
 

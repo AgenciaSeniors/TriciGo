@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
-import { destinationConfirmationState, holdsDestinationArrival, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
+import { arrivalYes, destinationConfirmationState, holdsDestinationArrival, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
 
 const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
 const trip = (extra: Record<string, unknown> = {}) => ({
@@ -144,4 +144,96 @@ describe('holdsDestinationArrival (TG-160)', () => {
     expect(holdsDestinationArrival(waiting({ gps_override_rejection_id: 'r-1' }), null, at(0.00234))).toBe(false);
     expect(holdsDestinationArrival(waiting({ gps_override_confirmed_at: '2026-12-18T05:43:30Z' }), null, at(0.00234))).toBe(false);
   });
+});
+
+// TG-403: the passenger's yes belongs to one request of one ride. On the server of today (without 00783) the row has two
+// times and no leg, and nothing clears the pickup's yes; with 00783 it names the request and its leg.
+describe('the passenger\'s yes, tied to its request (TG-403)', () => {
+  const NOW = Date.parse('2026-12-23T12:00:00Z');
+  const at = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
+  /** 00783: request Q of the destination, asked 30 s ago. */
+  const named = (extra: Record<string, unknown> = {}) => trip({ gps_override_requested_at: at(-30), pickup_at: at(-900), accepted_at: at(-1800), version: 20, ...extra });
+  /** The server of today: no request columns at all. */
+  const legacy = (extra: Record<string, unknown> = {}) => trip({ gps_override_request_id: undefined, gps_override_target: undefined,
+    gps_override_rejection_id: undefined, gps_override_requested_at: at(-30), pickup_at: at(-900), accepted_at: at(-1800), version: 20, ...extra });
+  const state = (row: never, held: ArrivalWait | null = null, extra: { eligibility?: DestinationArrivalEligibility; refused?: boolean; now?: number } = {}) =>
+    destinationConfirmationState(row, held, extra.eligibility ?? null, null, extra.refused ?? false, extra.now ?? NOW);
+
+  it('is keyed by the request: its UUID with 00783, its leg and time without it', () => {
+    expect(arrivalYes(named({ gps_override_confirmed_at: at(-5) }), NOW)).toEqual({ key: `ride-1:${Q}`, target: 'destination' });
+    expect(arrivalYes(legacy({ gps_override_confirmed_at: at(-5) }), NOW)).toEqual({ key: `ride-1:destination:${at(-30)}`, target: 'destination' });
+    expect(arrivalYes(legacy({ status: 'driver_en_route', pickup_at: null, gps_override_confirmed_at: at(-5) }), NOW))
+      .toEqual({ key: `ride-1:pickup:${at(-30)}`, target: 'pickup' });
+    expect(arrivalYes(named(), NOW)).toBeNull();
+    expect(arrivalYes(null, NOW)).toBeNull();
+  });
+
+  it('a yes at the pickup says nothing at the destination', () => {
+    // Today's server keeps it on the row for the whole ride.
+    expect(arrivalYes(legacy({ gps_override_requested_at: at(-1000), gps_override_confirmed_at: at(-990) }), NOW)).toBeNull();
+    // Even one given a moment ago: the leg started after it was asked.
+    expect(arrivalYes(legacy({ gps_override_requested_at: at(-60), gps_override_confirmed_at: at(-50), pickup_at: at(-20) }), NOW)).toBeNull();
+    expect(arrivalYes(named({ gps_override_target: 'pickup', gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    // The previous driver's, on a ride that was released and accepted again.
+    expect(arrivalYes(legacy({ status: 'driver_en_route', gps_override_requested_at: at(-60), gps_override_confirmed_at: at(-50), accepted_at: at(-20) }), NOW)).toBeNull();
+  });
+
+  it('a yes older than the request on the row is not its answer', () => {
+    expect(arrivalYes(legacy({ gps_override_requested_at: at(-10), gps_override_confirmed_at: at(-400) }), NOW)).toBeNull();
+  });
+
+  it('says nothing when the row does not tell: no start of the leg, no request, no times', () => {
+    expect(arrivalYes(legacy({ pickup_at: null, gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    expect(arrivalYes(legacy({ gps_override_requested_at: null, gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    // A row from before 00783, read after it: it has the columns and no request.
+    expect(arrivalYes(named({ gps_override_request_id: null, gps_override_target: null, gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    expect(arrivalYes(named({ gps_override_confirmed_at: 'soon' }), NOW)).toBeNull();
+  });
+
+  it.each([['with 00783', named], ['without 00783', legacy]] as const)('%s, lasts the 5 minutes the server takes it for', (_server, row) => {
+    const confirmed = row({ gps_override_requested_at: at(-400), gps_override_confirmed_at: at(-299) });
+    expect(arrivalYes(confirmed, NOW)).not.toBeNull();
+    expect(state(confirmed)).toMatchObject({ kind: 'confirmed', target: 'destination', validUntilMs: NOW + 1000 });
+    expect(arrivalYes(confirmed, NOW + 1000)).toBeNull();
+    // The next «Llegué» asks again: nothing is confirmed and nobody is being waited for.
+    expect(state(confirmed, null, { now: NOW + 1000 })).toEqual({ kind: 'none' });
+  });
+
+  it.each([['with 00783', named], ['without 00783', legacy]] as const)('%s, the sheet shows it, with no manual action, and the tap goes out', (_server, row) => {
+    const confirmed = row({ gps_override_confirmed_at: at(-5) });
+    expect(state(confirmed, wait, { eligibility: elig({ eligible: true, reason: 'eligible' }) })).toEqual({
+      kind: 'confirmed', target: 'destination', requestId: row === named ? Q : null, validUntilMs: Date.parse(at(295)) });
+    const dropoff = { latitude: 23.1436, longitude: -82.3815 };
+    expect(holdsDestinationArrival(row({ gps_override_confirmed_at: at(-5), dropoff_location: dropoff }), wait,
+      { latitude: dropoff.latitude + 0.00234, longitude: dropoff.longitude })).toBe(false);
+  });
+
+  it('a yes after a no wins: the refusal it reverses stays on the row', () => {
+    const reversed = named({ gps_override_rejection_id: 'r-1', gps_override_confirmed_at: at(-5) });
+    expect(state(reversed)).toMatchObject({ kind: 'confirmed' });
+    // Also over the refusal an earlier eligibility answer brought, which the hook keeps.
+    expect(state(reversed, null, { refused: true, eligibility: elig({ answer: 'rejected', rejectionId: 'r-1' }) })).toMatchObject({ kind: 'confirmed' });
+  });
+
+  it('without 00783, the destination waits even after a yes at the pickup', () => {
+    const askedAgain = legacy({ gps_override_requested_at: at(-3), gps_override_confirmed_at: at(-990) });
+    const gated: ArrivalWait = { rideId: 'ride-1', target: 'destination', requestId: null, answer: 'pending', rejectionId: null, rideVersion: 20 };
+    expect(state(askedAgain, gated)).toMatchObject({ kind: 'waiting', target: 'destination', requestId: null });
+    // The app closed and opened again: the row alone still says who is being waited for.
+    expect(state(askedAgain)).toMatchObject({ kind: 'waiting', target: 'destination', requestId: null });
+    // The request of the pickup, never answered, is not one of the destination.
+    expect(state(legacy({ gps_override_requested_at: at(-1000) }))).toEqual({ kind: 'none' });
+  });
+
+  it.each([['with 00783', named, 'q-2'], ['without 00783', legacy, null]] as const)(
+    '%s, the answer of «Llegué» is newer than the yes on a row read before it', (_server, row, requestId) => {
+      // The yes ran out, the driver tapped again and the server asked again (version 21); the row on screen is still 20.
+      const old = row({ gps_override_requested_at: at(-500), gps_override_confirmed_at: at(-400), version: 20 });
+      const again: ArrivalWait = { rideId: 'ride-1', target: 'destination', requestId, answer: 'pending', rejectionId: null, rideVersion: 21 };
+      expect(state(old, again)).toMatchObject({ kind: 'waiting', requestId });
+      // The row catches up, still without an answer; then the yes to this request.
+      const caught = { gps_override_requested_at: at(-4), version: 21, ...(requestId ? { gps_override_request_id: requestId } : {}) };
+      expect(state(row({ ...caught, gps_override_confirmed_at: requestId ? null : at(-400) }), again)).toMatchObject({ kind: 'waiting', requestId });
+      expect(state(row({ ...caught, version: 22, gps_override_confirmed_at: at(-1) }), again)).toMatchObject({ kind: 'confirmed', requestId });
+    });
 });
