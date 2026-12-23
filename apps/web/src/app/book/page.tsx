@@ -386,6 +386,8 @@ export default function BookPage() {
   // one: the first thing written, or a reset, is another object.
   const [emptiedDelivery, setEmptiedDelivery] = useState<typeof EMPTY_DELIVERY | null>(null);
   const deliveryEmptied = serviceType === 'mensajeria' && deliveryDetails === emptiedDelivery;
+  // Said once: a line that goes, for whatever reason, does not come back.
+  useEffect(() => (deliveryEmptied ? () => setEmptiedDelivery(null) : undefined), [deliveryEmptied]);
 
   // Which vehicles can take this package (TG-9 point 2). Dispatch skips a
   // vehicle that cannot (00524), so picking one that none can gets zero offers.
@@ -470,8 +472,9 @@ export default function BookPage() {
 
   /**
    * Who pays: a company, or the rider (null). What is written for a company's delivery is about its
-   * customer, so it goes when that company stops paying (TG-446). From Personal it stays: it is what
-   * the rider just wrote, and nobody else's.
+   * customer, so it goes when that company stops paying (TG-446), the two notes for the driver
+   * included. The route stays, and so do the notes of a passenger ride. From Personal nothing goes:
+   * it is what the rider just wrote, and nobody else's.
    */
   function choosePayer(companyId: string | null) {
     if (companyId !== selectedCorporateId) {
@@ -479,10 +482,17 @@ export default function BookPage() {
       setError(null);
       if (selectedCorporateId) {
         setDeliveryError(null);
-        if (JSON.stringify(deliveryDetails) !== JSON.stringify(EMPTY_DELIVERY)) {
+        const noted = serviceType === 'mensajeria' && !!(pickupNotes || dropoffNotes);
+        if (noted || JSON.stringify(deliveryDetails) !== JSON.stringify(EMPTY_DELIVERY)) {
           const empty = { ...EMPTY_DELIVERY };
           setDeliveryDetails(empty);
           setEmptiedDelivery(empty);
+          setPickupNotes('');
+          setDropoffNotes('');
+          // A vehicle that took that parcel may not take an empty one (a bicycle needs its weight).
+          const options = deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(empty), { includeBicycle: bicycleAvailable === true });
+          const chosen = options.find((o) => o.type === serviceTypeToVehicleType(deliveryVehicle));
+          if (blockedReason(chosen, deliveryLang)) setDeliveryVehicle('moto_standard');
         }
       }
     }
@@ -2268,10 +2278,6 @@ export default function BookPage() {
                       })}
                     </p>
                   )}
-                  {/* Right below the delivery form, and below these buttons: above them it moved them
-                      by a row, and a double tap chose another payer. Always there: a region that
-                      comes with its text already in it is not always read out. */}
-                  <p role="status" className="book-delivery-emptied">{deliveryEmptied && t('book.delivery_emptied')}</p>
                 </div>
               )}
 
@@ -2351,6 +2357,10 @@ export default function BookPage() {
               )}
               </>
               )}
+              {/* TG-446: right below the delivery form, and below who pays: above it, it moved those
+                  buttons by a row and a double tap chose another one. Always there, also while the
+                  trip is priced: a region that comes with its text is not always read out. */}
+              <p role="status" className="book-delivery-emptied">{deliveryEmptied && t('book.delivery_emptied')}</p>
             </div>
 
           {/* ═══ Promo code (W1.3) ═══ */}

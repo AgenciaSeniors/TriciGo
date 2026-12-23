@@ -213,6 +213,8 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
     ['Ancho en cm', '30'],
     ['Alto en cm', '20'],
     ['Ej: Tocar timbre, preguntar por Juan...', 'Preguntar por Ana en el portón'],
+    ['Detalles de recogida para el conductor', 'Almacén del fondo'],
+    ['Detalles del destino para el conductor', 'Apto 4, tocar a Ana'],
   ] as const;
   const NOTE = () => tr('book.delivery_emptied', { ns: 'web' });
 
@@ -220,7 +222,7 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
   const everything = PARCEL.map(([, value]) => value);
   const nothing = PARCEL.map(() => '');
   const pressed = (name: string | RegExp) => getButton(name).getAttribute('aria-pressed');
-  const regions = () => [...document.querySelectorAll('[aria-labelledby="book-company-label"] [role="status"]')];
+  const regions = () => [...document.querySelectorAll('.booking-estimate-card [role="status"]')];
   /** What a screen reader says of the change. */
   const said = () => regions().map((region) => region.textContent).join('|');
   async function writeParcel() {
@@ -257,7 +259,8 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
     expect(pressed('Pequeño')).toBe('true');
     expect(pressed(/^Voy con el envío/)).toBe('false');
     expect(screenText()).not.toContain('Ana');
-    expect(regions()).toEqual([region]);
+    expect(regions()).toHaveLength(1);
+    expect(regions()[0]).toBe(region);
     expect(region!.textContent).toBe(NOTE());
     expect(screenText().split(NOTE())).toHaveLength(2);
     // Below the buttons: a line above them moved them under the finger, and a double tap chose another payer.
@@ -325,8 +328,69 @@ describe('web /book, a delivery and the company that pays it', { timeout: 30_000
     expect(said()).toBe('');
   });
 
+  const service = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.book-service-pick')].find((b) => name.test(b.textContent ?? ''))!;
+
+  it('only a note for the driver written: it goes too, and the line says so', async () => {
+    await open();
+    await press(getButton(ONE));
+    await typeInto(getField('Detalles del destino para el conductor'), 'Apto 4, tocar a Ana');
+    await press(getButton(TWO));
+
+    expect(getField('Detalles del destino para el conductor').value).toBe('');
+    expect(said()).toBe(NOTE());
+  });
+
+  it('the notes of a passenger ride stay when the company changes', async () => {
+    await open();
+    await press(service(/^Moto/));
+    await press(getButton(ONE));
+    await typeInto(getField('Detalles de recogida para el conductor'), 'Portón verde');
+    await press(getButton(TWO));
+
+    expect(getField('Detalles de recogida para el conductor').value).toBe('Portón verde');
+    expect(said()).toBe('');
+  });
+
+  it('the line is said once: not again when the delivery comes back, nor when the trip is priced again', async () => {
+    await open();
+    const [region] = regions();
+    const heard: string[] = [];
+    const listener = new MutationObserver(() => { if (region!.textContent) heard.push(region!.textContent); });
+    listener.observe(region!, { childList: true, characterData: true, subtree: true });
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(getButton(TWO));
+    // Another route, another price: the fare goes and comes back, and the region is the same one.
+    await press(getButton('Intercambiar origen y destino'));
+    await waitFor(() => getButton(TWO), WAIT_MS);
+    expect(regions()).toHaveLength(1);
+    expect(regions()[0]).toBe(region);
+    expect(said()).toBe(NOTE());
+
+    await press(service(/^Moto/));
+    await press(service(/^Mensajería/));
+    listener.disconnect();
+    expect(heard).toEqual([NOTE()]);
+    expect(said()).toBe('');
+  });
+
+  it('a vehicle that cannot take an empty parcel goes back to the moto', async () => {
+    // Only the moto and the car take food; the car takes nothing else.
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
+      json([capsRow('moto'), { ...capsRow('auto'), accepted_categories: ['comida'] }]));
+    backend.onPath('/rest/v1/service_type_configs', (req) =>
+      restRowsResponse(req, /slug=eq\.(moto|auto)_standard/.test(req.path) ? [MOTO_CONFIG] : []));
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(getButton(/^Auto580 CUP/));
+    expect(document.querySelector('#delivery-vehicle [aria-pressed="true"]')!.textContent).toMatch(/^Auto/);
+
+    await press(getButton(TWO));
+    expect(document.querySelector('#delivery-vehicle [aria-pressed="true"]')!.textContent).toMatch(/^Moto/);
+  });
+
   it('the company changed while a ride is chosen: the delivery form comes back empty', async () => {
-    const service = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.book-service-pick')].find((b) => name.test(b.textContent ?? ''))!;
     await open();
     await press(getButton(ONE));
     await writeParcel();

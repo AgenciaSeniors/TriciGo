@@ -292,6 +292,8 @@ describe('web /book, what is asked for when the company changes', { timeout: 45_
     await writeParcel('Ana Pérez', '+5355551234', 'Una caja de dulces');
     await typeInto(getField('0.5'), '2.5');
     await typeInto(getField('Ej: Tocar timbre, preguntar por Juan...'), 'Preguntar por Ana');
+    await typeInto(getField('Detalles de recogida para el conductor'), 'Almacén de la dulcería');
+    await typeInto(getField('Detalles del destino para el conductor'), 'Apto 4, tocar a Ana');
   }
   const booked = () => waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 15000);
 
@@ -311,7 +313,7 @@ describe('web /book, what is asked for when the company changes', { timeout: 45_
     const { p_ride, p_delivery } = deliveries()[0]!;
     expect(p_ride).toMatchObject({ corporate_account_id: TWO, payment_method: 'corporate', ride_mode: 'cargo', dropoff_address: expect.stringContaining('Calle O esq. 21') });
     expect(p_delivery).toMatchObject({ recipient_name: 'Luis Gómez', recipient_phone: '+5355555678', package_description: 'Un sobre' });
-    expect(JSON.stringify(deliveries()[0])).not.toMatch(/Ana|55551234|dulces/);
+    expect(JSON.stringify(deliveries()[0])).not.toMatch(/Ana|55551234|dulce/);
     expect(p_delivery.estimated_weight_kg ?? null).toBeNull();
     expect(p_delivery.special_instructions ?? null).toBeNull();
   });
@@ -356,6 +358,23 @@ describe('web /book, what is asked for when the company changes', { timeout: 45_
     await waitFor(() => expect(screenText()).toContain(book('choice_changed')), 15000);
     expect(screenText()).not.toContain('La empresa no paga envíos');
     expect(deliveries()).toHaveLength(0);
+  });
+
+  // The delivery of the first company may exist: only a refusal is replaced.
+  it('no answer to what was sent for the first company: it says the connection failed', async () => {
+    await deliveryForOne();
+    const sent = hold();
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', async () => {
+      await sent.wait();
+      throw new TypeError('Failed to fetch');
+    });
+    await press(getRequestButton());
+    await sent.asked();
+    await press(getButton('Farmacia Dos'));
+    sent.release();
+
+    await waitFor(() => expect(screenText()).toContain('Sin conexión a internet'), 15000);
+    expect(screenText()).not.toContain(book('choice_changed'));
   });
 
   it('the first company still reads its own refusal', async () => {
