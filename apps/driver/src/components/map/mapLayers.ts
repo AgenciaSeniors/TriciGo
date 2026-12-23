@@ -19,6 +19,7 @@ import {
   type MapThemeName,
   type RouteStroke,
 } from '@tricigo/utils';
+import type { DemandHotspot, NearbyVehicle } from '@tricigo/types';
 import type { MeasuredRoute, RouteKind } from './routeGeometry';
 
 export interface MapLayer {
@@ -243,6 +244,9 @@ export function buildingsLayer(theme: MapThemeName): MapLayer {
   };
 }
 
+/** The first layer of names in both styles: what goes under it leaves the street names readable. */
+export const FIRST_NAMES_LAYER = 'road-label-simple';
+
 // ── Shapes ───────────────────────────────────────────────────
 
 export const EMPTY_SHAPE = { type: 'FeatureCollection' as const, features: [] };
@@ -262,5 +266,39 @@ export function lineShape(route: MeasuredRoute) {
     type: 'Feature' as const,
     geometry: { type: 'LineString' as const, coordinates: route.points.map(toPosition) },
     properties: {},
+  };
+}
+
+/** The driver's vehicle: a dot while its type is not known. */
+export function ownVehicleShape(
+  vehicle: { coordinate: GeoPoint; heading: number } | null,
+  type: string | null | undefined,
+) {
+  if (!vehicle) return EMPTY_SHAPE;
+  return pointShape(vehicle.coordinate, vehicleIcon(type, VEHICLE_MARKER_LENGTH.trip, vehicle.heading) ?? {});
+}
+
+/**
+ * The other drivers in line. Who stops sends no heading: `lastHeading` keeps them as they were
+ * instead of all facing north.
+ */
+export function nearbyShape(vehicles: readonly NearbyVehicle[], lastHeading: Map<string, number>) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: vehicles.flatMap((vehicle) => {
+      const id = vehicle.driver_profile_id;
+      if (vehicle.heading !== null) lastHeading.set(id, vehicle.heading);
+      const icon = vehicleIcon(vehicle.vehicle_type, VEHICLE_MARKER_LENGTH.nearby, lastHeading.get(id) ?? 0);
+      return icon ? [pointShape(vehicle, icon)] : [];
+    }),
+  };
+}
+
+export function demandShape(zones: readonly DemandHotspot[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: zones.map(({ lat, lng, intensity }) =>
+      pointShape({ latitude: lat, longitude: lng }, { intensity: Math.min(1, Math.max(0, intensity)) }),
+    ),
   };
 }

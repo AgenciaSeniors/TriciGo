@@ -7,9 +7,9 @@
 // phone's own connection that decide.
 // ============================================================
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMapboxReady } from '@/hooks/useMapboxReady';
-import { getDriverOnlineStatus, subscribeConnectivity } from '@/lib/connectivity';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { MapCoverState } from './MapCover';
 
 /** Without internet a map that is not saved on the phone does not come. With it, a slow one can take this long. */
@@ -42,10 +42,10 @@ const start = (of: string): Progress => ({ of, styleLoaded: false, drawn: false,
 
 /**
  * `theme`: another one is another map. `coverMs`: how long to wait for a complete picture once
- * the style is there; then the map shows whatever it has.
+ * the style is there; then the map shows whatever it has. A new trip starts that wait again.
  */
-export function useMapLoad(theme: string, coverMs: number): MapLoad {
-  const connected = useSyncExternalStore(subscribeConnectivity, getDriverOnlineStatus, getDriverOnlineStatus);
+export function useMapLoad(theme: string, coverMs: number, tripId?: string | null): MapLoad {
+  const connected = useOnlineStatus();
   const { ready, error, retry: prewarm } = useMapboxReady();
   const online = connected && error !== 'no_network';
   const [attempt, setAttempt] = useState(0);
@@ -73,7 +73,7 @@ export function useMapLoad(theme: string, coverMs: number): MapLoad {
     if (!styleLoaded || drawn) return undefined;
     const timer = setTimeout(() => see({ drawn: true }), coverMs);
     return () => clearTimeout(timer);
-  }, [styleLoaded, drawn, coverMs, see]);
+  }, [styleLoaded, drawn, coverMs, tripId, see]);
 
   useEffect(() => {
     if (!failed || styleLoaded || !online) return undefined;

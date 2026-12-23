@@ -9,7 +9,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, View } from 'react-native';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
-import { VEHICLE_MARKER_LENGTH, camelPaint, mapBasePaint, type GeoPoint, type MapThemeName } from '@tricigo/utils';
+import { camelPaint, mapBasePaint, type GeoPoint, type MapThemeName } from '@tricigo/utils';
 import type { DemandHotspot, NearbyVehicle } from '@tricigo/types';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
 import { DROPOFF_IMAGE } from './MapMarkers';
@@ -17,19 +17,22 @@ import {
   DROPOFF_LAYER,
   DROPOFF_PIN,
   EMPTY_SHAPE,
+  FIRST_NAMES_LAYER,
   NEARBY_LAYER,
   OWN_VEHICLE_LAYER,
   buildingsLayer,
   demandLayers,
+  demandShape,
   haloDiscLayer,
   haloWaveLayer,
   lineShape,
+  nearbyShape,
+  ownVehicleShape,
   pickupLayers,
   pointShape,
   puckLayer,
   routeLayers,
   toPosition,
-  vehicleIcon,
   type MapLayer,
   type RouteSlot,
 } from './mapLayers';
@@ -47,9 +50,6 @@ const COMPONENT = {
   symbol: 'SymbolLayer',
   'fill-extrusion': 'FillExtrusionLayer',
 } as const;
-
-/** The first layer of names in both styles: what goes under it leaves the street names readable. */
-const FIRST_NAMES_LAYER = 'road-label-simple';
 
 function Layer({ layer, ...place }: { layer: MapLayer; sourceID: string; sourceLayerID?: string; belowLayerID?: string }) {
   const NativeLayer = MapboxGL[COMPONENT[layer.type]];
@@ -174,21 +174,9 @@ export function MapAnnotation({ id, at, children }: { id: string; at: GeoPoint; 
 // ── Vehicles ─────────────────────────────────────────────────
 
 /** The other drivers in line, seen from above. */
-export const NearbyVehicles = memo(function NearbyVehicles({ vehicles }: { vehicles: NearbyVehicle[] | undefined }) {
-  /** Who stops sends no heading: they stay as they were instead of all facing north. */
+export const NearbyVehicles = memo(function NearbyVehicles({ vehicles }: { vehicles: readonly NearbyVehicle[] | undefined }) {
   const lastHeading = useRef(new Map<string, number>()).current;
-  const shape = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: (vehicles ?? []).flatMap((vehicle) => {
-        const id = vehicle.driver_profile_id;
-        if (vehicle.heading !== null) lastHeading.set(id, vehicle.heading);
-        const icon = vehicleIcon(vehicle.vehicle_type, VEHICLE_MARKER_LENGTH.nearby, lastHeading.get(id) ?? 0);
-        return icon ? [pointShape(vehicle, icon)] : [];
-      }),
-    }),
-    [vehicles, lastHeading],
-  );
+  const shape = useMemo(() => nearbyShape(vehicles ?? [], lastHeading), [vehicles, lastHeading]);
   return (
     <MapboxGL.ShapeSource id="driver-nearby" shape={shape}>
       <Layer layer={NEARBY_LAYER} sourceID="driver-nearby" />
@@ -207,11 +195,8 @@ export function OwnVehicle({ tracker, type, theme, still }: {
   still: boolean;
 }) {
   const frame = useVehicleFrame(tracker);
-  const shape = frame
-    ? pointShape(frame.coordinate, vehicleIcon(type, VEHICLE_MARKER_LENGTH.trip, frame.heading) ?? {})
-    : EMPTY_SHAPE;
   return (
-    <MapboxGL.ShapeSource id={OWN_SOURCE} shape={shape}>
+    <MapboxGL.ShapeSource id={OWN_SOURCE} shape={ownVehicleShape(frame, type)}>
       <Layer layer={haloDiscLayer(theme)} sourceID={OWN_SOURCE} />
       <HaloWave theme={theme} beating={!still && frame !== null} />
       <Layer layer={puckLayer(theme)} sourceID={OWN_SOURCE} />
@@ -240,16 +225,8 @@ const HaloWave = memo(function HaloWave({ theme, beating }: { theme: MapThemeNam
 
 // ── Demand ───────────────────────────────────────────────────
 
-export const DemandZones = memo(function DemandZones({ zones, theme }: { zones: DemandHotspot[] | undefined; theme: MapThemeName }) {
-  const shape = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: (zones ?? []).map((zone) =>
-        pointShape({ latitude: zone.lat, longitude: zone.lng }, { intensity: Math.min(1, Math.max(0, zone.intensity)) }),
-      ),
-    }),
-    [zones],
-  );
+export const DemandZones = memo(function DemandZones({ zones, theme }: { zones: readonly DemandHotspot[] | undefined; theme: MapThemeName }) {
+  const shape = useMemo(() => demandShape(zones ?? []), [zones]);
   return (
     <MapboxGL.ShapeSource id="driver-demand" shape={shape}>
       {demandLayers(theme).map((layer) => <Layer key={layer.id} layer={layer} sourceID="driver-demand" />)}

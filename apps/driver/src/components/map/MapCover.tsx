@@ -11,7 +11,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Polyline } from 'react-native-svg';
 import { Text } from '@tricigo/ui/Text';
-import { StopMarker } from '@tricigo/ui';
+import { StopMarker, type StopStatus } from '@tricigo/ui';
 import { useTranslation } from '@tricigo/i18n';
 import { MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
 import { DropoffPin, PickupMarker } from './MapMarkers';
@@ -28,13 +28,20 @@ export type MapCoverState =
   /** This phone or this build cannot draw maps. */
   | 'unavailable';
 
+export interface MapStop {
+  /** Its number, from 1. */
+  index: number;
+  status: StopStatus;
+  at: GeoPoint;
+}
+
 /** What the map would show, all of it already on the phone. */
 export interface MapPicture {
   route: MeasuredRoute | null;
   drivenM: number;
   pickup: GeoPoint | null;
   dropoff: GeoPoint | null;
-  stops: GeoPoint[];
+  stops: MapStop[];
   vehicle: GeoPoint | null;
 }
 
@@ -96,7 +103,8 @@ export function MapCover({ theme, state, place, step, insets, picture, onRetry }
         {place !== 'home' && (
           <View
             testID="map-sketch"
-            style={{ flex: 1, alignSelf: 'stretch' }}
+            // Not seen until it has its size: it would jump to it.
+            style={{ flex: 1, alignSelf: 'stretch', opacity: area ? 1 : 0 }}
             onLayout={(event) => setArea(event.nativeEvent.layout)}
           >
             <RouteSketch theme={theme} picture={picture} width={area?.width ?? windowWidth - 40} height={area?.height ?? 160} />
@@ -151,7 +159,7 @@ function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; p
   const { route, drivenM, pickup, dropoff, stops, vehicle } = picture;
   const { self, halo } = MAP_THEME[theme];
   const line = route ? [pointAlong(route, drivenM), ...route.points.filter((_, i) => route.atM[i]! > drivenM)] : [];
-  const places = [...line, ...stops, pickup, dropoff, vehicle].filter((place): place is GeoPoint => place !== null);
+  const places = [...line, ...stops.map((stop) => stop.at), pickup, dropoff, vehicle].filter((place): place is GeoPoint => place !== null);
   if (places.length < 2 || width <= 0 || height <= 0) return null;
 
   const lats = places.map((place) => place.latitude);
@@ -203,8 +211,8 @@ function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; p
           </>
         )}
       </Svg>
-      {stops.map((stop, index) => (
-        <View key={index} style={box(stop, 28, 28)}><StopMarker index={index + 1} size={28} mode={theme} /></View>
+      {stops.map((stop) => (
+        <View key={stop.index} style={box(stop.at, 28, 28)}><StopMarker index={stop.index} status={stop.status} size={28} mode={theme} /></View>
       ))}
       {dropoff && (
         <View style={box(dropoff, DROPOFF_PIN.width, DROPOFF_PIN.height, 1 - DROPOFF_PIN.underTip / DROPOFF_PIN.height)}>

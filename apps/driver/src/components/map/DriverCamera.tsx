@@ -1,4 +1,4 @@
-// The camera of the driver's map on the phone (TG-8). See mapCamera.ts for where it looks.
+// The camera of the driver's map (TG-8). See mapCamera.ts for where it looks.
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { GeoPoint } from '@tricigo/utils';
@@ -18,9 +18,9 @@ export interface DriverCameraRef {
   goTo: (place: GeoPoint, zoomLevel?: number) => void;
 }
 
-interface DriverCameraProps {
-  /** The trip on the road; null on the home map and in the detail of a ride. */
-  trip: { status: string } | null;
+export interface DriverCameraProps {
+  /** Step of the trip on the road; null on the home map and in the detail of a ride. */
+  status: string | null;
   /** The camera goes with the vehicle. False while the driver looks around. */
   follow: boolean;
   vehicle: Vehicle | null;
@@ -31,13 +31,8 @@ interface DriverCameraProps {
   points: readonly (GeoPoint | null | undefined)[];
 }
 
-export const DriverCamera = forwardRef<DriverCameraRef, DriverCameraProps>(function DriverCamera(
-  { trip, follow, vehicle, glideMs, padding, height, points },
-  ref,
-) {
-  const camera = useRef<{ setCamera: (stop: CameraStop) => void } | null>(null);
-  const status = trip?.status ?? null;
-
+/** Where the map opens and the order the camera has now, null when it has none. */
+export function useCameraStop({ status, follow, vehicle, glideMs, padding, height, points }: DriverCameraProps) {
   // A step begins, or the driver gives the map back: the view eases to its new place once.
   const [step, setStep] = useState({ status, follow, changing: true });
   if (step.status !== status || step.follow !== follow) setStep({ status, follow, changing: true });
@@ -69,20 +64,25 @@ export const DriverCamera = forwardRef<DriverCameraRef, DriverCameraProps>(funct
     return view;
   });
 
+  return { opening, stop };
+}
+
+/** The order that takes the camera to a place, or null during a trip: there it already goes to the vehicle. */
+export function goToStop(status: string | null, place: GeoPoint, padding: CameraPadding, zoomLevel = HOME_ZOOM): CameraStop | null {
+  if (status) return null;
+  return { centerCoordinate: toPosition(place), zoomLevel, padding, animationMode: 'easeTo', animationDuration: 800 };
+}
+
+export const DriverCamera = forwardRef<DriverCameraRef, DriverCameraProps>(function DriverCamera(props, ref) {
+  const camera = useRef<{ setCamera: (stop: CameraStop) => void } | null>(null);
+  const { opening, stop } = useCameraStop(props);
+  const { status, padding } = props;
   useImperativeHandle(ref, () => ({
-    goTo(place, zoomLevel = HOME_ZOOM) {
-      // During a trip the camera already goes to the vehicle.
-      if (status) return;
-      camera.current?.setCamera({
-        centerCoordinate: toPosition(place),
-        zoomLevel,
-        padding,
-        animationMode: 'easeTo',
-        animationDuration: 800,
-      });
+    goTo(place, zoomLevel) {
+      const order = goToStop(status, place, padding, zoomLevel);
+      if (order) camera.current?.setCamera(order);
     },
   }), [status, padding]);
-
   return <MapboxGL.Camera ref={camera} defaultSettings={opening} {...stop} />;
 });
 

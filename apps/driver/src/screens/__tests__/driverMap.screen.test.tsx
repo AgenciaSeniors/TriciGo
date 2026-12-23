@@ -1,0 +1,640 @@
+// ============================================================
+// The driver's map: read in the sun, at night, at arm's length and without signal (TG-8).
+//
+// Drivers complained that they could not see the line of the route in the sun, and the moto of
+// a trip was drawn 13 × 20 points. RideMapView runs for real; @rnmapbox/maps is a stand-in that
+// stacks, delays and takes pictures as the real one does (support/fakeMapbox).
+// ============================================================
+
+import { act, useState } from 'react';
+import { readFileSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
+import {
+  MAP_PICKUP_SIZE,
+  MAP_ROUTE,
+  MAP_THEME,
+  VEHICLE_ARTWORK_LENGTH,
+  VEHICLE_MARKER_LENGTH,
+  camelPaint,
+  haversineDistance,
+  mapBasePaint,
+  type GeoPoint,
+  type MapThemeName,
+} from '@tricigo/utils';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { RideMapView } from '@/components/RideMapView';
+import { fakeMap, type FakeFeature, type FakeLayer } from './support/fakeMapbox';
+
+vi.mock('@/lib/nativeMapbox', async () => ({
+  loadNativeMapbox: (await import('./support/fakeMapbox')).loadFakeMapbox,
+}));
+const prewarm = vi.hoisted(() => ({ ready: true, error: null as string | null, retry: vi.fn() }));
+vi.mock('@/hooks/useMapboxReady', () => ({ useMapboxReady: () => prewarm }));
+
+// The app hears about the signal from NetInfo (src/lib/connectivity.ts), from the moment it loads.
+const heard = vi.mocked(NetInfo.addEventListener).mock.calls.map(([listener]) => listener as (state: object) => void);
+const signal = (is: boolean) =>
+  act(async () => heard.forEach((listener) => listener({ isConnected: is, isInternetReachable: is })));
+
+const D = { ns: 'driver' };
+const THEMES: MapThemeName[] = ['light', 'dark'];
+const STYLE = { light: MAP_STYLE_LIGHT, dark: MAP_STYLE_DARK };
+
+// Streets of Centro Habana, in metres from the Capitolio.
+const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
+const EAST_M = 111_195 * Math.cos((CAPITOLIO.latitude * Math.PI) / 180);
+const at = (east: number, north: number): GeoPoint => ({
+  latitude: CAPITOLIO.latitude + north / 111_195,
+  longitude: CAPITOLIO.longitude + east / EAST_M,
+});
+const PICKUP = at(300, 400);
+const DROPOFF = at(1500, 900);
+/** To the pickup: north, then east. */
+const TO_PICKUP = [at(0, 0), at(0, 400), at(300, 400)];
+/** The ride: two corners. */
+const RIDE = [at(300, 400), at(900, 400), at(900, 900), at(1500, 900)];
+
+type Props = Record<string, unknown>;
+let setProps: (props: Props) => Promise<void>;
+
+async function renderMap(initial: Props) {
+  let known = initial;
+  let set: (props: Props) => void = () => undefined;
+  const screen = await renderScreen(() => {
+    const [props, setState] = useState(initial);
+    set = setState;
+    return <RideMapView height={800} {...props} />;
+  });
+  setProps = async (props) => {
+    known = { ...known, ...props };
+    await act(async () => set(known));
+  };
+  return screen;
+}
+
+const detail = { pickupLocation: PICKUP, dropoffLocation: DROPOFF, routeCoordinates: RIDE, height: 180 };
+const tripAt = (rideStatus: string, driver: GeoPoint, more: Props = {}): Props => ({
+  rideStatus,
+  driverLocation: driver,
+  driverHeading: null,
+  pickupLocation: PICKUP,
+  dropoffLocation: DROPOFF,
+  routeCoordinates: rideStatus === 'accepted' || rideStatus === 'driver_en_route' ? TO_PICKUP : RIDE,
+  vehicleType: 'moto',
+  followMode: true,
+  onUserInteraction: vi.fn(),
+  ...more,
+});
+
+// ── What is on the map, whatever its layers are called ───────
+
+const num = (value: unknown) => value as number;
+
+/** The strokes of the route that are drawn, from the bottom up. */
+function strokes() {
+  return fakeMap
+    .layersOf('LineLayer')
+    .filter(({ style }) => style.lineOpacity !== 0)
+    .map(({ style, source }) => ({
+      source: source!,
+      color: style.lineColor,
+      width: num(style.lineWidth),
+      opacity: style.lineOpacity ?? 1,
+      dash: style.lineDasharray,
+      driven: (style.lineTrimOffset as number[] | undefined)?.[1] ?? 0,
+    }));
+}
+
+const features = (source: string): FakeFeature[] => {
+  const shape = fakeMap.shape(source);
+  return shape.type === 'Feature' ? [shape] : shape.features;
+};
+
+const vehicleLayers = () => fakeMap.layersOf('SymbolLayer').filter(({ style }) => Array.isArray(style.iconImage));
+/** The driver's vehicle has a source for itself; the others share one. */
+function ownVehicle(): { layer: FakeLayer; feature: FakeFeature } {
+  const layer = vehicleLayers().find(({ source }) => fakeMap.shape(source!).type === 'Feature' && features(source!)[0]!.properties.icon);
+  if (!layer) throw new Error('The driver has no vehicle on the map');
+  return { layer, feature: features(layer.source!)[0]! };
+}
+const nearbyVehicles = () => {
+  const layer = vehicleLayers().find(({ source }) => fakeMap.shape(source!).type === 'FeatureCollection');
+  return layer ? features(layer.source!).map((feature) => ({ layer, feature })) : [];
+};
+
+const valueOf = (value: unknown, feature: FakeFeature) =>
+  Array.isArray(value) && value[0] === 'get' ? feature.properties[value[1] as string] : value;
+
+/** Nose to tail in points, as the driver sees it with the map tilted `pitch` degrees. */
+function lengthOnScreen({ layer, feature }: { layer: FakeLayer; feature: FakeFeature }, pitch: number): number {
+  const image = fakeMap.images[valueOf(layer.style.iconImage, feature) as string];
+  const drawing = VEHICLE_ARTWORK_LENGTH[basename(image!.uri).replace(/(@\dx)?\.png.*$/, '')]!;
+  const lying = layer.style.iconPitchAlignment === 'map' ? Math.cos((pitch * Math.PI) / 180) : 1;
+  return num(valueOf(layer.style.iconSize, feature)) * drawing * lying;
+}
+
+const headingOf = ({ layer, feature }: { layer: FakeLayer; feature: FakeFeature }) => num(valueOf(layer.style.iconRotate, feature));
+const placeOf = (feature: FakeFeature): GeoPoint => {
+  const [longitude, latitude] = feature.geometry.coordinates as unknown as [number, number];
+  return { latitude, longitude };
+};
+
+/** Where Mapbox starts to draw a line it was told to trim: on the flat Mercator map. */
+function startOfLine(source: string, driven: number, shape = fakeMap.shape(source)): GeoPoint {
+  const line = (shape as FakeFeature).geometry.coordinates as unknown as [number, number][];
+  const flat = line.map(([lng, lat]) => [(lng * Math.PI) / 180, Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))] as const);
+  const lengths = flat.slice(1).map(([x, y], i) => Math.hypot(x - flat[i]![0], y - flat[i]![1]));
+  let left = driven * lengths.reduce((sum, length) => sum + length, 0);
+  let i = 0;
+  while (i < lengths.length - 1 && left > lengths[i]!) left -= lengths[i++]!;
+  const t = left / lengths[i]!;
+  const [a, b] = [line[i]!, line[i + 1]!];
+  return { longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t };
+}
+
+/** Every 16 ms for `ms`: what one frame of the phone shows. */
+async function eachFrame(ms: number, look: () => void) {
+  for (let passed = 0; passed < ms; passed += 16) {
+    await advance(16);
+    look();
+  }
+}
+
+let nextTrip = 0;
+beforeEach(() => {
+  vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 23, 12),
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
+  fakeMap.reset();
+  process.env.EXPO_PUBLIC_MAPBOX_TOKEN = 'pk.test';
+  Object.assign(prewarm, { ready: true, error: null });
+  phoneSchemeStore.setState({ scheme: 'light' });
+  nextTrip += 1;
+  useDriverRideStore.setState({ activeTrip: { id: `trip-${nextTrip}` } as never });
+  useTripSheetStore.setState({ rideId: `trip-${nextTrip}`, height: 260 });
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1 });
+  // Under react-native-web in jsdom the phone always asks for less motion.
+  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+});
+afterEach(async () => {
+  await signal(true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('the theme', () => {
+  it.each(THEMES)('follows the phone in %s: style, streets and names in the brand\'s colours', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap(detail);
+    expect(fakeMap.props?.styleURL).toBe(STYLE[theme]);
+    for (const { id, paint } of mapBasePaint(theme)) {
+      expect(fakeMap.layer(id)).toMatchObject({ existing: true, style: camelPaint(paint) });
+    }
+  });
+
+  it('changes in the middle of a trip without losing the route, what was driven, the vehicle or the camera', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    await setProps({ driverLocation: at(700, 400), driverHeading: 90 });
+    await advance(4000);
+    const before = { driven: strokes()[0]!.driven, vehicle: ownVehicle().feature };
+    expect(before.driven).toBeGreaterThan(0.2);
+
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    expect(fakeMap.props?.styleURL).toBe(STYLE.dark);
+    // The step stays in view while the other map loads, and the new one opens where the driver is.
+    expect(screenText()).toContain(tr('trip.step_in_progress', D));
+    expect(fakeMap.camera().defaultSettings).toMatchObject({
+      centerCoordinate: before.vehicle.geometry.coordinates, zoomLevel: 17.5, pitch: 45,
+    });
+    expect(strokes().map(({ color, driven }) => ({ color, driven }))).toEqual([
+      { color: MAP_THEME.dark.route.casing, driven: before.driven },
+      { color: MAP_THEME.dark.route.center, driven: before.driven },
+    ]);
+    expect(ownVehicle().feature).toEqual(before.vehicle);
+
+    await fakeMap.loads();
+    expect(screenText()).not.toContain(tr('trip.step_in_progress', D));
+    expect(fakeMap.starts).toBe(2);
+    expect(fakeMap.deletedFromStyle).toEqual([]);
+  });
+});
+
+describe('the route', () => {
+  const { navigation, active, preview, approach } = MAP_ROUTE;
+
+  it.each(THEMES)('is opaque and 7 points wide over a casing of 10 while driving it, in %s', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    const { casing, center } = MAP_THEME[theme].route;
+    expect(strokes()).toEqual([
+      expect.objectContaining({ color: casing, width: navigation.casing, opacity: 1, dash: undefined }),
+      expect.objectContaining({ color: center, width: navigation.width, opacity: 1, dash: undefined }),
+    ]);
+  });
+
+  it.each(['accepted', 'driver_en_route'])('is dashed over a solid casing on the way to the pickup (%s)', async (status) => {
+    await renderMap(tripAt(status, at(0, 0)));
+    const [casing, center] = strokes();
+    expect(casing).toMatchObject({ width: navigation.casing, dash: undefined });
+    // Mapbox measures a dash in line widths: 8 on and 6 off at 4 points, whatever the width.
+    expect(center).toMatchObject({ width: navigation.width, dash: approach.dash!.map((length) => length / approach.width) });
+    expect(strokes()).toHaveLength(2);
+  });
+
+  it('is solid and thinner while it is only the ride that comes next', async () => {
+    await renderMap(tripAt('accepted', at(0, 0), { routeCoordinates: RIDE }));
+    expect(strokes()).toMatchObject([{ width: preview.casing }, { width: preview.width, dash: undefined, driven: 0 }]);
+  });
+
+  it.each(THEMES)('of a finished ride reads in its small map, in %s', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap(detail);
+    expect(strokes()).toMatchObject([
+      { color: MAP_THEME[theme].route.casing, width: active.casing, opacity: 1 },
+      { color: MAP_THEME[theme].route.center, width: active.width, opacity: 1 },
+    ]);
+  });
+
+  it('starts under the vehicle in every frame, also round the corners and with a bad fix', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    const drive: GeoPoint[] = [];
+    for (let east = 340; east <= 900; east += 40) drive.push(at(east, 400 + (east % 80 ? 6 : -5)));
+    for (let north = 440; north <= 900; north += 40) drive.push(at(900 + (north % 80 ? 5 : -7), north));
+    drive.splice(8, 0, at(1400, 100)); // One fix half a kilometre away.
+    let frames = 0;
+    for (const fix of drive) {
+      await setProps({ driverLocation: fix, driverHeading: null });
+      await eachFrame(992, () => {
+        const vehicle = placeOf(ownVehicle().feature);
+        const shown = strokes();
+        expect(shown).toHaveLength(2);
+        for (const { source, driven } of shown) expect(haversineDistance(startOfLine(source, driven), vehicle)).toBeLessThan(0.5);
+        frames += 1;
+      });
+    }
+    expect(frames).toBeGreaterThan(1000);
+    expect(strokes()[0]!.driven).toBeGreaterThan(0.6);
+  }, 60_000);
+
+  it('worked out again takes the place of the old one without showing what was driven', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    await setProps({ driverLocation: at(800, 400) });
+    await advance(4000);
+    const here = at(800, 400);
+    // Off by the next street: the new route starts at the vehicle.
+    await act(async () => { void setProps({ routeCoordinates: [here, at(800, 900), at(1500, 900)] }); });
+    await eachFrame(1500, () => {
+      const [casing, center] = strokes();
+      const onScreen = fakeMap.shapeOnScreen(casing!.source);
+      expect(onScreen, 'the line on screen has a shape').toBeDefined();
+      expect(center).toMatchObject({ source: casing!.source, driven: casing!.driven });
+      expect(haversineDistance(startOfLine(casing!.source, casing!.driven, onScreen!), here)).toBeLessThan(1);
+    });
+    expect(strokes()[0]!.driven).toBeLessThan(0.01);
+  });
+
+  it('is not drawn at the destination: every metre of it was driven', async () => {
+    await renderMap(tripAt('arrived_at_destination', DROPOFF));
+    expect(strokes()).toEqual([]);
+  });
+});
+
+describe('the vehicles', () => {
+  const TYPES = ['moto', 'triciclo', 'auto', 'confort', 'bicicleta', 'mensajeria'];
+
+  it.each([
+    ['flat', 'arrived_at_pickup'],
+    ['tilted', 'in_progress'],
+  ])('are 44 points long, and 28 the others, with the map %s', async (_how, status) => {
+    const nearbyDrivers = TYPES.map((vehicle_type, i) => ({ driver_profile_id: `d${i}`, vehicle_type, ...at(i * 50, 0), heading: 90 }));
+    await renderMap(tripAt(status, at(300, 400), { nearbyDrivers }));
+    const pitch = num(fakeMap.camera().pitch);
+    expect(pitch).toBe(status === 'in_progress' ? 45 : 0);
+    for (const vehicleType of TYPES) {
+      await setProps({ vehicleType });
+      expect(lengthOnScreen(ownVehicle(), pitch), vehicleType).toBeCloseTo(VEHICLE_MARKER_LENGTH.trip, 1);
+    }
+    expect(nearbyVehicles()).toHaveLength(TYPES.length);
+    for (const other of nearbyVehicles()) expect(lengthOnScreen(other, pitch)).toBeCloseTo(VEHICLE_MARKER_LENGTH.nearby, 1);
+  });
+
+  it('turn with the street, not with the screen', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400), { nearbyDrivers: [{ driver_profile_id: 'd1', vehicle_type: 'auto', ...at(0, 0), heading: 45 }] }));
+    for (const { layer } of [ownVehicle(), nearbyVehicles()[0]!]) expect(layer.style.iconRotationAlignment).toBe('map');
+  });
+
+  it('keep the way they face when they stop', async () => {
+    const other = { driver_profile_id: 'd1', vehicle_type: 'auto', ...at(0, 0), heading: 45 as number | null };
+    await renderMap({ driverLocation: at(0, 0), driverHeading: null, vehicleType: 'moto', nearbyDrivers: [other] });
+    await advance(2000);
+    await setProps({ driverLocation: at(30, 0), driverHeading: 90 });
+    await advance(2000);
+    expect(headingOf(ownVehicle())).toBeCloseTo(90);
+    expect(headingOf(nearbyVehicles()[0]!)).toBeCloseTo(45);
+    // At a red light the GPS wanders and says 0, or nothing.
+    await setProps({ driverLocation: at(31, 1), driverHeading: 0, nearbyDrivers: [{ ...other, heading: null }] });
+    await advance(2000);
+    expect(headingOf(ownVehicle())).toBeCloseTo(90);
+    expect(headingOf(nearbyVehicles()[0]!)).toBeCloseTo(45);
+  });
+
+  it('is a neutral dot while the type is not known: a car would be a guess', async () => {
+    await renderMap({ driverLocation: at(0, 0), vehicleType: undefined });
+    expect(() => ownVehicle()).toThrow();
+    const dot = fakeMap.layersOf('CircleLayer').find(({ style }) => style.circleColor === MAP_THEME.light.self.fill);
+    expect(dot?.style).toMatchObject({ circleStrokeColor: MAP_THEME.light.self.ring });
+  });
+
+  it.each(THEMES)('have an orange halo under them that stays faint, in %s', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto' });
+    const { color, opacity } = MAP_THEME[theme].halo;
+    const own = ownVehicle().layer;
+    const halo = () => fakeMap.layersOf('CircleLayer').filter(({ source, filter }) => source === own.source && !filter);
+    expect(halo().length).toBeGreaterThan(0);
+    await eachFrame(3000, () => {
+      for (const circle of halo()) {
+        expect(circle.style.circleColor).toBe(color);
+        expect(num(circle.style.circleOpacity)).toBeLessThanOrEqual(opacity);
+        expect(fakeMap.stack.indexOf(circle.id)).toBeLessThan(fakeMap.stack.indexOf(own.id));
+      }
+    });
+  });
+});
+
+describe('the marks of a trip', () => {
+  it.each(THEMES)('are the passenger\'s own: disc, pin and numbers, in %s', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap(tripAt('in_progress', at(300, 400), { waypointLocations: [at(900, 600)], waypointStatuses: ['current'] }));
+    const { pickup } = MAP_THEME[theme];
+    const disc = fakeMap.layersOf('CircleLayer').find(({ style }) => style.circleColor === pickup.disc && style.circleStrokeColor === pickup.rim);
+    expect(disc, 'the pickup disc').toBeDefined();
+    expect(2 * (num(disc!.style.circleRadius) + num(disc!.style.circleStrokeWidth))).toBe(MAP_PICKUP_SIZE.disc);
+    const pin = fakeMap.layersOf('SymbolLayer').find(({ style }) => typeof style.iconImage === 'string');
+    expect(basename(fakeMap.images[pin!.style.iconImage as string]!.uri)).toMatch(/^map-dropoff/);
+    expect(placeOf(features(pin!.source!)[0]!)).toEqual(DROPOFF);
+    expect(pin!.style.iconAnchor).toBe('bottom');
+    expect(fakeMap.annotation('waypoint-0').textContent).toBe('1');
+  });
+
+  it('are drawn whole: every one is a single view for the phone (PR 1993, the number without its circle)', async () => {
+    await renderMap(tripAt('driver_en_route', at(0, 0), {
+      riderLocation: at(310, 405),
+      waypointLocations: [at(900, 600), at(1200, 900)],
+      waypointStatuses: ['pending', 'pending'],
+      demandHotspots: [{ id: 'h1', lat: CAPITOLIO.latitude, lng: CAPITOLIO.longitude, intensity: 0.5, live_rides_count: 3 }],
+      popularLocations: [{ id: 'p1', type: 'pickup', ...at(100, 100), ride_count: 12 }],
+    }));
+    const drawn = [...fakeMap.annotations()].map(([id, { oneView }]) => ({ id, oneView }));
+    expect(drawn.length).toBeGreaterThanOrEqual(5);
+    expect(drawn.filter(({ oneView }) => !oneView)).toEqual([]);
+  });
+
+  it('show a stop that was reached: the phone keeps the first picture it takes', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400), { waypointLocations: [at(900, 600)], waypointStatuses: ['current'] }));
+    expect(screenText()).toContain('1');
+    await setProps({ waypointStatuses: ['completed'] });
+    expect(screenText()).not.toContain('1');
+  });
+
+  it('stay under the vehicle when the route, the pickup or a stop comes later', async () => {
+    await renderMap(tripAt('accepted', at(0, 0), { routeCoordinates: null, pickupLocation: null, dropoffLocation: null }));
+    const before = [...fakeMap.stack];
+    const own = ownVehicle().layer.id;
+    expect(before.at(-1)).toBe(own);
+    await setProps({ routeCoordinates: TO_PICKUP, pickupLocation: PICKUP, dropoffLocation: DROPOFF });
+    await advance(500);
+    expect(strokes()).toHaveLength(2);
+    expect(fakeMap.stack).toEqual(before);
+    const over = (a: string, b: string) => expect(fakeMap.stack.indexOf(a)).toBeGreaterThan(fakeMap.stack.indexOf(b));
+    for (const line of fakeMap.layersOf('LineLayer')) over(own, line.id);
+    for (const buildings of fakeMap.layersOf('FillExtrusionLayer')) for (const line of fakeMap.layersOf('LineLayer')) over(line.id, buildings.id);
+  });
+
+  it('a position the server does not know is not a place: nothing at 0,0', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400), {
+      pickupLocation: { latitude: 0, longitude: 0 },
+      dropoffLocation: { latitude: Number.NaN, longitude: Number.NaN },
+      riderLocation: { latitude: null, longitude: null },
+      waypointLocations: [{ latitude: Number.NaN, longitude: Number.NaN }],
+      routeCoordinates: [...RIDE.slice(0, 2), { latitude: null, longitude: null }, ...RIDE.slice(2)],
+    }));
+    const drawn = fakeMap.stack.flatMap((id) => {
+      const { source } = fakeMap.layer(id);
+      return source && source !== 'composite' ? features(source) : [];
+    });
+    expect(JSON.stringify(drawn)).not.toMatch(/null|\[0,0\]/);
+    expect(fakeMap.annotations().size).toBe(0);
+  });
+});
+
+describe('the buildings', () => {
+  it('are low, only close up, and under the names and the route', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    const [buildings, ...others] = fakeMap.layersOf('FillExtrusionLayer');
+    expect(others).toEqual([]);
+    expect(buildings).toMatchObject({ minZoomLevel: 15, belowLayerID: 'road-label-simple' });
+    expect(buildings!.style.fillExtrusionHeight).toEqual(['min', expect.any(Number), ['get', 'height']]);
+    expect(num((buildings!.style.fillExtrusionHeight as unknown[])[1])).toBeLessThanOrEqual(12);
+    expect(buildings!.style.fillExtrusionColor).toBe(MAP_THEME.light.base.building);
+  });
+});
+
+describe('the camera', () => {
+  it('goes with the vehicle at its pace, in the map the header and the sheet leave free', async () => {
+    await renderMap(tripAt('driver_en_route', at(0, 0)));
+    await fakeMap.loads();
+    await advance(1500);
+    await setProps({ driverLocation: at(0, 60), driverHeading: 0 });
+    const stop = fakeMap.camera();
+    expect(stop).toMatchObject({ zoomLevel: 16.5, pitch: 45, animationMode: 'linearTo' });
+    expect(num(stop.animationDuration)).toBeLessThanOrEqual(1000);
+    expect(stop.padding).toMatchObject({ paddingLeft: 24, paddingRight: 24, paddingBottom: 276 });
+    // The way ahead gets more room than the way behind.
+    expect(num((stop.padding as Record<string, number>).paddingTop)).toBeGreaterThan(72);
+    expect(fakeMap.orders).toEqual([]);
+  });
+
+  it('changes from one step to the next without swinging to the north', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await setProps({ driverLocation: at(600, 400), driverHeading: 90 });
+    await advance(3000);
+    expect(num(fakeMap.camera().heading)).toBeCloseTo(90);
+    await setProps({ rideStatus: 'arrived_at_destination' });
+    expect(fakeMap.camera()).toMatchObject({ animationMode: 'easeTo', pitch: 0 });
+    expect(fakeMap.camera().heading, 'the map stays turned as it was').toBeUndefined();
+    expect(fakeMap.orders).toEqual([]);
+  });
+
+  it('belongs to the driver while they look around: a new position gives it no order', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    await fakeMap.touch();
+    await setProps({ followMode: false });
+    const given = fakeMap.camera();
+    for (let east = 340; east < 600; east += 40) {
+      await setProps({ driverLocation: at(east, 400), driverHeading: 90 });
+      await advance(1000);
+      expect(fakeMap.camera()).toEqual(given);
+    }
+    for (const key of ['centerCoordinate', 'zoomLevel', 'heading', 'pitch', 'bounds']) expect(given).not.toHaveProperty(key);
+    expect(fakeMap.orders).toEqual([]);
+  });
+
+  it('frames a finished ride with room for its marks, once', async () => {
+    await renderMap(detail);
+    const stop = fakeMap.camera();
+    expect(stop.bounds).toMatchObject({
+      sw: [PICKUP.longitude, PICKUP.latitude], ne: [DROPOFF.longitude, DROPOFF.latitude],
+    });
+    const { paddingTop, paddingBottom } = (stop.padding ?? stop.bounds) as Record<string, number>;
+    // Of 180 points, at least a third is left for the ride. It was 360 points of margin.
+    expect(180 - paddingTop! - paddingBottom!).toBeGreaterThanOrEqual(60);
+  });
+
+  it('goes back to the driver from the home map with the sheet out of the way', async () => {
+    const onRecenter = vi.fn();
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', recenterBottom: 376, onRecenter });
+    await fakeMap.loads();
+    const button = getButton(tr('map.recenter', D));
+    expect(parseFloat(button.style.bottom)).toBe(376);
+    expect([parseFloat(button.style.width), parseFloat(button.style.height)]).toEqual([44, 44]);
+    await press(button);
+    expect(onRecenter).toHaveBeenCalledTimes(1);
+    expect(fakeMap.camera().defaultSettings).toMatchObject({ padding: { paddingBottom: 376 } });
+  });
+});
+
+describe('demand', () => {
+  const zone = (id: string, intensity: number, live_rides_count: number, east: number) => ({
+    id, intensity, live_rides_count, lat: at(east, 0).latitude, lng: at(east, 0).longitude,
+  });
+
+  it.each(THEMES)('is orange circles that grow with it, and a number only where someone is asking now, in %s', async (theme) => {
+    phoneSchemeStore.setState({ scheme: theme });
+    await renderMap({ driverLocation: at(0, 0), demandHotspots: [zone('a', 0.9, 4, 500), zone('b', 0.2, 0, 900)] });
+    const circles = fakeMap.layersOf('CircleLayer').filter(({ source }) => features(source!).length === 2);
+    expect(circles.length).toBeGreaterThan(0);
+    for (const { style } of circles) {
+      expect(style.circleColor).toBe(MAP_THEME[theme].halo.color);
+      expect(JSON.stringify(style.circleRadius)).toContain('intensity');
+    }
+    expect([...fakeMap.annotations().keys()]).toEqual([expect.stringContaining('a')]);
+    expect(screenText()).toContain('4');
+  });
+
+  it('does not beat, and the halo stops too when the phone asks for less motion', async () => {
+    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', demandHotspots: [zone('a', 0.9, 4, 500)] });
+    await advance(100);
+    const loop = vi.spyOn(Animated, 'loop');
+    const circles = () => fakeMap.layersOf('CircleLayer').map(({ id, style }) => ({ id, style }));
+    const still = circles();
+    await eachFrame(2000, () => expect(circles()).toEqual(still));
+    expect(loop).not.toHaveBeenCalled();
+  });
+});
+
+describe('without a map', () => {
+  const noFakes = () => {
+    expect(screenText()).not.toContain('LA HABANA');
+    expect(document.querySelector('[data-testid="map"]')).toBeNull();
+  };
+
+  it('says so when the build has no Mapbox token, and draws the route it does have', async () => {
+    delete process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
+    await renderMap(tripAt('in_progress', at(600, 400)));
+    noFakes();
+    expect(screenText()).toContain(tr('common.map_unavailable', D));
+    expect(screenText()).toContain(tr('trip.step_in_progress', D));
+    expect(document.querySelectorAll('polyline')).toHaveLength(2);
+  });
+
+  it('without signal: the route, the live position on it, why and what to do', async () => {
+    await signal(false);
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    expect(screenText()).toContain(tr('map.preparing', D));
+    await advance(2100);
+    for (const key of ['map.no_signal', 'map.no_signal_line', 'trip.step_in_progress']) expect(screenText()).toContain(tr(key, D));
+    expect(screenText()).not.toContain('LA HABANA');
+    const vehicleX = () => Number(document.querySelector('circle')!.getAttribute('cx'));
+    const line = () => document.querySelector('polyline')!.getAttribute('points');
+    const before = { x: vehicleX(), line: line() };
+    await setProps({ driverLocation: at(700, 400), driverHeading: 90 });
+    await advance(4000);
+    expect(line(), 'what was driven goes').not.toBe(before.line);
+    expect(vehicleX()).not.toBe(before.x);
+  });
+
+  it('comes back by itself with the signal', async () => {
+    await signal(false);
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await advance(2100);
+    const starts = fakeMap.starts;
+    await signal(true);
+    expect(fakeMap.starts).toBe(starts + 1);
+    await fakeMap.loads();
+    expect(screenText()).toBe('');
+  });
+
+  it('on the home map says what no signal means for a driver', async () => {
+    await signal(false);
+    await renderMap({ driverLocation: at(0, 0), recenterBottom: 376 });
+    await advance(2100);
+    expect(screenText()).toContain(tr('map.no_signal_home', D));
+    expect(queryAllButtons(tr('map.recenter', D))).toEqual([]);
+    const starts = fakeMap.starts;
+    await press(getButton(tr('common.retry', D)));
+    expect(fakeMap.starts).toBe(starts + 1);
+  });
+
+  it('a tile that does not come does not take the map away', async () => {
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    await fakeMap.loads();
+    await fakeMap.tell('onMapLoadingError', { error: 'Failed to load tile', tileId: { x: 1, y: 2, z: 3 }, sourceId: 'composite' });
+    await advance(20_000);
+    expect(fakeMap.starts).toBe(1);
+    expect(screenText()).toBe('');
+  });
+
+  it('a map saved on the phone is drawn without signal, in the theme it was saved in', async () => {
+    await renderMap(detail);
+    await fakeMap.loads();
+    await signal(false);
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    // The dark one is not on the phone: the light one that is on screen stays.
+    expect(fakeMap.props?.styleURL).toBe(STYLE.light);
+    expect(fakeMap.starts).toBe(1);
+  });
+});
+
+describe('guards', () => {
+  const root = join(__dirname, '../../components');
+  const files = ['RideMapView.tsx', 'MapRoundButton.tsx', 'NavigationOverlay.tsx', ...readdirSync(join(root, 'map')).filter((file) => /\.tsx?$/.test(file)).map((file) => `map/${file}`)];
+  const code = Object.fromEntries(files.map((file) => [file, readFileSync(join(root, file), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')]));
+
+  it.each(files)('%s has none of the colours of the old map', (file) => {
+    const colours = /#(3b82f6|93c5fd|1d4ed8|22c55e|16a34a|ef4444|eab308)|34, ?197, ?94|234, ?179, ?8/gi;
+    // The palette of mapStyles.ts, which goes away with the last map that uses it.
+    const palette = /\b(MAP_COLORS|MARKER|ROUTE|MAP_STYLE_NAV_NIGHT)\b|navigation-night|LA HABANA/g;
+    expect([...(code[file]!.match(colours) ?? []), ...(code[file]!.match(palette) ?? [])]).toEqual([]);
+  });
+
+  it('views are put on the map in one place only, the one that makes them a single view', () => {
+    const users = files.filter((file) => /<MapboxGL\.(PointAnnotation|MarkerView)/.test(code[file]!));
+    expect(users).toEqual(['map/NativeLayers.tsx']);
+    expect(code['map/NativeLayers.tsx']!.match(/<MapboxGL\.(PointAnnotation|MarkerView)/g)).toHaveLength(1);
+  });
+});

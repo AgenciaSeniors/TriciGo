@@ -28,15 +28,18 @@ import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
-const mapSignals = vi.hoisted(() => ({
-  gate: { ready: true, error: null as string | null },
-  retry: vi.fn(),
-  fitBounds: vi.fn(),
-  styleReady: undefined as (() => void) | undefined,
-  frameReady: undefined as (() => void) | undefined,
-  fail: undefined as (() => void) | undefined,
-  localizeLabels: undefined as { locale: string } | undefined,
-}));
+const mapSignals = vi.hoisted(() => {
+  process.env.EXPO_PUBLIC_MAPBOX_TOKEN = 'pk.test';
+  return {
+    gate: { ready: true, error: null as string | null },
+    retry: vi.fn(),
+    fitBounds: vi.fn(),
+    styleReady: undefined as (() => void) | undefined,
+    frameReady: undefined as (() => void) | undefined,
+    fail: undefined as ((error: { error: string; tileId?: object }) => void) | undefined,
+    localizeLabels: undefined as { locale: string } | undefined,
+  };
+});
 const sheetSignals = vi.hoisted(() => ({
   position: 399.28,
   move: undefined as ((position: number) => void) | undefined,
@@ -75,16 +78,16 @@ vi.mock('@/lib/nativeMapbox', async () => {
   const { createElement, forwardRef, useImperativeHandle } = await import('react');
   const { View } = await import('react-native');
   const Plain = ({ children }: { children?: ReactNode }) => createElement(View, null, children);
-  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap, localizeLabels }: {
+  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onMapLoadingError, localizeLabels }: {
     children?: ReactNode;
     onDidFinishLoadingStyle?: () => void;
     onDidFinishRenderingMapFully?: () => void;
-    onDidFailLoadingMap?: () => void;
+    onMapLoadingError?: (error: { error: string; tileId?: object }) => void;
     localizeLabels?: { locale: string };
   }) => {
     mapSignals.styleReady = onDidFinishLoadingStyle;
     mapSignals.frameReady = onDidFinishRenderingMapFully;
-    mapSignals.fail = onDidFailLoadingMap;
+    mapSignals.fail = onMapLoadingError;
     mapSignals.localizeLabels = localizeLabels;
     return createElement(View, null, children);
   };
@@ -95,6 +98,7 @@ vi.mock('@/lib/nativeMapbox', async () => {
   return { loadNativeMapbox: () => ({
     setAccessToken: vi.fn(), setTelemetryEnabled: vi.fn(), MapView, Camera,
     ShapeSource: Plain, LineLayer: Plain, CircleLayer: Plain, SymbolLayer: Plain,
+    BackgroundLayer: Plain, FillLayer: Plain, FillExtrusionLayer: Plain,
     MarkerView: Plain, PointAnnotation: Plain, Images: Plain,
   }) };
 });
@@ -861,7 +865,6 @@ describe('driver map label language (TG-84)', () => {
   it.each([false, true])('updates the mounted map when the app language changes (darkStyle: %s)', async (darkStyle) => {
     vi.useFakeTimers();
     await renderScreen(() => <RideMapView darkStyle={darkStyle} />);
-    await advance(2500); // Release the token gate in the empty test environment.
     expect(mapSignals.localizeLabels).toEqual({ locale: 'es' });
 
     await act(async () => { await i18n.changeLanguage('en'); });
@@ -888,7 +891,6 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     vi.useFakeTimers();
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
-    await advance(2500); // Release the existing token gate in the empty test environment.
     expect(mapSignals.styleReady).toBeDefined();
     const cover = () => document.querySelector('[data-testid="trip-map-loading"]');
     await advance(6000);
@@ -901,26 +903,27 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     expect(footerText()).toContain(tr('trip.action_en_route', D));
   });
 
-  it('cancels the old cover timeout on a map failure and waits for the next style', async () => {
+  it('asks again for a style that failed and waits for it with the step in view', async () => {
     vi.useFakeTimers();
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
-    await advance(2500);
-    await act(async () => { mapSignals.styleReady?.(); });
-    await advance(4000);
-    await act(async () => { mapSignals.fail?.(); });
-    await advance(6000);
-    expect(document.querySelector('[data-testid="trip-map-loading"]')).not.toBeNull();
+    const cover = () => document.querySelector('[data-testid="trip-map-loading"]')?.textContent;
+    await act(async () => { mapSignals.fail?.({ error: 'Failed to load style' }); });
+    expect(cover()).toContain(tr('trip.step_accepted', D));
+    expect(cover()).toContain(tr('map.not_loading', D));
+    expect(mapSignals.retry).not.toHaveBeenCalled();
+    await advance(10_000);
+    expect(mapSignals.retry).toHaveBeenCalledTimes(1);
+    expect(cover()).toContain(tr('map.preparing', D));
     await act(async () => { mapSignals.styleReady?.(); });
     await advance(5000);
-    expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
+    expect(cover()).toBeUndefined();
   });
 
   it('cancels the previous trip timeout when the trip changes', async () => {
     vi.useFakeTimers();
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
-    await advance(2500);
     await act(async () => { mapSignals.styleReady?.(); });
     await advance(4000);
     await setRide('accepted', { id: '00000000-0000-4000-8000-00000000b108' });
@@ -942,7 +945,6 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
 
     mapSignals.gate.ready = true;
     await setRide('accepted');
-    // Without a token in the test environment, the existing native gate releases after 2.5 s.
     await waitFor(() => expect(mapSignals.styleReady).toBeDefined(), 5000);
     await act(async () => { mapSignals.styleReady?.(); });
     // Style loaded is not the map ready: there may still be no tiles.
@@ -952,22 +954,25 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     expect(footerText()).toContain(tr('trip.action_en_route', D));
   });
 
-  it('a map failure brings the step and spinner back without hiding the action', async () => {
+  it('a tile that fails does not take the map away from a driver who is using it', async () => {
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
     await waitFor(() => expect(mapSignals.frameReady).toBeDefined(), 5000);
     await act(async () => { mapSignals.frameReady?.(); });
     expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
-    await act(async () => { mapSignals.fail?.(); });
-    expect(document.querySelector('[data-testid="trip-map-loading"]')?.textContent).toContain(tr('trip.step_accepted', D));
-    expect(mapSignals.retry).toHaveBeenCalledTimes(1);
+    // iOS reports each tile it could not get, also with the map on screen.
+    await act(async () => { mapSignals.fail?.({ error: 'Failed to load tile', tileId: { x: 1, y: 2, z: 3 } }); });
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
+    expect(mapSignals.retry).not.toHaveBeenCalled();
     expect(footerText()).toContain(tr('trip.action_en_route', D));
   });
 
   it('offline preparation offers Retry and keeps the confirmed step and its action', async () => {
+    vi.useFakeTimers();
     mapSignals.gate = { ready: false, error: 'no_network' };
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(TripWithMap);
+    await advance(2000); // A map saved on the phone comes in less: until then it is not said.
     expect(document.querySelector('[data-testid="trip-map-loading"]')?.textContent).toContain(tr('trip.step_accepted', D));
     await press(getButton(tr('common.retry', D)));
     expect(mapSignals.retry).toHaveBeenCalledTimes(1);
@@ -1014,6 +1019,7 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     const padding = () => JSON.parse(document.querySelector('[data-testid="trip-map-camera"]')?.getAttribute('data-padding') ?? '{}');
     const recenterBottom = () => parseFloat(getButton(tr('map.recenter', D)).style.bottom);
     await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
+    await act(async () => { mapSignals.frameReady?.(); }); // There is nothing to go back to without a map.
     expect(padding().paddingBottom).toBeCloseTo(260.72);
     // Like the trip sheet, the summary stops below the header and 96 px of map: 800 − 60 − 96 = 644 px
     // under it. It opens at 50 %: 322 px of sheet.
