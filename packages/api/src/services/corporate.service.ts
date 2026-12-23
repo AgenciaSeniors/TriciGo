@@ -186,11 +186,12 @@ export async function readMonthRides(accountId: string, year: number, month: num
       .limit(RIDES_PAGE);
     if (error) throw error;
     const part = (data ?? []) as MonthRide[];
-    if (count === null) throw new Error('corporate rides: the server did not count them');
-    for (const ride of part) rides.set(ride.id, ride);
     // count: those left from here, this part included.
+    if (count === null || (part.length === 0 && count > 0)) {
+      throw new AppError('No pudimos leer todos los viajes del mes. Inténtalo de nuevo.', 'CORPORATE_MONTH_INCOMPLETE', 502);
+    }
+    for (const ride of part) rides.set(ride.id, ride);
     if (part.length >= count) return [...rides.values()];
-    if (part.length === 0) throw new Error('corporate rides: the month is incomplete');
     last = part.at(-1);
   }
 }

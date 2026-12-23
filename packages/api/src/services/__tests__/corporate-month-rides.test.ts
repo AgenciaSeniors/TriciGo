@@ -115,9 +115,9 @@ describe('every ride of the month', () => {
     ['the server does not say how many there are', () => { withCount = false; }],
   ])('or there is no invoice: %s', async (_when, breaks) => {
     breaks();
-    await expect(invoiceService.generateMonthlyInvoice(COMPANY, 2026, 12)).rejects.toThrow('corporate rides');
+    await expect(invoiceService.generateMonthlyInvoice(COMPANY, 2026, 12)).rejects.toMatchObject({ code: 'CORPORATE_MONTH_INCOMPLETE' });
     asked = [];
-    await expect(corporateService.getEmployeeReport(COMPANY, 2026, 12)).rejects.toThrow('corporate rides');
+    await expect(corporateService.getEmployeeReport(COMPANY, 2026, 12)).rejects.toMatchObject({ code: 'CORPORATE_MONTH_INCOMPLETE' });
   });
 
   it('a month without rides is one question and nothing to add up', async () => {
