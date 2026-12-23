@@ -1,0 +1,22 @@
+---
+{
+  "title": "Medir cuántas personas hicieron su primer viaje con cada código de origen",
+  "date": "2026-12-18",
+  "audience": "panel/marketing",
+  "features": [
+    "panel-marketing"
+  ],
+  "screens": [
+    "apps/admin/src/app/funnel/page.tsx",
+    "apps/admin/src/app/code-performance/page.tsx"
+  ]
+}
+---
+
+1. En **Crecimiento**, abre **Rendimiento de códigos** y elige **Códigos de origen**. Busca el código que usaste para atraer registros. Las otras pestañas muestran descuentos por promoción o invitaciones por persona.
+2. En la misma fila, compara **Registros** con **Con primer viaje**. Si ves 20 registros y 5 personas con un primer viaje, una de cada cuatro ya viajó. Para separar los resultados de pasajeros y choferes, usa **Exportar CSV** y revisa ambas columnas de primer viaje. Guarda el archivo solo donde el equipo autorizado pueda consultarlo.
+3. Para estudiar las solicitudes de un período, abre **Embudo de conversión** y elige las fechas. En **Resumen numérico**, tanto **Con estimado de tarifa** como **Enviadas a conductor** se calculan sobre **Solicitudes creadas**.
+
+El embudo incluye solicitudes de distintas procedencias. No uses ese total para calcular el porcentaje de personas que viajaron con un código concreto. Los datos del código son acumulados.
+
+El historial de un código no garantiza que el descuento siga disponible. Por ahora, evita adjuntar códigos a campañas.

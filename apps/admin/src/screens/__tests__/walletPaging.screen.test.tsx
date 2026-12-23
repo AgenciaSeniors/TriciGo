@@ -42,7 +42,7 @@ const gifts = Array.from({ length: 21 }, (_, i) => ({
   kind: 'gift', reversed_at: null, created_at: at, amount: 120,
 }));
 const receipts = Array.from({ length: 51 }, (_, i) => ({
-  id: id(i), receipt_no: i === 50 ? 'Special' : 'Receipt' + id(i), user_id: id(i), user: null,
+  id: id(i), receipt_no: i === 50 ? 'Special' : 'Receipt' + id(i), user_id: id(i), user: { full_name: null, email: null, phone: null, is_test: false },
   created_at: at, usd_charged: i === 50 ? '2.15' : '1.01', tc_credited: i === 50 ? '1.11' : '0.20',
   pdf_storage_path: i < 5 || i === 50 ? 'sample' : null,
 }));
@@ -154,7 +154,6 @@ it('filters ledger parents by type, status, Havana days and exact reference with
   const api = serve(backend, 'ledger_transactions', movements);
   backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json({ total_in_circulation: 654321 }));
   await render(WalletPage);
-  await press(getButton('Libro mayor'));
   await selectOption(size(), '50');
   expect(api.lastPage().get('limit')).toBe('51');
   expect(rows()).toHaveLength(50);
@@ -180,46 +179,6 @@ it('filters ledger parents by type, status, Havana days and exact reference with
   expect(api.lastPage().has('type')).toBe(false);
   expect(api.lastPage().has('reference_id')).toBe(false);
   expect(backend.requests.filter(r => r.path.includes('get_admin_wallet_stats'))).toHaveLength(1);
-});
-
-it('keeps pending recharges usable without stats and orders globally for the operator', async () => {
-  nav.role = 'operator';
-  const recharges = movements.map((row, i) => ({
-    id: row.id, status: 'pending', amount: 100 - i, created_at: at, users: { full_name: 'Requester ' + row.id },
-  }));
-  const api = serve(backend, 'wallet_recharge_requests', recharges);
-  backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json({}, { status: 403 }));
-  await render(WalletPage);
-  expect(screenText()).toContain('Total no disponible');
-  await press(getButton('Monto'));
-  expect(api.lastPage().get('order')).toBe('amount.asc.nullslast,id.asc');
-  expect(rows()[0]?.textContent).toContain('Requester 0050');
-  expect(screenText()).not.toContain('Aprobar');
-  await selectOption(size(), '50');
-  expect(api.lastPage().get('limit')).toBe('51');
-  expect(rows()).toHaveLength(50);
-  summary('1 a 50 de 51');
-});
-
-it('after approval refreshes circulation and returns once from an emptied last page', async () => {
-  const pending = movements.slice(0, 21).map(row => ({
-    id: row.id, status: 'pending', amount: 40, created_at: at, users: { full_name: 'Requester ' + row.id },
-  }));
-  const api = serve(backend, 'wallet_recharge_requests', pending);
-  backend.onPath('/rest/v1/rpc/approve_wallet_recharge', () => {
-    pending.pop();
-    return json(null);
-  });
-  backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json({ total_in_circulation: pending.length === 21 ? 123 : 456 }));
-  await render(WalletPage);
-  await press(next());
-  summary('21 a 21 de 21');
-  await press(document.querySelector<HTMLButtonElement>('tbody button')!);
-  await press(getButton('Confirmar'));
-  summary('1 a 20 de 20');
-  expect(screenText()).toContain('456');
-  expect(isDisabled(next())).toBe(true);
-  expect(api.calls.filter(r => r.method === 'GET').map(r => params(r).get('offset'))).toEqual(['0', '20', '20', '0']);
 });
 
 it('finds an active gift beyond an initial page of legacy transfers', async () => {

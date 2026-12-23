@@ -1,0 +1,20 @@
+---
+{
+  "title": "Encontrar uma alteração na auditoria",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-audit"
+  ],
+  "screens": [
+    "apps/admin/src/app/audit/page.tsx"
+  ]
+}
+---
+
+1. Em **Sistema**, abra **Auditoria**. Escolha as datas pelo horário de Cuba. A busca inclui o primeiro e o último dia.
+2. Para buscar por conta, digite um nome em **Pessoa registrada**. Se houver nomes iguais, compare a função e o início do identificador antes de escolher. Também é possível colar o identificador completo da conta.
+3. Para encontrar uma viagem ou outro item, digite o valor exato em **ID ou chave do objeto**. Selecione **Aplicar filtros**. Se não encontrar a alteração, use **Limpar filtros** e tente com menos critérios.
+4. Confira **Ação**, **Sobre**, **Motivo** e **Detalhes**. Se aparecer **Automático**, veja qual é a relação da pessoa registrada com a alteração antes de atribuí-la a ela.
+
+Alguns dados são protegidos. Se a consulta de uma movimentação falhar, tente novamente nos detalhes. A ausência dessa informação não indica se houve movimentação.

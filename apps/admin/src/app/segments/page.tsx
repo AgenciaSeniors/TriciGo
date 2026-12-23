@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
+import { AppError, campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
@@ -24,6 +24,7 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 // The passenger segments of Campaigns (00707): the server decides who is in each one
 // (admin_segment_counts / admin_segment_users), so this page shows who a campaign would reach.
@@ -112,13 +113,20 @@ export default function SegmentsPage() {
 
   // Only the latest request may fill the table: switching segments fast must not show an older page.
   const requestRef = useRef(0);
-  // The province picked right now. A by_city count that comes back for another one (picked before,
-  // or cleared since) is dropped, whatever order the answers arrive in.
-  const cityRef = useRef('');
+  // A preview is independent of other lists. The same province can be selected twice (TG-289).
+  const previewRef = useRef(0);
 
   useEffect(() => {
     cityService.getAllCities().then(setCities).catch(() => {});
   }, []);
+
+  // A missing segment RPC carries a specific code even though its status is 503.
+  const segmentErrorMessage = useCallback((err: unknown) => {
+    if (err instanceof AppError && err.code === 'SEGMENTS_UNAVAILABLE') {
+      return t('segments.unavailable', { defaultValue: err.message });
+    }
+    return getErrorMessage(err);
+  }, [t]);
 
   const loadCounts = useCallback(async () => {
     setCountsLoading(true);
@@ -127,11 +135,11 @@ export default function SegmentsPage() {
       const c = await campaignService.segmentCounts();
       setCounts((prev) => ({ ...prev, ...c }));
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(segmentErrorMessage(err));
     } finally {
       setCountsLoading(false);
     }
-  }, []);
+  }, [segmentErrorMessage]);
 
   useEffect(() => {
     void loadCounts();
@@ -150,18 +158,20 @@ export default function SegmentsPage() {
       if (request !== requestRef.current) return;
       setUsers(result.users);
       setTotal(result.total);
-      if (segment === 'by_city' && cityRef.current === cityId) {
+      if (segment === 'by_city') {
+        // Only a list we actually display supersedes the pending one-row preview.
+        previewRef.current += 1;
         setCounts((prev) => ({ ...prev, by_city: result.total }));
       }
     } catch (err) {
       if (request !== requestRef.current) return;
       setUsers([]);
       setTotal(0);
-      setUsersError(getErrorMessage(err));
+      setUsersError(segmentErrorMessage(err));
     } finally {
       if (request === requestRef.current) setUsersLoading(false);
     }
-  }, []);
+  }, [segmentErrorMessage]);
 
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
@@ -182,7 +192,7 @@ export default function SegmentsPage() {
 
   const handleCityChange = (cityId: string) => {
     setSelectedCityId(cityId);
-    cityRef.current = cityId;
+    const preview = ++previewRef.current;
     setCounts((prev) => ({ ...prev, by_city: null }));
     if (!cityId) {
       if (activeSegment === 'by_city') {
@@ -203,7 +213,7 @@ export default function SegmentsPage() {
       campaignService
         .segmentUsers('by_city', { cityId, limit: 1 })
         .then((r) => {
-          if (cityRef.current === cityId) setCounts((prev) => ({ ...prev, by_city: r.total }));
+          if (previewRef.current === preview) setCounts((prev) => ({ ...prev, by_city: r.total }));
         })
         .catch(() => {});
     }
@@ -249,7 +259,7 @@ export default function SegmentsPage() {
       showToast('success', t('segments.export_done', { n: all.length, defaultValue: 'Se exportaron {{n}} personas.' }));
     } catch (err) {
       showToast('error', t('segments.export_error', {
-        message: getErrorMessage(err),
+        message: segmentErrorMessage(err),
         defaultValue: 'No se pudo exportar: {{message}}',
       }));
     } finally {
@@ -320,6 +330,8 @@ export default function SegmentsPage() {
             defaultValue: 'Los mismos grupos de pasajeros que puedes elegir en Campañas. El CSV trae el segmento completo.',
           })}
         </p>
+        {/* TG-143: segments leave out test accounts (decision E8). */}
+        <TestAccountsNote />
       </div>
 
       {error && (

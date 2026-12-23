@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { advance, getButton, getField, isDisabled, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { adminService } from '@tricigo/api/services/admin';
@@ -45,6 +45,12 @@ beforeEach(() => {
 });
 
 describe('platform config safety', () => {
+  beforeEach(() => {
+    // Every successful save schedules feedback expiry. Keep it inside this
+    // test's clock so the callback cannot run after jsdom is torn down.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
   it('renders objects, nested lists and null as readable JSON without an editor or save button', async () => {
     const rows = [
       { key: 'sms_routes', value: { '+5363': 'digits', default: 'd7' } },
@@ -99,6 +105,12 @@ describe('platform config safety', () => {
     expect(writes.map((w) => w.body)).toEqual([{ key: 'fare_raise_steps_pct', value: [15, 25, 35] }]);
     expect(row.querySelector('input')!.value).toBe('15, 25, 35');
     expect(isDisabled(buttonIn(row, at('platform_config.save')))).toBe(true);
+    const saved = at('platform_config.saved');
+    expect(row.textContent).toContain(saved);
+    await advance(2999);
+    expect(row.textContent).toContain(saved);
+    await advance(1);
+    expect(row.textContent).not.toContain(saved);
   });
 
   it.each([
@@ -157,30 +169,20 @@ it.each(['stripe_publishable_key', 'netopia_publishable_hash'])('shows %s as a n
 });
 
 describe('feature flag effects', () => {
-  // git grep finds only the seed INSERTs for these six keys. TG-132 added a
-  // scheduled_rides_enabled reader in apps/web/src/app/book/page.tsx.
-  const unused = ['sos_enabled', 'cash_payment_enabled', 'tricicoin_payment_enabled',
-    'driver_registration_open', 'promotions_enabled', 'surge_pricing_enabled'];
-  it('marks only confirmed unused flags and still lets the admin change them', async () => {
-    serve('/rest/v1/feature_flags', [...unused, 'scheduled_rides_enabled', 'referral_program_enabled'].map((key) => ({
+  // TG-138 part B removed the "no effect" badge with the six flags it marked (00790).
+  it('asks before changing any flag and says what turning it off does', async () => {
+    serve('/rest/v1/feature_flags', ['scheduled_rides_enabled', 'referral_program_enabled'].map((key) => ({
       id: key, key, value: true, description: key,
     })));
     await open(FeatureFlagsPage);
-    for (const key of [...unused, 'scheduled_rides_enabled', 'referral_program_enabled']) {
-      const toggle = document.querySelector<HTMLElement>(`[aria-label="Toggle ${key}"]`)!;
-      const text = toggle.parentElement!.textContent!;
-      expect(text.includes(at('feature_flags.no_app_effect'))).toBe(unused.includes(key));
-      expect(text.includes(at('feature_flags.no_app_effect_help'))).toBe(unused.includes(key));
-      expect(isDisabled(toggle)).toBe(false);
-    }
-    await press(document.querySelector<HTMLElement>('[aria-label="Toggle sos_enabled"]')!);
+    const toggle = document.querySelector<HTMLElement>('[aria-label="Toggle scheduled_rides_enabled"]')!;
+    expect(isDisabled(toggle)).toBe(false);
+    await press(toggle);
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.textContent).toContain(at('feature_flags.no_app_effect_help'));
-    expect(dialog.textContent).not.toContain(at('feature_flags.turn_off_confirm'));
+    expect(dialog.textContent).toContain(at('feature_flags.turn_off_confirm'));
     expect(writes).toEqual([]);
     await press(getButton(at('feature_flags.turn_off')));
     expect(writes).toHaveLength(1);
     expect(writes[0]!.body).toMatchObject({ value: false });
-    expect(screenText()).toContain(at('feature_flags.no_app_effect'));
   });
 });

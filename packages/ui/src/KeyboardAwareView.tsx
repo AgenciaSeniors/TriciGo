@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, type RefObject } from 'react';
 import { Keyboard, LayoutAnimation, Platform, View, type KeyboardEvent, type ViewProps } from 'react-native';
 import { keyboardInset, keyboardOverlap } from './keyboardInset';
+import { isTypingOutside } from './useRevealFocusedField';
 
 /**
  * How much of the bottom of `viewRef` the keyboard covers, 0 while it is closed.
@@ -8,12 +9,17 @@ import { keyboardInset, keyboardOverlap } from './keyboardInset';
  * iOS reports where the keyboard starts on the screen, so the view is measured on
  * the screen too. Android reports how much it covers above the navigation bar,
  * which is that number for a view that ends there (see keyboardInset.ts).
+ *
+ * `fieldsRef` (Android): only a keyboard for a field in that view counts. Every
+ * mounted screen hears the keyboard, also the one of a Modal over it.
  */
-export function useKeyboardInset(viewRef: RefObject<View | null>): number {
+export function useKeyboardInset(viewRef: RefObject<View | null>, fieldsRef?: RefObject<View | null>): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
     if (Platform.OS !== 'ios') {
-      const show = Keyboard.addListener('keyboardDidShow', (e) => setInset(keyboardInset(e)));
+      const show = Keyboard.addListener('keyboardDidShow', (e) => {
+        setInset(fieldsRef && isTypingOutside(fieldsRef.current) ? 0 : keyboardInset(e));
+      });
       const hide = Keyboard.addListener('keyboardDidHide', () => setInset(0));
       return () => {
         show.remove();
@@ -44,7 +50,7 @@ export function useKeyboardInset(viewRef: RefObject<View | null>): number {
       show.remove();
       hide.remove();
     };
-  }, [viewRef]);
+  }, [viewRef, fieldsRef]);
   return inset;
 }
 

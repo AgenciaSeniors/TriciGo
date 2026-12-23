@@ -25,6 +25,7 @@
 // ============================================================
 
 import * as Location from 'expo-location';
+import { settingsDialogRefused, takeSettingsDialogTurn } from './locationSettingsDialog';
 
 export interface AcquirePositionOptions {
   /** getCurrentPositionAsync calls before falling back to the last known position. */
@@ -107,15 +108,22 @@ export async function acquirePosition(
   const lastKnownMaxAgeMs = options.lastKnownMaxAgeMs ?? ACQUIRE_DEFAULTS.lastKnownMaxAgeMs;
   const lastKnownTimeoutMs = options.lastKnownTimeoutMs ?? ACQUIRE_DEFAULTS.lastKnownTimeoutMs;
   const cancelled = options.isCancelled ?? (() => false);
+  const requestFix = (mayShowUserSettingsDialog: boolean) =>
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog });
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (cancelled()) return null;
     let timedOut = false;
     try {
       const result = await withTimeout(
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        requestFix(takeSettingsDialogTurn()).catch((err: unknown) => {
+          if (!settingsDialogRefused(err)) throw err;
+          if (timedOut || cancelled()) return null;
+          return requestFix(false);
+        }),
         attemptTimeoutMs,
       );
+      if (cancelled()) return null;
       if (result === TIMED_OUT) timedOut = true;
       else if (isUsable(result)) return { location: result, source: 'current' };
     } catch (err) {

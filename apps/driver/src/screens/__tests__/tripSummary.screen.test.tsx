@@ -1,3 +1,4 @@
+import { __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // The driver always sees how his trip ended, with the amount to collect (TG-76).
 //
@@ -24,7 +25,7 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),
@@ -186,6 +187,7 @@ async function finishWithLostAnswer(charged: Partial<Ride> = CHARGED as Partial<
 }
 
 beforeEach(async () => {
+  __forgetPendingRideCloses();
   vi.useFakeTimers();
   summaries = 0;
   lastSeen = null;

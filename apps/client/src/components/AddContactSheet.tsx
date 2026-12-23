@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Alert } from 'react-native';
+import { View, Alert, ScrollView } from 'react-native';
 import { Switch } from '@tricigo/ui/Switch';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
@@ -80,76 +80,87 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
-      <Text variant="h4" className="mb-4">
-        {t('trusted_contacts.add_contact')}
-      </Text>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
+      {/* TG-211: the sheet caps its height at 88 %, so in a short window the
+          form scrolls inside it. flexGrow 0 keeps a small form at its own
+          height; flexShrink 1 lets it shrink to the cap and scroll.
+          TG-398: avoidKeyboard lifts the sheet above the Android keyboard,
+          so the switches and Save stay reachable by scrolling. */}
+      <ScrollView
+        testID="add-contact-scroll"
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text variant="h4" className="mb-4">
+          {t('trusted_contacts.add_contact')}
+        </Text>
 
-      <Input
-        label={t('trusted_contacts.name')}
-        value={name}
-        onChangeText={setName}
-        placeholder="Juan Pérez"
-      />
-      <Input
-        label={t('trusted_contacts.phone')}
-        value={phone}
-        onChangeText={setPhone}
-        keyboardType="phone-pad"
-        placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
-        hint={t('trusted_contacts.phone_abroad_hint')}
-      />
-      <Input
-        label={t('trusted_contacts.email_optional', { defaultValue: 'Correo (opcional)' })}
-        value={email}
-        onChangeText={setEmail}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        placeholder={t('contact_sheet.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
-      />
-      <Input
-        label={t('trusted_contacts.relationship')}
-        value={relationship}
-        onChangeText={setRelationship}
-        placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
-      />
-
-      <View className="flex-row items-center justify-between py-3">
-        <View className="flex-1 mr-3">
-          <Text variant="body">{t('trusted_contacts.auto_share')}</Text>
-          <Text variant="caption" color="secondary">
-            {t('trusted_contacts.auto_share_desc')}
-          </Text>
-        </View>
-        <Switch
-          value={autoShare}
-          accessibilityLabel={t('trusted_contacts.auto_share')}
-          onValueChange={setAutoShare}
+        <Input
+          label={t('trusted_contacts.name')}
+          value={name}
+          onChangeText={setName}
+          placeholder="Juan Pérez"
         />
-      </View>
-
-      <View className="flex-row items-center justify-between py-3 mb-4">
-        <View className="flex-1 mr-3">
-          <Text variant="body">{t('trusted_contacts.is_emergency')}</Text>
-          <Text variant="caption" color="secondary">
-            {t('trusted_contacts.emergency_desc')}
-          </Text>
-        </View>
-        <Switch
-          value={isEmergency}
-          accessibilityLabel={t('trusted_contacts.is_emergency')}
-          onValueChange={setIsEmergency}
+        <Input
+          label={t('trusted_contacts.phone')}
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+          hint={t('trusted_contacts.phone_abroad_hint')}
         />
-      </View>
+        <Input
+          label={t('trusted_contacts.email_optional', { defaultValue: 'Correo (opcional)' })}
+          value={email}
+          onChangeText={setEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          placeholder={t('contact_sheet.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
+        />
+        <Input
+          label={t('trusted_contacts.relationship')}
+          value={relationship}
+          onChangeText={setRelationship}
+          placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
+        />
 
-      <Button
-        title={t('save')}
-        onPress={handleSave}
-        loading={saving}
-        fullWidth
-        size="lg"
-        disabled={!name.trim() || !phone.trim()}
-      />
+        <View className="flex-row items-center justify-between py-3">
+          <View className="flex-1 mr-3">
+            <Text variant="body">{t('trusted_contacts.auto_share')}</Text>
+            <Text variant="caption" color="secondary">
+              {t('trusted_contacts.auto_share_desc')}
+            </Text>
+          </View>
+          <Switch
+            value={autoShare}
+            accessibilityLabel={t('trusted_contacts.auto_share')}
+            onValueChange={setAutoShare}
+          />
+        </View>
+
+        <View className="flex-row items-center justify-between py-3 mb-4">
+          <View className="flex-1 mr-3">
+            <Text variant="body">{t('trusted_contacts.is_emergency')}</Text>
+            <Text variant="caption" color="secondary">
+              {t('trusted_contacts.emergency_desc')}
+            </Text>
+          </View>
+          <Switch
+            value={isEmergency}
+            accessibilityLabel={t('trusted_contacts.is_emergency')}
+            onValueChange={setIsEmergency}
+          />
+        </View>
+
+        <Button
+          title={t('save')}
+          onPress={handleSave}
+          loading={saving}
+          fullWidth
+          size="lg"
+          disabled={!name.trim() || !phone.trim()}
+        />
+      </ScrollView>
     </BottomSheet>
   );
 }

@@ -1,0 +1,42 @@
+# Reading the conversion funnel and code performance
+
+The growth menu in `apps/admin/src/components/layout/panelNav.ts` links
+to `/funnel` and `/code-performance`. Both routes allow admin, super admin
+and marketing in `packages/utils/src/adminPanelAccess.ts`. Operators have
+neither route. The registered help audiences are admin and marketing.
+Neither page needs a feature flag.
+
+## Two time windows for the same ride
+
+The funnel calls `panelMetricsService.getFunnel` on `panel_rides` with
+an inclusive start and exclusive end. The 7, 30 and 90 day windows
+include today in Cuba. The last full week runs Monday through Sunday.
+Requests, positive fare estimates, dispatch rounds above zero and
+completed requests use creation time. Both stage rates divide by all
+requests created in the window. Acceptances and their outcomes use
+the recorded acceptance time. The completion rate in the table divides
+by recorded acceptances. It cannot reconstruct earlier assignments.
+
+Check with a synthetic ride requested late Sunday, accepted Monday and
+completed Monday. With the previous week ending Sunday, expect a created
+completion there and an accepted completion the following week. The
+absence of a denominator leaves the rate unavailable. A missing test
+account marker also leaves the funnel unavailable. Other count failures
+offer a retry. See `apps/admin/src/screens/__tests__/panelMetrics.screen.test.tsx`.
+
+## Code totals
+
+The code page has no funnel period. In `marketing-stats.service.ts`,
+promotions group rides by promotion and referrals group invitations by
+referrer. A failed read can yield an empty list. Check the source before
+reporting zero activity. The source code tab uses
+`acquisitionCodeService.getStats`. Its CSV includes separate passenger
+and driver first ride counts. To check a conversion ratio locally, use
+a synthetic row with 20 signups and 5 first rides. The result is 25%
+regardless of the funnel date selection.
+
+These figures describe past activity. They do not establish whether a
+discount will still apply at delivery. Follow the precaution in
+`2026-12-18-TG-142-passenger-campaign-audiences.md`, part C. Leave
+promotional codes out of campaigns. No changes to codes or discounts
+are needed for either check.
