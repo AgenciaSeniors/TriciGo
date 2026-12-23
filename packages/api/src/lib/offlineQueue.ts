@@ -366,7 +366,7 @@ async function processQueue() {
 
     // The app can show an account whose session is not there yet (restored from
     // its cache). Sent like that, the server would reject it: wait instead.
-    if (handler.owner && (await currentCallerId()) !== account) continue;
+    if (!await canSend(mutation)) continue;
 
     // Update processing status
     index++;
@@ -388,6 +388,9 @@ async function processQueue() {
         break;
       }
 
+      // Its account left while the request was out: the server answered somebody else.
+      if (!await canSend(mutation)) continue;
+
       // Non-network error — retry up to MAX_RETRIES, spaced by a backoff so
       // repeated online signals cannot exhaust the budget in one burst.
       mutation.retries += 1;
@@ -406,6 +409,13 @@ async function processQueue() {
   isProcessing = false;
   processingStatus = { isProcessing: false, currentAction: null, currentIndex: 0, total: 0 };
   notifyListeners();
+}
+
+/** It is still in the queue, and its owner is who the app shows and who the session is for. */
+async function canSend(mutation: QueuedMutation): Promise<boolean> {
+  const caller = handlers[mutation.action]?.owner ? await currentCallerId() : account;
+  // Read after the wait: the account can change, or the person can discard it, meanwhile.
+  return caller === account && queue.includes(mutation) && isWaiting(mutation);
 }
 
 async function remove(mutation: QueuedMutation) {
