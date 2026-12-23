@@ -165,6 +165,24 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** The full button remains usable. The status stays visible and leaves no gap after reconnection.
 - **Retest** The [browser checks and screenshots](../superpowers/plans/2026-12-18-tg14-offline-nav.md) cover both positions and the last link in a short mobile menu. Integrated site and physical device checks remain pending.
 
+## Before round A · Waiting for the passenger at the destination · TG-403 (2026-12-23)
+
+Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of today and as the one with 00783.
+
+| Where | What was wrong | Status |
+|---|---|---|
+| Notice of «Llegué» | It gave the straight line (260 m) next to the title's 338 m | Fixed, device pending |
+| Trip sheet | No way to call the passenger from the wait | Fixed, device pending |
+| Trip sheet, server of today | After a yes at the pickup, the wait at the destination never showed, nor was the passenger asked again | Fixed, device pending |
+| Notice of the yes | Lost when the app coming back was the first to read it | Fixed, device pending |
+| Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Fixed, device pending |
+| Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Fixed, device pending |
+
+- **Retest.** With test accounts, tap «Llegué al destino» 100 to 500 m from the pin. The wait shows over the
+  button, which does not move; the title and the wait give the same distance; «Llamar al pasajero» opens the
+  dialer. Confirm from the passenger's phone with the driver's app in the background, and open it.
+- Captures: [states](arrival-wait/states.png), [whole screens](arrival-wait/screens.png).
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
