@@ -1254,6 +1254,8 @@ interface StatusPillProps {
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
   const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
+  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
   return (
     <View
       style={{
@@ -1283,7 +1285,7 @@ function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
         style={{
           fontSize: 12,
           fontWeight: '700',
-          color: dotColor,
+          color: labelColor,
           textTransform: 'uppercase',
           letterSpacing: 0.5,
         }}
