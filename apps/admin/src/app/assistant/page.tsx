@@ -31,7 +31,6 @@ const usd = (micro: number) => {
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)} %` : '0 %');
 
 function Face({ character, size }: { character: AssistantCharacter; size: number }) {
-  // eslint-disable-next-line @next/next/no-img-element -- four fixed pictures of 12 KB
   return <img src={`/assistant/${character}.webp`} alt="" width={size} height={size} className="shrink-0 rounded-xl" />;
 }
 
