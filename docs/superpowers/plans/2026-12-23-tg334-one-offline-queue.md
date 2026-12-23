@@ -24,6 +24,22 @@ account that wrote it, and never disappears in silence.
 6. Callers: Help and the rating of both apps, through `sendTicketOrQueue` and `sendReviewOrQueue`.
    The web does not use the queue and is not touched.
 
+## After the first review (#2033) and the emulator
+
+1. **The account is looked at after the wait for the session** (B3), and again after a rejection.
+2. **Deleting the account also cancels what is still out** (B2). The queue keeps the ids deleted in
+   this run and stores nothing for them. The id is read before asking for the deletion, because the
+   session can end before the answer.
+3. **A write the phone refuses is not taken as done** (B4). The queue saves again on its tick. For a
+   deleted account it removes the whole queue when nothing else is in it. If another account has work
+   there, it leaves a note with the ids to drop at the next start. What is left: a phone that refuses
+   every write, has work of two accounts, and is restarted before it takes one. That ticket stays
+   stored, but it is never sent or shown. Removing the queue there would lose the other person's work.
+4. **Reading back a saved ticket or rating is classified like the insert** (R1). The rating was not in
+   the review and had the same problem.
+5. **30 seconds between attempts** without a connection, not 5. See `setOnlineStatus`.
+6. **Help keeps its page** when a ticket is queued, and lists it when it goes out.
+
 ## The notice: options and look
 
 | Option | Why not, or why |
