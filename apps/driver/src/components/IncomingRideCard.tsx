@@ -826,7 +826,7 @@ function IncomingRideCardInner({
             </RNText>
           </Pressable>
 
-          {/* Accept primary con glow */}
+          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1. */}
           <Pressable
             style={{
               flexGrow: 1000,
@@ -853,14 +853,14 @@ function IncomingRideCardInner({
             }
           >
             {accepting
-              ? <ActivityIndicator size="small" color={midnightEmber.map.text.onAccent} style={{ flexShrink: 0, marginHorizontal: -1 }} />
-              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.onAccent} style={{ flexShrink: 0 }} />}
+              ? <ActivityIndicator size="small" color={midnightEmber.map.text.inverse} style={{ flexShrink: 0, marginHorizontal: -1 }} />
+              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
             <RNText
               // While it accepts, the shorter label keeps the width of the one tapped, so the buttons stay where they were.
               onLayout={(e) => { if (!accepting) acceptLabelWidth.current = e.nativeEvent.layout.width; }}
               style={{
                 ...midnightEmber.text.buttonLg,
-                color: midnightEmber.map.text.onAccent,
+                color: midnightEmber.map.text.inverse,
                 flexShrink: 1,
                 minWidth: accepting ? acceptLabelWidth.current : 0,
                 textAlign: 'center',

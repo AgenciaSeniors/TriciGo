@@ -55,6 +55,7 @@ Found on the emulator at 360 dp, on master too. Before and after: `docs/qa/arriv
 |---|---|---|
 | «Aceptar viaje» | Two lines from text at 112 %, out of its button from 130 %; two lines at 100 % in Portuguese | When the two do not fit in a row it goes on top, full width, with «No me sirve» under it. At 100 % the boxes are where they were |
 | The offer at 200 % | Cut at the top, and nothing scrolled | The offer scrolls; the bar, the two buttons and the time left stay in view |
+| The label of «Aceptar viaje» | White on `#FF4D00`, 3.33:1 | Dark, 5.9:1 (decided by Eduardo, 2026-12-23) |
 | `buttonLg`, `buttonMd` | A line as tall as the letter (16, 14) | 21 and 18. Only the offer card uses them |
 | «No me sirve», «Vence en 58s» | 3.87:1 | 9.0:1 |
 | Stars to choose | 1.11:1 in light; white, as if chosen, in dark | 4.1:1 in both |

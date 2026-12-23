@@ -76,6 +76,16 @@ describe('the offer card', () => {
     expect(ratio(getByText(/^Vence en \d+s$/), bg)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('reads «Aceptar viaje» and «Aceptando…» at 4.5:1 or more on the orange', async () => {
+    await open();
+    const fill = toHex(css(accept()).backgroundColor);
+    expect(fill.toUpperCase()).toBe(midnightEmber.accent[500]);
+    expect(ratio(getByText(tr('home.accept_full', { ns: 'driver' })), fill)).toBeGreaterThanOrEqual(4.5);
+    await press(accept());
+    expect(ratio(getByText(tr('home.accepting_full', { ns: 'driver' })), fill)).toBeGreaterThanOrEqual(4.5);
+    accepting();
+  });
+
   it('still accepts once', async () => {
     await open();
     await press(accept());
