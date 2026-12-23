@@ -4,17 +4,17 @@ import { useNotificationStore } from '@/stores/notification.store';
 
 /**
  * The server's answer, asked for again while something read here crosses it on its way: used as it
- * came, it would show that notice unread again. `use` takes it in the same step that checks it: handed
+ * came, it would show that notice unread again. `apply` takes it in the same step that checks it: handed
  * back with a return, something could be read here in between. Not called once nobody wants it.
  */
-export async function askAfterReads<T>(ask: () => Promise<T>, wanted: () => boolean, use: (answer: T) => void): Promise<void> {
+export async function askAfterReads<T>(ask: () => Promise<T>, wanted: () => boolean, apply: (answer: T) => void): Promise<void> {
   const version = () => useNotificationStore.getState().readVersion;
   for (;;) {
     const asked = version();
     const answer = await ask();
     if (!wanted()) return;
     if (version() === asked) {
-      use(answer);
+      apply(answer);
       return;
     }
   }
