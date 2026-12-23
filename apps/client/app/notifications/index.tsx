@@ -18,6 +18,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { walletNotificationRoute } from '@/utils/walletPush';
 import { useNotificationStore } from '@/stores/notification.store';
 import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import type { AppNotification } from '@tricigo/types';
@@ -257,7 +258,7 @@ export default function NotificationsScreen() {
       return;
     }
     if (['wallet', 'payment', 'wallet_recharge', 'wallet_recharge_refund', 'wallet_credit', 'wallet_debit'].includes(notif.type)) {
-      router.push('/(tabs)/wallet');
+      router.push(walletNotificationRoute(data));
     } else {
       // Content (promo/announcement/blog/news) + fallback open home.
       router.push('/(tabs)');
