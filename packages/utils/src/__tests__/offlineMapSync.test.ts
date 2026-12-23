@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { initAnalytics } from '../analytics';
 import { createOfflineMapSync, keepOfflineLogsPrivate, type OfflineMapDeps, type OfflineMapSdk } from '../offlineMapSync';
 import { mapStyleFor } from '../mapBrand';
-import { gridCellKey, offlinePackName, OFFLINE_TILE_PACK_BUDGET, type LatLng, type RegionBounds } from '../offlineRegion';
+import { gridCellKey, offlinePackName, OFFLINE_TILE_PACK_BUDGET, STAY_BEFORE_DOWNLOAD_MS, type LatLng, type RegionBounds } from '../offlineRegion';
 import { MAP_STYLE_DARK as DARK, MAP_STYLE_LIGHT as LIGHT, MAP_STYLE_NAV_NIGHT as NIGHT } from '../mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../tools/vitest/fake-mapbox-offline';
 
@@ -44,7 +44,9 @@ beforeEach(() => {
   vi.stubGlobal('__DEV__', false);
   for (const level of ['log', 'warn', 'debug'] as const) vi.spyOn(console, level).mockImplementation(() => {});
   phone = usePhone(new FakePhone());
-  disk = new Map();
+  // Someone who has been a while in Havana, and before in Santiago: how long is tested on its own.
+  const until = Date.now();
+  disk = new Map([['@tricigo/offline-stays', JSON.stringify([HAVANA, SANTIAGO].map((at) => ({ cellKey: gridCellKey(at.lat, at.lng), stayedMs: STAY_BEFORE_DOWNLOAD_MS, until })))]]);
   person = { at: HAVANA, theme: 'light' };
   tracked = [];
   initAnalytics({ capture: (event, facts) => tracked.push({ event, facts: facts ?? {} }), identify: () => {}, reset: () => {} });
@@ -153,6 +155,176 @@ describe('the pack of the cell', () => {
     await pass(60 * MIN);
     expect(lookUp).toHaveBeenCalledTimes(1);
     expect(asked('createPack')).toEqual([]);
+  });
+});
+
+describe('an area the person has just come into', () => {
+  /** The middle of cells side by side, from Havana to the east. */
+  const road = (length: number): LatLng[] => Array.from({ length }, (_, i) => ({ lat: 23.1, lng: -82.38 + 0.12 * i }));
+  const lightPackAt = (at: LatLng) => offlinePackName(gridCellKey(at.lat, at.lng), LIGHT);
+  /** The GPS never says the same place twice. */
+  const fix = (at: LatLng): LatLng => ({ lat: at.lat + Math.random() / 1_000, lng: at.lng + Math.random() / 1_000 });
+  const drive = async (cells: LatLng[], minutesInEach: number) => {
+    for (const at of cells) {
+      for (let minute = 0; minute < minutesInEach; minute++) {
+        person.at = fix(at);
+        await pass(MIN);
+      }
+    }
+  };
+  beforeEach(() => {
+    disk.clear();
+    // There are streets all along the road.
+    lookUp.mockImplementation(async ({ lat, lng }) => ({ cellKey: gridCellKey(lat, lng), sw: [lng - 0.06, lat - 0.06], ne: [lng + 0.06, lat + 0.06] }));
+  });
+
+  it('is not paid for by going through it: five in an hour download nothing', async () => {
+    const [first, ...others] = road(5);
+    person.at = first!;
+    open();
+    await drive([first!, ...others], 12);
+    expect(asked('createPack')).toEqual([]);
+    // Nor is the server asked for their streets.
+    expect(lookUp).not.toHaveBeenCalled();
+    expect(phone.fetched).toEqual([]);
+  });
+
+  it('is downloaded once the person has been there for 15 minutes, and only that one', async () => {
+    const cells = road(5);
+    person.at = cells[0]!;
+    open();
+    await drive(cells.slice(0, 4), 12);
+    await drive([cells[4]!], 14);
+    expect(asked('createPack')).toEqual([]);
+    await pass(2 * MIN);
+    expect(asked('createPack')).toEqual([lightPackAt(cells[4]!)]);
+    await pass(3 * 60 * MIN);
+    expect(phone.complete).toEqual([lightPackAt(cells[4]!)]);
+  });
+
+  it('is downloaded too when the person does not move at all in those 15 minutes', async () => {
+    open();
+    await pass(14 * MIN);
+    expect(asked('createPack')).toEqual([]);
+    await pass(2 * MIN);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
+  });
+
+  it('from Havana to Santiago and back, 83 areas each way, only the end of the road is', async () => {
+    const cells = road(83);
+    person.at = cells[0]!;
+    open();
+    await drive(cells, 9);
+    expect(asked('createPack')).toEqual([]);
+    await drive([cells[82]!], 5 * 60);
+    await drive([...cells].reverse().slice(1), 9);
+    expect(asked('createPack')).toEqual([lightPackAt(cells[82]!)]);
+  });
+
+  it('counts the time of a person who lives on the edge of two areas, who is in one and in the other all day', async () => {
+    const [here, there] = road(2);
+    person.at = here!;
+    open();
+    for (let hour = 0; hour < 4; hour++) await drive([here!, there!], 10);
+    expect(phone.complete).toEqual([lightPackAt(here!), lightPackAt(there!)]);
+  });
+
+  it('counts the time without signal, and is downloaded when it comes back', async () => {
+    phone.online = false;
+    open();
+    await pass(20 * MIN);
+    expect(asked('createPack')).toEqual([]);
+    phone.online = true;
+    await pass(MIN);
+    expect(asked('createPack')).toEqual([LIGHT_PACK]);
+  });
+
+  it('keeps the count when the app is closed: a rider opens it for a few minutes at a time', async () => {
+    person.at = fix(HAVANA);
+    const morning = open();
+    await pass(3 * MIN);
+    morning.kill();
+    await pass(8 * 60 * MIN);
+    open();
+    await pass(MIN);
+    // So far only what the last session left written. The GPS has not said anything yet.
+    expect(asked('createPack')).toEqual([]);
+    person.at = fix(HAVANA);
+    await pass(MIN);
+    expect(asked('createPack')).toEqual([LIGHT_PACK]);
+  });
+
+  it('adds up the minutes of two sessions of a driver who has not moved', async () => {
+    const first = open();
+    await pass(8 * MIN);
+    first.kill();
+    await pass(60 * MIN);
+    open();
+    await pass(6 * MIN);
+    expect(asked('createPack')).toEqual([]);
+    await pass(3 * MIN);
+    expect(asked('createPack')).toEqual([LIGHT_PACK]);
+  });
+
+  it('is written on the phone once a minute until it is enough, and then no more', async () => {
+    const written = vi.fn(async (key: string, value: string) => void disk.set(key, value));
+    open({ storage: { getItem: async (key) => disk.get(key) ?? null, setItem: written } });
+    await pass(5 * 60 * MIN);
+    const times = written.mock.calls.filter(([key]) => key === '@tricigo/offline-stays').length;
+    expect(times).toBeGreaterThan(10);
+    expect(times).toBeLessThanOrEqual(16);
+  });
+
+  it('does not count what is left written of a place the person is no longer in', async () => {
+    // On a bus, the app is opened every hour. Until the GPS answers, it only knows where it was the last time.
+    const cells = road(8);
+    person.at = cells[0]!;
+    for (const at of cells) {
+      const app = open();
+      await pass(MIN);
+      person.at = fix(at);
+      await pass(2 * MIN);
+      app.kill();
+      await pass(60 * MIN);
+    }
+    expect(asked('createPack')).toEqual([]);
+  });
+
+  it('nor an hour with the app asleep, until the GPS says that the person is still there', async () => {
+    // The driver's app goes behind another one: its timers stop, and the last position stays.
+    const [here, far] = road(2);
+    person.at = here!;
+    open();
+    await pass(2 * MIN);
+    vi.setSystemTime(Date.now() + 60 * MIN);
+    await pass(2 * MIN);
+    expect(asked('createPack')).toEqual([]);
+    person.at = fix(far!);
+    await pass(2 * MIN);
+    expect(asked('createPack')).toEqual([]);
+    vi.setSystemTime(Date.now() + 60 * MIN);
+    person.at = fix(far!);
+    await pass(MIN);
+    expect(asked('createPack')).toEqual([lightPackAt(far!)]);
+  });
+
+  it('starts from zero after a clock that was a year ahead', async () => {
+    vi.setSystemTime(Date.UTC(2027, 11, 23, 12));
+    const wrong = open();
+    await pass(5 * MIN);
+    wrong.kill();
+    vi.setSystemTime(Date.UTC(2026, 11, 23, 12));
+    open();
+    await pass(16 * MIN);
+    expect(asked('createPack')).toEqual([LIGHT_PACK]);
+  });
+
+  it('finishes at once a pack that was already started there', async () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw, 3);
+    open();
+    await pass(MIN);
+    expect(asked('resumePackDownload')).toEqual([LIGHT_PACK]);
+    expect(phone.complete).toEqual([LIGHT_PACK]);
   });
 });
 
@@ -404,7 +576,8 @@ describe('a failure', () => {
   it('of the storage does not stop the packs', async () => {
     const broken = async () => { throw new Error('SQLITE_FULL'); };
     const app = open({ storage: { getItem: broken, setItem: broken } });
-    await pass(MIN);
+    // Without what it remembers, the person has just arrived.
+    await pass(16 * MIN);
     expect(app.ready()).toEqual(['light']);
   });
 });
@@ -587,7 +760,7 @@ describe('something that never answers', () => {
   it('the storage: the position is read again, and the packs do without the rest', async () => {
     const readPosition = vi.fn(async () => person.at).mockReturnValueOnce(never());
     const app = open({ readPosition, storage: { getItem: never, setItem: never } });
-    await pass(10 * MIN);
+    await pass(20 * MIN);
     expect(app.ready()).toEqual(['light']);
   });
 });

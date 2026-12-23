@@ -13,7 +13,9 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
+import { json } from '@tricigo/screen-test/fakeSupabase';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
+import { gridCellKey } from '../../../../../packages/utils/src/offlineRegion';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../../tools/vitest/fake-mapbox-offline';
 
 vi.mock('react-native', async (original) => {
@@ -28,6 +30,8 @@ const SW: [number, number] = [-82.44, 23.04001];
 const LIGHT_PACK = `${CELL}_light-v11_r1`;
 const DARK_PACK = `${CELL}_dark-v11_r1`;
 const META = '@tricigo/offline-pack-meta';
+/** The person has been a while where the app opens. */
+const LIVES_HERE = { '@tricigo/offline-stays': [{ cellKey: CELL, stayedMs: 15 * 60_000, until: Date.UTC(2026, 11, 23, 12) }] };
 const RPC = '/rest/v1/rpc/get_offline_region_for_point';
 
 // The hook loads Mapbox with a native require, which vi.mock does not reach.
@@ -71,9 +75,9 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
   const { default: storage } = await import('@react-native-async-storage/async-storage');
   await storage.setItem('last_known_location', JSON.stringify({ latitude: 23.1357, longitude: -82.3666 }));
   if (chosen) await storage.setItem('@tricigo/theme_mode', chosen);
-  for (const [key, value] of Object.entries(saved)) await storage.setItem(key, JSON.stringify(value));
+  for (const [key, value] of Object.entries({ ...LIVES_HERE, ...saved })) await storage.setItem(key, JSON.stringify(value));
   const { setOnlineStatus } = await import('@tricigo/api');
-  const { installFakeSupabase, json } = await import('@tricigo/screen-test/fakeSupabase');
+  const { installFakeSupabase } = await import('@tricigo/screen-test/fakeSupabase');
   const { themeStore, useThemeStore } = await import('@/stores/theme.store');
   const { useDynamicOfflineMap, useDrawableMapTheme } = await import('@/hooks/useDynamicOfflineMap');
   const { default: NetInfo } = await import('@react-native-community/netinfo');
@@ -238,6 +242,42 @@ describe('what is downloaded', () => {
     await poll();
     expect(phone.calls).toEqual([]);
     expect(app.lookUps()).toEqual([]);
+  });
+});
+
+describe('a new area', () => {
+  // The home screen and the address search leave each position of the GPS here.
+  const rideFor = async (app: Awaited<ReturnType<typeof openApp>>, cell: number, minutes: number) => {
+    for (let minute = 0; minute < minutes; minute++) {
+      await app.storage.setItem('last_known_location', JSON.stringify({ latitude: 23.1, longitude: -82.43 + 0.12 * cell + 0.008 * minute }));
+      await pass(60_000);
+    }
+  };
+  const openOnTheRoad = async () => {
+    const app = await openApp({ saved: { '@tricigo/offline-stays': [] } });
+    app.backend.onPath(RPC, async ({ body }) => {
+      const { p_lat: lat, p_lng: lng } = body as { p_lat: number; p_lng: number };
+      return json([{ cell_key: gridCellKey(lat, lng), sw_lng: lng - 0.05, sw_lat: lat - 0.05, ne_lng: lng + 0.05, ne_lat: lat + 0.05 }]);
+    });
+    await renderScreen(app.Root);
+    return app;
+  };
+
+  it('is not downloaded by a rider who crosses five in an hour', async () => {
+    const app = await openOnTheRoad();
+    for (let cell = 0; cell < 5; cell++) await rideFor(app, cell, 12);
+    expect(created()).toEqual([]);
+    expect(app.lookUps()).toEqual([]);
+  });
+
+  it('is downloaded when the rider has been there for 15 minutes', async () => {
+    const app = await openOnTheRoad();
+    for (let cell = 0; cell < 4; cell++) await rideFor(app, cell, 12);
+    await rideFor(app, 4, 1);
+    await pass(13 * 60_000);
+    expect(created()).toEqual([]);
+    await pass(3 * 60_000);
+    expect(created()).toEqual(['cell_192_-683_light-v11_r1']);
   });
 });
 
