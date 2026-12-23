@@ -1406,8 +1406,8 @@ function NativeWalletScreen() {
             <Pressable
               onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
               disabled={openingReceipt === receipt.receipt_no}
-              // 44 points to the finger around a pill of 23: the space over it is the padding of the row.
-              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, marginTop: -14 }}
+              // 44 points to the finger around a small pill: the space over it is the padding of the row.
+              style={{ minHeight: 44, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, marginTop: -14 }}
               accessibilityRole="button"
               accessibilityLabel={t('wallet.download_receipt_aria', { defaultValue: 'Descargar comprobante {{no}}', no: receipt.receipt_no })}
             >
