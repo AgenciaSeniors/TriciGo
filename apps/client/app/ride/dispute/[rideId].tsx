@@ -36,8 +36,9 @@ const REASONS: DisputeReason[] = [
 
 const MAX_EVIDENCE_PHOTOS = 4;
 
-/** An 80 dp photo and the room its button takes over the top and the right side. */
-const EVIDENCE_TILE = { width: 92, height: 92, paddingTop: 12, paddingRight: 12 } as const;
+const EVIDENCE_PHOTO = 80;
+/** The photo and the room its button takes over the top and the right side. */
+const EVIDENCE_TILE = { width: EVIDENCE_PHOTO + 12, height: EVIDENCE_PHOTO + 12, paddingTop: 12, paddingRight: 12 } as const;
 /** 44 dp to touch; the circle drawn in its centre is over the corner of the photo. */
 const EVIDENCE_REMOVE = { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
 
@@ -246,7 +247,7 @@ export default function DisputeFormScreen() {
                 <Image
                   source={{ uri }}
                   transition={200}
-                  style={{ width: 80, height: 80, borderRadius: 8 }}
+                  style={{ width: EVIDENCE_PHOTO, height: EVIDENCE_PHOTO, borderRadius: 8 }}
                   contentFit="cover"
                   accessibilityLabel={t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}
                 />
@@ -266,8 +267,8 @@ export default function DisputeFormScreen() {
             {evidenceUris.length < MAX_EVIDENCE_PHOTOS && (
               <Pressable
                 onPress={pickImage}
-                style={evidenceUris.length > 0 ? { marginTop: EVIDENCE_TILE.paddingTop } : undefined}
-                className="w-20 h-20 rounded-lg border-2 border-dashed border-neutral-300 dark:border-neutral-600 items-center justify-center bg-neutral-50 dark:bg-neutral-800"
+                style={{ width: EVIDENCE_PHOTO, height: EVIDENCE_PHOTO, marginTop: evidenceUris.length > 0 ? EVIDENCE_TILE.paddingTop : 0 }}
+                className="rounded-lg border-2 border-dashed border-neutral-300 dark:border-neutral-600 items-center justify-center bg-neutral-50 dark:bg-neutral-800"
                 accessibilityRole="button"
                 accessibilityLabel={t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
               >
