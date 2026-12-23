@@ -100,7 +100,7 @@ export interface AssistantConversation {
 
 /** get_my_assistant(). */
 export type MyAssistant =
-  | { available: false; reason: 'off' | 'not_driver' | 'month_cap' }
+  | { available: false; reason: 'off' | 'not_driver' | 'month_cap' | 'provider' }
   | ({ available: true; reason: null; limit: number; remaining: number } & Partial<AssistantFacts> & { conversation?: AssistantConversation | null });
 
 /** What driver-assistant answers. */
@@ -182,6 +182,8 @@ export interface PanelAssistantStats {
   proposals: number;
   confirmed: number;
   mode: string;
+  /** Whether a question would be answered: until then, no screen of the app offers it. */
+  providerReady: boolean;
   model: string | null;
   dailyLimit: number;
   capMicroUsd: number;

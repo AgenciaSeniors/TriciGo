@@ -259,7 +259,7 @@ describe('when it does not answer', () => {
     expect(byId('assistant-ask-how_recharge')).toBeNull();
     expect(byId('assistant-field')).toBeNull();
   });
-  it.each(['off', 'month_cap', 'not_driver'])('%s: it is closed, and a person is one tap away', async (reason) => {
+  it.each(['off', 'month_cap', 'not_driver', 'provider'])('%s: it is closed, and a person is one tap away', async (reason) => {
     facts = { available: false, reason };
     await AsyncStorage.setItem(`@tricigo/assistant_character:${USER}`, 'pancho');
     await renderScreen(AssistantRoute);

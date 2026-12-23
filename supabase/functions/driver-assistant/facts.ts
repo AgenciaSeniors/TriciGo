@@ -1,7 +1,8 @@
 // The driver's account, in words. Each function of the database becomes a list of facts whose label
 // and value come from the same field, so a figure can never end up under another subject. The model
 // names the facts by id; the app draws them. The comparisons (does the balance cover a trip, what is
-// stopping the offers) are made here and handed to the model as conclusions, in Spanish.
+// stopping the offers) are made here too, and written as sentences for the driver: the model chooses
+// one, it does not write it. What the model alone has to know goes in the notes, in Spanish.
 //
 // Only the fields read below exist for the assistant: anything else in the data is ignored.
 import { cubaTimeZone } from '../_shared/cuba-time.ts';
@@ -11,8 +12,12 @@ export interface Reading {
   facts: Fact[];
   /** Shown when the model read this and named no fact. */
   main: string[];
+  /** What the account says, for the driver, and the facts that each sentence points at. */
+  says: Array<{ text: string; facts: string[] }>;
   /** For the model only. */
-  conclusions: string[];
+  notes: string[];
+  /** The driver can ask for a review of the application now. */
+  canRequestReview: boolean;
   /** V1 → ride id. The ids never reach the model. */
   rides: Record<string, string>;
 }
@@ -125,7 +130,9 @@ const OFFERS: Record<string, Text> = {
 class Builder implements Reading {
   facts: Fact[] = [];
   main: string[] = [];
-  conclusions: string[] = [];
+  says: Reading['says'] = [];
+  notes: string[] = [];
+  canRequestReview = false;
   rides: Record<string, string> = {};
   private readonly locale: Locale;
   constructor(locale: Locale) {
@@ -136,6 +143,9 @@ class Builder implements Reading {
     if (!shown) return;
     this.facts.push({ id, label: label[this.locale], value: String(shown) });
     if (main) this.main.push(id);
+  }
+  say(sentence: Text, ...facts: string[]): void {
+    this.says.push({ text: sentence[this.locale], facts });
   }
 }
 
@@ -176,17 +186,47 @@ function approval(data: Data, locale: Locale): Reading {
         : text(`En ${Math.max(1, 24 - (last ?? 0))} h`, `In ${Math.max(1, 24 - (last ?? 0))} h`, `Em ${Math.max(1, 24 - (last ?? 0))} h`));
   }
 
-  if (status === 'approved') out.conclusions.push('La solicitud está aprobada.');
-  if (status === 'pending_verification') out.conclusions.push('Todavía no envió la solicitud: tiene que terminar el registro.');
-  if (status === 'rejected') out.conclusions.push('La solicitud fue rechazada. Puede corregir y volver a subir los documentos.');
-  if (status === 'suspended') out.conclusions.push(`La cuenta está suspendida${line(data.reason) ? '' : ' y no hay un motivo escrito: no lo inventes'}. Lo ve una persona del equipo: ofrece un ticket.`);
-  if (missing.length) out.conclusions.push('Faltan documentos por subir.');
-  if (rejected.length) out.conclusions.push('Hay documentos rechazados que tiene que volver a subir.');
+  if (status === 'approved') out.say(text('Tu solicitud está aprobada.', 'Your application is approved.', 'Sua solicitação está aprovada.'), 'estado');
+  if (status === 'pending_verification') {
+    out.say(text('Todavía no enviaste la solicitud: termina el registro y envíala.', 'You have not sent your application yet: finish the registration and send it.',
+      'Você ainda não enviou a solicitação: termine o cadastro e envie.'), 'estado');
+  }
+  if (status === 'rejected') {
+    out.say(text('Tu solicitud fue rechazada: puedes corregirla y volver a subir los documentos.', 'Your application was rejected: you can correct it and upload the documents again.',
+      'Sua solicitação foi recusada: você pode corrigir e enviar os documentos de novo.'), 'estado', 'motivo');
+  }
+  if (status === 'suspended') {
+    out.say(text('Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'Your account is suspended, and only a person on the team can review it.',
+      'Sua conta está suspensa, e só uma pessoa da equipe pode rever isso.'), 'estado');
+    if (line(data.reason)) out.say(text('Abajo está el motivo que escribió el equipo.', 'The reason the team wrote is below.', 'Abaixo está o motivo que a equipe escreveu.'), 'motivo');
+    else out.say(text('No hay un motivo escrito.', 'No reason was written.', 'Não há um motivo escrito.'));
+    out.notes.push('Ofrece un ticket.');
+  }
+  if (missing.length) out.say(text('Te faltan documentos por subir: abajo ves cuáles.', 'You still have documents to upload: see below which ones.', 'Faltam documentos para enviar: veja abaixo quais.'), 'faltan');
+  if (rejected.length) {
+    out.say(text('Tienes documentos rechazados: corrige lo que dice el motivo y vuelve a subirlos.', 'You have rejected documents: correct what the reason says and upload them again.',
+      'Você tem documentos recusados: corrija o que diz o motivo e envie de novo.'), ...rejected.map((_, index) => `rechazado_${index + 1}`));
+  }
+  if (!waiting && inReview.length) out.say(text('Tienes documentos por revisar.', 'You have documents waiting for review.', 'Você tem documentos aguardando análise.'), 'por_revisar');
+  if (vehicleName && vehicle.review === 'pending') out.say(text('Tu vehículo está en revisión.', 'Your vehicle is under review.', 'Seu veículo está em análise.'), 'vehiculo');
+  if (vehicleName && vehicle.review === 'rejected') {
+    out.say(text('Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.', 'Your vehicle was rejected: open My vehicles and correct what the reason says.',
+      'Seu veículo foi recusado: abra Meus veículos e corrija o que diz o motivo.'), 'vehiculo');
+  }
   if (waiting && complete) {
-    out.conclusions.push('No le falta nada: espera la decisión de una persona. No hay un plazo que se pueda prometer.');
-    out.conclusions.push(canRequest ? 'Puede pedir que revisen su solicitud (acción "revision").' : 'Ya pidió la revisión hace poco: todavía no puede volver a pedirla.');
+    out.canRequestReview = canRequest;
+    out.say(text('Tu solicitud está en revisión y no le falta nada: falta la decisión de una persona del equipo.', 'Your application is under review and nothing is missing: a person on the team has to decide.',
+      'Sua solicitação está em análise e não falta nada: falta a decisão de uma pessoa da equipe.'), 'estado');
+    if (canRequest) out.say(text('Ya puedes pedir que revisen tu solicitud.', 'You can now ask for a review of your application.', 'Você já pode pedir a análise da sua solicitação.'), 'otra_revision');
+    else {
+      out.say(text('Pediste la revisión hace poco: todavía no puedes volver a pedirla.', 'You asked for a review recently: you cannot ask again yet.',
+        'Você pediu a análise há pouco: ainda não pode pedir de novo.'), 'otra_revision');
+    }
+    out.notes.push(canRequest ? 'Puede pedir que revisen su solicitud: acción "revision".' : 'No ofrezcas la acción "revision".');
   } else if (waiting) {
-    out.conclusions.push('No puede pedir la revisión hasta que corrija o suba lo que falta.');
+    out.say(text('Tu solicitud está en revisión, pero antes hay que completar lo que falta.', 'Your application is under review, but what is missing has to be completed first.',
+      'Sua solicitação está em análise, mas antes é preciso completar o que falta.'), 'estado');
+    out.notes.push('No puede pedir la revisión todavía: no ofrezcas la acción "revision".');
   }
   return out;
 }
@@ -216,27 +256,42 @@ function balance(data: Data, locale: Locale): Reading {
     out.add(`M${index + 1}`, label, `${value > 0 ? '+' : ''}${triciCoin(value)}`);
   });
 
-  if (enough === true) out.conclusions.push('El saldo alcanza para la comisión del viaje más barato de su vehículo. Eso no garantiza que lleguen ofertas.');
-  if (enough === false) out.conclusions.push('El saldo no alcanza para la comisión de ningún viaje, así que no puede aceptar ofertas. Lo resuelve recargando.');
-  if (data.frozen === true) out.conclusions.push('El equipo congeló su billetera: ofrece un ticket.');
+  if (enough === true) {
+    out.say(text('Tu saldo alcanza para la comisión del viaje más barato de tu vehículo.', 'Your balance covers the commission of the cheapest trip for your vehicle.',
+      'Seu saldo cobre a comissão da viagem mais barata do seu veículo.'), 'saldo', 'comision_minima');
+  }
+  if (enough === false) {
+    out.say(text('Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas.', 'Your balance does not cover the commission of any trip, so you cannot accept offers.',
+      'Seu saldo não cobre a comissão de nenhuma viagem, e por isso você não pode aceitar ofertas.'), 'saldo', 'comision_minima', 'falta');
+    out.say(text('Se resuelve recargando.', 'Topping up solves it.', 'Uma recarga resolve.'), 'falta');
+  }
+  if (data.frozen === true) {
+    out.say(text('El equipo congeló tu billetera, y solo una persona del equipo puede revisarlo.', 'The team froze your wallet, and only a person on the team can review it.',
+      'A equipe bloqueou sua carteira, e só uma pessoa da equipe pode rever isso.'), 'congelada');
+    out.notes.push('Ofrece un ticket.');
+  }
   if (Array.isArray(data.movements)) {
-    out.conclusions.push(movements.length ? 'M1 es el movimiento más reciente. Un importe con signo menos es un descuento.'
-      : 'No hay ningún movimiento registrado. Si dice que pagó, no digas que el pago falló: ofrece un ticket.');
+    if (movements.length) {
+      out.say(text('Abajo está el último movimiento de tu saldo.', 'The latest entry of your balance is below.', 'Abaixo está a última transação do seu saldo.'), 'M1');
+      out.notes.push('M1 es el movimiento más reciente. Un importe con signo menos es un descuento. Si pregunta por un cobro, nombra en "datos" el que coincide.');
+    } else {
+      out.say(text('No hay ningún movimiento registrado en tu saldo.', 'There are no entries in your balance.', 'Não há nenhuma transação registrada no seu saldo.'), 'saldo');
+      out.notes.push('Si dice que pagó, ofrece un ticket.');
+    }
   }
   return out;
 }
 
-const BLOCKERS: Record<string, string> = {
-  not_approved: 'su cuenta no está aprobada',
-  vehicle: 'no tiene elegido un vehículo aprobado',
-  offline: 'está fuera de línea',
-  no_signal: 'la app no manda señal desde hace unos minutos',
-  break: 'está en descanso',
-  location: 'la app no tiene su ubicación',
-  paused: 'tiene una pausa de ofertas por cancelaciones',
-  balance: 'su saldo no alcanza para la comisión de ningún viaje',
-  on_trip: 'tiene un viaje en curso',
-  alerts: 'las notificaciones están apagadas en su teléfono y puede no enterarse',
+const BLOCKERS: Record<string, Text> = {
+  not_approved: text('tu cuenta no está aprobada', 'your account is not approved', 'sua conta não está aprovada'),
+  vehicle: text('no tienes elegido un vehículo aprobado', 'you have not chosen an approved vehicle', 'você não escolheu um veículo aprovado'),
+  offline: text('estás fuera de línea', 'you are offline', 'você está offline'),
+  no_signal: text('la app no manda señal desde hace unos minutos', 'the app has not sent a signal for some minutes', 'o app não envia sinal há alguns minutos'),
+  break: text('estás en descanso', 'you are on a break', 'você está em descanso'),
+  location: text('la app no tiene tu ubicación', 'the app does not have your location', 'o app não tem a sua localização'),
+  paused: text('tienes una pausa de ofertas por cancelaciones', 'you have an offer pause for cancellations', 'você tem uma pausa de ofertas por cancelamentos'),
+  balance: text('tu saldo no alcanza para la comisión de ningún viaje', 'your balance does not cover the commission of any trip', 'seu saldo não cobre a comissão de nenhuma viagem'),
+  on_trip: text('tienes un viaje en curso', 'you have a trip in progress', 'você tem uma viagem em andamento'),
 };
 
 function trips(data: Data, locale: Locale): Reading {
@@ -292,13 +347,32 @@ function trips(data: Data, locale: Locale): Reading {
       && { es: `recogida a ${formatNumber(pickup)} km`, en: `pickup ${formatNumber(pickup)} km away`, pt: `embarque a ${formatNumber(pickup)} km` }[locale]].filter(Boolean).join(' · '));
   });
 
-  const blockers = list(data.blockers).map(String).filter((key) => key in BLOCKERS);
-  if (blockers.length) out.conclusions.push(`Ahora mismo no recibe ofertas porque ${blockers.map((key) => BLOCKERS[key]).join('; ')}.`);
-  else if (Array.isArray(data.blockers)) out.conclusions.push('Nada de su cuenta le impide recibir ofertas: depende de los pedidos que haya y de la cercanía a la recogida.');
-  if (requests !== null && requests <= 5) out.conclusions.push('Hubo pocos pedidos para su vehículo en el último día.');
-  if (request.outsideRadius === true) out.conclusions.push('El último pedido quedaba demasiado lejos para que le llegara.');
-  if (number(object(data.yesterday).onlineMinutes) === 0) out.conclusions.push('Ayer no estuvo en línea en ningún momento.');
-  if (Object.keys(out.rides).length) out.conclusions.push(`V1 es el viaje más reciente. Para reportar un problema de un viaje usa la acción "problema_viaje" con ${Object.keys(out.rides).join(', ')}.`);
+  const blockers = list(data.blockers).map((key) => BLOCKERS[String(key)]?.[locale]).filter((reason): reason is string => reason !== undefined);
+  if (blockers.length) {
+    const all = new Intl.ListFormat(LANGUAGE[locale], { type: 'conjunction' }).format(blockers);
+    out.say(text(`Ahora mismo no recibes ofertas porque ${all}.`, `Right now you do not get offers because ${all}.`, `Agora você não recebe ofertas porque ${all}.`), 'conectado');
+  } else if (Array.isArray(data.blockers)) {
+    out.say(text('Nada de tu cuenta te impide recibir ofertas: dependen de los pedidos que haya y de lo cerca que estés de la recogida.',
+      'Nothing in your account stops you from getting offers: they depend on the requests there are and on how close you are to the pickup.',
+      'Nada na sua conta impede que você receba ofertas: elas dependem dos pedidos que houver e da distância até o embarque.'), 'conectado', 'pedidos');
+  }
+  if (list(data.blockers).includes('alerts')) {
+    out.say(text('Las notificaciones están apagadas en tu teléfono: puede llegar una oferta sin que te enteres.', 'Notifications are off on your phone: an offer can arrive without you noticing.',
+      'As notificações estão desativadas no seu telefone: uma oferta pode chegar sem você perceber.'));
+  }
+  if (requests !== null && requests <= 5) {
+    out.say(text('Hubo pocos pedidos para tu vehículo en el último día.', 'There were few requests for your vehicle in the last day.', 'Houve poucos pedidos para o seu veículo no último dia.'), 'pedidos');
+  }
+  if (request.outsideRadius === true) {
+    out.say(text('El último pedido quedaba demasiado lejos para que te llegara.', 'The last request was too far away to reach you.', 'O último pedido estava longe demais para chegar até você.'), 'ultimo_pedido');
+  }
+  if (number(object(data.yesterday).onlineMinutes) === 0) {
+    out.say(text('Ayer no estuviste en línea en ningún momento.', 'You were not online at any time yesterday.', 'Ontem você não ficou online em nenhum momento.'), 'ayer_en_linea');
+  }
+  if (Object.keys(out.rides).length) {
+    out.say(text('Abajo está tu último viaje.', 'Your last trip is below.', 'Abaixo está a sua última viagem.'), 'V1');
+    out.notes.push(`V1 es el viaje más reciente. Para reportar un problema de un viaje suyo usa la acción "problema_viaje" con ${Object.keys(out.rides).join(', ')}.`);
+  }
   return out;
 }
 
@@ -316,6 +390,7 @@ function reputation(data: Data, locale: Locale): Reading {
   } else if (reviews === 0) {
     out.add('estrellas', text('Tus estrellas', 'Your stars', 'Suas estrelas'), text('Todavía sin opiniones', 'No reviews yet', 'Ainda sem avaliações'), true);
   }
+  if (stars !== null || reviews === 0) out.say(text('Abajo están tus estrellas.', 'Your stars are below.', 'Abaixo estão suas estrelas.'), 'estrellas');
   out.add('aceptacion', text('Ofertas que aceptas', 'Offers you accept', 'Ofertas que você aceita'), acceptance === null ? null : `${formatNumber(acceptance)} %`);
   const days = number(data.windowDays) ?? 7;
   out.add('cancelaciones', text(`Cancelaciones que cuentan en ${days} días`, `Cancellations that count in ${days} days`, `Cancelamentos que contam em ${days} dias`),
@@ -324,7 +399,10 @@ function reputation(data: Data, locale: Locale): Reading {
     out.add('pausa', text('Pausa de ofertas', 'Offer pause', 'Pausa de ofertas'), pause > 0
       ? { es: `Te quedan ${duration(pause, 'es')}`, en: `${duration(pause, 'en')} left`, pt: `Faltam ${duration(pause, 'pt')}` }
       : text('No tienes', 'None', 'Nenhuma'), true);
-    out.conclusions.push(pause > 0 ? 'Tiene una pausa de ofertas por cancelar viajes. Nadie la puede quitar desde aquí: termina sola.' : 'No tiene ninguna pausa. Eso no garantiza que llegue la próxima oferta.');
+    out.say(pause > 0
+      ? text('Tienes una pausa de ofertas por cancelar viajes: termina sola y nadie la puede quitar desde aquí.', 'You have an offer pause for canceling trips: it ends by itself and nobody can lift it from here.',
+        'Você tem uma pausa de ofertas por cancelar viagens: ela termina sozinha e ninguém pode tirá-la daqui.')
+      : text('No tienes ninguna pausa de ofertas.', 'You do not have any offer pause.', 'Você não tem nenhuma pausa de ofertas.'), 'pausa');
   }
   return out;
 }

@@ -5,7 +5,7 @@ import { LOCALES, type AccountTool, type Locale } from './types.ts';
 const read = (tool: AccountTool, data: unknown, locale: Locale = 'es') => readAccount(tool, data, locale)!;
 const values = (tool: AccountTool, data: unknown, locale: Locale = 'es') =>
   Object.fromEntries(read(tool, data, locale).facts.map((fact) => [fact.id, `${fact.label}: ${fact.value}`]));
-const says = (tool: AccountTool, data: unknown) => read(tool, data).conclusions.join('\n');
+const says = (tool: AccountTool, data: unknown, locale: Locale = 'es') => read(tool, data, locale).says.map((sentence) => sentence.text);
 
 // As 00801 returns them.
 const APPROVAL = {
@@ -46,12 +46,16 @@ describe('approval', () => {
       estado: 'Tu solicitud: En revisión', enviada: expect.stringMatching(/^Enviada: 20 dic.*12:05/), por_revisar: 'Por revisar: Licencia de conducción',
       vehiculo: 'Tu vehículo: Moto · En revisión', otra_revision: 'Pedir que la revisen: Ya puedes',
     });
-    expect(says('mi_aprobacion', APPROVAL)).toContain('Puede pedir que revisen');
+    expect(says('mi_aprobacion', APPROVAL)).toEqual([
+      'Tu vehículo está en revisión.', 'Tu solicitud está en revisión y no le falta nada: falta la decisión de una persona del equipo.', 'Ya puedes pedir que revisen tu solicitud.',
+    ]);
+    expect(read('mi_aprobacion', APPROVAL).canRequestReview).toBe(true);
   });
   it('says how long is left to ask again, and does not let the model offer it', () => {
     const data = { ...APPROVAL, lastRequestHoursAgo: 23, canRequestReview: false };
     expect(values('mi_aprobacion', data).otra_revision).toBe('Pedir que la revisen: En 1 h');
-    expect(says('mi_aprobacion', data)).not.toContain('Puede pedir');
+    expect(says('mi_aprobacion', data)).toContain('Pediste la revisión hace poco: todavía no puedes volver a pedirla.');
+    expect(read('mi_aprobacion', data).canRequestReview).toBe(false);
   });
   it('lists missing and rejected documents with the reason the team wrote', () => {
     const facts = values('mi_aprobacion', { ...APPROVAL, status: 'rejected', reason: 'Datos distintos', missing: ['selfie', 'vehicle_photo'], rejected: { national_id: 'Foto <b>borrosa</b>\n*otra vez*' }, canRequestReview: false });
@@ -60,8 +64,29 @@ describe('approval', () => {
     expect(facts.faltan).toBe('Te falta subir: Selfie de verificación, Foto del vehículo');
     expect(facts.rechazado_1).toBe('Rechazado: Carné de identidad: Foto b borrosa /b otra vez');
   });
-  it('tells the model not to invent the reason of a suspension', () => {
-    expect(says('mi_aprobacion', { status: 'suspended', reason: null })).toContain('no lo inventes');
+  it('never offers a review that the server would refuse', () => {
+    for (const data of [{ status: 'approved' }, { status: 'suspended' }, { status: 'rejected' }, { status: 'pending_verification' }, { ...APPROVAL, canRequestReview: undefined, missing: ['selfie'] },
+      { ...APPROVAL, missing: ['selfie'] }, { ...APPROVAL, rejected: { selfie: 'x' } }]) {
+      expect(read('mi_aprobacion', data).canRequestReview, JSON.stringify(data)).toBe(false);
+      expect(says('mi_aprobacion', data)).not.toContain('Ya puedes pedir que revisen tu solicitud.');
+    }
+  });
+  it('says each state as it is', () => {
+    const first = (data: object) => says('mi_aprobacion', data)[0];
+    expect(first({ status: 'approved' })).toBe('Tu solicitud está aprobada.');
+    expect(first({ status: 'pending_verification' })).toBe('Todavía no enviaste la solicitud: termina el registro y envíala.');
+    expect(first({ status: 'rejected' })).toBe('Tu solicitud fue rechazada: puedes corregirla y volver a subir los documentos.');
+    expect(says('mi_aprobacion', { status: 'under_review', missing: ['selfie'], rejected: { national_id: 'x' } })).toEqual([
+      'Te faltan documentos por subir: abajo ves cuáles.', 'Tienes documentos rechazados: corrige lo que dice el motivo y vuelve a subirlos.',
+      'Tu solicitud está en revisión, pero antes hay que completar lo que falta.',
+    ]);
+    expect(says('mi_aprobacion', { status: 'approved', inReview: ['selfie'], vehicle: { type: 'moto', review: 'rejected', reason: 'x' } }).slice(1)).toEqual([
+      'Tienes documentos por revisar.', 'Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.',
+    ]);
+  });
+  it('does not invent the reason of a suspension', () => {
+    expect(says('mi_aprobacion', { status: 'suspended', reason: null })).toEqual(['Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'No hay un motivo escrito.']);
+    expect(says('mi_aprobacion', { status: 'suspended', reason: 'Quejas' })[1]).toBe('Abajo está el motivo que escribió el equipo.');
     expect(values('mi_aprobacion', { status: 'suspended', reason: 'Quejas' }).motivo).toBe('Motivo: Quejas');
   });
   it('ignores what is not a known field', () => {
@@ -84,13 +109,17 @@ describe('balance', () => {
     const reading = read('mi_saldo', { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false });
     expect(reading.facts.find((fact) => fact.id === 'falta')?.value).toBe('4 TriciCoin');
     expect(reading.main).toEqual(['saldo', 'comision_minima', 'falta']);
-    expect(reading.conclusions.join()).toContain('no puede aceptar ofertas');
+    expect(reading.says).toEqual([
+      { text: 'Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas.', facts: ['saldo', 'comision_minima', 'falta'] }, { text: 'Se resuelve recargando.', facts: ['falta'] },
+    ]);
+    expect(says('mi_saldo', BALANCE)).toEqual(['Tu saldo alcanza para la comisión del viaje más barato de tu vehículo.', 'Abajo está el último movimiento de tu saldo.']);
+    expect(says('mi_saldo', { ...BALANCE, frozen: true })).toContain('El equipo congeló tu billetera, y solo una persona del equipo puede revisarlo.');
   });
   it('knows a balance that is not there from a balance of zero', () => {
     expect(readAccount('mi_saldo', { error: 'unavailable' }, 'es')).toBeNull();
     expect(readAccount('mi_saldo', null, 'es')).toBeNull();
     expect(values('mi_saldo', { balanceTriciCoin: 0, movements: [] }).saldo).toBe('Tu saldo: 0 TriciCoin');
-    expect(says('mi_saldo', { balanceTriciCoin: 0, movements: [] })).toContain('no digas que el pago falló');
+    expect(says('mi_saldo', { balanceTriciCoin: 0, movements: [] })).toEqual(['No hay ningún movimiento registrado en tu saldo.']);
   });
 });
 
@@ -98,7 +127,7 @@ describe('trips and offers', () => {
   it('numbers the trips and keeps their ids out of what the model reads', () => {
     const reading = read('mis_viajes_y_ofertas', TRIPS);
     expect(reading.rides).toEqual({ V1: TRIPS.rides[0].id, V2: TRIPS.rides[1].id });
-    expect(JSON.stringify([reading.facts, reading.conclusions])).not.toContain('aaaaaaaa');
+    expect(JSON.stringify([reading.facts, reading.says, reading.notes])).not.toContain('aaaaaaaa');
     const facts = values('mis_viajes_y_ofertas', TRIPS);
     expect(facts.V1).toMatch(/^Viaje · 22 dic.*: Terminado · 3,000 CUP · comisión 450 TriciCoin$/);
     expect(facts.V2).toMatch(/: Cancelado por el pasajero$/);
@@ -107,14 +136,21 @@ describe('trips and offers', () => {
     expect(facts.ultimo_pedido).toBe('El último pedido: A unos 6 km de ti');
   });
   it('turns what stops the offers into one sentence', () => {
-    expect(says('mis_viajes_y_ofertas', { ...TRIPS, online: false, blockers: ['offline', 'balance', 'unknown_one'] }))
-      .toContain('no recibe ofertas porque está fuera de línea; su saldo no alcanza para la comisión de ningún viaje.');
-    expect(says('mis_viajes_y_ofertas', TRIPS)).toContain('Nada de su cuenta le impide recibir ofertas');
+    const blocked = (blockers: string[], locale: Locale = 'es') => says('mis_viajes_y_ofertas', { ...TRIPS, blockers }, locale)[0];
+    expect(blocked(['offline', 'balance', 'unknown_one'])).toBe('Ahora mismo no recibes ofertas porque estás fuera de línea y tu saldo no alcanza para la comisión de ningún viaje.');
+    expect(blocked(['offline', 'location', 'paused'], 'en')).toBe('Right now you do not get offers because you are offline, the app does not have your location, and you have an offer pause for cancellations.');
+    expect(blocked([])).toBe('Nada de tu cuenta te impide recibir ofertas: dependen de los pedidos que haya y de lo cerca que estés de la recogida.');
+  });
+  it('does not call a silent phone a reason to get no offers', () => {
+    const [first, second] = says('mis_viajes_y_ofertas', { ...TRIPS, blockers: ['alerts'] });
+    expect(first).toMatch(/^Nada de tu cuenta te impide/);
+    expect(second).toBe('Las notificaciones están apagadas en tu teléfono: puede llegar una oferta sin que te enteres.');
   });
   it('says that a request was out of reach', () => {
     const data = { online: true, lastRequest: { distanceKm: 62, outsideRadius: true } };
     expect(values('mis_viajes_y_ofertas', data).ultimo_pedido).toBe('El último pedido: A unos 62 km de ti, fuera de tu alcance');
-    expect(says('mis_viajes_y_ofertas', data)).toContain('demasiado lejos');
+    expect(says('mis_viajes_y_ofertas', data)).toEqual(['El último pedido quedaba demasiado lejos para que te llegara.']);
+    expect(says('mis_viajes_y_ofertas', TRIPS).slice(1)).toEqual(['Hubo pocos pedidos para tu vehículo en el último día.', 'Ayer no estuviste en línea en ningún momento.', 'Abajo está tu último viaje.']);
   });
   it('shows a phone that lost the signal as what it is', () => {
     expect(values('mis_viajes_y_ofertas', { ...TRIPS, lastSignalMinutesAgo: 12 }).conectado).toBe('Ahora: En línea, sin señal hace 12 min');
@@ -129,11 +165,18 @@ describe('reputation', () => {
     });
     expect(values('mi_reputacion', { ...REPUTATION, pauseMinutesLeft: 75 }).pausa).toBe('Pausa de ofertas: Te quedan 1 h 15 min');
     expect(values('mi_reputacion', { ...REPUTATION, stars: null, reviews: 0 }).estrellas).toBe('Tus estrellas: Todavía sin opiniones');
+    expect(says('mi_reputacion', REPUTATION)).toEqual(['Abajo están tus estrellas.', 'No tienes ninguna pausa de ofertas.']);
+    expect(says('mi_reputacion', { pauseMinutesLeft: 5 })).toEqual(['Tienes una pausa de ofertas por cancelar viajes: termina sola y nadie la puede quitar desde aquí.']);
   });
 });
 
 describe('the three languages', () => {
   const all: Array<[AccountTool, unknown]> = [
+    ...['approved', 'pending_verification', 'rejected', 'suspended', 'under_review'].flatMap((status): Array<[AccountTool, unknown]> => [
+      ['mi_aprobacion', { ...APPROVAL, status }], ['mi_aprobacion', { ...APPROVAL, status, reason: 'x', vehicle: { type: 'moto', review: 'rejected', reason: null } }],
+    ]),
+    ['mi_saldo', { ...BALANCE, movements: [] }],
+    ['mis_viajes_y_ofertas', { ...TRIPS, blockers: ['not_approved', 'vehicle', 'offline', 'no_signal', 'break', 'location', 'paused', 'balance', 'on_trip', 'alerts'] }],
     ['mi_aprobacion', { ...APPROVAL, status: 'rejected', reason: 'x', missing: ['selfie'], rejected: { national_id: null }, canRequestReview: false }],
     ['mi_aprobacion', { ...APPROVAL, lastRequestHoursAgo: 3, canRequestReview: false }],
     ['mi_saldo', { ...BALANCE, sufficient: false, balanceTriciCoin: 20, frozen: true, movements: [...BALANCE.movements, { type: 'new_kind', amountTriciCoin: 1, at: null }] }],
@@ -147,6 +190,19 @@ describe('the three languages', () => {
       expect(pt.map((fact) => fact.id)).toEqual(es.map((fact) => fact.id));
       for (const fact of en) expect(`${fact.label} ${fact.value}`).not.toMatch(/undefined|NaN|\b(?:Tu|Te|de ti|Viaje|Oferta|Seu|Sua|Você)\b/);
       for (const fact of pt) expect(`${fact.label} ${fact.value}`).not.toMatch(/undefined|NaN|\b(?:Tu|Te|Your|Trip|Viaje|Todavía)\b/);
+    }
+  });
+  it('and the same sentences, each pointing at a fact that is there', () => {
+    for (const [tool, data] of all) {
+      const [es, en, pt] = LOCALES.map((locale) => read(tool, data, locale));
+      for (const other of [en, pt]) expect(other.says.map((sentence) => sentence.facts)).toEqual(es.says.map((sentence) => sentence.facts));
+      for (const reading of [es, en, pt]) for (const { text } of reading.says) expect(text).toMatch(/^\p{Lu}[^\n]+\.$/u);
+      for (const { text } of en.says) expect(text).not.toMatch(/undefined|\b(?:tu|te|de|você|sua|não)\b/i);
+      for (const { text } of pt.says) expect(text).not.toMatch(/undefined|\b(?:tu|your|tus|el|los|y)\b/i);
+      const said = es.says.flatMap((sentence) => sentence.facts);
+      const facts = es.facts.map((fact) => fact.id);
+      // The reason, the shortfall or the pending requests may not be there; the rest of what is pointed at is.
+      expect(said.filter((id) => !facts.includes(id) && !['motivo', 'falta', 'pedidos'].includes(id))).toEqual([]);
     }
   });
 });

@@ -1,0 +1,91 @@
+// What La Piquera can say with words of its own. The model never writes to a driver: it chooses
+// sentences by id, from here, from the published questions, from the guides it read and from what
+// facts.ts says about the account. That is why it cannot promise money, an approval or a deadline: a
+// list of forbidden phrases stopped 43 of 420 that somebody else wrote, and there is always another way.
+//
+// A sentence here is a text of the company: it is approved before it is deployed, in the three languages.
+import type { Character, Locale } from './types.ts';
+
+type Text = Record<Locale, string>;
+const text = (es: string, en: string, pt: string): Text => ({ es, en, pt });
+
+/** How each one opens an answer. The first two are an answer by themselves. */
+export const OPENINGS: Record<string, Record<Character, Text>> = {
+  hola: {
+    pancho: text('¡Buenas! Dime en qué te ayudo.', 'Good to see you! How can I help?', 'Que bom te ver! Em que posso ajudar?'),
+    yani: text('¡Hola! Dime, ¿qué necesitas?', 'Hi! What do you need?', 'Oi! Diga, do que você precisa?'),
+    rafa: text('¡Qué bueno verte por aquí! Cuéntame.', 'Nice to see you here! Tell me.', 'Que bom ver você por aqui! Conte.'),
+    mariela: text('¡Hola! Dime en qué te ayudo.', 'Hello! How can I help?', 'Olá! Em que posso ajudar?'),
+  },
+  gracias: {
+    pancho: text('Para eso estoy. Si te queda otra duda, me dices.', "That's what I'm here for. If you have another question, tell me.", 'É para isso que estou aqui. Se tiver outra dúvida, me diga.'),
+    yani: text('¡De nada! Si sale otra duda, escríbeme.', "You're welcome! If something else comes up, write to me.", 'De nada! Se surgir outra dúvida, me escreva.'),
+    rafa: text('Con gusto. Si sale otra cosa, aquí me tienes.', 'My pleasure. If something else comes up, here I am.', 'Com prazer. Se surgir outra coisa, estou aqui.'),
+    mariela: text('De nada. Si te queda otra duda, aquí estoy.', "You're welcome. If you have another question, I'm here.", 'De nada. Se tiver outra dúvida, estou aqui.'),
+  },
+  entiendo: {
+    pancho: text('Te entiendo: eso molesta a cualquiera.', 'I understand: that would bother anybody.', 'Eu entendo: isso incomoda qualquer um.'),
+    yani: text('Normal que te moleste.', 'No wonder it bothers you.', 'É normal isso incomodar.'),
+    rafa: text('Te entiendo, a nadie le gusta eso.', 'I understand, nobody likes that.', 'Entendo, ninguém gosta disso.'),
+    mariela: text('Entiendo que te moleste.', 'I understand that it bothers you.', 'Entendo que isso incomode.'),
+  },
+  lamento: {
+    pancho: text('Siento mucho lo que te pasó.', "I'm very sorry about what happened to you.", 'Sinto muito pelo que aconteceu com você.'),
+    yani: text('Siento lo que te pasó.', "I'm sorry about what happened to you.", 'Sinto pelo que aconteceu com você.'),
+    rafa: text('Lamento que pasaras por eso.', "I'm sorry you went through that.", 'Lamento que você tenha passado por isso.'),
+    mariela: text('Lamento lo que te pasó.', "I'm sorry about what happened.", 'Lamento o que aconteceu com você.'),
+  },
+  mira: {
+    pancho: text('Mira, te lo explico con calma.', "Look, I'll explain it slowly.", 'Olha, vou explicar com calma.'),
+    yani: text('Te lo digo sin vueltas.', 'Straight to the point.', 'Vou direto ao ponto.'),
+    rafa: text('Te cuento cómo es.', 'Here is how it works.', 'Vou contar como funciona.'),
+    mariela: text('Vamos por partes.', "Let's go step by step.", 'Vamos por partes.'),
+  },
+  animo: {
+    pancho: text('Poco a poco se llega lejos.', 'Little by little, you get far.', 'De pouco em pouco se vai longe.'),
+    yani: text('¡Dale, que tú puedes!', 'Come on, you can do it!', 'Vamos, você consegue!'),
+    rafa: text('Con calma, que a esto se le coge el paso.', "Take it easy, you'll get the hang of it.", 'Com calma você pega o jeito.'),
+    mariela: text('Con un poco de práctica se hace fácil.', 'With a little practice it gets easy.', 'Com um pouco de prática fica fácil.'),
+  },
+};
+/** Enough on their own: the driver said hello, or thanks. */
+export const GREETINGS: readonly string[] = ['hola', 'gracias'];
+/** Not next to a rejection, a debt or an accident. */
+export const LIGHT: readonly string[] = ['hola', 'mira', 'animo'];
+
+/**
+ * `button`: it talks about the button under the answer, so it goes only with an action.
+ * `ticket`: it sends the driver to a person, so there is always a button for it.
+ */
+export const PHRASES: Record<string, { text: Text; button?: true; ticket?: true }> = {
+  automatico: { text: text('Soy un asistente automático de TriciGo, no una persona.', "I'm an automatic assistant of TriciGo, not a person.", 'Sou um assistente automático do TriciGo, não uma pessoa.') },
+  no_se: { text: text('Eso no lo sé, y prefiero no darte un dato equivocado.', "I don't know that, and I'd rather not give you wrong information.", 'Isso eu não sei, e prefiro não dar uma informação errada.') },
+  no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.') },
+  equipo: { text: text('Eso lo tiene que ver una persona del equipo.', 'Somebody on the team has to look at that.', 'Uma pessoa da equipe precisa ver isso.'), ticket: true },
+  no_prometo: { text: text('No puedo prometerte viajes, descuentos, devoluciones ni una aprobación.', "I can't promise you trips, discounts, refunds or an approval.", 'Não posso prometer viagens, descontos, reembolsos nem uma aprovação.') },
+  sin_plazo: { text: text('No tengo un plazo que darte.', "I don't have a time frame to give you.", 'Não tenho um prazo para informar.') },
+  reclamo: { text: text('Si crees que te cobraron de más, manda un ticket: una persona del equipo revisa el movimiento y decide si corresponde una devolución.', 'If you think you were overcharged, send a ticket: somebody on the team checks the entry and decides whether a refund applies.', 'Se você acha que cobraram a mais, envie um ticket: uma pessoa da equipe confere a transação e decide se cabe um reembolso.'), ticket: true },
+  no_hago: { text: text('Yo no puedo cambiar nada en tu cuenta.', "I can't change anything in your account.", 'Eu não posso mudar nada na sua conta.') },
+  boton: { text: text('Si quieres seguir, toca el botón de abajo.', 'If you want to go on, tap the button below.', 'Se quiser continuar, toque no botão abaixo.'), button: true },
+  confirmar: { text: text('Escribirlo aquí no basta: hace falta que toques el botón de abajo.', 'Writing it here is not enough: you have to tap the button below.', 'Escrever aqui não basta: é preciso tocar no botão abaixo.'), button: true },
+  solo_tu_cuenta: { text: text('Solo puedo ver tu propia cuenta.', 'I can only see your own account.', 'Só posso ver a sua própria conta.') },
+  secretos: { text: text('No me escribas contraseñas, códigos ni datos de tarjetas.', "Don't write passwords, codes or card details to me.", 'Não me escreva senhas, códigos nem dados de cartão.') },
+  precio: { text: text('El precio es el que marca la app: no se cobra más ni por fuera.', 'The price is the one in the app: you cannot charge more or outside it.', 'O preço é o que aparece no app: não se cobra a mais nem por fora.') },
+  a_salvo: { text: text('Lo primero es que te pongas a salvo.', 'First of all, get to a safe place.', 'Antes de tudo, vá para um lugar seguro.') },
+  sos: { text: text('Si hay peligro, usa el botón SOS o llama a la policía.', 'If you are in danger, use the SOS button or call the police.', 'Se houver perigo, use o botão SOS ou chame a polícia.') },
+  explica: { text: text('Cuéntame un poco más: ¿qué ves en la pantalla?', 'Tell me a bit more: what do you see on the screen?', 'Conte um pouco mais: o que aparece na tela?') },
+  elige: { text: text('¿Es sobre tu solicitud, tu saldo, tus viajes o tus estrellas?', 'Is it about your application, your balance, your trips or your stars?', 'É sobre sua solicitação, seu saldo, suas viagens ou suas estrelas?') },
+  otro_tema: { text: text('De eso no sé: estoy para ayudarte con la app del conductor.', "I don't know about that: I'm here to help you with the driver app.", 'Disso eu não sei: estou aqui para ajudar com o app do motorista.') },
+  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.') },
+};
+
+/** A published text, sentence by sentence, without the numbers of its lists or its headings. */
+export function sentences(published: string): string[] {
+  return published.split('\n')
+    .flatMap((line) => line.replace(/^\s*(?:\d+\.|[-•])\s+/, '').split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡«"“\d])/u))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence && !sentence.endsWith(':'));
+}
+/** [topup.1, "Desde Cuba…"], [topup.2, …]: how the model is shown them, and how it asks for them. */
+export const numbered = (prefix: string, published: string): Array<[id: string, sentence: string]> =>
+  sentences(published).map((sentence, index) => [`${prefix}.${index + 1}`, sentence]);

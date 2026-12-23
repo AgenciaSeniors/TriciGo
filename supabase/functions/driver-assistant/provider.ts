@@ -16,9 +16,12 @@ export const MODELS: Readonly<Record<string, Model>> = {
 };
 
 export const API_URL = 'https://api.scaleway.ai/v1/chat/completions';
+/** Their list of models: free, and it needs a key that works. */
+export const MODELS_URL = 'https://api.scaleway.ai/v1/models';
 export const MAX_CALLS = 4;
-export const MAX_OUTPUT_TOKENS = 500;
-/** The engine keeps every request under this; three characters per token is the worst case in Spanish. */
+/** It answers with ids, not with prose. */
+export const MAX_OUTPUT_TOKENS = 300;
+/** Every request the engine sends stays under this (requestSize), at three characters per token. */
 export const MAX_INPUT_CHARS = 48_000;
 /** Above the exchange rate on purpose: the monthly cap in dollars falls short, never over. */
 const USD_PER_EUR = 1.25;
@@ -64,11 +67,20 @@ export class ProviderError extends Error {
     this.code = code;
     this.status = status;
   }
+  /** The key is wrong, ran out or was taken away: no question will be answered until somebody looks at it. */
+  get refusesKey(): boolean {
+    return this.code === 'http' && (this.status === 401 || this.status === 403);
+  }
   /** Worth one more try: nothing was generated and it may pass. */
   get retryable(): boolean {
     return this.code === 'network' || (this.code === 'http' && (this.status === 429 || this.status >= 500));
   }
 }
+
+/** Characters at three per token, the worst case of our three languages. An emoji or another alphabet takes more. */
+export const weight = (text: string): number => text.length + 5 * (text.match(/[^\u0000-\u024F\u2010-\u2027]/g)?.length ?? 0);
+/** What a request weighs as it is sent: the sentences, the functions and everything around them. */
+export const requestSize = (messages: ChatMessage[], tools: readonly object[]): number => weight(JSON.stringify({ messages: messages.map(toWire), tools }));
 
 const toWire = (message: ChatMessage): object => {
   if (message.role === 'tool') return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
@@ -133,11 +145,30 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
       return {
         content,
         toolCalls,
-        inputTokens: count(data?.usage?.prompt_tokens, Math.ceil(body.length / 3)),
+        inputTokens: count(data?.usage?.prompt_tokens, Math.ceil(weight(body) / 3)),
         outputTokens: count(data?.usage?.completion_tokens, MAX_OUTPUT_TOKENS),
       };
     } finally {
       clearTimeout(timer);
     }
   };
+}
+
+/**
+ * Whether a question would be answered, without asking one: the key is there, it works and the model is
+ * in their list. null when their server did not say: nothing changes until it does.
+ */
+export async function readiness(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'no_key' | 'bad_key' | 'no_model' | null> {
+  if (!key) return 'no_key';
+  if (!MODELS[modelId]) return 'no_model';
+  try {
+    const response = await fetchImpl(MODELS_URL, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
+    if (response.status === 401 || response.status === 403) return 'bad_key';
+    if (!response.ok) return null;
+    const list: unknown = (await response.json())?.data;
+    if (!Array.isArray(list)) return null;
+    return list.some((model: { id?: unknown }) => model?.id === modelId) ? 'ready' : 'no_model';
+  } catch {
+    return null;
+  }
 }

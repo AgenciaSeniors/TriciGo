@@ -235,6 +235,8 @@ function offenders(): string[] {
     // The e-mail templates the Edge Functions render (TG-3). Not all of supabase/functions:
     // _shared/driver-contract.ts holds the Romanian contract ("actualizate" is Romanian).
     'supabase/functions/_shared/email-templates',
+    // What the driver assistant says (TG-38): its sentences, and the guides it reads.
+    'supabase/functions/driver-assistant',
   ];
   for (const root of codeRoots) {
     let files: string[];

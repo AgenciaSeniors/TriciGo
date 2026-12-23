@@ -17,7 +17,7 @@ vi.mock('next/link', () => ({
 import AssistantPage from '@/app/assistant/page';
 
 const tr = (key: string, options: Record<string, unknown> = {}) => text(`assistant_page.${key}`, { ns: 'admin', ...options });
-const STATS = { questions: 200, drivers: 41, answered: 190, fallbacks: 12, failures: 10, helped: 60, notHelped: 7, proposals: 30, confirmed: 21, mode: 'test', model: 'mistral', dailyLimit: 20, capMicroUsd: 30_000_000, spentMicroUsd: 1_800_000 };
+const STATS = { questions: 200, drivers: 41, answered: 190, fallbacks: 12, failures: 10, helped: 60, notHelped: 7, proposals: 30, confirmed: 21, mode: 'test', providerReady: true, model: 'mistral', dailyLimit: 20, capMicroUsd: 30_000_000, spentMicroUsd: 1_800_000 };
 const row = (changes: object = {}) => ({
   conversation_id: 'c-1', driver_profile_id: 'dp-1', driver_name: 'Dayana R.', is_test: false, character: 'mariela', locale: 'es', turns: 2, not_helped: 1,
   fallbacks: 0, failures: 0, proposals: 1, last_question: 'Me quitaron 450 y no sé por qué', last_turn_at: '2026-12-23T15:00:00Z', total_count: 41, ...changes,
@@ -54,6 +54,20 @@ describe('what drivers ask the assistant', () => {
     expect(screenText()).toContain('de 41 conductores');
     await press(getButton('7 días'));
     expect(reads('admin_assistant_stats')).toEqual([{ p_days: 30 }, { p_days: 7 }]);
+  });
+  it('says that the app does not offer it when nobody would answer, and says nothing when it is off', async () => {
+    const see = async (changes: object) => {
+      backend.onPath('/rest/v1/rpc/admin_assistant_stats', () => json({ ...STATS, ...changes }));
+      const page = await renderScreen(AssistantPage);
+      await waitFor(() => expect(screenText()).toContain(tr('spent_help')));
+      const said = screenText().includes(tr('provider_down'));
+      await page.unmount();
+      return said;
+    };
+    expect(await see({ mode: 'on', providerReady: false })).toBe(true);
+    expect(await see({ mode: 'test', providerReady: false })).toBe(true);
+    expect(await see({ mode: 'on', providerReady: true })).toBe(false);
+    expect(await see({ mode: 'off', providerReady: false })).toBe(false);
   });
   it('a conversation shows what the driver saw, what was read and what they did', async () => {
     await renderScreen(AssistantPage);

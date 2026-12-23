@@ -85,6 +85,11 @@ export default function AssistantPage() {
               {t(['on', 'test'].includes(stats.mode) ? `assistant_page.mode_${stats.mode}` : 'assistant_page.mode_off')} {t('assistant_page.daily_limit', { count: stats.dailyLimit })}
             </p>
           ) : null}
+          {stats && ['on', 'test'].includes(stats.mode) && !stats.providerReady ? (
+            <p className="mt-2 flex items-start gap-2 text-[13.5px] font-medium text-amber-800 dark:text-amber-400">
+              <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />{t('assistant_page.provider_down')}
+            </p>
+          ) : null}
         </div>
         <div role="group" aria-label={t('assistant_page.period')} className="flex gap-1 rounded-xl border border-line bg-surface-elevated p-1">
           {DAYS.map((option) => (

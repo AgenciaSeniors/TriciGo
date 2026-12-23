@@ -1,17 +1,23 @@
 // One turn: from the driver's question to an answer that can be shown. The model reads (the account,
-// a guide) and answers with `responder`; code draws the figures, checks the words and turns the
-// action into a card. It writes nothing anywhere: index.ts stores the result.
-import { clean, explain, refuse, type ReadData } from './check.ts';
+// a guide) and answers with the ids of the sentences it chose, all of them ours (phrases.ts). What it
+// writes is never shown. Code joins the sentences, draws the figures and turns the action into a card.
+// It writes nothing anywhere: index.ts stores the result.
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
-import { systemPrompt, TOOLS } from './prompt.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, type ChatMessage, type Complete, type Completion } from './provider.ts';
+import { GREETINGS, LIGHT, numbered, OPENINGS, PHRASES } from './phrases.ts';
+import { published, systemPrompt, TOOLS } from './prompt.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
+/** The opening is one of them. */
+const MAX_SENTENCES = 5;
+const MAX_TEXT = 700;
 const MAX_FACTS = 4;
 const MAX_GUIDES = 2;
-/** What the functions can bring to the conversation: the four readings, two guides and one correction. */
-const ROOM_FOR_READING = 14_000;
+/** What the functions can bring to the conversation. */
+const ROOM_FOR_READING = 16_000;
+/** For the model's own words, which go back to it (MAX_OUTPUT_TOKENS), and for one correction. */
+const ROOM_FOR_CORRECTION = 2_500;
 /** Of published questions, in the order of the panel: some fifty like the first twelve. */
 const MAX_FAQ_CHARS = 18_000;
 /** With less than this left, a call would not come back in time. */
@@ -35,8 +41,10 @@ export interface TurnDeps {
 export interface TurnResult {
   /** null when the turn failed. */
   answer: Answer | null;
-  /** ok, fallback (the check refused what the model wrote) or why it failed. */
+  /** ok, fallback (it said that it does not know, chosen by the model or as the last resort) or why it failed. */
   outcome: string;
+  /** The provider turned the key away: it will do the same with everybody. */
+  keyRefused: boolean;
   usedTools: AccountTool[];
   calls: number;
   inputTokens: number;
@@ -44,11 +52,19 @@ export interface TurnResult {
   costMicroUsd: number;
 }
 
-const FALLBACK: Record<Locale, string> = {
-  es: 'Prefiero no darte un dato equivocado. Una persona del equipo te lo puede aclarar.',
-  en: "I'd rather not give you wrong information. Somebody on the team can clear it up for you.",
-  pt: 'Prefiro não te dar uma informação errada. Uma pessoa da equipe pode esclarecer para você.',
-};
+/** One of ours, and what goes with it. */
+interface Sentence {
+  id: string;
+  text: string;
+  source?: Source;
+  facts?: string[];
+  button?: true;
+}
+const FALLBACK = ['no_se', 'equipo'];
+const AGAIN = JSON.stringify({ nota: 'Ya lo leíste: está más arriba.' });
+const NO_ROOM = JSON.stringify({ error: 'No cabe más: responde con lo que tienes.' });
+const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún dato: usa no_veo y ofrece un ticket.' });
+const SAFETY = ['a_salvo', 'sos'];
 
 /** Only the unmistakable: in danger, the official safety guide is always under the answer. */
 const DANGER = /(?<!\p{L})(?:en peligro|me (?:asaltaron|robaron|atacaron|golpearon|amenaz\p{L}+|est[aá]n siguiendo)|asalto|accidente|choqu[eé]|armad[oa]|in danger|robbed|attacked|threaten\p{L}*|accident|em perigo|assalt\p{L}+|fui roubad[oa]|acidente|amea[cç]\p{L}+)(?!\p{L})/iu;
@@ -64,25 +80,37 @@ const parse = (json: string): Record<string, unknown> => {
   }
 };
 const isAccountTool = (name: string): name is AccountTool => (ACCOUNT_TOOLS as readonly string[]).includes(name);
-const size = (messages: ChatMessage[]): number =>
-  messages.reduce((total, message) => total + message.content.length + ('toolCalls' in message ? JSON.stringify(message.toolCalls ?? []).length : 0), 0) + JSON.stringify(TOOLS).length;
+const size = (messages: ChatMessage[]): number => requestSize(messages, TOOLS);
+const list = (value: unknown): string[] => (Array.isArray(value) ? value : [value ?? '']).flatMap((item) => String(item).split(/[,;]/)).map((item) => item.trim()).filter(Boolean);
 
 /** The first ones that fit. The panel has no limit of questions, and a request does. */
 function thatFit(faqs: readonly PublishedQuestion[]): PublishedQuestion[] {
   let room = MAX_FAQ_CHARS;
-  return faqs.filter((faq) => (room -= faq.topic.length + faq.question.length + faq.answer.length + 5) >= 0);
+  return faqs.filter((faq) => (room -= weight(JSON.stringify(published(faq))) + 4) >= 0);
 }
 
 export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
-  const { locale } = input;
+  const { character, locale } = input;
   const faqs = thatFit(input.faqs);
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
-  const data: ReadData = {};
+  const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
   const guides = new Map<string, Guide>();
+  const danger = DANGER.test(input.question);
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
-  const result = (answer: Answer | null, outcome: string): TurnResult => ({ answer, outcome, usedTools: [...readings.keys()], ...used });
+  const result = (answer: Answer | null, outcome: string, keyRefused = false): TurnResult => ({ answer, outcome, keyRefused, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
+
+  // Everything that can be said in this turn. It grows with what the model reads.
+  const sentences = new Map<string, Sentence>();
+  const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
+  for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
+  for (const [id, phrase] of Object.entries(PHRASES)) offer({ id, text: phrase.text[locale], button: phrase.button });
+  for (const faq of faqs) {
+    const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
+    for (const [id, text] of numbered(faq.topic, faq.answer)) offer({ id, text, source });
+  }
+  let said = 0;       // sentences about the account: C1, C2…
 
   const spend = (inputTokens: number, outputTokens: number): void => {
     used.inputTokens += inputTokens;
@@ -90,22 +118,32 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     used.costMicroUsd += costMicroUsd(model, inputTokens, outputTokens);
   };
 
-  const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt({ ...input, faqs, guides: GUIDES }) }];
-  const same = input.history.filter((turn) => turn.sameConversation);
-  const past: ChatMessage[] = same.flatMap((turn) => [
-    { role: 'user', content: turn.question },
-    { role: 'assistant', content: turn.facts.length ? `${turn.text}\n(La app mostró: ${turn.facts.join(', ')})` : turn.text },
-  ]);
-  const question: ChatMessage = { role: 'user', content: input.question };
-  // The oldest turns are the first to go.
-  while (past.length && size([...messages, ...past, question]) > MAX_INPUT_CHARS - ROOM_FOR_READING) past.splice(0, 2);
-  messages.push(...past, question);
+  // The oldest turns are the first to go, and those of other days before the ones of this conversation.
+  const history = [...input.history.filter((turn) => !turn.sameConversation), ...input.history.filter((turn) => turn.sameConversation)];
+  const conversation = (): ChatMessage[] => [
+    { role: 'system', content: systemPrompt({ ...input, history, faqs, guides: GUIDES }) },
+    ...history.filter((turn) => turn.sameConversation).flatMap((turn): ChatMessage[] => [
+      { role: 'user', content: turn.question },
+      { role: 'assistant', content: turn.facts.length ? `${turn.text}\n(La app mostró: ${turn.facts.join(', ')})` : turn.text },
+    ]),
+    { role: 'user', content: input.question },
+  ];
+  let messages = conversation();
+  while (history.length && size(messages) > MAX_INPUT_CHARS - ROOM_FOR_READING - ROOM_FOR_CORRECTION) {
+    history.shift();
+    messages = conversation();
+  }
 
+  /** Nobody in danger is told that the assistant is out of order. */
+  const failed = (why: string, keyRefused = false): TurnResult => (danger ? result(fallback(), 'fallback', keyRefused) : result(null, why, keyRefused));
   let refused = 0;
   let failures = 0;
   while (used.calls < MAX_CALLS) {
     const left = deps.timeLeft();
-    if (left < MIN_CALL_MS) return refused ? result(fallback(), 'fallback') : result(null, 'timeout');
+    if (left < MIN_CALL_MS) return refused ? result(fallback(), 'fallback') : failed('timeout');
+    const asked = size(messages);
+    // The money that was reserved covers requests of this size and no other.
+    if (asked > MAX_INPUT_CHARS) return result(fallback(), 'fallback');
     const last = refused > 0 || used.calls === MAX_CALLS - 1;
     used.calls += 1;
     let completion: Completion;
@@ -113,80 +151,75 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
     } catch (error) {
       // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
-      if (!(error instanceof ProviderError && error.code === 'http')) spend(Math.ceil(size(messages) / 3), MAX_OUTPUT_TOKENS);
+      if (!(error instanceof ProviderError && error.code === 'http')) spend(Math.ceil(asked / 3), MAX_OUTPUT_TOKENS);
       if (error instanceof ProviderError && error.retryable && failures === 0) {
         failures += 1;
         continue;
       }
-      return result(null, error instanceof ProviderError ? `provider_${error.code}` : 'provider_error');
+      return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
     }
     spend(completion.inputTokens, completion.outputTokens);
 
-    const reads = completion.toolCalls.filter((call) => isAccountTool(call.name) || call.name === 'leer_guia');
-    if (reads.length && !last) {
-      // An answer that came with the readings was written without them: it is not used.
-      messages.push({ role: 'assistant', content: completion.content, toolCalls: completion.toolCalls });
-      const contents = await Promise.all(completion.toolCalls.map((call) => read(call.name, call.arguments)));
-      completion.toolCalls.forEach((call, index) => messages.push({ role: 'tool', toolCallId: call.id, content: contents[index] }));
+    // They go back to the model, and a call that was cut in the middle is not JSON: their server would refuse it.
+    const calls = completion.toolCalls.map((call) => ({ ...call, arguments: JSON.stringify(parse(call.arguments)) }));
+    if (!last && calls.some((call) => isAccountTool(call.name) || call.name === 'leer_guia')) {
+      // An answer that came with the readings was chosen without them: it is not used.
+      messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+      const contents = await Promise.all(calls.map(read));
+      calls.forEach((call, index) => {
+        const message: ChatMessage = { role: 'tool', toolCallId: call.id, content: contents[index] };
+        const fits = size([...messages, message]) <= MAX_INPUT_CHARS - ROOM_FOR_CORRECTION;
+        messages.push(fits ? message : { ...message, content: NO_ROOM });
+      });
       continue;
     }
 
-    const call = completion.toolCalls.find((item) => item.name === 'responder');
-    const args = call ? parse(call.arguments) : { texto: completion.content };
-    const text = clean(typeof args.texto === 'string' ? args.texto : '');
-    const refusal = refuse(text, locale, data);
-    if (!refusal) return result(compose(text, args), 'ok');
+    const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
+    const answer = compose(args);
+    if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
     refused += 1;
     if (refused > 1) break;
-    const why = `${explain(refusal)} Vuelve a llamar a responder.`;
-    messages.push({ role: 'assistant', content: completion.content, toolCalls: completion.toolCalls });
-    if (completion.toolCalls.length) completion.toolCalls.forEach((item) => messages.push({ role: 'tool', toolCallId: item.id, content: why }));
+    const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
+    messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+    if (calls.length) calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
     else messages.push({ role: 'user', content: why });
   }
-  return refused ? result(fallback(), 'fallback') : result(null, 'no_answer');
+  return refused ? result(fallback(), 'fallback') : failed('no_answer');
 
   // ---------------------------------------------------------------------------------------------
-  async function read(name: string, rawArguments: string): Promise<string> {
+  async function read({ name, arguments: json }: ToolCall): Promise<string> {
     if (isAccountTool(name)) {
-      if (!readings.has(name)) {
-        readings.set(name, null);
-        try {
-          const value = await deps.readAccount(name);
-          const reading = readAccount(name, value, locale);
-          readings.set(name, reading);
-          if (reading) data[name] = value as Record<string, unknown>;
-        } catch { /* it cannot be read: said below */ }
+      if (readings.has(name)) return AGAIN;
+      readings.set(name, null);
+      try {
+        const value = await deps.readAccount(name);
+        const reading = readAccount(name, value, locale);
+        if (!reading) return UNREADABLE;
+        readings.set(name, reading);
+        data[name] = value as Record<string, unknown>;
+        const frases = reading.says.map((sentence) => {
+          const id = `C${++said}`;
+          offer({ id, ...sentence });
+          return `${id} ${sentence.text}`;
+        });
+        return JSON.stringify({ datos: reading.facts.map((fact) => ({ id: fact.id, dice: `${fact.label}: ${fact.value}` })), frases, notas: reading.notes });
+      } catch {
+        return UNREADABLE;
       }
-      const reading = readings.get(name);
-      if (!reading) return JSON.stringify({ error: 'No se pudo leer. No supongas ningún dato: dilo y ofrece un ticket.' });
-      return JSON.stringify({ datos: reading.facts.map((fact) => ({ id: fact.id, dice: `${fact.label}: ${fact.value}` })), conclusiones: reading.conclusions });
     }
     if (name === 'leer_guia') {
-      const id = String(parse(rawArguments).id ?? '').trim();
+      const { id } = parse(json);
       const guide = GUIDES.find((item) => item.id === id);
       if (!guide) return JSON.stringify({ error: 'Esa guía no existe. Usa un id de la lista GUÍAS.' });
-      if (!guides.has(id) && guides.size >= MAX_GUIDES) return JSON.stringify({ error: 'Ya leíste dos guías: responde con lo que tienes.' });
-      guides.set(id, guide);
-      return JSON.stringify({ id, titulo: guide.title[locale], texto: guide.text[locale] });
+      if (guides.has(guide.id)) return AGAIN;
+      if (guides.size >= MAX_GUIDES) return JSON.stringify({ error: 'Ya leíste dos guías: responde con lo que tienes.' });
+      guides.set(guide.id, guide);
+      const source = { id: `guia/${guide.id}`, title: guide.title[locale], text: guide.text[locale] };
+      const lines = numbered(`G${guides.size}`, source.text);
+      for (const [line, text] of lines) offer({ id: line, text, source });
+      return JSON.stringify({ titulo: source.title, frases: lines.map(([line, text]) => `${line} ${text}`) });
     }
     return JSON.stringify({ error: name === 'responder' ? 'Espera a leer los datos y vuelve a llamar a responder.' : 'Esa función no existe.' });
-  }
-
-  function facts(ids: unknown): Fact[] {
-    const all = [...readings.values()].flatMap((reading) => reading?.facts ?? []);
-    const named = (Array.isArray(ids) ? ids : []).map((id) => all.find((fact) => fact.id.toLowerCase() === String(id).trim().toLowerCase()));
-    const chosen = [...new Set(named.filter((fact): fact is Fact => fact !== undefined))];
-    // It read the account and named nothing: the official data goes next to the words anyway.
-    const main = [...readings.values()].flatMap((reading) => (reading ? reading.facts.filter((fact) => reading.main.includes(fact.id)) : []));
-    return (chosen.length ? chosen : main).slice(0, MAX_FACTS);
-  }
-
-  function source(id: unknown): Source | null {
-    const name = typeof id === 'string' ? id.replace(/^\[|\]$/g, '').trim() : '';
-    const faq = faqs.find((item) => item.topic === name);
-    if (faq) return { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
-    const guide = guides.get(name) ?? (guides.size === 1 ? [...guides.values()][0] : DANGER.test(input.question) ? GUIDES.find((item) => item.id === SAFETY_GUIDE) : undefined);
-    return guide ? { id: `guia/${guide.id}`, title: guide.title[locale], text: guide.text[locale] } : null;
   }
 
   function action(name: unknown, trip: unknown): Action | null {
@@ -196,11 +229,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };
       case 'conectarme': return { type: 'navigate', screen: 'connect' };
       case 'ticket': return { type: 'ticket' };
-      case 'revision': {
-        // Only what the server says can be requested, read in this turn.
-        const approval = readings.get('mi_aprobacion');
-        return approval?.conclusions.some((line) => line.startsWith('Puede pedir')) ? { type: 'review' } : null;
-      }
+      // Only what the server says can be requested, read in this turn.
+      case 'revision': return readings.get('mi_aprobacion')?.canRequestReview ? { type: 'review' } : null;
       case 'problema_viaje': {
         const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
         const rideId = rides[typeof trip === 'string' && trip.trim() ? trip.trim().toUpperCase() : 'V1'];
@@ -217,24 +247,61 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const reputation = data.mi_reputacion;
     const bad = ['rejected', 'suspended'].includes(String(approval?.status)) || Object.keys((approval?.rejected as object) ?? {}).length > 0
       || balance?.sufficient === false || balance?.frozen === true || Number(reputation?.pauseMinutesLeft) > 0
-      || offered?.type === 'ticket' || offered?.type === 'incident' || DANGER.test(input.question);
+      || offered?.type === 'ticket' || offered?.type === 'incident' || danger;
     if (bad) return 'serious';
     return approval?.status === 'approved' || Number(reputation?.stars) >= 4.5 ? 'glad' : 'normal';
   }
 
-  function compose(text: string, args: Record<string, unknown>): Answer {
-    const offered = action(args.accion, args.viaje);
-    let shown = facts(args.datos);
-    if (offered?.type === 'incident') {
-      // The card shows the trip that is reported, whatever the model named.
-      const reading = readings.get('mis_viajes_y_ofertas');
-      const trip = reading?.facts.find((fact) => reading.rides[fact.id] === offered.rideId);
-      if (trip) shown = [trip, ...shown.filter((fact) => fact !== trip)].slice(0, MAX_FACTS);
-    }
-    return { text, mood: mood(offered), facts: shown, source: source(args.fuente), action: offered };
+  /** The sentences that exist, once each, the opening first. A model that names a question means its answer. */
+  function choose(ids: unknown, feeling: Mood, button: boolean): Sentence[] {
+    const named = list(ids).flatMap((name) => {
+      const id = (/[\p{L}\p{N}_]+(?:\.\d+)?/u.exec(name)?.[0] ?? '').toLowerCase();
+      const one = sentences.get(id);
+      return one ? [one] : [...sentences.values()].filter((sentence) => sentence.source?.id === `faq/${id}`);
+    });
+    const usable = [...new Set(named)].filter((sentence) => (!sentence.button || button) && !(feeling === 'serious' && LIGHT.includes(sentence.id)));
+    const opening = usable.find((sentence) => sentence.id in OPENINGS);
+    const rest = usable.filter((sentence) => !(sentence.id in OPENINGS));
+    let room = MAX_TEXT;
+    return [...(opening ? [opening] : []), ...rest].slice(0, MAX_SENTENCES).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
+  }
+
+  /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
+  function compose(args: Record<string, unknown>): Answer | null {
+    const ids = [...(danger ? SAFETY : []), ...list(args.frases)];
+    const offered = action(args.accion, args.viaje) ?? (ids.some((id) => PHRASES[id.toLowerCase()]?.ticket) ? { type: 'ticket' } : null);
+    const feeling = mood(offered);
+    const chosen = choose(ids, feeling, offered !== null);
+    return chosen.some((sentence) => !(sentence.id in OPENINGS) || GREETINGS.includes(sentence.id)) ? assemble(chosen, feeling, offered, list(args.datos)) : null;
+  }
+
+  function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[]): Answer {
+    const read = [...readings.values()].filter((reading): reading is Reading => reading !== null);
+    const all = read.flatMap((reading) => reading.facts);
+    // The trip that is reported goes first, then what the sentences talk about, then what the model named.
+    const trip = offered?.type === 'incident' ? all.find((fact) => read.some((reading) => reading.rides[fact.id] === offered.rideId)) : undefined;
+    const ids = [...chosen.flatMap((sentence) => sentence.facts ?? []), ...named].map((id) => id.toLowerCase());
+    const pointed = [trip, ...ids.map((id) => all.find((fact) => fact.id.toLowerCase() === id))].filter((fact): fact is Fact => fact !== undefined);
+    // It read the account and named nothing: the official data goes next to the words anyway.
+    const facts = pointed.length ? pointed : read.flatMap((reading) => reading.facts.filter((fact) => reading.main.includes(fact.id)));
+    const sources = chosen.map((sentence) => sentence.source).filter((source): source is Source => source !== undefined);
+    const safety = GUIDES.find((guide) => guide.id === SAFETY_GUIDE);
+    return {
+      text: chosen.map((sentence) => (/[.!?…]["”»)]?$/.test(sentence.text) ? sentence.text : `${sentence.text}.`)).join(' '),
+      mood: feeling,
+      facts: [...new Set(facts)].slice(0, MAX_FACTS),
+      source: mostUsed(sources) ?? (safety && danger ? { id: `guia/${safety.id}`, title: safety.title[locale], text: safety.text[locale] } : null),
+      action: offered,
+    };
   }
 
   function fallback(): Answer {
-    return { text: FALLBACK[locale], mood: 'normal', facts: facts([]), source: guides.size === 1 ? source('') : null, action: { type: 'ticket' } };
+    return assemble((danger ? SAFETY : FALLBACK).map((id) => sentences.get(id)!), danger ? 'serious' : 'normal', { type: 'ticket' }, []);
   }
+}
+
+/** The official text that most of the sentences come from; the first one, if they tie. */
+function mostUsed(sources: Source[]): Source | null {
+  const times = (one: Source) => sources.filter((source) => source.id === one.id).length;
+  return sources.reduce<Source | null>((best, source) => (best && times(best) >= times(source) ? best : source), null);
 }

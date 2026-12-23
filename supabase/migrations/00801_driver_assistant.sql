@@ -6,12 +6,13 @@
 --   assistant_conversations, assistant_turns   what was said, 90 days
 --   assistant_spend                            one row per month; the cap everybody shares
 --   assistant_review_requests                  "please review my application", once in 24 hours
--- The four are closed: RLS without policies and no grant to the API roles.
+--   assistant_provider                         one row: whether a question would be answered
+-- The five are closed: RLS without policies and no grant to the API roles.
 --
 --   The driver (auth.uid(), never a user as a parameter): get_my_assistant, assistant_my_approval,
 --   assistant_my_balance, assistant_my_trips, assistant_my_reputation, request_driver_review,
 --   rate_assistant_turn. None returns a passenger's name, phone, address or location.
---   The Edge Function (service_role): assistant_begin_turn, assistant_finish_turn.
+--   The Edge Function (service_role): assistant_begin_turn, assistant_finish_turn, assistant_set_provider.
 --   The panel (admin, operator, marketing): admin_assistant_conversations, _turns, _stats.
 --
 -- A turn is one row with its question and its answer, so it cannot be half written. It opens with
@@ -45,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.assistant_turns (
   closed_at          timestamptz,
   -- As the driver saw it: {text, mood, facts: [{id, label, value}], source, action}
   answer             jsonb,
-  outcome            text,              -- answered: ok or fallback (refused by the check); failed: why
+  outcome            text,              -- answered: ok or fallback (it said that it does not know); failed: why
   used_tools         text[] NOT NULL DEFAULT '{}',
   proposal_outcome   text,
   helped             boolean,
@@ -80,16 +81,26 @@ CREATE TABLE IF NOT EXISTS public.assistant_review_requests (
   ticket_id         uuid
 );
 
+-- Only the Edge Function sees its key. It says here whether it works; until it does, or half an hour
+-- after it stopped saying so, no screen offers the assistant.
+CREATE TABLE IF NOT EXISTS public.assistant_provider (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+  ready_at timestamptz,       -- the last time it was ready; NULL when it is not
+  problem  text               -- no_key, bad_key or no_model
+);
+
 ALTER TABLE public.assistant_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_turns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_spend ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_review_requests ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.assistant_conversations, public.assistant_turns, public.assistant_spend, public.assistant_review_requests
-  FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.assistant_provider ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.assistant_conversations, public.assistant_turns, public.assistant_spend, public.assistant_review_requests,
+  public.assistant_provider FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_conversations TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_turns TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_spend TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_review_requests TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_provider TO service_role;
 
 INSERT INTO public.platform_config (key, value) VALUES
   ('driver_assistant_mode', '"off"'),
@@ -123,12 +134,24 @@ AS $function$
   SELECT LEAST(GREATEST(round(public.get_platform_config_numeric('driver_assistant_daily_limit', 20)), 0), 200)::integer
 $function$;
 
+CREATE OR REPLACE FUNCTION public._assistant_mode()
+RETURNS text LANGUAGE sql STABLE SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT lower(btrim(COALESCE(public.get_platform_config_text('driver_assistant_mode'), 'off')))
+$function$;
+
+CREATE OR REPLACE FUNCTION public._assistant_provider_ready()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.assistant_provider WHERE ready_at > now() - interval '30 minutes')
+$function$;
+
 -- ok, off or not_driver. A blocked account is not_driver; a suspended driver can ask.
 CREATE OR REPLACE FUNCTION public._assistant_access(p_user uuid)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
-  v_mode text := lower(btrim(COALESCE(public.get_platform_config_text('driver_assistant_mode'), 'off')));
+  v_mode text := public._assistant_mode();
   v_test boolean;
 BEGIN
   SELECT COALESCE(u.is_test, false) INTO v_test
@@ -443,6 +466,9 @@ BEGIN
       AND s.micro_usd + s.refused_reserve_micro_usd > public._assistant_cap_micro_usd()) THEN
     v_access := 'month_cap';
   END IF;
+  IF v_access = 'ok' AND NOT public._assistant_provider_ready() THEN
+    v_access := 'provider';
+  END IF;
   IF v_access <> 'ok' THEN
     RETURN jsonb_build_object('available', false, 'reason', v_access);
   END IF;
@@ -649,6 +675,39 @@ BEGIN
 END
 $function$;
 
+-- What the function found when it looked at its key: NULL, it works; if not, what is wrong.
+CREATE OR REPLACE FUNCTION public.assistant_set_provider(p_problem text)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  INSERT INTO public.assistant_provider (ready_at, problem) VALUES (CASE WHEN p_problem IS NULL THEN now() END, left(p_problem, 60))
+  ON CONFLICT (only_row) DO UPDATE SET ready_at = EXCLUDED.ready_at, problem = EXCLUDED.problem
+  RETURNING true
+$function$;
+
+-- Every ten minutes while it is on. It asks nothing of a model and costs nothing: the function looks at
+-- its key and at the provider's list, and answers through assistant_set_provider. A bad answer is an
+-- HTTP error, so check_cron_http_failures tells the team.
+CREATE OR REPLACE FUNCTION public.check_assistant_provider()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_key text;
+BEGIN
+  IF public._assistant_mode() NOT IN ('on', 'test') THEN
+    RETURN;
+  END IF;
+  v_key := public.get_service_role_key();
+  IF v_key IS NULL THEN
+    RAISE EXCEPTION 'check_assistant_provider: no service role key';
+  END IF;
+  PERFORM public.cron_http_post('assistant-provider',
+    url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/driver-assistant',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
+    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model')));
+END
+$function$;
+SELECT cron.schedule('check-assistant-provider', '4-59/10 * * * *', 'SELECT public.check_assistant_provider()');
+
 -- The panel ------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public._assistant_require_panel()
 RETURNS void LANGUAGE plpgsql STABLE SET search_path TO 'public', 'pg_catalog'
@@ -660,7 +719,7 @@ BEGIN
 END
 $function$;
 
--- p_filter: all | not_helped | fallback (refused by the check) | failed | proposal
+-- p_filter: all | not_helped | fallback (it said that it does not know) | failed | proposal
 CREATE OR REPLACE FUNCTION public.admin_assistant_conversations(
   p_filter text DEFAULT 'all', p_search text DEFAULT NULL, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0)
 RETURNS TABLE (conversation_id uuid, driver_profile_id uuid, driver_name text, is_test boolean, "character" text, locale text,
@@ -729,7 +788,7 @@ BEGIN
     FROM public.assistant_turns t
    WHERE t.started_at >= now() - make_interval(days => LEAST(GREATEST(COALESCE(p_days, 30), 1), 90));
   RETURN v_out || jsonb_build_object(
-    'mode', lower(btrim(COALESCE(public.get_platform_config_text('driver_assistant_mode'), 'off'))),
+    'mode', public._assistant_mode(), 'providerReady', public._assistant_provider_ready(),
     'model', public.get_platform_config_text('driver_assistant_model'), 'dailyLimit', public._assistant_daily_limit(),
     'capMicroUsd', public._assistant_cap_micro_usd(),
     'spentMicroUsd', COALESCE((SELECT s.micro_usd FROM public.assistant_spend s WHERE s.month = public._assistant_month(now())), 0));
@@ -760,8 +819,8 @@ BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('get_my_assistant', 'assistant_my_approval', 'assistant_my_balance', 'assistant_my_trips', 'assistant_my_reputation',
         'request_driver_review', 'rate_assistant_turn', 'admin_assistant_conversations', 'admin_assistant_turns', 'admin_assistant_stats',
-        'assistant_begin_turn', 'assistant_finish_turn', 'prune_assistant_conversations', '_assistant_day_start', '_assistant_month',
-        '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
+        'assistant_begin_turn', 'assistant_finish_turn', 'assistant_set_provider', 'check_assistant_provider', 'prune_assistant_conversations',
+        '_assistant_day_start', '_assistant_month', '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_mode', '_assistant_provider_ready', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
         '_assistant_balance', '_assistant_online_minutes', '_assistant_trips', '_assistant_reputation', '_assistant_cap_mail',
         '_assistant_require_panel') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
@@ -781,7 +840,7 @@ DECLARE
   v_table text;
   v_bad   text;
 BEGIN
-  FOREACH v_table IN ARRAY ARRAY['assistant_conversations', 'assistant_turns', 'assistant_spend', 'assistant_review_requests'] LOOP
+  FOREACH v_table IN ARRAY ARRAY['assistant_conversations', 'assistant_turns', 'assistant_spend', 'assistant_review_requests', 'assistant_provider'] LOOP
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = ('public.' || v_table)::regclass)
        OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = ('public.' || v_table)::regclass)
        OR has_any_column_privilege('anon', 'public.' || v_table, 'SELECT, INSERT, UPDATE')
@@ -792,7 +851,7 @@ BEGIN
     END IF;
   END LOOP;
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant)'
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
              <> (p.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn|admin_assistant_)'));

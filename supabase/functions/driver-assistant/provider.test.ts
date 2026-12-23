@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { API_URL, costMicroUsd, MODELS, ProviderError, RESERVE_MICRO_USD, scaleway } from './provider.ts';
+import { API_URL, costMicroUsd, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, MODELS_URL, ProviderError, readiness, requestSize, RESERVE_MICRO_USD, scaleway, weight } from './provider.ts';
 
 const KEY = 'test-key-that-must-not-leak';
 const TOOLS = [{ type: 'function', function: { name: 'responder' } }];
@@ -25,7 +25,7 @@ describe('the request', () => {
     expect(new URL(API_URL).hostname).toBe('api.scaleway.ai');
     expect((init!.headers as Record<string, string>).Authorization).toBe(`Bearer ${KEY}`);
     const body = JSON.parse(String(init!.body));
-    expect(body).toMatchObject({ model: 'mistral-small-3.2-24b-instruct-2506', max_tokens: 500, tools: TOOLS, tool_choice: { type: 'function', function: { name: 'responder' } } });
+    expect(body).toMatchObject({ model: 'mistral-small-3.2-24b-instruct-2506', max_tokens: MAX_OUTPUT_TOKENS, tools: TOOLS, tool_choice: { type: 'function', function: { name: 'responder' } } });
     expect(body.messages.slice(2)).toEqual([
       { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'mi_saldo', arguments: '{}' } }] },
       { role: 'tool', tool_call_id: 'c1', content: '{"datos":[]}' },
@@ -58,7 +58,7 @@ describe('the answer', () => {
   it('counts the worst case when the answer does not say what it used', async () => {
     const { inputTokens, outputTokens } = await ask(ok({ content: 'Hola' }, null) as unknown as typeof fetch);
     expect(inputTokens).toBeGreaterThan(50);
-    expect(outputTokens).toBe(500);
+    expect(outputTokens).toBe(MAX_OUTPUT_TOKENS);
   });
 });
 
@@ -66,7 +66,7 @@ describe('when it fails', () => {
   const failure = (fetchImpl: unknown, changes: object = {}) => ask(fetchImpl as typeof fetch, changes).then(() => null, (error: ProviderError) => error);
   it.each([[429, true], [500, true], [503, true], [400, false], [401, false], [402, false]])('HTTP %i, worth another try: %s', async (status, retryable) => {
     const error = (await failure(async () => new Response(`{"error":"${KEY} Hola"}`, { status })))!;
-    expect(error).toMatchObject({ code: 'http', status, retryable, message: `provider http ${status}` });
+    expect(error).toMatchObject({ code: 'http', status, retryable, refusesKey: status === 401, message: `provider http ${status}` });
     expect(JSON.stringify(error)).not.toContain(KEY);
   });
   it('a network that is down can pass; an answer that is not one cannot', async () => {
@@ -92,7 +92,43 @@ describe('the cost', () => {
     expect(costMicroUsd(MODELS['mistral-small-3.2-24b-instruct-2506'], 1, 1)).toBe(1);
   });
   it('reserves what the dearest model could spend in a turn, inside what 00801 accepts', () => {
-    expect(RESERVE_MICRO_USD).toBe(52_500);
+    expect(RESERVE_MICRO_USD).toBe(50_700);
+    expect(RESERVE_MICRO_USD).toBe(4 * costMicroUsd(MODELS['deepseek-v4.1-flash-1214'], MAX_INPUT_CHARS / 3, MAX_OUTPUT_TOKENS));
     expect(RESERVE_MICRO_USD).toBeLessThanOrEqual(1_000_000);
+  });
+  it('weighs a request as it is sent, and more what takes more tokens than letters', async () => {
+    const fetchImpl = ok({ content: 'Hola' });
+    await ask(fetchImpl as unknown as typeof fetch);
+    const sent = String(fetchImpl.mock.calls[0][1]!.body);
+    const size = requestSize([{ role: 'user', content: 'Hola' }], TOOLS);
+    expect(size).toBeLessThan(sent.length);
+    expect(size).toBeGreaterThan(sent.length - 120);        // the model, the temperature and the like
+    expect([weight('¿Qué pasó…?'), weight('🛺'), weight('你好')]).toEqual([11, 12, 12]);
+  });
+});
+
+describe('whether a question would be answered, without asking one', () => {
+  const MODEL = 'mistral-small-3.2-24b-instruct-2506';
+  const listed = (body: unknown, status = 200) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, fetchImpl as typeof fetch);
+
+  it('asks for their list of models, which costs nothing', async () => {
+    const fetchImpl = listed({ object: 'list', data: [{ id: 'other' }, { id: MODEL }] });
+    expect(await check(fetchImpl)).toBe('ready');
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(MODELS_URL);
+    expect(MODELS_URL).toBe('https://api.scaleway.ai/v1/models');
+    expect(init).toMatchObject({ headers: { Authorization: `Bearer ${KEY}` } });
+    expect(init!.method).toBeUndefined();
+  });
+  it('says what is wrong, and does not ask without a key or for a model of nobody', async () => {
+    const never = vi.fn();
+    expect([await check(never, ''), await check(never, KEY, 'gpt-9')]).toEqual(['no_key', 'no_model']);
+    expect(never).not.toHaveBeenCalled();
+    expect([await check(listed({}, 401)), await check(listed({}, 403)), await check(listed({ data: [{ id: 'other' }] }))]).toEqual(['bad_key', 'bad_key', 'no_model']);
+  });
+  it('does not know when their server does not say', async () => {
+    const down = async () => { throw new TypeError(`fetch failed ${KEY}`); };
+    expect(await Promise.all([check(listed({}, 500)), check(listed({ data: 'x' })), check(async () => new Response('<html>')), check(down)])).toEqual([null, null, null, null]);
   });
 });

@@ -7,8 +7,12 @@
 //   2. assistant_begin_turn (00801, service key): the switch, the daily limit, the monthly cap and
 //      one question at a time. It reserves the worst-case cost before anything is asked.
 //   3. runTurn (engine.ts): the model reads the caller's own account, with the caller's session, and
-//      answers. The figures are drawn by code and the words are checked. It writes nothing.
+//      chooses sentences of ours. The figures are drawn by code. It writes nothing.
 //   4. assistant_finish_turn: the answer and the real cost. A driver only reads what was stored.
+//
+// With the service key instead of a session it answers one thing: whether a question would be answered.
+// The database asks it every ten minutes (check_assistant_provider), and no screen offers the assistant
+// until it says yes. A no is a 503, so check_cron_http_failures tells the team.
 //
 // Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, off, unavailable.
 // 400, 401 and 403 are for a caller that is not the app of a driver.
@@ -16,9 +20,9 @@
 // Nothing that the driver or the model wrote goes to the logs.
 // ============================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { getServiceKey } from '../_shared/service-key.ts';
+import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { runTurn } from './engine.ts';
-import { MODELS, RESERVE_MICRO_USD, scaleway } from './provider.ts';
+import { MODELS, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Character, type Locale, type PastTurn, type PublishedQuestion } from './types.ts';
 
 const MAX_BODY_BYTES = 8 * 1024;
@@ -98,7 +102,27 @@ Deno.serve(async (req: Request) => {
   const token = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
   if (!token) return json({ error: 'unauthorized' }, 401);
   const url = Deno.env.get('SUPABASE_URL') ?? '';
+  const key = Deno.env.get('SCALEWAY_API_KEY') ?? '';
   const session = { autoRefreshToken: false, persistSession: false };
+  const service = createClient(url, getServiceKey(), { auth: session });
+  // The error's code and nothing else: its message can quote the arguments.
+  const rpc = async <T>(client: typeof service, name: string, args: Record<string, unknown> = {}): Promise<T | null> => {
+    const { data, error } = await client.rpc(name, args).abortSignal(AbortSignal.timeout(DATABASE_MS));
+    if (error) console.error(`[driver-assistant] ${name} failed: ${error.code || 'no answer'}`);
+    return error ? null : (data as T);
+  };
+  /** null: it works. Anything else closes every door of the assistant until the next check. */
+  const report = (problem: string | null) => rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem });
+
+  if (isServiceKeyToken(token)) {
+    const asked: { model?: unknown } | null = await req.json().catch(() => null);
+    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS);
+    if (state === null) return json({ provider: 'unknown' }, 503);
+    const stored = await report(state === 'ready' ? null : state);
+    if (state !== 'ready') console.error(`[driver-assistant] the provider would not answer: ${state}`);
+    return json({ provider: state }, state === 'ready' && stored ? 200 : 503);
+  }
+
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
     auth: session, global: { headers: { Authorization: `Bearer ${token}` } },
   });
@@ -112,19 +136,11 @@ Deno.serve(async (req: Request) => {
   const question = await readQuestion(req);
   if (!question) return json({ error: 'invalid_request' }, 400);
 
-  const key = Deno.env.get('SCALEWAY_API_KEY') ?? '';
   if (!key) {
     console.error('[driver-assistant] SCALEWAY_API_KEY is not set');
+    await report('no_key');
     return json({ status: 'unavailable' });
   }
-
-  const service = createClient(url, getServiceKey(), { auth: session });
-  // The error's code and nothing else: its message can quote the arguments.
-  const rpc = async <T>(client: typeof service, name: string, args: Record<string, unknown> = {}): Promise<T | null> => {
-    const { data, error } = await client.rpc(name, args).abortSignal(AbortSignal.timeout(DATABASE_MS));
-    if (error) console.error(`[driver-assistant] ${name} failed: ${error.code || 'no answer'}`);
-    return error ? null : (data as T);
-  };
 
   const begun = await rpc<Begun>(service, 'assistant_begin_turn', {
     p_user_id: auth.user.id, p_client_message_id: question.clientMessageId, p_character: question.character, p_locale: question.locale,
@@ -151,8 +167,10 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
       console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
     }
+    if (result?.keyRefused) await report('bad_key');
   } else {
     console.error('[driver-assistant] driver_assistant_model is not in the list of models');
+    await report('no_model');
   }
 
   const finish = () => rpc<{ status: string }>(service, 'assistant_finish_turn', {

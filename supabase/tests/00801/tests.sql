@@ -66,6 +66,49 @@ SELECT rehearsal.fail('A5 ' || c.what, r ->> 'status' = c.expected, r::text) FRO
   LATERAL rehearsal.start(c.who, 'a5') r;
 SELECT rehearsal.clean();
 
+-- 1b. Nobody is offered an assistant that cannot answer --------------------------------------------
+CREATE FUNCTION rehearsal.why(p_user integer) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r jsonb;
+BEGIN
+  PERFORM rehearsal.act('authenticated', rehearsal.id(p_user));
+  r := public.get_my_assistant();
+  PERFORM set_config('role', 'none', true);
+  RETURN CASE WHEN (r ->> 'available')::boolean THEN 'open' ELSE r ->> 'reason' END;
+END $f$;
+SELECT rehearsal.fail('P1 on, and nobody has said that the provider answers', rehearsal.why(101) = 'provider', rehearsal.why(101));
+SELECT rehearsal.mode('"test"');
+SELECT rehearsal.fail('P1 nor for a test account', rehearsal.why(107) = 'provider' AND rehearsal.why(101) = 'off', rehearsal.why(107));
+SELECT rehearsal.mode('"on"');
+SELECT public.assistant_set_provider(NULL);
+SELECT rehearsal.fail('P2 it answers: it is offered', rehearsal.why(101) = 'open', rehearsal.why(101));
+UPDATE public.assistant_provider SET ready_at = now() - interval '29 minutes';
+SELECT rehearsal.fail('P3 and still is, half an hour later', rehearsal.why(101) = 'open', rehearsal.why(101));
+UPDATE public.assistant_provider SET ready_at = now() - interval '31 minutes';
+SELECT rehearsal.fail('P3 but no longer than that', rehearsal.why(101) = 'provider', rehearsal.why(101));
+SELECT public.assistant_set_provider(NULL);
+SELECT public.assistant_set_provider('bad_key');
+SELECT rehearsal.fail('P4 a key that stops working closes it at once', rehearsal.why(101) = 'provider', rehearsal.why(101));
+SELECT rehearsal.fail('P4 and says why, in one row', count(*) = 1 AND bool_and(problem = 'bad_key' AND ready_at IS NULL)) FROM public.assistant_provider;
+SELECT rehearsal.mode('"off"');
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('P5 switched off, nothing is asked', count(*) = 0) FROM net.sent;
+SELECT rehearsal.mode('"on"');
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('P6 on, the function looks at its key: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
+    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506"}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
+SELECT rehearsal.fail('P6 and a bad answer reaches the team', count(*) = 1) FROM public.cron_http_calls WHERE jobname = 'assistant-provider';
+SELECT rehearsal.fail('P7 every ten minutes', count(*) = 1 AND bool_and(schedule = '4-59/10 * * * *' AND command LIKE '%check_assistant_provider()%')) FROM cron.job WHERE jobname = 'check-assistant-provider';
+DO $t$
+BEGIN
+  DELETE FROM vault.secrets;
+  PERFORM public.check_assistant_provider();
+  RAISE EXCEPTION 'nobody noticed' USING ERRCODE = 'P0098';
+EXCEPTION WHEN SQLSTATE 'P0098' THEN PERFORM rehearsal.fail('P8 without the key of the service the run fails', false);
+  WHEN OTHERS THEN PERFORM rehearsal.fail('P8 and says it', SQLERRM LIKE '%no service role key%', SQLERRM);
+END $t$;
+SELECT public.assistant_set_provider(NULL);
+SELECT rehearsal.clean();
+
 -- 2. Who can call and read -----------------------------------------------------------------------
 DO $t$
 DECLARE v_who record; v_sql text;
@@ -73,6 +116,7 @@ BEGIN
   FOR v_who IN SELECT * FROM (VALUES ('anon', NULL::uuid), ('authenticated', rehearsal.id(101)), ('authenticated', rehearsal.id(1))) x(role, uid) LOOP
     FOREACH v_sql IN ARRAY ARRAY['SELECT count(*) FROM public.assistant_turns', 'SELECT count(*) FROM public.assistant_conversations',
         'SELECT count(*) FROM public.assistant_spend', 'SELECT count(*) FROM public.assistant_review_requests',
+        'SELECT count(*) FROM public.assistant_provider', 'SELECT public.assistant_set_provider(NULL)', 'SELECT public.check_assistant_provider()',
         'UPDATE public.assistant_spend SET micro_usd = 0', 'DELETE FROM public.assistant_turns', 'TRUNCATE public.assistant_spend',
         'SELECT rehearsal.start(101, ''x'')', 'SELECT public.assistant_finish_turn(NULL, NULL, NULL, NULL, NULL, 0, 0, 0)',
         'SELECT public.prune_assistant_conversations()', 'SELECT public._assistant_balance(rehearsal.id(102))',
@@ -413,7 +457,7 @@ BEGIN
   FOREACH v_who IN ARRAY ARRAY[1, 4, 5] LOOP
     PERFORM set_config('request.jwt.claim.sub', rehearsal.id(v_who)::text, true);
     SELECT count(*) INTO v_n FROM public.admin_assistant_conversations();
-    PERFORM rehearsal.fail('X1 admin, marketing and operator see them: ' || v_who, v_n = 2 AND public.admin_assistant_stats(30) @> '{"questions": 2, "drivers": 2, "answered": 2, "fallbacks": 1, "notHelped": 1, "confirmed": 1, "proposals": 1, "mode": "on", "dailyLimit": 20, "capMicroUsd": 30000000}', public.admin_assistant_stats(30)::text);
+    PERFORM rehearsal.fail('X1 admin, marketing and operator see them: ' || v_who, v_n = 2 AND public.admin_assistant_stats(30) @> '{"questions": 2, "drivers": 2, "answered": 2, "fallbacks": 1, "notHelped": 1, "confirmed": 1, "proposals": 1, "mode": "on", "providerReady": true, "dailyLimit": 20, "capMicroUsd": 30000000}', public.admin_assistant_stats(30)::text);
   END LOOP;
   PERFORM rehearsal.fail('X2 search and filters', (SELECT array_agg(driver_name || ':' || total_count) FROM public.admin_assistant_conversations('all', '100%')) = '{"Teo Prueba:1"}'
     AND (SELECT count(*) FROM public.admin_assistant_conversations('all', '_')) = 0 AND (SELECT count(*) FROM public.admin_assistant_conversations('not_helped')) = 1
