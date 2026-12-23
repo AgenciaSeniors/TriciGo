@@ -81,6 +81,16 @@ describe('resend cooldown and repeated codes', () => {
     expect(isWithinResendCooldown({ expires_at: textedAgo(61_000) }, NOW)).toBe(false);
   });
 
+  it('reads the last dispatch from last_dispatch_at when it is there (TG-152): an automatic repeat moves it', () => {
+    const at = (ms: number) => new Date(NOW - ms).toISOString();
+    // The expiry says 2 minutes ago, the recorded dispatch 10 s ago: held back.
+    expect(isWithinResendCooldown({ expires_at: textedAgo(120_000), last_dispatch_at: at(10_000) }, NOW)).toBe(true);
+    // A failed repeat restored an older dispatch: the expiry no longer decides.
+    expect(isWithinResendCooldown({ expires_at: textedAgo(0), last_dispatch_at: at(60_000) }, NOW)).toBe(false);
+    // A null last_dispatch_at (a legacy row) falls back to the expiry.
+    expect(isWithinResendCooldown({ expires_at: textedAgo(10_000), last_dispatch_at: null }, NOW)).toBe(true);
+  });
+
   it('lets a code through when its expiry cannot be read', () => {
     expect(isWithinResendCooldown({ expires_at: 'not a date' }, NOW)).toBe(false);
     expect(isWithinResendCooldown({ expires_at: null }, NOW)).toBe(false);

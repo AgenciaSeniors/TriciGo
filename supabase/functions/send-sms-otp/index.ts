@@ -1,11 +1,34 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse, refundRateLimit, type RateLimitSource } from '../_shared/rate-limiter.ts';
 import { resolveDemoOtp } from '../_shared/demo-otp.ts';
-import { sendSms, smsChainFor } from '../_shared/sms.ts';
+import { SMS_PROVIDERS, loadSmsRoutingState, sendSms, smsChainFor, type SmsProvider } from '../_shared/sms.ts';
+import {
+  CLAIM_TIMEOUT_MS,
+  OTP_TTL_SECONDS,
+  claimRepeat,
+  countSmsEvent,
+  extraSubmissionGuaranteeOn,
+  fallbackClaimGate,
+  finishRepeat,
+  foreignBudgetExempt,
+  inBackground,
+  loadOtpAttempts,
+  onlyAfterDefiniteRefusal,
+  planResend,
+  readResendSwitches,
+  recoverAfterD7Failure,
+  withTimeout,
+} from '../_shared/sms-otp-resend.ts';
+import { D7_RECOVERABLE_STATUSES, isMissingRpc } from '../_shared/sms-receipts.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { configFlag } from '../_shared/fx-sync-outcome.ts';
 import {
   OTP_DAY_MS,
+  OTP_FOREIGN_DAILY_MAX,
+  OTP_FOREIGN_KEY,
+  OTP_FOREIGN_WINDOW_MS,
+  OTP_PHONE_WINDOW_MAX,
+  OTP_PHONE_WINDOW_MS,
   OTP_REPEAT_ATTEMPTS_BELOW,
   OTP_RESEND_COOLDOWN_MS,
   OTP_SEND_DAILY_MAX,
@@ -16,6 +39,7 @@ import {
   isWithinResendCooldown,
   otpSendDayKey,
   otpSendLockKey,
+  otpSmsText,
 } from '../_shared/otp-budget.ts';
 
 // ── OTP send rate limits ──────────────────────────────────────────────
@@ -38,8 +62,8 @@ import {
 // consume a user's budget — the tokens throttle delivered SMS, not failures.
 const IP_MAX = 30;
 const IP_WINDOW_MS = 10 * 60 * 1000;
-const PHONE_MAX = 3;
-const PHONE_WINDOW_MS = 10 * 60 * 1000;
+const PHONE_MAX = OTP_PHONE_WINDOW_MAX;
+const PHONE_WINDOW_MS = OTP_PHONE_WINDOW_MS;
 
 // Codes to numbers outside Cuba share ONE daily budget across all callers.
 // The per-phone limit doesn't bound cost there (an attacker rotates numbers)
@@ -47,9 +71,9 @@ const PHONE_WINDOW_MS = 10 * 60 * 1000;
 // would send unlimited paid international SMS (premium-number "SMS pumping").
 // Measured 2026-10-06: 1,390 SMS to +53 and 1 abroad in 90 days, so 20 a day
 // leaves room for every real foreign login. Raise it here if that changes.
-const FOREIGN_DAILY_MAX = 20;
-const FOREIGN_WINDOW_MS = 24 * 60 * 60 * 1000;
-const FOREIGN_KEY = 'send-sms-otp:foreign:global';
+const FOREIGN_DAILY_MAX = OTP_FOREIGN_DAILY_MAX;
+const FOREIGN_WINDOW_MS = OTP_FOREIGN_WINDOW_MS;
+const FOREIGN_KEY = OTP_FOREIGN_KEY;
 
 // ── Pause switch ──────────────────────────────────────────────────────
 // platform_config.sms_otp_paused = true stops every login-code SMS without a
@@ -87,30 +111,114 @@ interface ActiveCode {
   attempts: number;
   created_at: string;
   expires_at: string;
+  /** 00786 (TG-152). Absent before the migration. */
+  last_dispatch_at?: string | null;
+  dispatch_tracked?: boolean;
+  repeat_claimed_at?: string | null;
 }
+
+// A column 00786 adds is not there yet (42703 from Postgres, PGRST204 from PostgREST's cache).
+const isMissingColumn = (error: { code?: string } | null | undefined) =>
+  !!error && (error.code === '42703' || error.code === 'PGRST204');
 
 // The code verify_cuba_otp would check now: newest unverified, unexpired row.
 // Any error → null, so the cooldown lets the send through and a new code is issued.
 async function latestActiveCode(supabase: ServiceClient, phone: string): Promise<ActiveCode | null> {
+  const read = (columns: string) => supabase
+    .from('otp_codes')
+    .select(columns)
+    .eq('phone', phone)
+    .is('verified_at', null)
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
   try {
-    const { data, error } = await supabase
-      .from('otp_codes')
-      .select('id, code, attempts, created_at, expires_at')
-      .eq('phone', phone)
-      .is('verified_at', null)
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    let { data, error } = await read('id, code, attempts, created_at, expires_at, last_dispatch_at, dispatch_tracked, repeat_claimed_at');
+    if (isMissingColumn(error)) ({ data, error } = await read('id, code, attempts, created_at, expires_at'));
     if (error) {
       console.warn('[send-sms-otp] could not read the current code, sending:', error.message);
       return null;
     }
-    return (data as ActiveCode | null) ?? null;
+    return (data as unknown as ActiveCode | null) ?? null;
   } catch (e) {
     console.warn('[send-sms-otp] could not read the current code, sending:', e instanceof Error ? e.message : String(e));
     return null;
   }
+}
+
+/**
+ * A new code. `viaIssue` (a TG-152 switch is on) goes through sms_otp_issue (00786: under the
+ * per-phone lock, tracked, optionally expiring every previous active code at once), bounded by
+ * CLAIM_TIMEOUT_MS. Otherwise, and whenever that call is missing or uncertain (an error, a throw,
+ * no answer in time), the merge-base direct insert, UNTRACKED (cross-review R1/R2 of PR #1552):
+ * the first SMS never depends on the new function, and an untracked row never gives a later claim
+ * an allowance its unclaimed fallback may already have used.
+ *
+ * One consumable issuance (cross-review round 2, R2): the row id is chosen here, once, and both
+ * the function and the degraded insert use it, so the primary key keeps one row whichever commits
+ * first. A late function finds the id taken, fails with 23505 and rolls back whole (its expire of
+ * the previous codes included). A degraded insert that finds the id taken (the function committed
+ * but its answer was lost) uses that row: it is the function's, so it is TRACKED, and the first
+ * send's move to its second provider goes through the R5 claim gate, which spends the code's one
+ * extra submission before the fallback; no later claim can count on an allowance already used.
+ * A degraded replacement (expirePrevious) expires every other active unverified code of the
+ * number itself, before the insert, so the old code never verifies once the new one is used.
+ */
+async function issueCode(
+  supabase: ServiceClient,
+  phone: string,
+  code: string,
+  expirePrevious: boolean,
+  viaIssue: boolean,
+): Promise<{ id: string | null; tracked: boolean; dispatchColumn: boolean } | { error: unknown }> {
+  const id = crypto.randomUUID();
+  if (viaIssue) {
+    try {
+      const answer = await withTimeout(supabase.rpc('sms_otp_issue', {
+        p_phone: phone,
+        p_code: code,
+        p_ttl_seconds: OTP_TTL_SECONDS,
+        p_expire_previous: expirePrevious,
+        p_id: id,
+      }) as PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>, CLAIM_TIMEOUT_MS);
+      const issuedId = answer === 'late' ? undefined : (answer.data as { id?: unknown } | null)?.id;
+      if (answer !== 'late' && !answer.error && issuedId === id) {
+        return { id, tracked: true, dispatchColumn: true };
+      }
+      if (answer === 'late' || !isMissingRpc(answer.error)) countSmsEvent('issue_uncertain');
+    } catch {
+      countSmsEvent('issue_uncertain');
+    }
+  }
+  const nowIso = new Date().toISOString();
+  if (expirePrevious) {
+    // Before the insert: a failure here leaves the previous code as it was and sends nothing.
+    // The function's row, if it already committed, carries `id` and is left alone.
+    const { error } = await supabase.from('otp_codes')
+      .update({ expires_at: nowIso })
+      .eq('phone', phone)
+      .is('verified_at', null)
+      .gt('expires_at', nowIso)
+      .neq('id', id);
+    if (error) return { error };
+  }
+  const row = { id, phone, code, expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString() };
+  let ins = await supabase.from('otp_codes').insert({ ...row, last_dispatch_at: nowIso }).select('id').single();
+  let dispatchColumn = true;
+  if (isMissingColumn(ins.error)) {
+    ins = await supabase.from('otp_codes').insert(row).select('id').single();
+    dispatchColumn = false;
+  }
+  if (ins.error) {
+    // Only sms_otp_issue, called above with this same id, can have taken it.
+    if (viaIssue && (ins.error as { code?: string }).code === '23505') {
+      countSmsEvent('issue_committed_late');
+      return { id, tracked: true, dispatchColumn: true };
+    }
+    return { error: ins.error };
+  }
+  return { id, tracked: false, dispatchColumn };
 }
 
 // ── CORS: restrict to allowed origins ──
@@ -351,20 +459,8 @@ Deno.serve(async (req) => {
     // abroad out of logging in. Confirmed, because GoTrue's open phone signup
     // can leave an account with any number unconfirmed. Any lookup error
     // counts as "no account" (fail closed).
-    if (isForeign) {
-      try {
-        const { data: owner } = await supabase.rpc('lookup_auth_user_by_contact', {
-          p_email: null,
-          p_phone: normalizedPhone,
-        });
-        if (typeof owner === 'string') {
-          const { data: acct } = await supabase.auth.admin.getUserById(owner);
-          foreignCapped = !acct?.user?.phone_confirmed_at;
-        }
-      } catch (e) {
-        console.warn('[send-sms-otp] foreign owner lookup failed:', e instanceof Error ? e.message : String(e));
-      }
-    }
+    // The same decision the automatic recovery uses (foreignBudgetExempt, cross-review R4).
+    if (isForeign) foreignCapped = !(await foreignBudgetExempt(supabase, normalizedPhone));
     if (foreignCapped) {
       const rlForeign = await take(FOREIGN_KEY, FOREIGN_DAILY_MAX, FOREIGN_WINDOW_MS);
       if (!rlForeign.allowed) {
@@ -391,16 +487,126 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
-    const smsChain = await smsChainFor(normalizedPhone, { db: supabase });
-    if (!smsChain.some((p) => p.configured())) {
+    const json = (status: number, body: Record<string, unknown>) => new Response(
+      JSON.stringify(body),
+      { status, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+    );
+    const notConfigured = async () => {
       console.error('[send-sms-otp] no SMS provider of this number is configured');
       await refundOtpBudget();
-      return new Response(
-        JSON.stringify({ error: 'SMS service not configured' }),
-        { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
+      return json(503, { error: 'SMS service not configured' });
+    };
+    // After an acceptance, a D7 receipt that arrived first may already say the message failed
+    // (the sender bound it, plan A.4): the same recovery decision runs from this side.
+    const recoverFromEarlyReceipts = (otpId: string | null, attempts: { provider: string; requestId?: string; tracking?: { result: string; status?: string } }[]) => {
+      if (!otpId) return;
+      for (const a of attempts) {
+        if (a.provider === 'd7' && a.requestId && a.tracking?.result === 'bound'
+          && (D7_RECOVERABLE_STATUSES as readonly string[]).includes(a.tracking.status ?? '')) {
+          inBackground(recoverAfterD7Failure(supabase, { requestId: a.requestId, otpId, status: a.tracking.status! }));
+        }
+      }
+    };
+
+    // ── Manual resend routing (TG-152, R2). Off: today's behaviour below. ──
+    // On, a request outside the cooldown for a number with an active code either repeats that
+    // code through the resend route (it takes the code's one extra submission) or, when the
+    // allowance is spent or the code can no longer be repeated, issues a new code and expires
+    // the old one at once. A +536 number goes through Digits only (planResend).
+    // All three switches off: the merge-base path below, with no new call on it (R1/R2).
+    const switches = await readResendSwitches(supabase);
+    const guaranteeOn = extraSubmissionGuaranteeOn(switches);
+    const manualResend = async (code: ActiveCode): Promise<Response | null> => {
+      const state = await loadSmsRoutingState(supabase, Object.keys(SMS_PROVIDERS));
+      const history = await loadOtpAttempts(supabase, code.id);
+      const plan = planResend(normalizedPhone, state, history);
+      if (plan.kind === 'not_configured') return await notConfigured();
+      if (plan.kind === 'unavailable') {
+        // R1: nothing spent. The claim was not taken; the budgets and the lock go back.
+        countSmsEvent('manual_resend_unavailable');
+        await refundOtpBudget();
+        return json(503, { success: false, error: 'SMS provider unavailable', reason: 'unavailable' });
+      }
+      const canClaim = code.dispatch_tracked === true && !code.repeat_claimed_at && canRepeatCode(code, Date.now());
+      if (canClaim) {
+        const claim = await claimRepeat(supabase, {
+          otpId: code.id,
+          phone: normalizedPhone,
+          reason: 'manual',
+          target: plan.chain[0].name,
+          observedDispatchAt: code.last_dispatch_at ?? null,
+          checkOnly: false,
+        });
+        if (!claim) {
+          // Uncertain (an error, or no answer in time; it may still commit). Send today's way
+          // rather than block: null = the merge-base repeat below, the same code through the
+          // normal chain, no new issuance. A committed claim keeps the code from any automatic
+          // recovery, so this adds at most the resend the user asked for.
+          countSmsEvent('manual_claim_unreadable');
+          return null;
+        }
+        if (claim.status !== 'claimed' || !claim.code) {
+          // A lost race (another request, an automatic recovery or a verification got there
+          // first). Never turned into a new code: the held-back answer, nothing spent here.
+          countSmsEvent(`manual_claim_${claim.status}`);
+          await refundOtpBudget();
+          return sentResponse();
+        }
+        const result = await sendSms(
+          { phone: normalizedPhone, body: otpSmsText(claim.code), code: claim.code, eventType: 'otp' },
+          { db: supabase, chain: plan.chain, advance: onlyAfterDefiniteRefusal, tracking: { otpId: code.id, kinds: ['manual_repeat'] } },
+        );
+        await finishRepeat(supabase, code.id, claim, result);
+        if (!result.ok) {
+          console.error('[send-sms-otp] the resend was not accepted:', JSON.stringify(result.attempts.map((a) => ({ p: a.provider, s: a.status }))));
+          await refundOtpBudget();
+          return json(502, { success: false, error: 'SMS provider failed' });
+        }
+        recoverFromEarlyReceipts(code.id, result.attempts);
+        return sentResponse();
+      }
+      // A new code on the resend route; the previous code stops working now (sms_otp_issue, or
+      // the degraded insert, which expires the previous codes itself, see issueCode).
+      const freshCode = generateOtpCode();
+      const issued = await issueCode(supabase, normalizedPhone, freshCode, true, true);
+      if ('error' in issued) {
+        console.error('Failed to store OTP:', (issued.error as { code?: string })?.code ?? 'error');
+        await refundOtpBudget();
+        return json(500, { error: 'Failed to generate verification code' });
+      }
+      const result = await sendSms(
+        { phone: normalizedPhone, body: otpSmsText(freshCode), code: freshCode, eventType: 'otp' },
+        {
+          db: supabase,
+          chain: plan.chain,
+          ...(issued.id ? { tracking: { otpId: issued.id, kinds: ['first', 'fallback'] as const } } : {}),
+          advance: issued.id && issued.tracked
+            ? fallbackClaimGate(supabase, issued.id, normalizedPhone, true)
+            : onlyAfterDefiniteRefusal,
+        },
       );
+      if (!result.ok) {
+        console.error('[send-sms-otp] the new code was not accepted:', JSON.stringify(result.attempts.map((a) => ({ p: a.provider, s: a.status }))));
+        await refundOtpBudget();
+        return json(502, { success: false, error: 'SMS provider failed' });
+      }
+      recoverFromEarlyReceipts(issued.id, result.attempts);
+      return sentResponse();
+    };
+
+    // ── Manual resend routing (TG-152, R2). Off: today's behaviour below. ──
+    // On, a request outside the cooldown for a number with an active code either repeats that
+    // code through the resend route (it takes the code's one extra submission) or, when the
+    // allowance is spent or the code can no longer be repeated, issues a new code and expires
+    // the old one at once. A +536 number goes through Digits only (planResend).
+    if (current && switches.manual) {
+      const answered = await manualResend(current);
+      if (answered) return answered;
     }
+
+    // ── The providers for this number (_shared/sms.ts, platform_config.sms_routes) ──
+    const smsChain = await smsChainFor(normalizedPhone, { db: supabase });
+    if (!smsChain.some((p: SmsProvider) => p.configured())) return await notConfigured();
 
     // ── Which code to text. verify-otp reads otp_codes via verify_cuba_otp. ──
     // A resend while the current code is valid repeats it (see canRepeatCode):
@@ -408,31 +614,48 @@ Deno.serve(async (req) => {
     // "vence en 10 min" holds. The update only lands on a row that is still
     // unverified with at least two attempts left (a check that lands while the SMS is out
     // spends one); otherwise a new code is issued, as before.
-    // Every path sets expires_at = now + OTP_TTL_MS, which is how the cooldown
-    // knows when the number was last texted; `undoExpiry` puts it back when no
-    // provider sends, so a failed send starts no cooldown. PostgREST answers a failed
-    // update with { error } instead of throwing, so undoExpiry throws it: a rollback
-    // that fails is logged, and the retry may then be held back for the 60 s cooldown.
+    // Every path sets expires_at = now + OTP_TTL_MS and last_dispatch_at = now (00786), which
+    // is how the cooldown knows when the number was last texted; `undoExpiry` puts them back
+    // when no provider sends, so a failed send starts no cooldown. PostgREST answers a failed
+    // update with { error } instead of throwing, so undoExpiry throws it: a rollback that fails
+    // is logged, and the retry may then be held back for the 60 s cooldown.
+    // With the manual-resend switch off, or a manual claim that could not be read, this repeat
+    // neither reads nor spends the code's extra-submission claim (R2), as today.
     const newExpiry = new Date(Date.now() + OTP_TTL_MS).toISOString();
+    const nowIso = new Date().toISOString();
     let code: string | null = null;
     let undoExpiry: (() => Promise<void>) | null = null;
+    let otpId: string | null = null;
+    let tracked = false;
+    let repeated = false;
 
     if (current && canRepeatCode(current, Date.now())) {
       try {
-        const { data: repeated, error: repeatError } = await supabase
+        const repeat = (patch: Record<string, unknown>) => supabase
           .from('otp_codes')
-          .update({ expires_at: newExpiry })
+          .update(patch)
           .eq('id', current.id)
           .is('verified_at', null)
           .lt('attempts', OTP_REPEAT_ATTEMPTS_BELOW)
           .select('id');
+        let { data: rows, error: repeatError } = await repeat({ expires_at: newExpiry, last_dispatch_at: nowIso });
+        let hasDispatchColumn = true;
+        if (isMissingColumn(repeatError)) {
+          ({ data: rows, error: repeatError } = await repeat({ expires_at: newExpiry }));
+          hasDispatchColumn = false;
+        }
         if (repeatError) {
           console.warn('[send-sms-otp] could not repeat the current code, issuing a new one:', repeatError.message);
-        } else if (Array.isArray(repeated) && repeated.length === 1) {
+        } else if (Array.isArray(rows) && rows.length === 1) {
           code = current.code;
+          otpId = current.id;
+          repeated = true;
           const previousExpiry = current.expires_at;
+          const previousDispatch = current.last_dispatch_at ?? null;
           undoExpiry = async () => {
-            const { error } = await supabase.from('otp_codes').update({ expires_at: previousExpiry }).eq('id', current.id);
+            const { error } = await supabase.from('otp_codes')
+              .update(hasDispatchColumn ? { expires_at: previousExpiry, last_dispatch_at: previousDispatch } : { expires_at: previousExpiry })
+              .eq('id', current.id);
             if (error) throw new Error(error.message);
           };
         }
@@ -443,42 +666,46 @@ Deno.serve(async (req) => {
 
     if (code === null) {
       code = generateOtpCode();
-      const { data: inserted, error: insertError } = await supabase.from('otp_codes').insert({
-        phone: normalizedPhone,
-        code,
-        expires_at: newExpiry,
-      }).select('id').single();
-
-      if (insertError) {
-        console.error('Failed to store OTP:', insertError);
+      const issued = await issueCode(supabase, normalizedPhone, code, false, guaranteeOn);
+      if ('error' in issued) {
+        console.error('Failed to store OTP:', issued.error);
         await refundOtpBudget();
-        return new Response(
-          JSON.stringify({ error: 'Failed to generate verification code' }),
-          { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
-        );
+        return json(500, { error: 'Failed to generate verification code' });
       }
-      const insertedId = (inserted as { id?: string } | null)?.id;
+      otpId = issued.id;
+      tracked = issued.tracked;
+      const dispatchColumn = issued.dispatchColumn;
+      const insertedId = issued.id;
       // A code no provider sent stays valid (a provider may still deliver it late),
       // but its expiry moves to just outside the cooldown, so the retry sends.
       undoExpiry = insertedId
         ? async () => {
           const outsideCooldown = Date.now() + OTP_TTL_MS - OTP_RESEND_COOLDOWN_MS - 1000;
-          const { error } = await supabase.from('otp_codes')
-            .update({ expires_at: new Date(outsideCooldown).toISOString() })
-            .eq('id', insertedId);
+          const patch: Record<string, unknown> = { expires_at: new Date(outsideCooldown).toISOString() };
+          if (dispatchColumn) patch.last_dispatch_at = new Date(outsideCooldown - OTP_TTL_MS).toISOString();
+          const { error } = await supabase.from('otp_codes').update(patch).eq('id', insertedId);
           if (error) throw new Error(error.message);
         }
         : null;
     }
 
+    // A new tracked code (only issued with a switch on): its move to the second provider spends
+    // the code's one extra submission first (R5: a claim write that fails stops the fallback).
+    // With every switch off, an untracked code, or a repeat, today's immediate fallback runs and
+    // only what was accepted is linked (cross-review R1).
     const result = await sendSms(
       {
         phone: normalizedPhone,
-        body: `Tu código TriciGo es ${code}. Vence en 10 min. No lo compartas.`,
+        body: otpSmsText(code),
         code,
         eventType: 'otp',
       },
-      { db: supabase, chain: smsChain },
+      {
+        db: supabase,
+        chain: smsChain,
+        ...(otpId ? { tracking: { otpId, kinds: repeated ? ['manual_repeat'] as const : ['first', 'fallback'] as const } } : {}),
+        ...(otpId && tracked && guaranteeOn && !repeated ? { advance: fallbackClaimGate(supabase, otpId, normalizedPhone) } : {}),
+      },
     );
 
     if (!result.ok) {
@@ -491,12 +718,10 @@ Deno.serve(async (req) => {
         console.error('[send-sms-otp] could not undo the code expiry (the retry may be held back 60 s):', e instanceof Error ? e.message : String(e));
       }
       await refundOtpBudget();
-      return new Response(
-        JSON.stringify({ success: false, error: 'SMS provider failed' }),
-        { status: 502, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
-      );
+      return json(502, { success: false, error: 'SMS provider failed' });
     }
 
+    recoverFromEarlyReceipts(otpId, result.attempts);
     return sentResponse();
   } catch (err) {
     console.error('send-sms-otp error:', err);

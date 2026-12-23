@@ -191,8 +191,8 @@ describe('loadSmsRoutes', () => {
   it('reads platform_config.sms_routes', async () => {
     const db = fakeDb({ data: { value: { '+536': ['d7'] } } });
     expect(await loadSmsRoutes(db as never)).toEqual({ '+536': ['d7'] });
-    // The sms_routes row and the two balance rows (status and time), read together.
-    expect(db.reads).toEqual(['platform_config', 'platform_config', 'platform_config']);
+    // The sms_routes row and both balance pairs (D7 and Digits, status and time), read together.
+    expect(db.reads).toEqual(Array(5).fill('platform_config'));
   });
 
   it('is null with no row, a read error, a client that throws or a table that is not one', async () => {
@@ -226,10 +226,10 @@ describe('loadSmsRoutes', () => {
 
     const fresh = () => ({ data: { value: new Date(Date.now() - 30 * 60 * 1000).toISOString() } });
 
-    it('reads sms_routes, sms_balance_status and sms_balance_at', async () => {
+    it('reads sms_routes and both balance pairs (D7 and Digits, TG-152 R1)', async () => {
       const db = fakeDbByKey({ sms_routes: ROUTES });
       await loadSmsRoutes(db as never);
-      expect(db.keys.sort()).toEqual(['sms_balance_at', 'sms_balance_status', 'sms_routes']);
+      expect(db.keys.sort()).toEqual(['sms_balance_at', 'sms_balance_status', 'sms_digits_balance_at', 'sms_digits_balance_status', 'sms_routes']);
     });
 
     it.each([['empty'], ['"empty"'], [' empty ']])('tries D7 last while the status is %j and was read recently', async (value) => {
@@ -501,7 +501,7 @@ describe('sendSms', () => {
     const a = fakeProvider('a');
     const b = fakeProvider('b', [{ ok: false, status: 400 }]);
     const res = await sendSms(MESSAGE, { db: db as never, providers: { a, b } });
-    expect(db.reads).toEqual(['platform_config', 'platform_config', 'platform_config']);
+    expect(db.reads).toEqual(Array(5).fill('platform_config'));
     expect(res.provider).toBe('a');
     expect(b.calls).toHaveLength(1);
   });
