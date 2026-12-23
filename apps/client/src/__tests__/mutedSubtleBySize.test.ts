@@ -58,6 +58,14 @@ describe('the «subtle» size detector', () => {
     ['a size that comes from a variable', `<div style={{ fontSize: 11 }}><span style={{ fontSize, color: c.textFaint }}>x</span></div>`],
     ['a spread that may set any size', `<span style={{ fontSize: 11, ...big, color: c.textFaint }}>x</span>`],
     ['a branch that may leave 16 px', `<span style={{ fontSize: 11, ...(on ? { fontSize: 16 } : {}), color: c.textFaint }}>x</span>`],
+    // Cycle 2 (R1): a branch that sets no size leaves the one of the ancestor, or the default.
+    ['a spread size that may be missing, in an 18 px parent', `<div style={{ fontSize: 18 }}><span style={{ ...(on && { fontSize: 11 }), color: c.textFaint }}>x</span></div>`],
+    ['a ternary that may set no size, in an 18 px parent', `<div style={{ fontSize: 18 }}><span style={{ ...(on ? { fontSize: 11 } : {}), color: c.textFaint }}>x</span></div>`],
+    ['a spread size that may be missing, with no ancestor', `<span style={{ ...(on && { fontSize: 11 }), color: c.textFaint }}>x</span>`],
+    ['an ancestor whose own size may be missing', `<div style={{ fontSize: 18 }}><p style={{ ...(on && { fontSize: 11 }) }}><span style={{ color: c.textFaint }}>x</span></p></div>`],
+    ['the left side of ||', `<span style={{ fontSize: 11, ...({ fontSize: 16 } || {}), color: c.textFaint }}>x</span>`],
+    ['the left side of ??', `<span style={{ fontSize: 11, ...(big ?? {}), color: c.textFaint }}>x</span>`],
+    ['a placeholder whose size may be missing', `<TextInput placeholderTextColor={c.textSubtle} style={{ ...(on && { fontSize: 11 }) }} />`],
   ];
   it.each(caught)('catches %s', (_name, jsx) => {
     expect(tooLargeForSubtle(wrap(jsx))).toHaveLength(1);
@@ -76,6 +84,8 @@ describe('the «subtle» size detector', () => {
     ['a palette entry', `<div style={{ fontSize: 16 }}>{[{ textFaint: subtleText.light, textMuted: colors.text.secondary }].length}</div>`],
     ['a spread 16 px overridden by 11 px', `<span style={{ ...{ fontSize: 16 }, fontSize: 11, color: c.textFaint }}>x</span>`],
     ['a larger child with its own colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: c.text }}>x</span></div>`],
+    ['a spread size that may be missing, in an 11 px parent', `<div style={{ fontSize: 11 }}><span style={{ ...(on && { fontSize: 12 }), color: c.textFaint }}>x</span></div>`],
+    ['a missing size overridden later', `<div style={{ fontSize: 18 }}><span style={{ ...(on && { fontSize: 16 }), fontSize: 11, color: c.textFaint }}>x</span></div>`],
     ['a child as small as the parent', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={{ fontSize: 11 }}>x</span></div>`],
   ];
   it.each(allowed)('lets %s through', (_name, jsx) => {

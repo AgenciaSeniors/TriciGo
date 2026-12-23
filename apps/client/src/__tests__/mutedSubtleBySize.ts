@@ -24,10 +24,14 @@
 //     size a branch may leave counts, the largest wins), and a descendant that
 //     sets a larger size without its own colour inherits the grey and breaks
 //     the rule. A size that is not a literal number is unknown and reported.
+// Cycle 2 (R1): a branch that sets no size leaves the one of the ancestor, or
+// the default, so that size counts too; and both sides of `||` and `??` count.
 
 import ts from 'typescript';
 
 export const SMALL_PX = 12;
+/** The size of a text with no `fontSize` anywhere above it. */
+const DEFAULT_PX = 16;
 const SUBTLE = new Set(['textSubtle', 'textFaint']);
 /** Palette keys: `textFaint: subtleText.light` defines a grey, it does not paint a text. */
 const PALETTE_KEYS = new Set(['textSubtle', 'textFaint', 'textMuted', 'text']);
@@ -75,8 +79,10 @@ function inheritedSize(from: ts.Node): number | undefined {
     const attrs = ts.isJsxElement(n) ? n.openingElement.attributes : ts.isJsxSelfClosingElement(n) ? n.attributes : undefined;
     if (!attrs) continue;
     const obj = styleObject(attrs);
-    const size = obj && largest(finalSizes(obj));
-    if (size !== undefined) return size;
+    const sizes = obj && finalSizes(obj);
+    const size = sizes && largest(sizes);
+    if (size === undefined) continue;
+    return sizes!.has('none') ? Math.max(size, inheritedSize(n.parent) ?? DEFAULT_PX) : size;
   }
   return undefined;
 }
@@ -93,9 +99,12 @@ function spreadSizes(e: ts.Expression): Set<Size> {
   e = unwrap(e);
   if (ts.isObjectLiteralExpression(e)) return finalSizes(e);
   if (ts.isConditionalExpression(e)) return new Set([...spreadSizes(e.whenTrue), ...spreadSizes(e.whenFalse)]);
-  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
-    || e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) {
-    return new Set<Size>(['none', ...spreadSizes(e.right)]);
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return new Set<Size>(['none', ...spreadSizes(e.right)]);
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      return new Set<Size>([...spreadSizes(e.left), ...spreadSizes(e.right)]);
+    }
   }
   // Something we cannot read (a variable, a call): it may set any size.
   return new Set<Size>([Number.NaN]);
@@ -185,13 +194,15 @@ function sizeForObject(obj: ts.ObjectLiteralExpression): { size: number; why: st
     break;
   }
   let result: { size: number; why: string };
-  const own = largest(finalSizes(outer));
-  if (own !== undefined) result = { size: own, why: 'fontSize of the merged style' };
-  else {
-    const inherited = inheritedSize(obj);
+  const sizes = finalSizes(outer);
+  const own = largest(sizes);
+  const inherited = sizes.has('none') ? inheritedSize(obj) : undefined;
+  if (own !== undefined && !(sizes.has('none') && (inherited ?? DEFAULT_PX) > own)) {
+    result = { size: own, why: 'fontSize of the merged style' };
+  } else {
     result = inherited !== undefined
       ? { size: inherited, why: 'fontSize inherited from an ancestor' }
-      : { size: 16, why: 'no fontSize: the default size' };
+      : { size: DEFAULT_PX, why: 'no fontSize: the default size' };
   }
   const owner = ownerElement(outer);
   const child = owner && inheritingDescendantSize(owner);
@@ -234,14 +245,15 @@ function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse |
         return { line, size, why };
       }
       if (NOT_TEXT.has(key)) return { line, size: null, why: `${key}: not a text colour` };
-      return { line, size: 16, why: `unknown key ${key}: counted as a text at the default size` };
+      return { line, size: DEFAULT_PX, why: `unknown key ${key}: counted as a text at the default size` };
     }
     if (ts.isJsxAttribute(n)) {
       const prop = nameOf(n.name);
       if (prop === 'placeholderTextColor') {
         const obj = styleObject(n.parent as ts.JsxAttributes);
-        const size = obj && largest(finalSizes(obj));
-        return { line, size: size ?? 16, why: 'placeholder: fontSize of the field' };
+        const sizes = obj ? finalSizes(obj) : new Set<Size>(['none']);
+        const size = Math.max(largest(sizes) ?? 0, sizes.has('none') ? DEFAULT_PX : 0);
+        return { line, size, why: 'placeholder: fontSize of the field' };
       }
       // An icon's colour, a stroke: not a text.
       return { line, size: null, why: `${prop}= prop: not a text` };
@@ -249,10 +261,10 @@ function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression): SubtleUse |
     if (ts.isTemplateExpression(n) || ts.isTemplateSpan(n)) continue;
     if (ts.isJsxExpression(n) && ts.isJsxAttribute(n.parent)) continue;
     if (ts.isVariableDeclaration(n) || ts.isCallExpression(n) || ts.isReturnStatement(n) || ts.isJsxExpression(n)) {
-      return { line, size: 16, why: 'used outside a style: counted as a text at the default size' };
+      return { line, size: DEFAULT_PX, why: 'used outside a style: counted as a text at the default size' };
     }
   }
-  return { line, size: 16, why: 'not inside a style' };
+  return { line, size: DEFAULT_PX, why: 'not inside a style' };
 }
 
 /** The uses that break the rule: a text larger than 12 px (or of unknown size) in «subtle». */

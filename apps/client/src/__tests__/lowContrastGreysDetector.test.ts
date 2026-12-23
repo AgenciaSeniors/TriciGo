@@ -41,6 +41,27 @@ const CAUGHT: Array<[string, string]> = [
   ["a 'light' that is not a theme", "<Text style={{ color: weight === 'light' ? '#333' : '#999' }} />"],
   ["a 'dark' that is not a theme", "<Text style={{ color: roast === 'dark' ? '#999' : '#333' }} />"],
   ['a theme compared with another variable', "<Text style={{ color: isDark === wanted ? '#999' : '#333' }} />"],
+  // Cycle 2 (B4): a preference may be 'system', drawn light: not being 'light' does not make it dark.
+  ["mode !== 'light' with a system preference", "<Text style={{ color: mode !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ["'light' !== mode", "<Text style={{ color: 'light' !== mode ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ["the false branch of mode === 'light'", "<Text style={{ color: mode === 'light' ? colors.neutral[600] : colors.neutral[400] }} />"],
+  ["!(mode === 'light')", "<Text style={{ color: !(mode === 'light') ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ['a preference read from the store', "<Text style={{ color: useThemeStore((s) => s.mode) !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ['a placeholder with a system preference', "<TextInput placeholderTextColor={mode !== 'light' ? colors.neutral[400] : colors.neutral[600]} />"],
+  ['a class with a system preference', "const hint = mode !== 'light' ? 'text-neutral-400' : 'text-neutral-500';"],
+  ['a colour scheme that may be null', "<Text style={{ color: useColorScheme() !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  // Not a theme, although the name ends like one.
+  ["vehicleMode === 'dark'", "<Text style={{ color: vehicleMode === 'dark' ? '#999' : '#333' }} />"],
+  ["buttonVariant === 'dark'", "<Text style={{ color: buttonVariant === 'dark' ? '#999' : '#333' }} />"],
+  ["mapTheme.vehicleMode !== 'light'", "<Text style={{ color: mapTheme.vehicleMode !== 'light' ? '#999' : '#333' }} />"],
+  // A flag that is only a wish or only forces one side.
+  ["the false branch of isLight, false too with the theme in 'auto'", '<Text style={{ color: isLight ? colors.neutral[600] : colors.neutral[400] }} />'],
+  ['the false branch of forceLight', '<Text style={{ color: forceLight ? colors.neutral[600] : colors.neutral[400] }} />'],
+  ['prefersDark', '<Text style={{ color: prefersDark ? colors.neutral[400] : colors.neutral[600] }} />'],
+  // R2: the index written as a string.
+  ["colors.neutral['400'] in a style", "<Text style={{ color: colors.neutral['400'] }} />"],
+  ["colors.gray['300'] as a placeholder", "<TextInput placeholderTextColor={colors.gray['300']} />"],
+  ['colors.neutral["400"] in the light branch', '<Text style={{ color: isDark ? \'#fff\' : colors.neutral["400"] }} />'],
 ];
 
 const PASSED: Array<[string, string]> = [
@@ -70,6 +91,12 @@ const PASSED: Array<[string, string]> = [
   ['the scheme read from a store or a hook', "<Text style={{ color: useThemeStore((s) => s.resolvedScheme) === 'dark' ? colors.neutral[400] : colors.neutral[600] }} />"],
   ['the scheme of a call', "<Text style={{ color: usePageScheme() === 'dark' ? colors.neutral[400] : colors.neutral[600] }} />"],
   ['a surface that is always dark', '<Text style={{ color: forceDark ? colors.neutral[400] : colors.neutral[600] }} />'],
+  // Cycle 2 (B4): a scheme already resolved is dark or light, nothing else.
+  ["resolvedScheme !== 'light'", "<Text style={{ color: resolvedScheme !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ["the false branch of resolvedScheme === 'light'", "<Text style={{ color: resolvedScheme === 'light' ? colors.neutral[600] : colors.neutral[400] }} />"],
+  ['the resolved scheme of the store', "<Text style={{ color: useThemeStore((s) => s.resolvedScheme) !== 'light' ? colors.neutral[400] : colors.neutral[600] }} />"],
+  ["the dark branch of a string index", "<Text style={{ color: isDark ? colors.neutral['400'] : subtleText.light }} />"],
+  ["a darker string index", "<Text style={{ color: colors.neutral['500'] }} />"],
 ];
 
 describe('low-contrast greys detector', () => {

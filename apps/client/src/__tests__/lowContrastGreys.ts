@@ -19,6 +19,13 @@
 // Round 2: `isDark === false` has its polarity too, and only a known name or
 // scheme says something about the theme: `highlighted`, `weight === 'light'`
 // or `isDark === wanted` leave both branches checked.
+// Cycle 2 (B4): what a condition says when it is false is kept apart from what
+// it says when it is true. A preference (`mode`, `colorScheme`) may also be
+// 'system' or null, so `mode !== 'light'` is not dark; only a scheme already
+// resolved (`resolvedScheme`, `usePageScheme()`) or an `isDark` flag has two
+// sides. `forceDark` and `isLight` are sure only when true, `prefersDark` never,
+// and a name that only ends like a theme (`vehicleMode`) says nothing.
+// R2: `neutral['400']`.
 
 import ts from 'typescript';
 
@@ -35,67 +42,93 @@ export interface Hit {
 }
 
 type Theme = 'dark' | 'light' | null;
-const invert = (t: Theme): Theme => (t === 'dark' ? 'light' : t === 'light' ? 'dark' : null);
+/** The theme a condition is sure of when it is true and when it is false (null = not sure). */
+interface Sides { yes: Theme; no: Theme }
+const NOTHING: Sides = { yes: null, no: null };
+const other = (t: Theme): Theme => (t === 'dark' ? 'light' : t === 'light' ? 'dark' : null);
+const both = (t: Theme): Sides => ({ yes: t, no: other(t) });
+const swap = (s: Sides): Sides => ({ yes: s.no, no: s.yes });
 
 const unwrap = (e: ts.Expression): ts.Expression => {
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
   return e;
 };
 
-/** A flag that is true in one theme (`isDark`, `forceLight`, `dark`), and the palette of one theme. */
-const FLAG = /^(?:is|force|use|prefers)?(dark|light)(?:Mode|Theme|Scheme)?$/i;
+/** A flag that is true in the dark theme and false in the light one (`isDark`, `dark`, `useDarkMode`). */
+const FLAG = /^(?:is|use)?(dark)(?:Mode|Theme|Scheme)?$/i;
+/** A flag that is sure only when true: false leaves whatever there was (`forceDark`), and `isLight` is
+ *  also false in a component whose theme is 'auto' (Card). */
+const ONE_SIDED = /^(?:force(dark|light)|(?:is|use)?(light))(?:Mode|Theme|Scheme)?$/i;
 const PALETTE = /^cuban(Dark|Light)$/;
-/** What holds the name of the theme: `mode`, `theme`, `resolvedScheme`, `usePageScheme()`, `variant`. */
-const SCHEME = /(?:mode|scheme|theme|variant)$/i;
+/** What holds a scheme already resolved, dark or light and nothing else; hooks with their `use`. */
+const RESOLVED = /^(?:use)?(?:resolved(?:Scheme|Theme|Variant)|pageScheme)$/i;
+/** What holds the name of a theme and may also hold 'system', 'auto' or nothing. */
+const PREFERENCE = /^(?:use)?(?:mode|theme|scheme|variant|colorScheme|themeMode)$/i;
 
 const themeWord = (text: string, names: RegExp): Theme => (names.exec(text)?.[1]?.toLowerCase() as Theme) ?? null;
 const nameOf = (e: ts.Expression): string =>
   ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : '';
 
 /** Whether an expression holds the name of the theme, read from a variable, a property, a hook or a store. */
-function holdsScheme(e: ts.Expression): boolean {
-  if (!ts.isCallExpression(e)) return SCHEME.test(nameOf(e));
-  const arg = e.arguments[0];
-  return SCHEME.test(nameOf(e.expression))
-    || (!!arg && ts.isArrowFunction(arg) && !ts.isBlock(arg.body) && holdsScheme(unwrap(arg.body)));
+function schemeIn(e: ts.Expression): 'resolved' | 'preference' | null {
+  const name = nameOf(ts.isCallExpression(e) ? unwrap(e.expression) : e);
+  if (RESOLVED.test(name)) return 'resolved';
+  if (PREFERENCE.test(name)) return 'preference';
+  const arg = ts.isCallExpression(e) ? e.arguments[0] : undefined;
+  return arg && ts.isArrowFunction(arg) && !ts.isBlock(arg.body) ? schemeIn(unwrap(arg.body)) : null;
 }
 
-/** What a condition being true means for the theme: dark, light, or nothing sure about it. */
-function themeOf(cond: ts.Expression): Theme {
+/** What a condition says about the theme when it is true and when it is false. */
+function themeOf(cond: ts.Expression): Sides {
   const e = unwrap(cond);
-  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken) return invert(themeOf(e.operand));
-  if (!ts.isBinaryExpression(e)) return themeWord(nameOf(e), FLAG);
+  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken) return swap(themeOf(e.operand));
+  if (!ts.isBinaryExpression(e)) {
+    const one = ONE_SIDED.exec(nameOf(e));
+    if (one) return { yes: (one[1] ?? one[2])!.toLowerCase() as Theme, no: null };
+    return both(themeWord(nameOf(e), FLAG));
+  }
   const op = e.operatorToken.kind;
   const eq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
   const ne = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
-  if (!eq && !ne) return null;
-  const equal = (a: ts.Expression, b: ts.Expression): Theme => {
-    if (b.kind === ts.SyntaxKind.TrueKeyword) return themeOf(a);
-    if (b.kind === ts.SyntaxKind.FalseKeyword) return invert(themeOf(a));
-    if (ts.isStringLiteralLike(b)) return holdsScheme(a) ? themeWord(b.text, /^(dark|light)$/) : null;
-    return themeWord(nameOf(b), PALETTE);
+  if (!eq && !ne) return NOTHING;
+  const equal = (a: ts.Expression, b: ts.Expression): Sides | null => {
+    const bool = b.kind === ts.SyntaxKind.TrueKeyword ? true : b.kind === ts.SyntaxKind.FalseKeyword ? false : null;
+    if (bool !== null) {
+      const said = themeOf(a);
+      if (bool) return said;
+      // «Not false» of a one-sided flag may be a flag that was never given.
+      return said.yes && said.no ? swap(said) : NOTHING;
+    }
+    if (ts.isStringLiteralLike(b)) {
+      const word = themeWord(b.text, /^(dark|light)$/);
+      const holds = word && schemeIn(a);
+      return holds ? { yes: word, no: holds === 'resolved' ? other(word) : null } : null;
+    }
+    const palette = themeWord(nameOf(b), PALETTE);
+    return palette && both(palette);
   };
   const [left, right] = [unwrap(e.left), unwrap(e.right)];
-  const t = equal(left, right) ?? equal(right, left);
-  return eq ? t : invert(t);
+  const said = equal(left, right) ?? equal(right, left) ?? NOTHING;
+  return eq ? said : swap(said);
 }
 
 /** Whether the branch a node sits in is only drawn in the dark theme (the nearest theme condition decides). */
 function inDarkBranch(node: ts.Node, stop?: ts.Node): boolean {
   for (let child = node, p = node.parent; p && child !== stop; child = p, p = p.parent) {
     if (ts.isConditionalExpression(p) && (child === p.whenTrue || child === p.whenFalse)) {
-      const t = themeOf(p.condition);
-      if (t) return child === p.whenTrue ? t === 'dark' : t === 'light';
+      const said = themeOf(p.condition);
+      const t = child === p.whenTrue ? said.yes : said.no;
+      if (t) return t === 'dark';
     }
     if (ts.isBinaryExpression(p) && child === p.right && p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-      const t = themeOf(p.left);
+      const t = themeOf(p.left).yes;
       if (t) return t === 'dark';
     }
   }
   return false;
 }
 
-/** A leaf that is a low grey: a quoted hex or `colors.neutral|gray[300|400]`. */
+/** A leaf that is a low grey: a quoted hex or `colors.neutral|gray[300|400]`, the index a number or a string. */
 function isLowGrey(node: ts.Node): boolean {
   if (ts.isStringLiteralLike(node)) return LOW_HEX.test(node.text.trim());
   if (ts.isElementAccessExpression(node)) {
@@ -103,7 +136,7 @@ function isLowGrey(node: ts.Node): boolean {
     const arg = node.argumentExpression;
     return ts.isPropertyAccessExpression(obj) && ts.isIdentifier(obj.expression) && obj.expression.text === 'colors'
       && (obj.name.text === 'neutral' || obj.name.text === 'gray')
-      && ts.isNumericLiteral(arg) && (arg.text === '300' || arg.text === '400');
+      && (ts.isNumericLiteral(arg) || ts.isStringLiteralLike(arg)) && (arg.text === '300' || arg.text === '400');
   }
   return false;
 }
