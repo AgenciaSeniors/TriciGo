@@ -254,12 +254,14 @@ describe('vehicle info', { timeout: 30_000 }, () => {
   it('marks the chosen vehicle in brand orange and has a Spanish example for "Marca"', async () => {
     await renderScreen(VehicleInfoScreen);
     const moto = document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!;
+    expect(() => getField(tr('onboarding.vehicle_make', { ns: 'driver' }))).toThrow(); // asked only once a type is chosen
 
     await press(moto);
 
     expect(moto.style.borderTopColor).toBe(rgb(midnightEmber.accent[500]));
     expect(screenText()).not.toContain('Custom');
-    expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
+    // The example of the chosen type, not one list for all (TG-396).
+    expect(() => getField(tr('profile.vehicle_example', { ns: 'driver', value: 'Yamaha' }))).not.toThrow();
   });
 
   it('"Siguiente" focuses the first invalid field when all required fields are filled', async () => {
