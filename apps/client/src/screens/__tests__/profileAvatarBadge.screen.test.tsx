@@ -1,4 +1,4 @@
-// Seen on the emulator (P15): the camera over the avatar of the profile was cut. A round box around
+// What is over the card of the profile. Seen on the emulator (P15): the camera over the avatar of the profile was cut. A round box around
 // the avatar, which is round by itself, cut whatever was at its corner.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
@@ -17,13 +17,18 @@ const realOS = Platform.OS;
 beforeEach(() => { installFakeSupabase().onPath('/rest/v1/', (req) => emptyRestResponse(req)); });
 afterEach(() => { (Platform as { OS: string }).OS = realOS; });
 
-it.each(['android', 'web'])('shows the whole camera over the avatar on %s', async (os) => {
+/** The profile of a rider, on this phone. */
+async function openProfile(os: string) {
   (Platform as { OS: string }).OS = os;
   useAuthStore.getState().setUser({
     id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
     role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null,
   } as never);
   await renderScreen(ProfileScreen);
+}
+
+it.each(['android', 'web'])('shows the whole camera over the avatar on %s', async (os) => {
+  await openProfile(os);
   const camera = await waitFor(() => {
     const icon = document.querySelector('[data-icon="camera"]');
     if (!icon) throw new Error('no camera');
@@ -38,4 +43,14 @@ it.each(['android', 'web'])('shows the whole camera over the avatar on %s', asyn
     if (overflowX === 'hidden' && parseFloat(borderTopLeftRadius) >= 28) cuts.push(borderTopLeftRadius);
   }
   expect(cuts).toEqual([]);
+});
+
+// Seen on the emulator (P21): the pencil was 16 by 17 to the touch and its background was not drawn.
+it('the pencil of the card is as big as a finger, on its own background', async () => {
+  await openProfile('android');
+  const pencil = await waitFor(() => document.querySelector('[data-icon="pencil"]')!);
+  const button = pencil.closest<HTMLElement>('[role="button"]')!;
+  const size = getComputedStyle(button);
+  expect([parseFloat(size.width), parseFloat(size.height)]).toEqual([44, 44]);
+  expect(getComputedStyle(pencil.parentElement!).backgroundColor).not.toBe(getComputedStyle(button).backgroundColor);
 });

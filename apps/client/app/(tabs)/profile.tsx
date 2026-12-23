@@ -422,23 +422,26 @@ function NativeProfileScreen() {
                       </View>
                     )}
                   </View>
+                  {/* Its size is a plain style: Android dropped it from a style function. */}
                   <Pressable
                     onPress={() => router.push('/profile/edit')}
-                    style={({ pressed }) => [
-                      {
-                        width: 40,
-                        height: 40,
+                    style={{ width: 44, height: 44 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('profile.edit_profile')}
+                  >
+                    {({ pressed }) => (
+                      <View style={{
+                        width: 44,
+                        height: 44,
                         borderRadius: 12,
                         backgroundColor: tokens.bg.elev2,
                         alignItems: 'center',
                         justifyContent: 'center',
-                      },
-                      pressed && { transform: [{ scale: 0.94 }] },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('profile.edit_profile')}
-                  >
-                    <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                        transform: [{ scale: pressed ? 0.94 : 1 }],
+                      }}>
+                        <Ionicons name="pencil" size={16} color={tokens.ink.secondary} />
+                      </View>
+                    )}
                   </Pressable>
                 </View>
               </View>
