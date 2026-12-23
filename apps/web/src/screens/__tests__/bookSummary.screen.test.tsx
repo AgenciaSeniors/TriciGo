@@ -151,6 +151,16 @@ describe('web /book, the fare summary', () => {
   });
 });
 
+describe('web /book, the promo code field', () => {
+  it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
+    await renderScreen(BookPage);
+    const field = getField(tr('book.promo_question', { ns: 'web' }));
+    // jsdom has no layout; the widths were measured in Chrome (see the PR).
+    expect(field.style.minWidth).toBe('0px');
+    expect(field.parentElement!.style.flexWrap).toBe('wrap');
+  });
+});
+
 describe('web /book, the minutes of each vehicle', () => {
   it('says the driver arrives in those minutes', async () => {
     backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () =>
