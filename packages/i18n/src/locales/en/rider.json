@@ -1405,6 +1405,8 @@
     "list_delivered": "Delivered"
   },
   "deeplink": {
+    "lookup_failed": "Could not load the trip",
+    "lookup_retry": "Check your connection and try again.",
     "loading": "Loading...",
     "ride_not_found": "Ride not found",
     "ride_not_found_desc": "The ride link is invalid or has expired.",
