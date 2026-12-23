@@ -89,6 +89,7 @@ beforeEach(async () => {
     req.method === 'GET' && req.path.includes('completed_at=gte.') ? restRowsResponse(req, [trip()]) : emptyRestResponse(req));
   backend.onPath('/rest/v1/wallet_accounts', (req) =>
     restRowsResponse(req, [{ id: ACCOUNT, user_id: DRIVER, account_type: 'tricicoin', balance: 5000, held_balance: 0 }]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json({ code: 'PGRST202' }, { status: 404 }));
   backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', (req) => {
     const body = req.body as { p_limit: number; p_offset: number };
     reads.push(`${body.p_offset}x${body.p_limit}`);
@@ -165,7 +166,7 @@ describe('driver Ganancias: Movimientos, one page after the other', () => {
     const rideRead = deferred<Response>();
     const rideLookups: string[] = [];
     const commission = {
-      ...movement(1), type: 'commission', reference_type: 'ride', reference_id: rideId,
+      ...movement(1), created_by: DRIVER, type: 'commission', reference_type: 'ride', reference_id: rideId,
       created_at: commissionAt, ledger_entries: [{ account_id: ACCOUNT, amount: -123 }],
     };
     answers.push(() => json([
@@ -329,4 +330,12 @@ describe('driver Ganancias: Movimientos, one page after the other', () => {
     expect(screenText()).not.toContain('Sin transacciones');
     expect(reads).toEqual(['0x10', '0x10']);
   });
+});
+
+it('TG-122 keeps zero-net entries out of recent earnings activity', async () => {
+  const zero = { ...movement(4), ledger_entries: [{ account_id: ACCOUNT, amount: 80 }, { account_id: ACCOUNT, amount: -80 }] };
+  answers.push(() => json([zero, movement(2)]));
+  await openMovements();
+  await soon(() => expect(shown()).toEqual([2]));
+  expect(queryAllByText('0 CUP')).toHaveLength(0);
 });
