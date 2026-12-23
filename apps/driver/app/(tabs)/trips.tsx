@@ -42,7 +42,9 @@ import {
   getErrorMessage,
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
+import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
+import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
 import { tripHistoryStatus, isPaidTrip, tripHistoryQueryStatuses, type TripHistoryStatus } from '@/utils/tripHistoryStatus';
 import type { Ride } from '@tricigo/types';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -61,6 +63,7 @@ const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyConte
 
 const PAGE_SIZE = 20;
 const NO_TRIPS: Ride[] = [];
+type PaidTrip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
 
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -262,6 +265,22 @@ function NativeTripsScreen() {
   const exportableTrips = isAcceptedSelection && !loading && !error ? accepted.rows : NO_TRIPS;
   const canExport = exportableTrips.length > 0;
 
+  // TG-36: what TriciGo paid for a discount could not be read, so those trips have no "Ganaste".
+  // Only that is asked again: the list stays as it is.
+  const [readingSubsidies, setReadingSubsidies] = useState(false);
+  const unreadSubsidies = (trips as PaidTrip[]).filter((trip) => isPaidTrip(trip) && trip.promo_subsidy_cup === null);
+  const retrySubsidies = async () => {
+    setReadingSubsidies(true);
+    const read = new Map((await driverService.withPromoSubsidy(unreadSubsidies)).map((trip) => [trip.id, trip.promo_subsidy_cup]));
+    setReadingSubsidies(false);
+    // By trip, and only where it is missing: whatever the list is by now, the amount is that trip's.
+    setAccepted((prev) => ({
+      ...prev,
+      rows: (prev.rows as PaidTrip[]).map((trip) => (trip.promo_subsidy_cup === null && read.has(trip.id)
+        ? { ...trip, promo_subsidy_cup: read.get(trip.id) } : trip)),
+    }));
+  };
+
   // Nothing that answers after the screen is gone writes to it.
   useEffect(() => () => { generationRef.current += 1; }, []);
 
@@ -317,15 +336,15 @@ function NativeTripsScreen() {
   const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
-  const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
+  const renderItem = useCallback(({ item }: { item: PaidTrip }) => {
     // A disputed trip was paid when it completed: it shows its earnings like a
     // completed one, with its own pill.
     const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
-    const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
+    const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : null;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
     const rate = item.exchange_rate_usd_cup;
-    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
+    const primaryUsd = isUsableUsdCupRate(rate) ? chargedCup / rate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
@@ -339,7 +358,7 @@ function NativeTripsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
-            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
+            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : formatCUP(netEarningsCup))
             : formatCUP(chargedCup)
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
@@ -449,7 +468,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(netEarningsCup)}
+                  {netEarningsCup === null ? '—' : formatCUP(netEarningsCup)}
                 </Text>
                 <Text
                   style={{
@@ -464,6 +483,11 @@ function NativeTripsScreen() {
                 {(item.tip_amount ?? 0) > 0 && (
                   <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                     {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{formatCUP(item.tip_amount ?? 0)}
+                  </Text>
+                )}
+                {(item.promo_subsidy_cup === null || (item.promo_subsidy_cup ?? 0) > 0) && (
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
+                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${formatCUP(item.promo_subsidy_cup)}`}
                   </Text>
                 )}
               </>
@@ -508,7 +532,7 @@ function NativeTripsScreen() {
                 style={{ marginRight: 4 }}
               />
               <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600' }}>
-                {item.payment_method === 'cash' ? t('common.cash', { defaultValue: 'Efectivo' }) : t('trip.tricicoin')}
+                {paymentMethodLabel(t, item.payment_method)}
               </Text>
             </View>
           </View>
@@ -667,6 +691,11 @@ function NativeTripsScreen() {
                 />
               }
               contentContainerStyle={{ paddingBottom: 24 }}
+              ListHeaderComponent={unreadSubsidies.length > 0 ? (
+                <View style={{ paddingHorizontal: 16, marginBottom: 16 }}>
+                  <SubsidyUnreadNotice color={palette.ink.secondary} retrying={readingSubsidies} onRetry={retrySubsidies} />
+                </View>
+              ) : null}
               ListEmptyComponent={
                 Object.values(filters).some((v) => v !== undefined && v !== null && v !== '') ? (
                   <View style={{ paddingHorizontal: 16, marginTop: 24 }}>

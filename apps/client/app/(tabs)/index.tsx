@@ -17,7 +17,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PopIn, PressSink, StepEnter, useMotionLevel } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -28,7 +28,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -98,6 +98,7 @@ import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
+import { FareLines } from '@/components/FareLines';
 import { FareRaiseCard } from '@/components/FareRaiseCard';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
 import { useServiceProposal } from '@/hooks/useServiceProposal';
@@ -111,12 +112,13 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
-import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
+import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
 import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
@@ -1891,10 +1893,15 @@ function WebHomeScreen() {
               </div>
             </div>
 
-            {/* 00725: a zone minimum (the airport) set this price: say so. */}
-            {selectedEstimate?.pricing_zone_name && (
-              <div style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
-                {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+            {/* TG-36: the same lines and reasons as on the phone (00725: the airport's minimum). */}
+            {selectedEstimate && (
+              <div style={{ margin: '-8px 0 16px' }}>
+                <FareLines
+                  fare={quoteFareBreakdown(selectedEstimate, { promoCup: webDiscount })}
+                  tricicoin={paymentMethod === 'tricicoin'}
+                  waitTerms={selectedEstimate.wait_terms}
+                  scheduled={isScheduled}
+                />
               </div>
             )}
 
@@ -4168,8 +4175,15 @@ function SelectingView({ openPicker }: {
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
   const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
-  const totalDiscountCup = Math.min(promoDiscountCup + shareDiscountCup, discountBase);
+  // A partner place at the destination and a code do not add up: the server takes the larger
+  // (00559). For a company its limit is the company's own commission, which the preview does not
+  // know, so there nothing is promised.
+  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
+  const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
+  const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
+  const mixedWalletCup = Math.round(netCup * draft.walletRatio);
   const netTrc = (selectedEstimate?.estimated_fare_trc != null && grossCup > 0)
     ? Math.round(selectedEstimate.estimated_fare_trc * (netCup / grossCup))
     : selectedEstimate?.estimated_fare_trc;
@@ -5246,6 +5260,10 @@ function SelectingView({ openPicker }: {
 
             <NativeGuestRideForm />
 
+            {/* TG-90 / TG-395: repricing can swap the two passenger controls
+                as well as the fare. Keep both below the day and time. */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
                 rider is asked the passenger count only once. */}
@@ -5265,11 +5283,6 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
-            {/* TG-86: a ride for later. The hour changes the price (its time band), so it goes above
-                the fare: the box below leaves and comes back with every new price, and under it the
-                day and the hour moved while the rider was tapping them (TG-90). */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
-
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -5278,72 +5291,29 @@ function SelectingView({ openPicker }: {
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
                     {totalDiscountCup > 0 && (
-                      <Text style={{ fontSize: 13, color: colors.neutral[400], textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
+                      <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
                     )}
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.brand.orange }}>{formatFare(netCup, netTrc)}</Text>
+                    <Text accessibilityLiveRegion="polite" style={{ fontSize: 18, fontWeight: '800' }}>{formatFare(netCup, netTrc)}</Text>
                   </View>
                 </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-                  <Text variant="caption" color="tertiary">{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</Text>
-                  <Text variant="caption" color="tertiary">{Math.ceil(selectedEstimate.estimated_duration_s / 60)} min</Text>
-                  {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? (
-                    <Text variant="caption" color="tertiary">~${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</Text>
-                  ) : null}
+                <Text variant="caption" color="secondary">
+                  {[
+                    `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                    `~${Math.ceil(selectedEstimate.estimated_duration_s / 60)} min`,
+                    isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~$${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)}` : null,
+                  ].filter(Boolean).join(' · ')}
+                </Text>
+                {/* TG-36: what the price is made of and why, in the words of the receipt. */}
+                <View style={{ marginTop: 8 }}>
+                  <FareLines
+                    fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
+                    tricicoin={draft.paymentMethod === 'tricicoin'}
+                    discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                      : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                    waitTerms={selectedEstimate.wait_terms}
+                    scheduled={!!draft.scheduledAt}
+                  />
                 </View>
-                {/* TG-106: no "CUP por km": the price is not per km (base, minutes, minimum). */}
-                {/* TG-106 (#1461): a stop raised the price with no line saying so. The
-                    surcharge is the server's (00633), already in the fare above. */}
-                {(selectedEstimate.stops_surcharge_cup ?? 0) > 0 && (
-                  <Text testID="fare-stops-line" variant="caption" color="secondary" style={{ marginTop: 4 }}>
-                    {t('ride.stops_surcharge', {
-                      count: pricedStops(draft).length,
-                      amount: formatFare(selectedEstimate.stops_surcharge_cup ?? 0),
-                      defaultValue: '+{{amount}} por las paradas',
-                    })}
-                  </Text>
-                )}
-                {/* TG-88: a minimum fare says so (it is not a price per km). */}
-                {!selectedEstimate.pricing_zone_name
-                  && (selectedEstimate.min_fare_applied
-                    || (selectedEstimate.min_fare_cup != null && selectedEstimate.estimated_fare_cup <= selectedEstimate.min_fare_cup)) && (
-                  <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
-                    {t('ride.min_fare_note')}
-                  </Text>
-                )}
-                {promoDiscountCup > 0 && (
-                  <Text testID="fare-promo-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
-                    {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
-                      ? t('ride.signup_promo_applied', {
-                          code: signupPromo.signupCode,
-                          amount: formatFare(promoDiscountCup),
-                          defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
-                        })
-                      : t('ride.promo_applied_line', {
-                          code: promoCode.trim().toUpperCase(),
-                          amount: formatFare(promoDiscountCup),
-                          defaultValue: 'Código {{code}}: −{{amount}}',
-                        })}
-                  </Text>
-                )}
-                {/* 00725: a zone minimum (the airport) set this price: say so. */}
-                {selectedEstimate.pricing_zone_name ? (
-                  <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
-                    {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
-                  </Text>
-                ) : null}
-                {shareDiscountCup > 0 && (
-                  <Text testID="fare-share-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
-                    {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatFare(shareDiscountCup)}
-                  </Text>
-                )}
-                {(selectedEstimate as any).surge_multiplier > 1 && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                    <Ionicons name="rainy" size={14} color="#ef4444" />
-                    <Text variant="caption" style={{ color: '#ef4444', fontWeight: '600' }}>
-                      {t('home.weather_surge_label', { defaultValue: 'Mal tiempo' })} ×{((selectedEstimate as any).surge_multiplier as number).toFixed(1)}
-                    </Text>
-                  </View>
-                )}
               </View>
             )}
 
@@ -5398,8 +5368,9 @@ function SelectingView({ openPicker }: {
                 <Text variant="caption" color="tertiary" style={{ textAlign: 'center', marginTop: 8 }}>
                   {t('ride.mixed_split_amounts', {
                     defaultValue: '{{wallet}} billetera + {{cash}} efectivo',
-                    wallet: formatCUP(selectedEstimate.estimated_fare_cup * draft.walletRatio),
-                    cash: formatCUP(selectedEstimate.estimated_fare_cup * (1 - draft.walletRatio)),
+                    // Of what the rider pays: the server splits the fare after the discount (TG-36).
+                    wallet: formatCUP(mixedWalletCup),
+                    cash: formatCUP(netCup - mixedWalletCup),
                   })}
                 </Text>
               </View>
@@ -5582,7 +5553,6 @@ function ReviewingView() {
   const { requestEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const signupPromo = useRideStore((s) => s.signupPromo);
   const user = useAuthStore((s) => s.user);
-  const partnerDiscount = useRideStore((s) => s.partnerDiscount);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const insuranceEnabled = useFeatureFlag('trip_insurance_enabled');
@@ -5660,12 +5630,7 @@ function ReviewingView() {
     shareFreeSeats > 0
       ? Math.floor(discountBaseCup(fareEstimate) * shareFreeSeats * 7 / 100)
       : 0;
-  // Partner place (00559). Promo and partner do NOT stack — the larger wins.
-  // Mirrors exactly what tg_rides_validate_promo_discount computes server-side,
-  // so the price shown here is the price charged.
-  const partnerDiscountAmount = partnerDiscount?.found ? (partnerDiscount.discount_cup ?? 0) : 0;
-  const promoDiscount = Math.max(promoDiscountAmount, partnerDiscountAmount);
-  const discount = promoDiscount + shareDiscount;
+  const discount = promoDiscountAmount + shareDiscount;
 
   // UBER-1.2: Smart confirm label
   const selectedServiceLabel = t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.defaultLabel ?? selectedSlug });
@@ -6010,16 +5975,8 @@ function ReviewingView() {
               totalTrc={fareEstimate.estimated_fare_trc}
               totalLabel={t('ride.estimated_fare')}
               discountCup={discount} /* Bugfix: prop is discountCup (TRC = CUP 1:1, the component computes TRC internally). `discountTrc` was never accepted by FareBreakdownCardProps so the value was silently dropped — the card rendered without the discount. */
-              /* Naming the partner place matters: unlike a promo the passenger
-                 typed, this discount appears on its own, and an unlabelled
-                 "Descuento" would read as a glitch rather than as the reason
-                 they chose that destination. */
               discountLabel={discount > 0
-                ? (partnerDiscountAmount > 0 && partnerDiscountAmount >= promoDiscountAmount
-                    ? t('home.partner_discount_line', {
-                        place: partnerDiscount?.place_name ?? '',
-                      })
-                    : shareDiscount > 0 && promoDiscount === 0
+                ? (shareDiscount > 0 && promoDiscountAmount === 0
                       ? t('ride.share_discount', { defaultValue: 'Compartir viaje' })
                       : t('ride.discount', { defaultValue: 'Descuento' }))
                 : undefined}

@@ -38,6 +38,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
@@ -51,6 +52,7 @@ import { EarningsByZoneChart } from '@/components/EarningsByZoneChart';
 import { useDriverEarningsByZone } from '@/hooks/useDriverEarningsByZone';
 import { useEarningsData, getDateRange, type Period } from '@/hooks/useEarningsData';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
 import { periodEarningsStats } from '@/utils/periodEarningsStats';
 import { earningsChartSeries } from '@/utils/earningsChart';
 import { PeriodTabs } from '@/components/earnings/PeriodTabs';
@@ -94,10 +96,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
     loading,
     refreshing,
     periodTrips,
+    tripsUnread,
     commissionRate,
     avgRating,
     totalReviews,
-    todayEarnings,
     prevPeriodEarnings,
     quests,
     driverStats,
@@ -151,7 +153,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   );
 
   const trendPct = useMemo(() => {
-    if (prevPeriodEarnings == null || prevPeriodEarnings === 0) return null;
+    if (prevPeriodEarnings == null || prevPeriodEarnings === 0 || periodStats.netEarnings === null) return null;
     // #2 (audit 2026-06-04): comparar NET vs NET. El hero muestra netEarnings y
     // prevPeriodEarnings ya es net (suma de tripNetEarnings); antes usaba
     // totalEarnings (BRUTO) → la tendencia no coincidía con el número mostrado.
@@ -159,7 +161,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   }, [periodStats.netEarnings, prevPeriodEarnings]);
 
   const hasNoEarningsData =
-    !loading && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;
+    !loading && !tripsUnread && periodStats.totalEarnings === 0 && periodStats.completedCount === 0;
 
   // ── Stagger entrance — 5 sections ──────────────────────────────────
   const fadeAnim = useRef([
@@ -203,6 +205,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   ];
   if (periodStats.totalTips > 0) {
     breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
+  }
+  if (periodStats.totalSubsidy !== 0) {
+    breakdown.push({
+      label: t('trip.promo_subsidy'),
+      amount: periodStats.totalSubsidy === null ? t('earnings.amount_unread') : `+${formatCUP(periodStats.totalSubsidy)}`,
+    });
   }
 
   const tripsCountLabel =
@@ -272,9 +280,9 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
-                {loading ? '—' : formatCUP(periodStats.netEarnings)}
+                {loading || tripsUnread || periodStats.netEarnings === null ? '—' : formatCUP(periodStats.netEarnings)}
               </Text>
-              {!loading && (
+              {!loading && !tripsUnread && (
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
                     <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
@@ -284,7 +292,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                   ))}
                 </View>
               )}
-              {!loading && (
+              {!loading && periodStats.netEarnings === null && (
+                <SubsidyUnreadNotice color={palette.ink.secondary} retrying={refreshing} onRetry={refetch} />
+              )}
+              {!loading && !tripsUnread && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
                   <View
                     style={{
@@ -349,15 +360,17 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
               {/* ── Daily Goal ───────────────────────────────────────
                   A goal for the day, so only under "Hoy" (TG-97, 11). It sits
                   below the tabs, so the tabs stay put when it is not there. */}
-              {period === 'day' && (
+              {period === 'day' && !tripsUnread && (
                 <Animated.View style={sectionStyle(2)}>
-                  <EarningsGoalCard currentEarnings={todayEarnings} />
+                  <EarningsGoalCard currentEarnings={periodStats.netEarnings} />
                 </Animated.View>
               )}
 
               {/* ── Charts + Stats ───────────────────────────────── */}
               <Animated.View style={sectionStyle(3)}>
-                {hasNoEarningsData ? (
+                {tripsUnread ? (
+                  <ErrorState title={t('earnings.load_error')} retryLabel={t('common.retry')} retrying={refreshing} onRetry={refetch} />
+                ) : hasNoEarningsData ? (
                   <EmptyState
                     icon="wallet-outline"
                     title={
@@ -395,7 +408,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
               </Animated.View>
 
               {/* ── Quests + Performance + Activity ──────────────── */}
-              {!hasNoEarningsData && (
+              {!hasNoEarningsData && !tripsUnread && (
                 <Animated.View style={sectionStyle(4)}>
                   <QuestsSection quests={quests} />
                   <PerformanceMetricsSection stats={driverStats} />
