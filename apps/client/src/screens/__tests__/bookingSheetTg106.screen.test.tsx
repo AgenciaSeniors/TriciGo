@@ -1194,6 +1194,79 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     getByText('Código HOLA20: −125 CUP');
   });
 
+  // Until the server confirms the rider has no sign-up promotion, the home one may be taking its place:
+  // a request with a promo code makes the server skip the sign-up promotion (00665).
+  describe('the sign-up promotion could not be read', () => {
+    const signupPromotion = () => json([{
+      code: 'SIGN25', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+      first_ride_only: true, valid_until: null, signup_code: 'VIGO',
+    }]);
+    const validated = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_code: string }).p_code);
+    beforeEach(() => { backend.onPath('/rest/v1/rpc/get_my_signup_promotion', outage); });
+
+    it('the ride is booked without the home promo', async () => {
+      await showHomePromos('HOME10');
+      const request = await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await sleep(50);
+      expect((await openPromoField()).value).toBe('');
+      await press(request);
+      await waitFor(() => expect(rideInserts()).toHaveLength(1));
+      expect((rideInserts()[0]?.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+      expect(validated()).toEqual([]);
+    });
+
+    it('a later read that finds it: the sign-up code is checked and shown', async () => {
+      await showHomePromos('HOME10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      backend.onPath('/rest/v1/rpc/get_my_signup_promotion', signupPromotion);
+      await reopenBookingThroughMap();
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect(validated()).toEqual(['SIGN25']);
+      expect((await openPromoField()).value).toBe('SIGN25');
+      getByText(/^Descuento de tu código VIGO: 125 CUP/);
+    });
+
+    it('a later read that finds none: the home promo is filled in then', async () => {
+      await showHomePromos('HOME10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      expect(validated()).toEqual([]);
+      backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([]));
+      await reopenBookingThroughMap();
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect(validated()).toEqual(['HOME10']);
+    });
+
+    it('a later read that finds it keeps what the rider typed', async () => {
+      await showHomePromos('HOME10');
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await typeInto(await openPromoField(), 'MIO10');
+      backend.onPath('/rest/v1/rpc/get_my_signup_promotion', signupPromotion);
+      await reopenBookingThroughMap();
+      await waitFor(() => expect(useRideStore.getState().signupPromo?.code).toBe('SIGN25'));
+      expect((await openPromoField()).value).toBe('MIO10');
+      expect(validated()).toEqual([]);
+    });
+  });
+
+  it('a sign-up promotion found after the home code was filled in takes its place, unless the rider typed it', async () => {
+    await showHomePromos('HOME10');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([{
+      code: 'SIGN25', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+      first_ride_only: true, valid_until: null, signup_code: 'VIGO',
+    }]));
+    await reopenBookingThroughMap();
+    await waitFor(() => getByText(/^Descuento de tu código VIGO: 125 CUP/));
+    const field = await openPromoField();
+    expect(field.value).toBe('SIGN25');
+
+    await typeInto(field, 'HOME10');
+    await reopenBookingThroughMap();
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    await sleep(50);
+    expect((await openPromoField()).value).toBe('HOME10');
+  });
+
   describe('another account signs in on the same phone', () => {
     const OTHER = { ...RIDER, id: '22222222-2222-4222-8222-222222222222', phone: '+5350000002' } as const;
 

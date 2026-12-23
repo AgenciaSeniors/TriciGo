@@ -4035,6 +4035,53 @@ describe('rideService.getMySignupPromotion', () => {
   });
 });
 
+// The app puts the home's promotion in the booking only when the server says the rider has none of
+// their own (TG-84): a read that failed is not an answer.
+describe('rideService.readMySignupPromotion', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockReset();
+    warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => { warn.mockRestore(); });
+
+  it.each([
+    ['no rows', { data: [], error: null }],
+    ['an empty answer', { data: null, error: null }],
+    ['the function missing', { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }],
+  ])('is null when the server has none: %s', async (_, answer) => {
+    mockRpc.mockResolvedValueOnce(answer);
+    expect(await rideService.readMySignupPromotion()).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an error', { data: null, error: { code: 'XX000', message: 'temporary outage' } }],
+    ['an answer that is no list', { data: {}, error: null }],
+    ['a row without its code', { data: [{ type: 'fixed_discount', signup_code: 'X' }], error: null }],
+  ])('throws when it could not be read: %s', async (_, answer) => {
+    mockRpc.mockResolvedValueOnce(answer);
+    await expect(rideService.readMySignupPromotion()).rejects.toBeTruthy();
+  });
+
+  it('throws when the call itself fails', async () => {
+    mockRpc.mockRejectedValueOnce(new Error('network'));
+    await expect(rideService.readMySignupPromotion()).rejects.toThrow('network');
+  });
+
+  it('reads the promotion', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{
+        code: 'SIGN25', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+        first_ride_only: true, valid_until: null, signup_code: 'VIGO',
+      }],
+      error: null,
+    });
+    expect(await rideService.readMySignupPromotion()).toMatchObject({ code: 'SIGN25', signupCode: 'VIGO' });
+  });
+});
+
 describe('rideService.respondRideFinish (00697)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -2888,44 +2888,48 @@ export const rideService = {
   },
 
   /**
-   * 00665: the promotion linked to the code the user registered with, or null.
-   * The server applies it to the next ride anyway; this only lets the booking
-   * screens show it. Never throws: any error is null; the function missing
-   * before the migration (PGRST202) is silent, any other error is logged.
+   * 00665: the promotion linked to the code the user registered with. Null only
+   * when the server says there is none (the function missing before the
+   * migration, PGRST202, counts: that server applies none). Throws when it could
+   * not be read, so a caller that puts another promotion in its place can tell
+   * the two apart.
+   */
+  async readMySignupPromotion(): Promise<SignupPromotion | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_my_signup_promotion');
+    if (error) {
+      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '')) return null;
+      logger.warn('get_my_signup_promotion_failed', { error: error.message });
+      throw error;
+    }
+    if (data == null || (Array.isArray(data) && data.length === 0)) return null;
+    const row = (Array.isArray(data) ? data[0] : null) as {
+      code?: string;
+      type: Promotion['type'];
+      discount_percent: number | string | null;
+      discount_fixed_cup: number | string | null;
+      first_ride_only: boolean | null;
+      valid_until: string | null;
+      signup_code: string;
+    } | null;
+    if (!row?.code) throw new Error('get_my_signup_promotion: unexpected answer');
+    return {
+      code: row.code,
+      type: row.type,
+      discountPercent: row.discount_percent == null ? null : Number(row.discount_percent),
+      discountFixedCup: row.discount_fixed_cup == null ? null : Number(row.discount_fixed_cup),
+      firstRideOnly: row.first_ride_only === true,
+      validUntil: row.valid_until ?? null,
+      signupCode: row.signup_code,
+    };
+  },
+
+  /**
+   * readMySignupPromotion for a screen that only shows it: never throws, and a
+   * read that failed is null too. The server applies it to the next ride anyway.
    */
   async getMySignupPromotion(): Promise<SignupPromotion | null> {
-    try {
-      const supabase = getSupabaseClient();
-      const { data, error } = await supabase.rpc('get_my_signup_promotion');
-      if (error) {
-        if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message ?? '')) {
-          logger.warn('get_my_signup_promotion_failed', { error: error.message });
-        }
-        return null;
-      }
-      if (!Array.isArray(data) || data.length === 0) return null;
-      const row = data[0] as {
-        code?: string;
-        type: Promotion['type'];
-        discount_percent: number | string | null;
-        discount_fixed_cup: number | string | null;
-        first_ride_only: boolean | null;
-        valid_until: string | null;
-        signup_code: string;
-      };
-      if (!row?.code) return null;
-      return {
-        code: row.code,
-        type: row.type,
-        discountPercent: row.discount_percent == null ? null : Number(row.discount_percent),
-        discountFixedCup: row.discount_fixed_cup == null ? null : Number(row.discount_fixed_cup),
-        firstRideOnly: row.first_ride_only === true,
-        validUntil: row.valid_until ?? null,
-        signupCode: row.signup_code,
-      };
-    } catch {
-      return null;
-    }
+    return rideService.readMySignupPromotion().catch(() => null);
   },
 
   /**
