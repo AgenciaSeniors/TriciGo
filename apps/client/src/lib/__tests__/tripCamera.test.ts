@@ -11,6 +11,9 @@ import { frameItems, freeAreas, nearestThatFit, nextCamera, showsItems, square, 
 const CAPITOLIO: GeoPoint = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL: GeoPoint = { latitude: 23.1428, longitude: -82.3829 };
 const AIRPORT: GeoPoint = { latitude: 22.9892, longitude: -82.4091 };
+const VARADERO: GeoPoint = { latitude: 23.1558, longitude: -81.2404 };
+const PINAR_DEL_RIO: GeoPoint = { latitude: 22.4175, longitude: -83.6981 };
+const MAISI: GeoPoint = { latitude: 20.2436, longitude: -74.1508 };
 const DROP = { left: 18, right: 18, top: 50, bottom: 2 };
 
 /** Written again here on purpose: where a marker lands on the phone with that camera. */
@@ -43,6 +46,9 @@ describe.each(PHONES)('$name', ({ size, cover }) => {
     ['to the airport', CAPITOLIO, AIRPORT],
     ['two corners', CAPITOLIO, { latitude: 23.1361, longitude: -82.3601 }],
     ['the same place', CAPITOLIO, CAPITOLIO],
+    // Review of #2074: it stopped at zoom 9 and left the vehicle and the destination out of the map.
+    ['to another province', CAPITOLIO, VARADERO],
+    ['from one end of the island to the other', PINAR_DEL_RIO, MAISI],
   ];
 
   it.each(trips)('every marker is whole and clear of the SOS button: %s', (_name, from, to) => {

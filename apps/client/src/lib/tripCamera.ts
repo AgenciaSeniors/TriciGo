@@ -60,7 +60,8 @@ export interface TripCamera {
 const MARGIN = 8;
 /** A free area smaller than this is not worth framing anything in. */
 const MIN_SIDE = 96;
-const MIN_ZOOM = 9;
+/** Where all of Cuba fits, also on a small map: at 9, a trip to another province left the vehicle out of the screen. */
+const MIN_ZOOM = 2;
 
 export const square = (reach: number): MarkerBox => ({ left: reach, right: reach, top: reach, bottom: reach });
 
