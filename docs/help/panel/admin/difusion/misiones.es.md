@@ -19,6 +19,6 @@ Las misiones están congeladas: puedes consultarlas y desactivar las que sigan a
 3. Comprueba las dos fechas de **Periodo**. Si faltan columnas, amplía la ventana. Una misión que empieza mañana puede aparecer hoy como **Activa**.
 4. Usa **Activas**, **Inactivas** o **Expiradas** para filtrar la página actual. Si aparece **Sin misiones**, vuelve a **Todas** y revisa las demás páginas. El panel carga hasta 20 misiones por página.
 
-El último día de la misión, el panel puede mostrar **Expirada** mientras la app del conductor aún la incluye. Comprueba la fecha de cierre antes de responder al conductor.
+El último día cuenta entero, con la hora de Cuba: el panel muestra **Expirada** desde el día siguiente. La app del conductor puede dejar de mostrar la misión ese último día desde las 20:00. Comprueba la fecha de cierre antes de responder al conductor.
 
 **Desactivar** pide confirmación, porque por ahora no podrás activarla otra vez. La misión deja de verse en la app del conductor y el avance de cada conductor se conserva. Si lees **Esa misión ya no existe**, alguien la borró mientras tanto y la lista se actualiza sola. Para consultar el estado, basta con leer la fila.

@@ -19,6 +19,6 @@ As missões estão congeladas: você pode consultá-las e desativar as que conti
 3. Confira as duas datas em **Período**. Se faltarem colunas, amplie a janela. Uma missão que começa amanhã já pode aparecer como **Ativa** hoje.
 4. Selecione **Ativas**, **Inativas** ou **Expiradas** para filtrar a página atual. Se aparecer **Sem missões**, volte a **Todas** e confira as outras páginas. Cada página carrega até 20 missões.
 
-No último dia, o painel pode mostrar **Expirada** enquanto o aplicativo do motorista ainda inclui a missão. Confira a data de encerramento antes de responder ao motorista.
+O último dia conta inteiro, no horário de Cuba: o painel mostra **Expirada** a partir do dia seguinte. O aplicativo do motorista pode deixar de mostrar a missão nesse último dia a partir das 20:00. Confira a data de encerramento antes de responder ao motorista.
 
 **Desativar** pede confirmação, porque por enquanto você não poderá reativar a missão. Ela deixa de aparecer no app do motorista e o progresso de cada motorista é mantido. Se aparecer **Essa missão não existe mais**, alguém a apagou nesse meio-tempo e a lista se atualiza sozinha. Para conferir o estado, basta ler a linha.

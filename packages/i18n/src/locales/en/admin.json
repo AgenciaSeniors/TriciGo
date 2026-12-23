@@ -1454,7 +1454,8 @@
     "badge_grant_only": "Apology",
     "action_activate": "Activate",
     "action_deactivate": "Deactivate",
-    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm"
+    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm",
+    "type_fixed_short": "Fixed"
   },
   "service_types": {
     "title": "Service types",

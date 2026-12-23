@@ -11,11 +11,12 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { PeriodCell } from '@/components/data/PeriodCell';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { contentWindow } from '@/lib/contentWindow';
-import { formatAdminDate } from '@/lib/formatDate';
+import { formatAdminDate, formatAdminDay } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 type FormState = {
@@ -491,9 +492,12 @@ export default function PromotionsAdminPage() {
         id: 'type',
         header: t('promotions.col_type', { defaultValue: 'Tipo' }),
         cell: (p) => (
-          <span className="flex min-w-0 flex-col">
-            <span className="text-ink">{typeLabel(p.type)}</span>
-            <span className="font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
+          // One line on a wide screen, but the bonus: its label is too long to keep whole.
+          <span className={`flex flex-wrap items-baseline gap-x-1.5 ${p.type === 'bonus_credit' ? '' : 'xl:min-w-max'}`}>
+            <span className="text-ink">
+              {p.type === 'fixed_discount' ? t('promotions.type_fixed_short', { defaultValue: 'Fijo' }) : typeLabel(p.type)}
+            </span>
+            <span className="whitespace-nowrap font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
           </span>
         ),
         hideBelow: 'md',
@@ -529,7 +533,7 @@ export default function PromotionsAdminPage() {
         id: 'uses',
         header: t('promotions.col_uses', { defaultValue: 'Usos' }),
         cell: (p) => (
-          <span className="font-mono text-ink-muted">
+          <span className="font-mono text-ink-muted xl:whitespace-nowrap">
             {p.current_uses}
             {p.max_uses != null ? ` / ${p.max_uses}` : ''}
           </span>
@@ -540,22 +544,18 @@ export default function PromotionsAdminPage() {
       {
         id: 'valid',
         header: t('promotions.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'lg',
       },
       {
         id: 'created_at',
         header: t('promotions.col_created', { defaultValue: 'Creada' }),
-        cell: (p) => <span className="text-ink-muted">{formatAdminDate(p.created_at)}</span>,
-        hideBelow: 'lg',
+        cell: (p) => (
+          <span className="whitespace-nowrap text-ink-muted" title={formatAdminDate(p.created_at)}>{formatAdminDay(p.created_at)}</span>
+        ),
+        hideBelow: 'xl',
         sortKey: 'created_at',
-        width: '170px',
+        width: '110px',
       },
     ],
     [t, typeLabel, discountLabel, handleToggleActive, canWrite],

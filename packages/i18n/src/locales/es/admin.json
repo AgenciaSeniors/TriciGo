@@ -1454,7 +1454,8 @@
     "badge_grant_only": "Disculpa",
     "action_activate": "Activar",
     "action_deactivate": "Desactivar",
-    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar"
+    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar",
+    "type_fixed_short": "Fijo"
   },
   "service_types": {
     "title": "Tipos de servicio",

@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { PeriodCell } from '@/components/data/PeriodCell';
 import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 
@@ -324,13 +325,7 @@ export default function AnnouncementsAdminPage() {
       {
         id: 'window',
         header: t('announcements.col_window', { defaultValue: 'Ventana' }),
-        cell: (a) => (
-          <span className="text-[11px] text-ink-muted">
-            {a.starts_at ? formatAdminDate(a.starts_at) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {a.ends_at ? formatAdminDate(a.ends_at) : '∞'}
-          </span>
-        ),
+        cell: (a) => <PeriodCell from={a.starts_at} until={a.ends_at} />,
         hideBelow: 'lg',
       },
       {

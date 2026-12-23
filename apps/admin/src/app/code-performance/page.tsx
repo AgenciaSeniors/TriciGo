@@ -19,11 +19,11 @@ import {
 import { formatCUP, getErrorMessage, promotionLinkStatus, type PromotionLinkStatus } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { PeriodCell } from '@/components/data/PeriodCell';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
-import { formatAdminDate } from '@/lib/formatDate';
 
 type Tab = 'promos' | 'referral' | 'acquisition';
 
@@ -852,13 +852,7 @@ export default function CodePerformancePage() {
       {
         id: 'valid',
         header: t('code_performance.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'xl',
       },
     ],

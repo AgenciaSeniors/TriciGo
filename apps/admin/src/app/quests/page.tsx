@@ -6,10 +6,12 @@ import { useTranslation } from '@tricigo/i18n';
 import { questService } from '@tricigo/api/services/quest';
 import type { Quest } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
+import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { PeriodCell } from '@/components/data/PeriodCell';
 import { otherLabel } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
@@ -19,8 +21,10 @@ type Filter = 'all' | 'active' | 'expired' | 'inactive';
 type QuestState = 'active' | 'expired' | 'inactive';
 
 function questState(q: Quest): QuestState {
-  const expired = new Date(q.end_date) < new Date();
-  if (expired) return 'expired';
+  // The last day counts whole, on Cuba's calendar. As an instant, '2026-12-31' is UTC midnight:
+  // 20:00 of the 30th in Cuba, and the quest read "Expirada" all through its last day.
+  const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
+  if (q.end_date < today) return 'expired';
   return q.is_active ? 'active' : 'inactive';
 }
 
@@ -178,12 +182,7 @@ export default function QuestsPage() {
       {
         id: 'start_date',
         header: t('quests.col_period', { defaultValue: 'Periodo' }),
-        cell: (q) => (
-          <span className="text-ink-muted">
-            {q.start_date} → {q.end_date}
-          </span>
-        ),
-        mono: true,
+        cell: (q) => <PeriodCell from={q.start_date} until={q.end_date} />,
         hideBelow: 'lg',
         width: '200px',
         sortKey: 'start_date',

@@ -19,6 +19,6 @@ Quests are frozen: you can read them and turn off the ones still active, but you
 3. Check both dates in **Period**. Widen the window if columns are missing. A quest that starts tomorrow can already appear as **Active** today.
 4. Select **Active**, **Inactive** or **Expired** to filter the current page. If you see **No quests**, return to **All** and check the other pages. Each page loads up to 20 quests.
 
-On the last day, the panel can show **Expired** while the driver app still lists the quest. Check the end date before replying to the driver.
+The last day counts in full, on Cuba time: the panel shows **Expired** from the next day. The driver app can stop listing the quest at 20:00 on that last day. Check the end date before replying to the driver.
 
 **Deactivate** asks you to confirm, because for now you can't turn the quest back on. It stops showing in the driver app and each driver keeps their progress. If you see **That quest no longer exists**, someone deleted it meanwhile and the list refreshes by itself. Read the row to check a quest's status.
