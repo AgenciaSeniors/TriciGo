@@ -1272,13 +1272,13 @@ function AddressSearchInputInner({
                     className="flex-row items-center mt-2 py-2"
                     style={{ minHeight: 44 }}
                     accessibilityRole="button"
-                    accessibilityLabel={searchResultA11yLabel(knownPlace.preset.label, knownPlace.preset.address)}
+                    accessibilityLabel={searchResultA11yLabel(knownPlace.preset.label, shownAddress(knownPlace.preset.address))}
                     onPress={() => handleSelectPreset(knownPlace.preset)}
                   >
                     <Ionicons name="location-outline" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[500]} />
                     <View className="flex-1 ml-2">
                       <Text variant="body" className="font-semibold">{knownPlace.preset.label}</Text>
-                      <Text variant="caption" color="secondary">{knownPlace.preset.address}</Text>
+                      <Text variant="caption" color="secondary">{shownAddress(knownPlace.preset.address)}</Text>
                     </View>
                   </Pressable>
                 )}
