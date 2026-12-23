@@ -110,7 +110,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       <section className="tip-flow">
         <h2>{t('ride.tip_title', { defaultValue: '¿Quieres dejar propina?' })}</h2>
         <FormMessage tone="error">{t('ride.tip_unknown')}</FormMessage>
-        <FormButton variant="secondary" disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
+        <FormButton variant="secondary" style={{ marginTop: '0.75rem' }} disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
       </section>
     );
   }
