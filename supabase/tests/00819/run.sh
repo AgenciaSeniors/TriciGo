@@ -16,6 +16,8 @@ fresh() {
   db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
 }
 apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
+# The database goes away on every exit, an early one included.
+trap '"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
 
 fresh
 db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);" >/dev/null \
