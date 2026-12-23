@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { receiptRank, receiptStatus } from '../_shared/d7-receipt.ts';
+import { RECEIPT_RANKS, receiptRank, receiptStatus } from '../_shared/d7-receipt.ts';
 
 // Runs the real process-sms-dlr handler (TG-29, 00710; TG-152, 00810). Replaced: supabase-js
 // (esm.sh) with a fake client that keeps sms_deliveries rows in memory and records the RPC calls,
@@ -34,8 +34,10 @@ const db = vi.hoisted(() => ({
   oddAnswer: undefined as unknown,
   // The requests the webhook made to the table by itself.
   requests: [] as Step[],
-  // Steps that fail: with an answer that carries an error, or with a client that throws.
+  // Steps that fail: with an answer that carries an error, or with a client that throws. With
+  // faultsLeft, only that many times.
   faults: new Map<Step, DbError | 'throws'>(),
+  faultsLeft: Infinity,
   // Runs once between a receipt reading the row (or asking the function) and its write.
   meanwhile: null as null | (() => void | Promise<void>),
   // A write with one of these statuses fails with 23514 (the CHECK of a database that does not
@@ -83,7 +85,8 @@ const CHECK_ERROR: DbError = {
 };
 /** The error of a step, if it is set to fail. */
 const trip = (step: Step, status?: unknown): DbError | null => {
-  const fault = db.faults.get(step);
+  const fault = db.faultsLeft > 0 ? db.faults.get(step) : undefined;
+  if (fault) db.faultsLeft -= 1;
   if (fault === 'throws') throw new TypeError('the client broke');
   return fault ?? (db.checkRejects.has(String(status)) ? CHECK_ERROR : null);
 };
@@ -129,17 +132,28 @@ async function applyReceipt(args: Record<string, unknown>) {
 
 /** The table, as PostgREST serves it to the requests the webhook makes without the function. */
 const table = {
-  select: () => ({
-    eq: (_col: string, id: string) => ({
-      maybeSingle: async () => {
-        db.requests.push('read');
-        const error = trip('read');
-        if (error) return { data: null, error };
-        const row = db.rows.get(id);
-        await pause();
-        return { data: row ? { provider: 'd7', ...row } : null, error: null }; // provider has a default
-      },
-    }),
+  // Only the columns asked for, and only by request_id: a column missing from the select has to show.
+  select: (columns: string) => ({
+    eq: (col: string, id: string) => {
+      let clientRepeats = true; // supabase-js repeats a failed read three times unless told not to
+      const query = {
+        retry: (on: boolean) => {
+          clientRepeats = on;
+          return query;
+        },
+        maybeSingle: async () => {
+          db.requests.push('read');
+          const error = trip('read');
+          if (error && clientRepeats) db.requests.push('read', 'read', 'read');
+          if (error) return { data: null, error };
+          const row = col === 'request_id' ? db.rows.get(id) : undefined;
+          await pause();
+          const whole: Record<string, unknown> = { provider: 'd7', ...row }; // provider has a default
+          return { data: row ? Object.fromEntries(columns.split(', ').map((c) => [c, whole[c] ?? null])) : null, error: null };
+        },
+      };
+      return query;
+    },
   }),
   insert: async (row: Row) => {
     db.requests.push('insert');
@@ -171,7 +185,7 @@ const table = {
         return query;
       },
       select: () => run(),
-      then: (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => run().then(ok, ko),
+      then: (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) => run().then((r) => ok({ ...r, data: null }), ko), // no select, no data
     };
     return query;
   },
@@ -223,8 +237,11 @@ beforeAll(async () => {
   await import('./index.ts');
 });
 
+const realSetTimeout = globalThis.setTimeout;
 let logs: string[] = [];
 beforeEach(() => {
+  // The pause before the second try of a receipt (200 ms) is skipped.
+  vi.stubGlobal('setTimeout', (fn: () => void, ms?: number) => realSetTimeout(fn, ms === 200 ? 0 : ms));
   db.rows = new Map();
   db.rpcCalls = [];
   db.rpcError = null;
@@ -233,6 +250,7 @@ beforeEach(() => {
   db.oddAnswer = undefined;
   db.requests = [];
   db.faults = new Map();
+  db.faultsLeft = Infinity;
   db.meanwhile = null;
   db.checkRejects = new Set();
   db.due = true;
@@ -490,7 +508,7 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     fail('read');
     const result = await receipt('sent');
     expect([result.status, db.rows.get(id)?.status]).toEqual([500, 'delivered']);
-    expect(db.requests).toEqual(hasApply ? [] : ['read']);
+    expect(db.requests).toEqual(hasApply ? [] : ['read', 'read']);
   });
 
   it('does not acknowledge a failed timestamp write', async () => {
@@ -600,6 +618,10 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     db.rows.set(id, { status: 'sent', recipient: '+5355512345', originator: 'TriciGo', msg_id: null });
     await dlr({ ...base, recipient: '5355512345', originator: 'other', status: 'delivered' });
     expect(db.rows.get(id)).toMatchObject({ recipient: '+5355512345', originator: 'TriciGo', msg_id: 'm-1' });
+    // A late one does not replace the ids either.
+    await dlr({ ...base, msg_id: 'm-2', tag: 't-1', status: 'sent' });
+    await dlr({ ...base, msg_id: 'm-3', tag: 't-2', status: 'sent' });
+    expect(db.rows.get(id)).toMatchObject({ status: 'delivered', msg_id: 'm-1', tag: 't-1' });
   });
 
   it('leaves the message of another provider alone', async () => {
@@ -632,12 +654,26 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
     db.faults.set(step, fault);
     expect((await receipt(came)).status).toBe(500);
     expect(db.rows.get(id)).toEqual(before);
-    // One request that fails is enough to give up: D7 is the one that tries again.
-    expect([...db.applied, ...db.requests.filter((r) => r === step)]).toHaveLength(1);
+    // A second try, and no more.
+    expect([...db.applied, ...db.requests.filter((r) => r === step)]).toHaveLength(2);
 
     db.faults.clear();
     expect((await receipt(came)).status).toBe(200);
     expect(db.rows.get(id)?.status).toBe('delivered');
+  });
+
+  it.each(DOWN)('a receipt %s, %s once at "%s": the second try stores it', async (_what, _how, step, stored, came, fault) => {
+    if (stored) db.rows.set(id, { request_id: id, status: stored, ...(stored === 'delivered' ? { delivered_at: first } : {}) });
+    db.faults.set(step, fault);
+    db.faultsLeft = 1;
+    expect((await receipt(came)).status).toBe(200);
+    expect(db.rows.get(id)?.status).toBe('delivered');
+  });
+
+  it('does not try twice what fails the same way every time', async () => {
+    fail('insert', { code: '22P05', message: 'unsupported Unicode escape sequence' });
+    expect((await receipt('delivered')).status).toBe(500);
+    expect([...db.applied, ...db.requests.filter((r) => r === 'insert')]).toHaveLength(1);
   });
 
   it('does not store as a failure what the CHECK of the table refuses and is not one', async () => {
@@ -651,7 +687,9 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
   it('says in the logs what it did with each receipt', async () => {
     db.checkRejects = new Set(['spam_content']);
     for (const status of ['Spam_Content', 'delivered', 'delivered', 'sent']) await receipt(status);
-    expect(logs.map((l) => l.replace(`[process-sms-dlr] ${id} `, ''))).toEqual([
+    const without = logs.filter((l) => l.includes('(00810) is not in the database'));
+    expect(without).toHaveLength(hasApply ? 0 : 4);
+    expect(logs.filter((l) => !without.includes(l)).map((l) => l.replace(`[process-sms-dlr] ${id} `, ''))).toEqual([
       '-> status=failed (spam_content not accepted yet)',
       '-> status=delivered',
       'already status=delivered',
@@ -671,9 +709,12 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
 
   it('never prints the phone, whatever comes and whatever fails', async () => {
     const phone = '+5355512345';
-    for (const status of ['sent', 'sent', 'delivered', 'delivered', 'sent', 'weird', `un_delivered to ${phone}`, 'to +53 5551 2345']) {
+    // The number as it is, separated, with control characters, and in full-width digits.
+    const written = [phone, '+53 5551 2345', '+53/5551/2345', '+53\u20115551\u20112345', '+53\u00005551\u00072345', '５３５５５１２３４５'];
+    for (const status of ['sent', 'sent', 'delivered', 'delivered', 'sent', 'weird', ...written.map((w) => `to ${w}`)]) {
       await dlr({ ...base, status });
     }
+    for (const w of written) await dlr({ ...base, request_id: `msg to ${w}`, status: 'sent' });
     db.rows.set('digits', { provider: 'digits', status: 'sent', recipient: phone });
     await dlr({ ...base, request_id: 'digits', status: 'sent' });
     for (const step of ['apply', 'read'] as const) {
@@ -688,7 +729,7 @@ describe.each(WAYS)('process-sms-dlr, %s: a receipt is stored once and in order 
 
     // Not a part of it either: V8 quotes a window of the text around the place of the error.
     expect(logs.length).toBeGreaterThan(12);
-    expect(logs.filter((l) => l.includes('5551'))).toEqual([]);
+    expect(logs.filter((l) => /5551|５５５１/.test(l))).toEqual([]);
   });
 });
 
@@ -741,7 +782,7 @@ describe('process-sms-dlr before 00810 is applied', () => {
     };
     db.meanwhile = flip;
     expect((await dlr({ ...base, status: 'delivered' })).status).toBe(500);
-    expect(db.requests.filter((r) => r === 'read')).toHaveLength(4);
+    expect(db.requests.filter((r) => r === 'read')).toHaveLength(8); // four rounds, twice
 
     db.meanwhile = null;
     expect((await dlr({ ...base, status: 'delivered' })).status).toBe(200);
@@ -751,9 +792,9 @@ describe('process-sms-dlr before 00810 is applied', () => {
 
 describe('_shared/d7-receipt', () => {
   it('has the scale of supabase/tests/00810/status-ranks.psv, the one of the SQL function', () => {
-    expect([...RANKS].map(([status]) => [status, receiptStatus(status), receiptRank(status)])).toEqual(
-      [...RANKS].map(([status, rank]) => [status, status, rank]),
-    );
+    // Both ways: a status only in one of them fails.
+    expect(Object.fromEntries(RECEIPT_RANKS)).toEqual(Object.fromEntries(RANKS));
+    expect([...RANKS.keys()].map(receiptStatus)).toEqual([...RANKS.keys()]);
   });
 
   it('takes any other text as unknown', () => {

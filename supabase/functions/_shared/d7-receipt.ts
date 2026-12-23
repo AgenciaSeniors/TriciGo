@@ -10,10 +10,13 @@
 // (2026-09-07).
 //
 // While the database does not have the function (migrations are applied by
-// hand), storeWithoutFunction follows the same rules with separate requests:
-// it looks at the error of every one, and a write that moves the row only
-// goes through if the row still says what was read. It can go once 00810 is
-// in production for good.
+// hand), storeWithoutFunction keeps the same scale with separate requests: it
+// looks at the error of every one, and a write that moves the row only goes
+// through if the row still says what was read. It can go once 00810 is in
+// production for good and the log no longer says it is in use.
+//
+// A failure is tried once more here. The caller then answers D7 with a 500,
+// but nothing we have read says that D7 sends a receipt again.
 //
 // No console calls here: process-sms-dlr decides what goes to the logs, and
 // the payload carries the recipient's phone.
@@ -25,7 +28,7 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.
  * first one stays. The scale of public._d7_receipt_rank; both are checked against
  * supabase/tests/00810/status-ranks.psv.
  */
-const RANK = new Map<string, number>([
+export const RECEIPT_RANKS: ReadonlyMap<string, number> = new Map([
   ['queued', 0],
   ['scheduled', 0],
   ['unknown', 0],
@@ -42,13 +45,13 @@ const RANK = new Map<string, number>([
 
 /** The rank of a status. One with no place on the scale counts as the lowest. */
 export function receiptRank(status: string): number {
-  return RANK.get(status) ?? 0;
+  return RECEIPT_RANKS.get(status) ?? 0;
 }
 
 /** D7's status text as one of ours, without regard to case, or 'unknown'. */
 export function receiptStatus(raw: string): string {
   const normalized = raw.toLowerCase();
-  return RANK.has(normalized) ? normalized : 'unknown';
+  return RECEIPT_RANKS.has(normalized) ? normalized : 'unknown';
 }
 
 export interface D7Receipt {
@@ -62,11 +65,14 @@ export interface D7Receipt {
 export interface StoredReceipt {
   /**
    * created: there was no row. advanced: the row moved to this receipt. kept: a repeated or late
-   * receipt, only last_event_at moved. other_provider: the row is not D7's, nothing changed.
+   * receipt, the row keeps its status and hours; last_event_at moves and the ids it did not have
+   * fill in. other_provider: the row is not D7's, nothing changed.
    */
   outcome: 'created' | 'advanced' | 'kept' | 'other_provider';
   /** The status the row ends with. */
   status: string;
+  /** Stored by storeWithoutFunction: the database does not have apply_d7_sms_receipt. */
+  withoutFunction?: boolean;
 }
 
 export interface StoreError {
@@ -77,13 +83,27 @@ export interface StoreError {
 export type StoreResult = { stored: StoredReceipt; error: null } | { stored: null; error: StoreError };
 
 const done = (outcome: StoredReceipt['outcome'], status: string): StoreResult => ({
-  stored: { outcome, status },
+  stored: { outcome, status, withoutFunction: true },
   error: null,
 });
 const failed = (error: StoreError): StoreResult => ({ stored: null, error });
 
-/** Stores one receipt. Never throws. After an error the same receipt can be stored again: it is never applied twice. */
+/** Wrong data (22) and a refused value (23) fail the same way every time. */
+const DEFINITIVE = /^2[23]/;
+const SECOND_TRY_AFTER_MS = 200;
+
+/**
+ * Stores one receipt, with a second try. Never throws. An error means it may not be stored: storing
+ * the same receipt again is always safe, because it is never applied twice.
+ */
 export async function storeD7Receipt(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResult> {
+  const first = await attempt(db, receipt);
+  if (!first.error || DEFINITIVE.test(first.error.code ?? '')) return first;
+  await new Promise((resolve) => setTimeout(resolve, SECOND_TRY_AFTER_MS));
+  return attempt(db, receipt);
+}
+
+async function attempt(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResult> {
   try {
     const result = await store(db, receipt);
     // The database does not know this failure (23514): keep it as a plain failure instead of an
@@ -112,25 +132,26 @@ async function store(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResul
     const stored = data as StoredReceipt | null;
     return stored?.outcome ? { stored, error: null } : failed({ code: 'no_outcome', message: 'unexpected answer' });
   }
-  // PGRST202: PostgREST has no such function. Any other error is a receipt that was not stored,
-  // and storing it another way could write over what the function protects.
+  // PGRST202: PostgREST has no such function. After any other error, storing the receipt another
+  // way could write over what the function protects.
   if (error.code !== 'PGRST202') return failed(error);
   return storeWithoutFunction(db, receipt);
 }
 
-/** How many times the row may change between our read and our write before D7 has to send it again. */
-const MAX_ATTEMPTS = 4;
+/** How many times the row may change between our read and our write before giving up. */
+const MAX_ROUNDS = 4;
 
 async function storeWithoutFunction(db: SupabaseClient, receipt: D7Receipt): Promise<StoreResult> {
   const { requestId, status, payload } = receipt;
   const field = (key: string) => (payload[key] ? String(payload[key]) : null);
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+  for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const now = new Date().toISOString();
     const { data: row, error: readError } = await db
       .from('sms_deliveries')
       .select('status, provider, recipient, originator, msg_id, tag, delivered_at')
       .eq('request_id', requestId)
+      .retry(false) // supabase-js would repeat a read for 7 s; storeD7Receipt has its own second try
       .maybeSingle();
     if (readError) return failed(readError);
 
@@ -189,5 +210,5 @@ async function storeWithoutFunction(db: SupabaseClient, receipt: D7Receipt): Pro
     if (error) return failed(error);
     return done('kept', row.status);
   }
-  return failed({ code: 'row_kept_changing', message: `not stored after ${MAX_ATTEMPTS} attempts` });
+  return failed({ code: 'row_kept_changing', message: `not stored after ${MAX_ROUNDS} rounds` });
 }

@@ -22,11 +22,11 @@ import { receiptStatus, storeD7Receipt } from '../_shared/d7-receipt.ts';
 // Status values: delivered, sent, scheduled, un_delivered, and (D7's "Get Status" list)
 // not_reachable, spam_content, insufficient_credit. See the TG-29 note below.
 // Answers 200 OK only when the receipt was stored, or needs nothing
-// stored. A receipt that could not be stored gets a 500, so that D7
-// sends it again.
+// stored. One that could not be stored, after a second try, gets a 500:
+// the answer after which a sender posts again.
 //
 // The receipt carries the recipient's phone: nothing here logs the
-// payload, or text that could quote it.
+// payload, and a text that came from outside is logged without numbers.
 //
 // This function is configured with verify_jwt:false (Supabase dashboard
 // + supabase/config.toml). Auth is via the shared secret only.
@@ -88,12 +88,13 @@ Deno.serve(async (req) => {
   // 25-11 outage this function dropped 2239 of them as 'unknown' without logging the raw value,
   // so nothing saw that the account had run out of credit. Matched without regard to case.
   const status = receiptStatus(rawStatus);
-  // Printable, short and on one line: it goes to the logs and comes from outside.
-  const forLog = (v: string, max: number) => v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max);
-  // And without long numbers: in a status or in an error, one would be the phone.
-  const textForLog = (v: string, max: number) => forLog(v.replace(/\+?\d[\d\s().-]{4,}\d/g, '[number]'), max);
-  const rawForLog = textForLog(rawStatus, 40);
-  const ridForLog = forLog(requestId, 64);
+  const isD7Id = /^[0-9a-f-]{36}$/i.test(requestId);
+  // Printable, short and on one line: it goes to the logs and comes from outside. With six digits
+  // or more, however they are written or separated, it could carry the phone: none of it is printed.
+  const forLog = (v: string, max: number) =>
+    (v.match(/\p{Nd}/gu)?.length ?? 0) >= 6 ? '[has a number]' : v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max);
+  const rawForLog = forLog(rawStatus, 40);
+  const ridForLog = isD7Id ? requestId : forLog(requestId, 64);
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
@@ -133,7 +134,7 @@ Deno.serve(async (req) => {
           console.warn('[process-sms-dlr] could not read the D7 balance:', read.error);
         }
         const { data: alert, error: alertError } = await supabase.rpc('alert_sms_insufficient_credit', {
-          p_request_id: /^[0-9a-f-]{36}$/i.test(requestId) ? requestId : null,
+          p_request_id: isD7Id ? requestId : null,
           p_balance_usd: read.balance,
         });
         if (alertError) {
@@ -150,11 +151,13 @@ Deno.serve(async (req) => {
   // One receipt, stored once and in order: a late or repeated one never takes a delivery back.
   const { stored, error } = await storeD7Receipt(supabase, { requestId, status, payload });
   if (error) {
-    const reason = textForLog(error.message ?? '', 200);
-    console.error('[process-sms-dlr] DB error, receipt not stored:', ridForLog, error.code, reason);
+    console.error('[process-sms-dlr] DB error, receipt not confirmed:', ridForLog, error.code, forLog(error.message ?? '', 200));
     return new Response('DB error', { status: 500 });
   }
 
+  if (stored.withoutFunction) {
+    console.warn('[process-sms-dlr] apply_d7_sms_receipt (00810) is not in the database: stored without it');
+  }
   if (stored.outcome === 'created' || stored.outcome === 'advanced') {
     // A failure that the CHECK of the table does not know (23514) is stored as a plain failure.
     const note = stored.status === status ? '' : ` (${status} not accepted yet)`;
