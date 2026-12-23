@@ -347,7 +347,7 @@ export default function QuestsPage() {
                 type="number"
                 value={rewardCup}
                 onChange={(e) => setRewardCup(e.target.value)}
-                placeholder="50000"
+                placeholder="500"
                 className="h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
               />
             </label>
