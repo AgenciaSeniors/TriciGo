@@ -13,9 +13,12 @@
 }
 ---
 
-1. Em **Promoções**, abra o formulário de nova promoção. Digite o código, escolha o tipo e confira as datas. O desconto fixo é em CUP. O bônus percentual reduz a tarifa da corrida. Para permitir usos ilimitados, deixe o limite em branco. Na lista, **Programada** ainda não começou, **Vencida** já terminou e **Sem usos** esgotou os resgates.
-2. Ao criar a promoção, decida se será um **Cupom de desculpas**. Ele é privado e a escolha é permanente. Você pode ativar a promoção sem esperar aprovação da administração. Avisar a todos exige outra confirmação e só está disponível para promoções públicas, ativas, dentro do prazo e com usos restantes.
-3. Em **Indicações**, localize **Valores das indicações (CUP)**. Confira quem recebe cada pagamento. Digite números inteiros a partir de zero. Nos campos de motorista, zero usa o valor correspondente do passageiro. Zero nas boas-vindas do passageiro desativa esse bônus.
-4. Confira as mudanças antes de clicar em **Salvar valores**. Elas valem para os próximos pagamentos. Peça à administração que analise as indicações individuais.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-**Cruzado** marca os dois convites quando duas pessoas se convidaram entre si. O painel não invalida nenhum sozinho. **Viajou?** conta as viagens concluídas da pessoa convidada, sem as que fez com quem a convidou. Os dias pendentes são períodos completos de 24 horas.
+1. Em **Promociones**, clique em **Nueva promoción**. Escreva o código, escolha o tipo e confira as datas. O desconto fixo é em CUP. O bônus percentual reduz a tarifa da viagem. Para deixar usos ilimitados, deixe o máximo vazio. Na lista, **Programada** ainda não começou, **Vencida** já terminou e **Sin usos** esgotou os usos.
+2. Decida ao criá-la se será um **Cupón de disculpa**. Ele é privado e essa escolha fica fixa.
+3. A caixa **Activa** vem desmarcada. Marque-a se o código deve funcionar já e clique em **Guardar**. Você também pode usar **Activar** na linha mais tarde. Não é preciso esperar a aprovação da administração. Avisar a todos exige outra confirmação e só é oferecido para promoções públicas, ativas, dentro do prazo e com usos disponíveis.
+4. Em **Referidos**, veja o cartão **Montos de referidos (CUP)**, acima da lista. Diferencie o pagamento a quem convida das boas-vindas de quem chega. Escreva números inteiros a partir de zero. Nos campos de motorista, zero usa o valor correspondente do passageiro. Nas boas-vindas do passageiro, zero as desativa.
+5. Confira as mudanças antes de clicar em **Guardar montos**. Elas valem para os próximos pagamentos. Peça à administração que resolva as indicações individuais.
+
+**Cruzado** marca os dois convites quando duas pessoas se convidaram entre si. O painel não invalida nenhum por conta própria. **¿Viajó?** conta as viagens concluídas da pessoa convidada, sem as que fez com quem a convidou. Os dias pendentes são períodos completos de 24 horas.

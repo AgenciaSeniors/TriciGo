@@ -1,8 +1,9 @@
 # Rider preferences
 
-The rider booking screen uses `ride_preferences_enabled` for the entry
-point. On the web the profile link leads to a page that checks the flag
-before showing the controls. Migration 00046 introduces preferences.
+Today no screen of the rider app opens the editor. Its only link is inside
+`ReviewingView`, a booking step nothing opens. On the web the profile link
+leads to a page that checks `ride_preferences_enabled` before showing the
+controls, and `/book` links to it with the flag on. Migration 00046 introduces preferences.
 The apps read the customer profile through `customerService.ensureProfile`.
 The mobile editor also mirrors each change to the local ride draft.
 

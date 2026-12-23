@@ -13,16 +13,28 @@
 }
 ---
 
-Use **Blog** para um artigo completo. Para um cartão que aparece durante um período específico, escolha **Anúncios do início**. Se precisar alterar um texto legal, encaminhe a proposta para a administração.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+Para um artigo completo, use **Blog**. Para um cartão que aparece durante um período, escolha **Anuncios del inicio**. Se precisar mudar um texto legal, envie a proposta à administração.
 
 ### Artigos
 
-1. Selecione **Novo post**. Em **Slug**, digite a parte final do link. Revise o título, o resumo e o texto em espanhol e inglês.
-2. Selecione **Salvar**. Um artigo novo fica como **Rascunho**. Se editar um artigo já publicado, o texto público muda ao salvar.
-3. Quando estiver pronto, selecione **Publicar**. Para retirar um artigo do ar sem apagá-lo, selecione **Despublicar**.
+1. Clique em **Nuevo post**. Em **Slug**, escreva a parte final do link. Revise o título, o resumo e o texto em espanhol e inglês.
+2. Clique em **Guardar**. O artigo novo fica como **Borrador**. Se você editar um que já está publicado, ao salvar muda o texto público.
+3. Quando estiver pronto, selecione **Publicar**. Para retirá-lo sem apagar, selecione **Despublicar**.
 
-### Anúncios e notificações
+### Anúncios
 
-Confira o título e as datas no horário de Havana. Em **Destino del botón** (destino do botão), escolha uma das oito telas do app ou **Sem botão**. Se o anúncio já tinha outro destino, ele aparece como **Destino atual** e é mantido até você mudar. Mantenha o anúncio inativo enquanto o prepara. Se for para uma única cidade e você não puder verificar essa restrição no formulário, saia sem salvar.
+Revise o título e as datas no horário de Havana. Em **Destino del botón**, escolha uma das oito telas do app ou **Sin botón**. Se o anúncio já tinha outro destino, ele aparece como **Destino actual** e é mantido enquanto você não o mudar. Deixe o anúncio inativo enquanto o prepara.
 
-Publicar e enviar uma notificação são decisões separadas. O aviso pode chegar a pessoas de outras cidades. Se a mensagem for local, não confirme um envio geral. Confira o texto e o número de destinatários. Se o anúncio começar mais tarde, volte durante o período programado, com o anúncio ativo, para enviar a notificação. Se o envio for interrompido, verifique se alguém já recebeu o aviso antes de tentar de novo.
+O anúncio aparece no início do app de passageiros. No site, aparece abaixo do formulário para pedir uma viagem, só para quem entrou na conta. O app de motoristas não o mostra.
+
+Um anúncio novo é para todas as cidades: o formulário não permite ver nem escolher uma. Se a mensagem for local, não crie um anúncio aqui. Um anúncio antigo que tenha uma cidade atribuída não aparece para ninguém, mesmo ativo. Se um anúncio ativo não aparecer, peça à equipe técnica que verifique se ele tem uma cidade.
+
+### Avisos no celular
+
+Publicar e avisar são decisões diferentes. Para avisar, clique em **Notificar ahora** na linha. Essa opção só aparece se o artigo estiver publicado, ou se o anúncio estiver ativo e dentro das datas. Se você marcou **Notificar al publicar**, o mesmo quadro aparece ao publicar ou ativar.
+
+O quadro diz a quantas pessoas ele chega no máximo. O aviso pode chegar a pessoas de qualquer cidade e também a motoristas: se a mensagem for local, não envie. Se tiver dúvida, clique em **No enviar**.
+
+Se o painel disser que o envio parou, não repita: quem já recebeu receberia de novo. Feche o quadro com **No enviar**. Se só disser que não foi possível enviar, o aviso também pode ter chegado a algumas pessoas: consulte a equipe antes de repetir.

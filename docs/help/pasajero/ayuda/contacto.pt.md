@@ -1,7 +1,7 @@
 ---
 {
   "title": "Falar com o suporte e consultar seus chamados",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "help"
@@ -18,16 +18,29 @@
 }
 ---
 
-Se não conseguir entrar na conta, acesse a página de [Suporte](https://tricigo.com/support) pelo navegador. Você pode consultar as perguntas frequentes, escrever por e-mail ou WhatsApp e ligar sem entrar na conta. Nunca compartilhe seu código de acesso.
+Se você não consegue entrar na conta, abra o [Suporte](https://tricigo.com/support) no navegador. Você pode ler as perguntas frequentes, escrever por e-mail ou WhatsApp e ligar sem entrar na conta. Nunca compartilhe seu código de acesso.
 
-## No aplicativo
+## Pelo app
 
-1. Em **Perfil**, abra **Ajuda**. Pesquise nas perguntas frequentes ou toque em **Criar ticket de suporte**.
-2. Escolha a categoria. Se o problema for com uma viagem, um pagamento ou um motorista, você pode selecionar uma viagem recente.
-3. Preencha o **Assunto** e, se quiser, acrescente uma descrição. Toque em **Enviar ticket**.
+1. Em **Perfil**, abra **Ajuda**. Você pode procurar sua dúvida nas perguntas frequentes, escrever por e-mail ou WhatsApp, ou tocar em **Criar ticket de suporte**.
+2. Escolha a categoria. Se for sobre uma viagem, um pagamento ou uma reclamação do motorista, você pode selecionar a viagem entre as recentes.
+3. Escreva o **Assunto** e, se quiser, acrescente uma descrição. Toque em **Enviar ticket**.
 
-Volte a **Ajuda** e abra o caso em **Meus tickets** para ler e responder às mensagens. Se o ticket já estiver resolvido ou fechado, você ainda pode ler a conversa, mas não pode mais responder por ali.
+Volte a **Ajuda** e abra o caso em **Meus tickets** para ler as mensagens e responder. Um ticket novo diz **Ainda sem mensagens. Escreva a primeira.** mesmo que você tenha escrito uma descrição. O suporte recebe a descrição: não é preciso repetir. Se o caso estiver resolvido ou fechado, você pode ler a conversa, mas não pode mais enviar mensagens ali.
 
-## No site
+Durante uma viagem, o app não mostra **Perfil**. Se precisar do suporte nesse momento, abra o [Suporte](https://tricigo.com/support) no navegador e escreva por WhatsApp.
 
-Entre na sua conta na página de [Suporte](https://tricigo.com/support). Em **Seus chamados**, escolha **+ Novo chamado**. Selecione a categoria e preencha o assunto e a descrição. No site, os dois campos são obrigatórios. Clique em **Enviar chamado** e confira a lista antes de enviar o mesmo pedido novamente.
+## Pelo site
+
+Entre na sua conta em [Suporte](https://tricigo.com/support). Em **Seus chamados**, escolha **+ Novo chamado**. Selecione a categoria e preencha o assunto e a descrição. O site exige os dois campos. Clique em **Enviar chamado**.
+
+Se o formulário fechar, o chamado foi enviado. Se continuar aberto com o seu texto, o site não conseguiu confirmar: copie o que você escreveu, recarregue a página e confira a lista antes de enviar de novo.
+
+## Se sua resposta não aparecer
+
+Se aparecer o aviso "Não foi possível enviar sua mensagem", o texto continua no campo de resposta, mas a conversa não se atualiza sozinha. Atualize a conversa quando tiver conexão e envie de novo só se a mensagem não aparecer.
+
+- No app, vá um instante à tela inicial do celular e volte ao TriciGo. Seu texto continua lá.
+- No site, copie seu texto e recarregue a página.
+
+Se o campo ficou vazio e não há nenhum aviso, a mensagem foi enviada. Atualize a conversa do mesmo jeito para vê-la e não envie de novo.
