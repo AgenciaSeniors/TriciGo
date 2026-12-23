@@ -355,7 +355,7 @@ export function DataTable<T>({
                 <li
                   key={String(row[keyField])}
                   // What a cell shortens to one line in the table, a card has the room to show in full.
-                  className={`relative flex flex-col gap-2 px-4 py-3 [overflow-wrap:anywhere] [&_.truncate]:whitespace-normal ${isInteractive
+                  className={`relative flex flex-col gap-2 px-[16px] py-3 [overflow-wrap:anywhere] [&_.truncate]:whitespace-normal ${isInteractive
                     ? 'transition-colors hover:bg-surface-sunken/60 [&_:is(a,button):not([data-row-open])]:relative [&_:is(a,button):not([data-row-open])]:z-10'
                     : ''}`}
                 >

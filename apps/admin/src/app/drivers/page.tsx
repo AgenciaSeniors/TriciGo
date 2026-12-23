@@ -567,9 +567,9 @@ export default function DriversPage() {
               <Link
                 key={driver.id}
                 href={`/drivers/${driver.id}`}
-                className="w-full text-left bg-surface-elevated rounded-xl border border-line p-3 flex items-center gap-3 hover:bg-surface-sunken transition-colors active:scale-[0.99]"
+                className="w-full text-left bg-surface-elevated rounded-xl border border-line p-[12px] flex items-center gap-[12px] hover:bg-surface-sunken transition-colors active:scale-[0.99]"
               >
-                <div aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${status.avatar} ${status.text}`}>
+                <div aria-hidden="true" className={`flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[14px] font-semibold ${status.avatar} ${status.text}`}>
                   {getInitials(name)}
                 </div>
                 <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">

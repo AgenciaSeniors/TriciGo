@@ -202,6 +202,65 @@ export function cutText(page: Page): Promise<string[]> {
   });
 }
 
+/** Text in view with something else painted over it: a box that spills over its neighbour, for instance. */
+export function coveredText(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const covered = new Set<string>();
+    const root = document.querySelector('[role="dialog"][aria-modal="true"]') ?? document.body;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const words = node.textContent?.trim();
+      if (!el || !words || el.closest('script, style, option, .sr-only') || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        const x = line.left + line.width / 2;
+        const y = line.top + line.height / 2;
+        let inView = line.width >= 1 && x > 0 && y > 0 && x < innerWidth && y < innerHeight;
+        for (let box: Element | null = el; box && inView; box = box.parentElement) {
+          const { overflowX, overflowY } = getComputedStyle(box);
+          if (overflowX === 'visible' && overflowY === 'visible') continue;
+          const edge = box.getBoundingClientRect();
+          inView = x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+        }
+        if (!inView) continue;
+        const top = document.elementFromPoint(x, y);
+        if (!top || top.contains(el) || el.contains(top)) continue;
+        // What floats over the page does it on purpose, and so does a link drawn over its own row.
+        let floats = false;
+        for (let up: Element | null = top; up && !up.contains(el); up = up.parentElement) if (/fixed|sticky/.test(getComputedStyle(up).position)) floats = true;
+        const link = top.closest('a, button, label');
+        if (floats || (link && link.closest('li, tr, article')?.contains(el))) continue;
+        covered.add(`${el.tagName.toLowerCase()} «${words.slice(0, 50)}» under ${top.tagName.toLowerCase()} «${(top.textContent ?? '').trim().slice(0, 30)}»`);
+      }
+    }
+    return [...covered];
+  });
+}
+
+/** Words broken in two lines, as «Abier / to»: what a box squeezed under the width of its words does. */
+export function brokenWords(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const broken = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const words = node.textContent ?? '';
+      // An address has no other place to break than inside its words.
+      if (!el || !words.trim() || words.includes('@') || el.closest('script, style, option, .sr-only') || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      for (const word of words.matchAll(/\p{L}{4,}/gu)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].filter((line) => line.width > 1).map((line) => Math.round(line.top)));
+        if (lines.size > 1) broken.add(`${el.tagName.toLowerCase()} «${word[0]}» in «${words.trim().slice(0, 40)}»`);
+      }
+    }
+    return [...broken];
+  });
+}
+
 /** Controls whose box leaves the screen with no way to scroll to them. */
 export function lostControls(page: Page): Promise<string[]> {
   return page.evaluate(() => {

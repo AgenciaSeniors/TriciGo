@@ -76,6 +76,9 @@ const TONE_ACCENTS: Record<Tone, { text: string; ring: string; spark: string; fi
 
 const BADGE = 'inline-flex max-w-full items-center gap-[4px] rounded-full px-[8px] py-0.5 font-mono text-[0.625rem]';
 
+/** Cards of figures, up to five in a row and two on a phone: one when the text is enlarged. */
+export const KPI_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(8.5rem,18%)),1fr))] gap-3';
+
 /**
  * The size of the figure: the design's, or the largest that still fits the card on one line. A
  * column of a phone, or enlarged text, cut «2,501,934» at the card's edge (TG-15). The italic
@@ -168,7 +171,8 @@ export function KpiCard({
                 <Icon className="h-[16px] w-[16px]" strokeWidth={2} aria-hidden="true" />
               </span>
             )}
-            <p className="min-w-0 text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-muted [overflow-wrap:anywhere]">{label}</p>
+            {/* Grows with the text while «COMPLETADOS» still fits the card on one line; never under 11 px. */}
+            <p className="min-w-0 break-words text-[max(11px,min(0.6875rem,8.6cqi))] font-medium uppercase tracking-[0.14em] text-ink-muted">{label}</p>
           </div>
           {delta !== undefined && <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />}
         </div>

@@ -3,10 +3,12 @@
 import { describe, expect } from 'vitest';
 import type { Page } from '@playwright/test';
 import { canOpenPanelPath, type PanelRole } from '@tricigo/utils/adminPanelAccess';
-import { cutText, it, lostControls, smallControls, waitingRides } from './panelPage';
+import { brokenWords, coveredText, cutText, it, lostControls, smallControls, waitingRides } from './panelPage';
 
 async function expectEverythingFits(page: Page) {
   expect(await cutText(page)).toEqual([]);
+  expect(await coveredText(page)).toEqual([]);
+  expect(await brokenWords(page)).toEqual([]);
   expect(await lostControls(page)).toEqual([]);
 }
 
@@ -26,6 +28,15 @@ describe.concurrent.each(SIZES)('at $width px with text x$text', ({ width, text 
   it.for(['list', 'loading', 'empty', 'filtered', 'past-end', 'error'])('the lists hold: %s', async (show, { open }) => {
     const page = await open({ show, width, text, waiting: 1 });
     await expectEverythingFits(page);
+  });
+
+  it('no page of the menu breaks a word', async ({ open }) => {
+    const page = await open({ width, text });
+    if (width < 1024) {
+      await page.getByRole('button', { name: 'Abrir menú', exact: true }).click();
+      await page.waitForTimeout(350);
+    }
+    expect(await brokenWords(page)).toEqual([]);
   });
 
   it('the menu, the news and the account hold', async ({ open }) => {
@@ -92,16 +103,35 @@ describe.concurrent('the red banner of rides without a driver', () => {
     expect(await asked.getAttribute('href')).toBe('/rides/00000000-0000-4000-8000-0000000000a6/assist');
     const inView = await asked.evaluate((el) => {
       const row = el.getBoundingClientRect();
-      const list = el.closest('ul')!.parentElement!.getBoundingClientRect();
+      const list = el.closest('[role="status"]')!.getBoundingClientRect();
       return Math.min(row.bottom, list.bottom) - row.top;
     });
     expect(inView).toBeGreaterThanOrEqual(44);
   });
 
+  it.for([{ width: 320, height: 568, text: 2 }, { width: 360, height: 640, text: 1.3 }, { width: 740, height: 360, text: 2 }, { width: 320, height: 568, text: 1 }, { width: 1366, height: 657, text: 2 }])(
+    'every ride can be reached at $width x $height, text x$text', async (screen, { open }) => {
+      const page = await open({ ...screen, waiting: 5 });
+      const banner = page.locator('[role="status"]').filter({ has: page.locator('ul') });
+      for (const ride of await banner.getByRole('link').all()) {
+        await ride.focus();
+        await page.waitForTimeout(50);
+        // Its code is in view and nothing is over it: not the title that stays, nor the page.
+        const code = ride.locator('.font-mono');
+        const seen = await code.evaluate((el) => {
+          const line = el.getClientRects()[0]!;
+          const top = document.elementFromPoint(line.left + 4, line.top + line.height / 2);
+          return Boolean(top && (el.contains(top) || top.contains(el)));
+        });
+        expect(seen, await code.innerText()).toBe(true);
+      }
+      await expectEverythingFits(page);
+    });
+
   it('a new ride brings a list left scrolled down back to its top', async ({ open }) => {
     let rides = waitingRides(5);
     const page = await open({ width: 360, height: 640, answers: { admin_support_waiting_rides_v2: () => ({ body: rides }) } });
-    const list = page.locator('[role="status"] ul').locator('..');
+    const list = page.locator('[role="status"]').filter({ has: page.locator('ul') });
     await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
     expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     // The panel asks again when it is told that the rides changed, as after an assignment.

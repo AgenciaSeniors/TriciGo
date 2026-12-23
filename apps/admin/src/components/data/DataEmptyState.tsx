@@ -22,7 +22,7 @@ type Props = {
 };
 
 const ACTION =
-  'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full bg-ink px-5 py-1.5 text-xs font-medium text-surface transition-opacity hover:opacity-90 lg:min-h-9';
+  'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full bg-ink px-[20px] py-1.5 text-xs font-medium text-surface transition-opacity hover:opacity-90 lg:min-h-9';
 
 const TONE_BG: Record<DataEmptyTone, string> = {
   default: 'bg-surface-sunken text-ink-muted',

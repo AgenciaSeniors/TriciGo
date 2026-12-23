@@ -60,7 +60,7 @@ function ToastBox({ toast, held, onClose }: { toast: Toast; held: boolean; onClo
     <div
       // An error interrupts; «Guardado» waits its turn, in the status region around it.
       role={type === 'success' ? undefined : 'alert'}
-      className={`pointer-events-auto flex w-full items-start gap-2.5 rounded-lg border py-1 pl-3 pr-1 text-sm shadow-elev-3 animate-fade-in ${box}`}
+      className={`pointer-events-auto flex w-full items-start gap-2.5 rounded-lg border py-1 pl-[12px] pr-[4px] text-sm shadow-elev-3 animate-fade-in ${box}`}
     >
       <Icon className="mt-3 h-4 w-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1 py-2.5 [overflow-wrap:anywhere]">{message}</p>
@@ -68,7 +68,7 @@ function ToastBox({ toast, held, onClose }: { toast: Toast; held: boolean; onClo
         type="button"
         onClick={() => onClose(id)}
         aria-label={t('common.dismiss_notice')}
-        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 lg:h-10 lg:w-10"
+        className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 lg:h-[40px] lg:w-[40px]"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </button>

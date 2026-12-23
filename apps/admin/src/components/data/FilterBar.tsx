@@ -82,11 +82,11 @@ export function FilterBar<TId extends string = string>({
       `}
     >
       {/* Top row: tabs + search + filters toggle + actions */}
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3 px-[16px] py-3">
         {tabs && tabs.length > 0 && (
           <nav
             aria-label={t('filters.status_filters_aria', { defaultValue: 'Filtros de estado' })}
-            className="-mx-1 flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 px-1 xl:basis-0"
+            className="-mx-1 flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 px-[4px] xl:basis-0"
           >
             {tabs.map((tab) => {
               const active = tab.id === activeTab;
@@ -98,7 +98,7 @@ export function FilterBar<TId extends string = string>({
                   onClick={() => onTabChange?.(tab.id)}
                   aria-pressed={active}
                   className={`
-                    inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-left text-xs font-medium transition-all lg:min-h-8
+                    inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-full border px-[12px] py-1.5 text-left text-xs font-medium transition-all lg:min-h-8
                     ${active
                       ? 'border-line-strong bg-surface shadow-elev-1'
                       : 'border-transparent hover:bg-surface-sunken'}
@@ -108,7 +108,7 @@ export function FilterBar<TId extends string = string>({
                   <span className="break-words">{tab.label}</span>
                   {typeof tab.count === 'number' && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 font-mono text-[0.625rem] ${
+                      className={`rounded-full px-[6px] py-0.5 font-mono text-[0.625rem] ${
                         active ? 'bg-surface-sunken text-ink-muted' : 'bg-surface-sunken/70 text-ink-subtle'
                       }`}
                       data-tabular
@@ -133,7 +133,8 @@ export function FilterBar<TId extends string = string>({
               onChange={(e) => search.onChange(e.target.value)}
               placeholder={searchPlaceholder}
               aria-label={searchAriaLabel}
-              className="h-11 w-full rounded-full border border-line bg-surface pl-8 pr-11 text-xs text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none lg:h-8 lg:pr-8 [&::-webkit-search-cancel-button]:hidden"
+              // The room of the button that clears it only when there is something to clear: it cut the placeholder.
+              className={`h-11 w-full rounded-full border border-line bg-surface pl-[32px] text-xs text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none lg:h-8 ${search.value ? 'pr-[44px] lg:pr-[32px]' : 'pr-[12px]'} [&::-webkit-search-cancel-button]:hidden`}
             />
             {search.value && (
               <button
@@ -143,7 +144,7 @@ export function FilterBar<TId extends string = string>({
                   search.onChange('');
                 }}
                 aria-label={t('common.clear_search', { defaultValue: 'Limpiar búsqueda' })}
-                className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-ink-subtle hover:text-ink lg:h-8 lg:w-8"
+                className="absolute right-0 top-1/2 inline-flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-subtle hover:text-ink lg:h-[32px] lg:w-[32px]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -157,7 +158,7 @@ export function FilterBar<TId extends string = string>({
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors lg:min-h-8 lg:px-3 ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-[16px] py-1.5 text-xs font-medium transition-colors lg:min-h-8 lg:px-[12px] ${
               activeFilterCount > 0
                 ? 'border-primary-500/40 bg-primary-500/10 text-primary-700 dark:text-primary-400'
                 : 'border-line bg-surface text-ink-muted hover:text-ink'
@@ -166,7 +167,7 @@ export function FilterBar<TId extends string = string>({
             <Filter className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
             <span>{t('common.filters', { defaultValue: 'Filtros' })}</span>
             {activeFilterCount > 0 && (
-              <span className="rounded-full bg-primary-700 px-1.5 py-0.5 font-mono text-[0.625rem] font-semibold text-white">
+              <span className="rounded-full bg-primary-700 px-[6px] py-0.5 font-mono text-[0.625rem] font-semibold text-white">
                 {activeFilterCount}
               </span>
             )}
@@ -178,7 +179,7 @@ export function FilterBar<TId extends string = string>({
 
       {/* Advanced filters panel */}
       {hasChildren && expanded && (
-        <div className="border-t border-line px-4 py-3 animate-fade-in">{children}</div>
+        <div className="border-t border-line px-[16px] py-3 animate-fade-in">{children}</div>
       )}
     </div>
   );

@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import type { PaginationState } from '@/components/data/DataTablePagination';
@@ -49,7 +49,7 @@ function List({ state }: { state: string }) {
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={KPI_GRID}>
         <KpiCard label="Viajes completados" value="2,501,934" unit="CUP" icon={Car} delta={12.5} hint="frente a los últimos 7 días" />
         <KpiCard label="Choferes aprobados" value="No disponible" tone="success" icon={Users} delta={-10} deltaUnit="points" />
         <KpiCard label="Sin conductor" value="—" tone="warning" delta={null} href="/missed-rides" />
@@ -86,6 +86,11 @@ function List({ state }: { state: string }) {
         onPaginationChange={setPage}
         pageSizes={[20, 50, 100]}
       />
+      {/* As in the lists of Soporte, Disputas and Objetos perdidos: a state next to a long title. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 rounded-xl border border-line p-[16px]">
+        <span className="min-w-0 flex-[1_1_6rem] truncate text-sm">El conductor no llegó y me cobraron el viaje completo</span>
+        <StatusBadge domain="lost_item" status="driver_notified" />
+      </div>
       <output data-testid="row-action">{checked}</output>
       <SectionCard eyebrow="Resultado" title="Documentos pendientes de verificación" description="Lo que falta para aprobar a esta persona.">
         <AdminErrorBanner message="No se pudieron cargar los documentos del conductor." onRetry={() => {}} />

@@ -69,7 +69,8 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="relative flex-1 scroll-pb-20 overflow-y-auto pb-20 focus-visible:outline-none lg:scroll-pb-0 lg:pb-6"
         >
-          <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-7">{children}</div>
+          {/* The margin does not grow with the text: on a phone it took a fifth of the screen from it. */}
+          <div className="mx-auto w-full max-w-[1600px] px-[16px] py-5 md:px-[24px] md:py-7">{children}</div>
         </main>
       </div>
       <BottomNav />

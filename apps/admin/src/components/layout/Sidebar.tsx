@@ -88,7 +88,8 @@ export function Sidebar() {
     };
   }, [isOpen, close]);
 
-  // In rem: the menu grows with the text instead of cutting its names.
+  // In rem: the menu grows with the text instead of cutting its names. Its margins and icons do not,
+  // so the width it wins goes to the words.
   // Never more than a quarter of the screen: with text at 200 % it took 544 px of a 1366 px screen.
   const width = isCollapsed ? 'lg:w-[4.5rem]' : 'lg:w-[min(17rem,max(272px,22vw))]';
 
@@ -120,9 +121,9 @@ export function Sidebar() {
         data-collapsed={isCollapsed ? 'true' : 'false'}
       >
         {/* Brand */}
-        <div className="relative flex items-center gap-2.5 px-4 py-5 border-b border-line">
+        <div className="relative flex items-center gap-2.5 border-b border-line px-[16px] py-5">
           <Link href={panelHome(panelRole)} className="flex min-w-0 items-center gap-2.5" aria-label="TriciGo Admin">
-            <span className="relative flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 font-display text-lg font-bold text-white shadow-glow-primary">
+            <span className="relative flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 font-display text-[18px] font-bold text-white shadow-glow-primary">
               T
               <span className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5" aria-hidden="true">
                 <span className="absolute inline-flex h-full w-full animate-pulse-ring rounded-full bg-success/70" />
@@ -152,12 +153,12 @@ export function Sidebar() {
         </div>
 
         {/* Navigation */}
-        <nav aria-label={t('header.main_navigation')} className="flex-1 overflow-y-auto px-3 py-4">
+        <nav aria-label={t('header.main_navigation')} className="flex-1 overflow-y-auto px-[12px] py-4">
           <ul className="space-y-6">
             {groups.map((group) => (
               <li key={group.id}>
                 {!isCollapsed && (
-                  <div className="mb-2 flex items-baseline gap-2 px-3">
+                  <div className="mb-2 flex items-baseline gap-2 px-[12px]">
                     <span className="font-mono text-[0.625rem] font-medium text-ink-subtle" aria-hidden="true">
                       {group.tag}
                     </span>
@@ -180,7 +181,7 @@ export function Sidebar() {
                           aria-current={active ? 'page' : undefined}
                           title={isCollapsed ? label : undefined}
                           className={`
-                            group/item relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-[0.8125rem] font-medium leading-tight transition-colors duration-200 focus-visible:-outline-offset-2 lg:min-h-9
+                            group/item relative flex min-h-11 items-center gap-[12px] rounded-xl px-[12px] py-2 text-[0.8125rem] font-medium leading-tight transition-colors duration-200 focus-visible:-outline-offset-2 lg:min-h-9
                             ${active
                               ? 'bg-gradient-to-r from-primary-500/[0.12] via-primary-500/[0.06] to-transparent text-primary-700 dark:text-primary-400'
                               : 'text-ink-muted hover:bg-surface-sunken hover:text-ink'}
@@ -194,7 +195,7 @@ export function Sidebar() {
                             />
                           )}
                           <item.icon
-                            className={`h-[1.125rem] w-[1.125rem] flex-shrink-0 transition-transform duration-200 group-hover/item:scale-110 ${active ? 'scale-110' : ''}`}
+                            className={`h-[18px] w-[18px] flex-shrink-0 transition-transform duration-200 group-hover/item:scale-110 ${active ? 'scale-110' : ''}`}
                             strokeWidth={active ? 2.2 : 1.75}
                             aria-hidden="true"
                           />
@@ -225,7 +226,7 @@ export function Sidebar() {
 
         {/* Footer */}
         <div
-          className={`flex items-center border-t border-line px-3 py-3 ${isCollapsed ? 'lg:justify-center' : 'justify-between'}`}
+          className={`flex items-center border-t border-line px-[12px] py-3 ${isCollapsed ? 'lg:justify-center' : 'justify-between'}`}
         >
           {!isCollapsed && (
             <div className="flex flex-col">

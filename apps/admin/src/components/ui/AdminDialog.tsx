@@ -98,7 +98,7 @@ export function AdminDialog({
   const descriptionId = `${id}-description`;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-[12px] sm:p-[16px]"
       onPointerDown={(e) => { pressedInside.current = e.target !== e.currentTarget; }}
       onClick={(e) => {
         // React sends the clicks of a portal to its React parents (a row, a card that is a link).
@@ -116,7 +116,7 @@ export function AdminDialog({
         aria-busy={busy || undefined}
         tabIndex={-1}
         onInput={() => { typed.current = true; if (asked.current) warn(false); }}
-        className={`my-auto max-h-[calc(100dvh-1.5rem)] w-full ${WIDTH[size]} overflow-y-auto rounded-2xl border border-line bg-surface-elevated p-4 text-ink shadow-elev-3 [overflow-wrap:anywhere] focus-visible:outline-none sm:p-6`}
+        className={`my-auto max-h-[calc(100dvh-1.5rem)] w-full ${WIDTH[size]} overflow-y-auto rounded-2xl border border-line bg-surface-elevated p-[16px] text-ink shadow-elev-3 [overflow-wrap:anywhere] focus-visible:outline-none sm:p-6`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -145,7 +145,7 @@ export function AdminDialog({
         )}
         {children && <div ref={contentRef} className="mt-4">{children}</div>}
         {warning && (
-          <p role="alert" className="sticky bottom-0 z-10 mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+          <p role="alert" className="sticky bottom-0 z-10 mt-4 rounded-lg border border-amber-200 bg-amber-50 px-[12px] py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
             {t('common.unsaved_window')}
           </p>
         )}
@@ -175,7 +175,7 @@ export function DialogButton({ tone = 'cancel', className = '', type = 'button',
   return (
     <button
       type={type}
-      className={`inline-flex min-h-11 max-w-full grow items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-center text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:grow-0 ${TONE[tone]} ${className}`}
+      className={`inline-flex min-h-11 max-w-full grow items-center justify-center gap-1.5 rounded-lg px-[16px] py-2 text-center text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:grow-0 ${TONE[tone]} ${className}`}
       {...rest}
     />
   );

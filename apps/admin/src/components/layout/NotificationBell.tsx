@@ -32,7 +32,7 @@ const TONE = {
   warning: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
 };
 
-const ROW = 'flex min-h-11 gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken focus-visible:-outline-offset-2';
+const ROW = 'flex min-h-11 gap-2.5 border-b border-line/60 px-[12px] py-2.5 hover:bg-surface-sunken focus-visible:-outline-offset-2';
 
 export function NotificationBell() {
   const { t } = useTranslation('admin');
@@ -117,9 +117,9 @@ export function NotificationBell() {
           id={panelId}
           role="group"
           aria-label={t('notifications_bell.title', { defaultValue: 'Novedades' })}
-          className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in sm:inset-x-auto sm:right-0 sm:w-80"
+          className="absolute inset-x-[12px] top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in sm:inset-x-auto sm:right-0 sm:w-80"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-[12px] py-3">
             <span className="font-display text-sm font-semibold text-ink">
               {t('notifications_bell.title', { defaultValue: 'Novedades' })}
             </span>
@@ -134,10 +134,10 @@ export function NotificationBell() {
             {/* Urgent: live SOS, each linking to its incident detail. */}
             {sosAlerts.map((a) => (
               <Link key={a.id} href={`/incidents/${a.id}`} onClick={close} className={`${ROW} items-start`}>
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-700 dark:text-red-400">
-                  <Siren className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
+                <span className="mt-0.5 flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-700 dark:text-red-400">
+                  <Siren className="h-[14px] w-[14px]" strokeWidth={2.2} aria-hidden="true" />
                 </span>
-                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <div className="min-w-0 flex-1 break-words">
                   <p className="text-[0.8125rem] font-medium text-ink">
                     {t('notifications_bell.sos', { defaultValue: 'SOS activo' })}
                   </p>
@@ -154,22 +154,23 @@ export function NotificationBell() {
               // has to load it again.
               const Row = pathname === q.href.split('?')[0] ? 'a' : Link;
               return (
-                <Row key={q.id} href={q.href} onClick={close} className={`${ROW} items-center`}>
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${TONE[q.tone]}`}>
-                    <Icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                <Row key={q.id} href={q.href} onClick={close} className={`${ROW} flex-wrap items-center`}>
+                  <span className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg ${TONE[q.tone]}`}>
+                    <Icon className="h-[14px] w-[14px]" strokeWidth={2} aria-hidden="true" />
                   </span>
-                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  {/* With enlarged text the number goes under the words instead of taking their room. */}
+                  <div className="min-w-0 flex-[1_1_7rem] break-words">
                     <p className="text-[0.8125rem] font-medium text-ink">{t(q.labelKey)}</p>
                     <p className="text-xs text-ink-muted">{t(q.bodyKey)}</p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[q.tone]}`}>{q.count}</span>
+                  <span className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[q.tone]}`}>{q.count}</span>
                 </Row>
               );
             })}
 
             {/* Nothing to act on. */}
             {isEmpty && (
-              <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
+              <div className="flex flex-col items-center gap-2 px-[12px] py-8 text-center">
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                   <Bell className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
                 </span>
@@ -187,7 +188,7 @@ export function NotificationBell() {
             {/* Not read, or read in part: never an empty panel that passes for «nothing new». */}
             <div role="status">
               {unread ? (
-                <div className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 px-[12px] py-2">
                   <p className="min-w-0 text-xs text-ink-muted">{t('notifications_bell.unavailable')}</p>
                   <button
                     type="button"
@@ -198,7 +199,7 @@ export function NotificationBell() {
                   </button>
                 </div>
               ) : metrics === null ? (
-                <p className="px-3 py-3 text-xs text-ink-muted">{t('common.loading')}</p>
+                <p className="px-[12px] py-3 text-xs text-ink-muted">{t('common.loading')}</p>
               ) : null}
             </div>
           </div>

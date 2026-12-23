@@ -12,7 +12,7 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -251,7 +251,7 @@ export default function GiftsPage() {
       </div>
 
       <h2 className="text-sm font-medium text-ink">{t('gifts.summary_all')}</h2>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={KPI_GRID}>
         <KpiCard label={t('gifts.kpi_total', { defaultValue: 'Total regalos' })} value={stats ? String(stats.total_gifts) : unavailable} />
         <KpiCard
           label={t('gifts.kpi_reversed', { defaultValue: 'Revertidos' })}

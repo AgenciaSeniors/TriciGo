@@ -22,7 +22,7 @@ export function AdminErrorBanner({ message, title, retryLabel, onRetry, onDismis
   return (
     <div
       role="alert"
-      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-red-200 bg-red-50 px-3 py-3 text-sm text-red-700 [overflow-wrap:anywhere] dark:border-red-900 dark:bg-red-950/60 dark:text-red-300 sm:px-4 ${attached ? 'border-b' : 'mb-4 rounded-lg border'}`}
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-red-200 bg-red-50 px-[12px] py-3 text-sm text-red-700 [overflow-wrap:anywhere] dark:border-red-900 dark:bg-red-950/60 dark:text-red-300 sm:px-[16px] ${attached ? 'border-b' : 'mb-4 rounded-lg border'}`}
     >
       <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2.5">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -37,7 +37,7 @@ export function AdminErrorBanner({ message, title, retryLabel, onRetry, onDismis
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-red-100 px-4 py-1.5 font-medium transition-colors hover:bg-red-200 dark:bg-red-900/50 dark:hover:bg-red-900 lg:min-h-9"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-red-100 px-[16px] py-1.5 font-medium transition-colors hover:bg-red-200 dark:bg-red-900/50 dark:hover:bg-red-900 lg:min-h-9"
             >
               <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {retryText}
@@ -48,7 +48,7 @@ export function AdminErrorBanner({ message, title, retryLabel, onRetry, onDismis
               type="button"
               onClick={onDismiss}
               aria-label={t('common.dismiss_error')}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-red-100 dark:hover:bg-red-900/50 lg:h-9 lg:w-9"
+              className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-red-100 dark:hover:bg-red-900/50 lg:h-[36px] lg:w-[36px]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

@@ -176,7 +176,7 @@ function AuditList() {
         const content = (
           <>
             {labelFor(t, AUDIT_TARGET_LABEL, a.target_type)}
-            <span className="block max-w-44 break-all font-mono text-xs">{a.target_id?.slice(0, 12)}{a.target_id?.length > 12 && '…'}</span>
+            <span className="block whitespace-nowrap font-mono text-xs">{a.target_id?.slice(0, 12)}{a.target_id?.length > 12 && '…'}</span>
           </>
         );
         return href ? <Link className={link} href={href}>{content}</Link> : content;
@@ -196,7 +196,7 @@ function AuditList() {
     },
     {
       id: 'reason', header: t('audit.col_reason'),
-      cell: a => <span className="line-clamp-3 max-w-56 break-words [overflow-wrap:anywhere]">{a.reason ?? t('audit.missing')}</span>,
+      cell: a => <span className="line-clamp-3 min-w-[7em] max-w-56 break-words">{a.reason ?? t('audit.missing')}</span>,
     },
     {
       id: 'created_at', header: t('audit.col_date'), sortKey: 'created_at',

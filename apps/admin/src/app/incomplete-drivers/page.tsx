@@ -9,7 +9,7 @@ import { driverDocLabel, getErrorMessage, incompleteSignupMessage, waMeLink } fr
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { ADMIN_PAGE_SIZES, type PaginationState } from '@/components/data/DataTablePagination';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
@@ -675,7 +675,7 @@ export default function IncompleteDriversPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className={KPI_GRID}>
         <KpiCard
           label={t('incomplete_drivers.kpi_total', { defaultValue: 'Sin terminar' })}
           value={error ? '—' : totals.total.toLocaleString('es-CU')}

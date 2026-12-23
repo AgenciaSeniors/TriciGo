@@ -32,12 +32,13 @@ export function StatusBadge({ domain, status, labelOnly, size = 'sm' }: Props) {
 
   return (
     <span
-      className={`inline-flex max-w-full items-center rounded-full font-medium ${TONE_CLASS[meta.tone]} ${sizeCls}`}
+      className={`inline-flex max-w-full shrink-0 items-center rounded-full font-medium ${TONE_CLASS[meta.tone]} ${sizeCls}`}
       data-status={status ?? 'unknown'}
     >
       {!labelOnly && Icon && <Icon className={`shrink-0 ${size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3'}`} strokeWidth={2} aria-hidden="true" />}
-      {/* One line in a table; in a phone card, enlarged text may need two. */}
-      <span className="min-w-0 [overflow-wrap:anywhere] md:whitespace-nowrap">{label}</span>
+      {/* One line in a table; in a phone card, enlarged text may need two. Never `anywhere`: next to
+          a long title it squeezed the badge to one letter per line. */}
+      <span className="min-w-0 break-words md:whitespace-nowrap">{label}</span>
     </span>
   );
 }
