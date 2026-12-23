@@ -12,6 +12,7 @@ import {
   Dimensions,
   StyleSheet,
   Platform,
+  AccessibilityInfo,
   Linking,
   Text as RNText,
 } from 'react-native';
@@ -1650,6 +1651,15 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
   // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
   // language over the logo. The banner above and the sheet below say it in words.
   const noSignal = isOnline && !reachable;
+  const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
+  const connectionLabel = t(`home.${connectionState}`);
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
+      AccessibilityInfo.announceForAccessibility(connectionLabel);
+    }
+    previousConnectionState.current = connectionState;
+  }, [connectionState, connectionLabel]);
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1674,11 +1684,11 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
 
         {/* Online status pill */}
         {noSignal ? (
-          <View accessible accessibilityRole="text" accessibilityLabel={t('home.reconnecting')} style={[styles.statusPill, styles.statusPillOffline]}>
+          <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
-          <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
             <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
             <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
               {isOnline ? t('home.online') : t('home.offline')}
