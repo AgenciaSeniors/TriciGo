@@ -758,9 +758,11 @@
     right: 0;
     bottom: 0;
     z-index: 1;
-    /* TG-8: at its highest the panel stops 44px (the ornaments' strip) under the header.
-       trackPanelSnap.ts panelMaxPct() stops a drag at the same height. */
-    height: min(calc(var(--track-panel-pct, 55) * 1vh), calc(100vh - var(--site-top-h, 64px) - 44px));
+    /* TG-8: at its highest the panel stops 44px (the ornaments' strip) under the header,
+       and it is never lower than its 32px handle and one 44px row: where both do not fit,
+       the content wins and the strip gives way (TG8-C4-05). trackPanelSnap.ts
+       (panelMinPct, panelMaxPct) works out the stops with the same numbers. */
+    height: max(76px, min(calc(var(--track-panel-pct, 55) * 1vh), calc(100vh - var(--site-top-h, 64px) - 44px)));
     max-height: none;
     overflow: hidden;
     gap: 0;
@@ -780,7 +782,7 @@
 
   @supports (height: 1dvh) {
     .track-panel {
-      height: min(calc(var(--track-panel-pct, 55) * 1dvh), calc(100dvh - var(--site-top-h, 64px) - 44px));
+      height: max(76px, min(calc(var(--track-panel-pct, 55) * 1dvh), calc(100dvh - var(--site-top-h, 64px) - 44px)));
     }
   }
 

@@ -58,8 +58,9 @@ describe('track.css puts the map controls under the header on a phone', () => {
   // TG8-05: at its highest the panel stops 44 px under the header (TG-8's strip).
   it('the phone panel is never taller than the screen under the header and the strip', () => {
     const panel = /\.track-panel\s*\{([^}]*)\}/.exec(media)?.[1] ?? '';
-    expect(panel).toMatch(/height:\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1vh\),\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)/);
-    expect(media).toMatch(/height:\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1dvh\),\s*calc\(100dvh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)/);
+    // TG8-C4-05: inside max(76px, …), the handle and one row (trackPanelRoom.screen.test.tsx).
+    expect(panel).toMatch(/height:\s*max\(76px,\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1vh\),\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)\)/);
+    expect(media).toMatch(/height:\s*max\(76px,\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1dvh\),\s*calc\(100dvh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*44px\)\s*\)\)/);
   });
 
   // TG8-06: on a desktop the sticky map starts under the sticky header, scrolled or not.
