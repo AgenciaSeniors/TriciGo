@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { i18n } from '@tricigo/i18n';
-import { getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -23,6 +23,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
@@ -48,6 +49,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 
@@ -224,5 +226,198 @@ describe('web /book, a delivery (TG-117)', () => {
       await waitFor(() => expect(screenText()).toContain(refused), 15000);
       expect(screenText()).not.toContain('No se pudieron guardar');
     }, 45000);
+  });
+});
+
+// TG-446: a person who works for two companies. What one was asked never answers for the other.
+describe('web /book, what is asked for when the company changes', { timeout: 45_000 }, () => {
+  const ONE = '00000000-0000-4000-8000-00000000c0a1';
+  const TWO = '00000000-0000-4000-8000-00000000c0b2';
+  const company = (id: string, name: string, rules: Record<string, unknown> = {}) => ({
+    id, name, status: 'approved', monthly_budget_trc: 0, per_ride_cap_trc: 0, current_month_spent: 0,
+    allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null, ...rules,
+  });
+  const book = (key: string) => tr(`book.${key}`, { ns: 'web' });
+  let companies: ReturnType<typeof company>[];
+  let payer: ReturnType<typeof hold> | null;
+
+  const deliveries = () => backend.requests
+    .filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))
+    .map((r) => r.body as { p_ride: Record<string, unknown>; p_delivery: Record<string, unknown> });
+  const rides = () => backend.requests
+    .filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))
+    .map((r) => r.body as Record<string, unknown>);
+  const pick = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.book-service-pick')].find((b) => name.test(b.textContent ?? ''))!;
+
+  /** An answer that waits until it is let go. */
+  function hold() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const state = { asked: false };
+    return {
+      wait: () => { if (state.asked) return undefined; state.asked = true; return held; },
+      asked: () => waitFor(() => expect(state.asked).toBe(true), 15000),
+      release,
+    };
+  }
+
+  beforeEach(() => {
+    payer = null;
+    companies = [company(ONE, 'Dulcería Uno'), company(TWO, 'Farmacia Dos')];
+    backend.onPath('/rest/v1/corporate_employees', (req) => {
+      const rows = companies.map((c) => ({ role: 'employee', corporate_account_id: c.id, corporate_accounts: c }));
+      return restRowsResponse(req, rows.filter((row) => !req.path.includes('corporate_account_id=eq.') || req.path.includes(row.corporate_account_id)));
+    });
+    backend.onPath('/rest/v1/corporate_accounts', async (req) => {
+      const found = companies.filter((c) => req.path.includes(`id=eq.${c.id}`));
+      if (payer && found[0]?.id === ONE) await payer.wait();
+      return restRowsResponse(req, found);
+    });
+  });
+
+  async function open() {
+    await renderScreen(BookPage);
+    await waitFor(() => getButton(/^Dulcería Uno/), 15000);
+  }
+  async function writeParcel(name: string, phone: string, what: string) {
+    await typeInto(getField('Nombre completo'), name);
+    await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), phone);
+    await typeInto(getField('¿Qué envías?'), what);
+  }
+  /** A delivery for the first company, ready to be asked for. */
+  async function deliveryForOne() {
+    await open();
+    await press(pick(/^Mensajería/));
+    await press(getButton('Dulcería Uno'));
+    await writeParcel('Ana Pérez', '+5355551234', 'Una caja de dulces');
+    await typeInto(getField('0.5'), '2.5');
+    await typeInto(getField('Ej: Tocar timbre, preguntar por Juan...'), 'Preguntar por Ana');
+  }
+  const booked = () => waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 15000);
+
+  it('the second company sends its own parcel, and nothing of the first one', async () => {
+    await deliveryForOne();
+    await press(getButton('Farmacia Dos'));
+    // Nothing to send yet: the parcel of the first company is not there to be sent.
+    await press(getRequestButton());
+    expect(screenText()).toContain(book('delivery_description_required'));
+    expect(deliveries()).toHaveLength(0);
+
+    await writeParcel('Luis Gómez', '+5355555678', 'Un sobre');
+    await press(getRequestButton());
+    await booked();
+
+    expect(deliveries()).toHaveLength(1);
+    const { p_ride, p_delivery } = deliveries()[0]!;
+    expect(p_ride).toMatchObject({ corporate_account_id: TWO, payment_method: 'corporate', ride_mode: 'cargo', dropoff_address: expect.stringContaining('Calle O esq. 21') });
+    expect(p_delivery).toMatchObject({ recipient_name: 'Luis Gómez', recipient_phone: '+5355555678', package_description: 'Un sobre' });
+    expect(JSON.stringify(deliveries()[0])).not.toMatch(/Ana|55551234|dulces/);
+    expect(p_delivery.estimated_weight_kg ?? null).toBeNull();
+    expect(p_delivery.special_instructions ?? null).toBeNull();
+  });
+
+  it('a fare asked for the first company that comes after choosing the second books nothing', async () => {
+    await deliveryForOne();
+    const fare = hold();
+    backend.onPath('/rest/v1/pricing_rules', async (req) => {
+      await fare.wait();
+      return restRowsResponse(req, []);
+    });
+    await press(getRequestButton());
+    await fare.asked();
+    await press(getButton('Farmacia Dos'));
+    fare.release();
+
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), 15000);
+    expect(deliveries()).toHaveLength(0);
+    expect(getField('Nombre completo').value).toBe('');
+
+    await writeParcel('Luis Gómez', '+5355555678', 'Un sobre');
+    await press(getRequestButton());
+    await booked();
+    expect(deliveries().map((d) => d.p_ride.corporate_account_id)).toEqual([TWO]);
+  });
+
+  it('the first company refuses after choosing the second: the refusal is not said of the second', async () => {
+    companies[0] = company(ONE, 'Dulcería Uno', { allowed_service_types: ['moto_standard'] });
+    await deliveryForOne();
+    // The page reads the company's budget first; its rules are read when the ride is created.
+    let reads = 0;
+    const rules = hold();
+    backend.onPath('/rest/v1/corporate_accounts', async (req) => {
+      if (req.path.includes(ONE) && ++reads === 2) await rules.wait();
+      return restRowsResponse(req, companies.filter((c) => req.path.includes(`id=eq.${c.id}`)));
+    });
+    await press(getRequestButton());
+    await rules.asked();
+    await press(getButton('Farmacia Dos'));
+    rules.release();
+
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), 15000);
+    expect(screenText()).not.toContain('La empresa no paga envíos');
+    expect(deliveries()).toHaveLength(0);
+  });
+
+  it('the first company still reads its own refusal', async () => {
+    companies[0] = company(ONE, 'Dulcería Uno', { allowed_service_types: ['moto_standard'] });
+    await deliveryForOne();
+    await press(getRequestButton());
+
+    await waitFor(() => expect(screenText()).toContain('La empresa no paga envíos'), 15000);
+    await press(getButton('Farmacia Dos'));
+    expect(screenText()).not.toContain('La empresa no paga envíos');
+  });
+
+  it('a budget answer of the first company that comes after choosing the second is dropped', async () => {
+    companies[0] = company(ONE, 'Dulcería Uno', { monthly_budget_trc: 100, current_month_spent: 99 });
+    await open();
+    await press(pick(/^Mensajería/));
+    await press(getButton(/^Dulcería Uno/));
+    await writeParcel('Ana Pérez', '+5355551234', 'Una caja de dulces');
+    payer = hold();
+    await press(getRequestButton());
+    await payer.asked();
+    await press(getButton('Farmacia Dos'));
+    payer.release();
+
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), 15000);
+    expect(screenText()).not.toContain(book('corporate_budget_exceeded'));
+    expect(deliveries()).toHaveLength(0);
+  });
+
+  it('a balance that could not be read for the person is not said once a company pays', async () => {
+    await open();
+    await press(pick(/^Mensajería/));
+    await press(getButton(book('pay_tricicoin_aria')));
+    await writeParcel('Ana Pérez', '+5355551234', 'Una caja de dulces');
+    const wallet = hold();
+    backend.onPath('/rest/v1/wallet_accounts', async () => {
+      await wallet.wait();
+      return json({ message: 'down' }, { status: 500 });
+    });
+    await press(getRequestButton());
+    await wallet.asked();
+    await press(getButton('Dulcería Uno'));
+    wallet.release();
+
+    await waitFor(() => expect(screenText()).toContain(book('choice_changed')), 15000);
+    expect(screenText()).not.toContain(book('balance_check_failed'));
+    expect(getField('Nombre completo').value).toBe('Ana Pérez');
+  });
+
+  it('a passenger ride keeps everything but who pays', async () => {
+    await open();
+    await press(getButton('Dulcería Uno'));
+    await press(getButton(/^Compartir viaje/));
+    await press(getButton(book('seats_more_aria')));
+    await press(getButton('Farmacia Dos'));
+    expect(screenText()).not.toContain(book('delivery_emptied'));
+
+    await press(getRequestButton());
+    await waitFor(() => expect(rides()).toHaveLength(1), 15000);
+    expect(rides()[0]).toMatchObject({
+      corporate_account_id: TWO, payment_method: 'corporate', ride_mode: 'passenger', service_type: 'triciclo_basico',
+      shared_ride: true, shared_ride_seats_occupied: 2,
+    });
   });
 });

@@ -104,6 +104,20 @@ const DELIVERY_ERROR_ID = 'delivery-field-error';
 const DELIVERY_BLOCK_ID = 'book-delivery';
 const PAYMENT_BLOCK_ID = 'book-payment';
 
+/** A delivery nobody has written yet. */
+const EMPTY_DELIVERY = {
+  recipient_name: '',
+  recipient_phone: '',
+  package_description: '',
+  package_category: 'paquete_pequeno' as string,
+  estimated_weight_kg: '',
+  special_instructions: '',
+  client_accompanies: false,
+  package_length_cm: '',
+  package_width_cm: '',
+  package_height_cm: '',
+};
+
 /** Puts the field to fix in sight, with the focus. */
 function revealField(id: string) {
   const field = document.getElementById(id);
@@ -367,18 +381,11 @@ export default function BookPage() {
   const pendingRequestIdRef = useRef<string | null>(null);
 
   /* ─── Delivery state ─── */
-  const [deliveryDetails, setDeliveryDetails] = useState({
-    recipient_name: '',
-    recipient_phone: '',
-    package_description: '',
-    package_category: 'paquete_pequeno' as string,
-    estimated_weight_kg: '',
-    special_instructions: '',
-    client_accompanies: false,
-    package_length_cm: '',
-    package_width_cm: '',
-    package_height_cm: '',
-  });
+  const [deliveryDetails, setDeliveryDetails] = useState(EMPTY_DELIVERY);
+  // TG-446: the empty form a change of payer left. Said while the form is still that one: the first
+  // thing written, or a reset, is another object.
+  const [emptiedDelivery, setEmptiedDelivery] = useState<typeof EMPTY_DELIVERY | null>(null);
+  const deliveryEmptied = deliveryDetails === emptiedDelivery;
 
   // Which vehicles can take this package (TG-9 point 2). Dispatch skips a
   // vehicle that cannot (00524), so picking one that none can gets zero offers.
@@ -458,6 +465,30 @@ export default function BookPage() {
   ]);
   const choiceRef = useRef(choice);
   choiceRef.current = choice;
+  const payerRef = useRef(selectedCorporateId);
+  payerRef.current = selectedCorporateId;
+
+  /**
+   * Who pays: a company, or the rider (null). What is written for a company's delivery is about its
+   * customer, so it goes when that company stops paying (TG-446). From Personal it stays: it is what
+   * the rider just wrote, and nobody else's.
+   */
+  function choosePayer(companyId: string | null) {
+    if (companyId !== selectedCorporateId) {
+      // The budget or the rules of the one that paid until now say nothing about this one.
+      setError(null);
+      if (selectedCorporateId) {
+        setDeliveryError(null);
+        if (JSON.stringify(deliveryDetails) !== JSON.stringify(EMPTY_DELIVERY)) {
+          const empty = { ...EMPTY_DELIVERY };
+          setDeliveryDetails(empty);
+          setEmptiedDelivery(empty);
+        }
+      }
+    }
+    setSelectedCorporateId(companyId);
+    setPaymentMethod(companyId ? 'corporate' : 'cash');
+  }
   useEffect(() => {
     if (deliveryError) revealField(DELIVERY_FIELD_IDS[deliveryError.field]);
   }, [deliveryError]);
@@ -893,7 +924,7 @@ export default function BookPage() {
     setShareRide(false);
     setPassengerCount(1);
     fareEstimatedAtRef.current = null;
-    setDeliveryDetails({ recipient_name: '', recipient_phone: '', package_description: '', package_category: 'paquete_pequeno', estimated_weight_kg: '', special_instructions: '', client_accompanies: false, package_length_cm: '', package_width_cm: '', package_height_cm: '' });
+    setDeliveryDetails({ ...EMPTY_DELIVERY });
     setPickupNotes('');
     setDropoffNotes('');
   }
@@ -1339,6 +1370,7 @@ export default function BookPage() {
           available = bal.available;
           if (!stillCurrent()) return;
         } catch {
+          if (!stillCurrent()) return;
           setError(t('book.balance_check_failed', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
           return;
         }
@@ -1530,6 +1562,9 @@ export default function BookPage() {
         const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
         if (occupied) router.push('/track/' + occupied.id);
         else setError(t('guest_ride.slot_busy'));
+      } else if (selectedCorporateId !== payerRef.current && (err as { statusCode?: number } | null)?.statusCode === 400) {
+        // Refused, so nothing was booked, and the reason is about a payer the rider has left (TG-446).
+        setError(t('book.choice_changed'));
       } else if (code === 'DELIVERY_DETAILS_INVALID') {
         // The package details were refused (TG-117): nothing was created, and
         // the rider reads what to fix in the page's language.
@@ -2115,6 +2150,9 @@ export default function BookPage() {
                   <span className="book-switch" aria-hidden="true" />
                 </button>
                 )}
+                {/* At the end of the form, by «Cobrar a», where the payer changes. Always there: a
+                    region that comes with its text already in it is not always read out. */}
+                <p role="status" className="book-delivery-emptied">{deliveryEmptied && t('book.delivery_emptied')}</p>
               </>
             </div>
             );
@@ -2195,7 +2233,7 @@ export default function BookPage() {
                     <button
                       type="button"
                       className="book-choice"
-                      onClick={() => { setSelectedCorporateId(null); setPaymentMethod('cash'); }}
+                      onClick={() => choosePayer(null)}
                       aria-pressed={!selectedCorporateId}
                     >
                       {!selectedCorporateId && <ChoiceMark />}
@@ -2209,7 +2247,7 @@ export default function BookPage() {
                           key={acc.id}
                           type="button"
                           className="book-choice"
-                          onClick={() => { setSelectedCorporateId(acc.id); setPaymentMethod('corporate' as PaymentMethod); }}
+                          onClick={() => choosePayer(acc.id)}
                           aria-pressed={isSelected}
                         >
                           {isSelected && <ChoiceMark />}

@@ -456,6 +456,7 @@
     "download_cta": "Para una experiencia completa, descarga la app de TriciGo.",
     "error_estimate": "No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.",
     "choice_changed": "Cambiaste algo de tu viaje. Revísalo y confirma de nuevo.",
+    "delivery_emptied": "Cambiaste quién paga: borramos los detalles del envío.",
     "fares_loading": "Calculando el precio...",
     "no_price": "Sin precio",
     "error_auth": "Debes iniciar sesión para solicitar un viaje.",

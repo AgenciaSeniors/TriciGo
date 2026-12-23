@@ -11,7 +11,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -189,5 +189,151 @@ describe('web /book, the delivery form', () => {
       package_length_cm: 41,
       delivery_vehicle_type: 'moto',
     });
+  });
+});
+
+// TG-446: who works for two companies chose the other one and its order kept, and sent, the
+// recipient of the first.
+describe('web /book, a delivery and the company that pays it', { timeout: 30_000 }, () => {
+  const COMPANIES = [
+    { id: '00000000-0000-4000-8000-00000000c0a1', name: 'Dulcería Uno' },
+    { id: '00000000-0000-4000-8000-00000000c0b2', name: 'Farmacia Dos' },
+  ].map((company) => ({
+    ...company, status: 'approved', monthly_budget_trc: 0, per_ride_cap_trc: 0, current_month_spent: 0,
+    allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
+  }));
+  const [ONE, TWO] = [COMPANIES[0]!.name, COMPANIES[1]!.name];
+  const PERSONAL = 'Personal';
+  const PARCEL = [
+    ['Nombre completo', 'Ana Pérez'],
+    ['+53 5XXXXXXX o 6XXXXXXX', '52223344'],
+    ['¿Qué envías?', 'Una caja de dulces'],
+    ['0.5', '2.5'],
+    ['Largo en cm', '40'],
+    ['Ancho en cm', '30'],
+    ['Alto en cm', '20'],
+    ['Ej: Tocar timbre, preguntar por Juan...', 'Preguntar por Ana en el portón'],
+  ] as const;
+  const NOTE = () => tr('book.delivery_emptied', { ns: 'web' });
+
+  const written = () => PARCEL.map(([field]) => getField(field).value);
+  const everything = PARCEL.map(([, value]) => value);
+  const nothing = PARCEL.map(() => '');
+  const pressed = (name: string | RegExp) => getButton(name).getAttribute('aria-pressed');
+  const regions = () => [...document.querySelectorAll('#book-delivery [role="status"]')];
+  /** What a screen reader says of the form. */
+  const said = () => regions().map((region) => region.textContent).join('|');
+  async function writeParcel() {
+    for (const [field, value] of PARCEL) await typeInto(getField(field), value);
+    await press(getButton('Comida'));
+    await press(getButton(/^Voy con el envío/));
+  }
+  async function open() {
+    const request = await deliveryForm({});
+    await waitFor(() => getButton(ONE), WAIT_MS);
+    return request;
+  }
+
+  beforeEach(() => {
+    backend.onPath('/rest/v1/corporate_employees', (req) =>
+      restRowsResponse(req, COMPANIES.map((c) => ({ role: 'employee', corporate_account_id: c.id, corporate_accounts: c }))));
+  });
+
+  it('from one company to another: the parcel goes, the route stays, and one line says so', async () => {
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    expect(written()).toEqual(everything);
+    // The region is there before it has anything to say: one that comes with its text is not always read.
+    const [region, ...others] = regions();
+    expect(others).toHaveLength(0);
+    expect(region?.textContent).toBe('');
+
+    await press(getButton(TWO));
+
+    expect(pressed(TWO)).toBe('true');
+    expect(written()).toEqual(nothing);
+    expect(pressed('Comida')).toBe('false');
+    expect(pressed('Pequeño')).toBe('true');
+    expect(pressed(/^Voy con el envío/)).toBe('false');
+    expect(screenText()).not.toContain('Ana');
+    expect(regions()).toEqual([region]);
+    expect(region!.textContent).toBe(NOTE());
+    expect(screenText().split(NOTE())).toHaveLength(2);
+    // The route was chosen on the map, not for a company.
+    expect(screenText()).toContain('Paseo del Prado');
+    expect(screenText()).toContain('Calle 21 y O');
+  });
+
+  it('the line goes with the first thing written, and is said again the next time', async () => {
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(getButton(TWO));
+    await typeInto(getField('Nombre completo'), 'Luis Gómez');
+    expect(said()).toBe('');
+
+    await press(getButton(ONE));
+    expect(written()).toEqual(nothing);
+    expect(said()).toBe(NOTE());
+  });
+
+  it('the same company again changes nothing', async () => {
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(getButton(ONE));
+
+    expect(written()).toEqual(everything);
+    expect(pressed('Comida')).toBe('true');
+    expect(pressed(/^Voy con el envío/)).toBe('true');
+    expect(said()).toBe('');
+  });
+
+  it('from Personal to a company: what the person just wrote stays', async () => {
+    await open();
+    await writeParcel();
+    await press(getButton(ONE));
+
+    expect(pressed(ONE)).toBe('true');
+    expect(written()).toEqual(everything);
+    expect(said()).toBe('');
+  });
+
+  it('from a company to Personal: the parcel of the company goes', async () => {
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(getButton(PERSONAL));
+
+    expect(pressed(PERSONAL)).toBe('true');
+    expect(written()).toEqual(nothing);
+    expect(said()).toBe(NOTE());
+  });
+
+  it('a company changed with nothing written: no line, and the error of a field goes', async () => {
+    const request = await open();
+    await press(getButton(ONE));
+    await press(request);
+    expect(screenText()).toContain(tr('book.delivery_description_required', { ns: 'web' }));
+
+    await press(getButton(TWO));
+    expect(screenText()).not.toContain(tr('book.delivery_description_required', { ns: 'web' }));
+    expect(getField('¿Qué envías?').getAttribute('aria-invalid')).toBeNull();
+    expect(said()).toBe('');
+  });
+
+  it('the company changed while a ride is chosen: the delivery form comes back empty', async () => {
+    const service = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.book-service-pick')].find((b) => name.test(b.textContent ?? ''))!;
+    await open();
+    await press(getButton(ONE));
+    await writeParcel();
+    await press(service(/^Moto/));
+    await press(getButton(TWO));
+    expect(screenText()).not.toContain(NOTE());
+
+    await press(service(/^Mensajería/));
+    expect(written()).toEqual(nothing);
+    expect(said()).toBe(NOTE());
   });
 });
