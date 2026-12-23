@@ -1,0 +1,217 @@
+// ============================================================
+// What the driver sees while there is no map (TG-8).
+//
+// It used to be a made-up grid with "LA HABANA" written on it: streets that do not exist,
+// for as long as the signal took. Now it is only what is true without signal: the route
+// that is already on the phone, the driver's live position on it, why the map is missing
+// and what to do about it.
+// ============================================================
+
+import React from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Svg, { Circle, Polyline } from 'react-native-svg';
+import { Text } from '@tricigo/ui/Text';
+import { StopMarker } from '@tricigo/ui';
+import { useTranslation } from '@tricigo/i18n';
+import { MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
+import { DropoffPin, PickupMarker } from './MapMarkers';
+import { DROPOFF_PIN, routeLayers } from './mapLayers';
+import type { CameraPadding } from './mapCamera';
+import { pointAlong, type MeasuredRoute } from './routeGeometry';
+
+export type MapCoverState =
+  | 'loading'
+  /** The phone has no internet. */
+  | 'offline'
+  /** There is internet and the map does not come. */
+  | 'failed'
+  /** This phone or this build cannot draw maps. */
+  | 'unavailable';
+
+/** What the map would show, all of it already on the phone. */
+export interface MapPicture {
+  route: MeasuredRoute | null;
+  drivenM: number;
+  pickup: GeoPoint | null;
+  dropoff: GeoPoint | null;
+  stops: GeoPoint[];
+  vehicle: GeoPoint | null;
+}
+
+interface MapCoverProps {
+  theme: MapThemeName;
+  state: MapCoverState;
+  place: 'home' | 'trip' | 'page';
+  /** The confirmed step of the trip: it stays in view while the map does not (TG-108). */
+  step?: string;
+  /** What the header and the sheet cover. */
+  insets: CameraPadding;
+  picture: MapPicture;
+  onRetry?: () => void;
+}
+
+export function MapCover({ theme, state, place, step, insets, picture, onRetry }: MapCoverProps) {
+  const { t } = useTranslation('driver');
+  const { width: windowWidth } = useWindowDimensions();
+  const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
+  const { land, label, labelStrong } = MAP_THEME[theme].base;
+  const loading = state === 'loading';
+  const page = place === 'page';
+  const title = {
+    loading: t('map.preparing'),
+    offline: t('map.no_signal'),
+    failed: t('map.not_loading'),
+    unavailable: t('common.map_unavailable'),
+  }[state];
+  const body = coverBody();
+
+  function coverBody(): string | null {
+    if (loading || page) return null;
+    if (place === 'home') return state === 'offline' ? t('map.no_signal_home') : t('map.not_loading_body');
+    if (state !== 'offline') return picture.route ? t('map.not_loading_line') : null;
+    return picture.route ? t('map.no_signal_line') : t('map.no_signal_position');
+  }
+
+  return (
+    <View
+      testID={place === 'trip' ? 'trip-map-loading' : 'map-cover'}
+      pointerEvents="box-none"
+      style={[StyleSheet.absoluteFillObject, { backgroundColor: land }]}
+    >
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: 'absolute',
+          top: page ? 0 : insets.paddingTop,
+          bottom: page ? 0 : insets.paddingBottom,
+          left: page ? 0 : 20,
+          right: page ? 0 : 20,
+          overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+        }}
+      >
+        {step ? <Text variant="h4" style={{ color: labelStrong }} accessibilityLiveRegion="polite">{step}</Text> : null}
+        {place !== 'home' && (
+          <View
+            testID="map-sketch"
+            style={{ flex: 1, alignSelf: 'stretch' }}
+            onLayout={(event) => setArea(event.nativeEvent.layout)}
+          >
+            <RouteSketch theme={theme} picture={picture} width={area?.width ?? windowWidth - 40} height={area?.height ?? 160} />
+          </View>
+        )}
+        <View
+          style={{
+            flexDirection: page ? 'row' : 'column',
+            alignItems: 'center',
+            alignSelf: 'stretch',
+            gap: page ? 12 : 4,
+            paddingHorizontal: page ? 16 : 0,
+          }}
+        >
+          {loading && <ActivityIndicator testID="trip-map-spinner" size={page ? 'small' : 'large'} color={label} />}
+          <Text
+            variant={loading ? 'bodySmall' : 'body'}
+            accessibilityLiveRegion="polite"
+            style={{
+              color: loading ? label : labelStrong,
+              fontWeight: loading ? '400' : '700',
+              textAlign: page ? 'left' : 'center',
+              flex: page ? 1 : undefined,
+            }}
+          >
+            {title}
+          </Text>
+          {body ? <Text variant="bodySmall" style={{ color: label, textAlign: 'center' }}>{body}</Text> : null}
+          {onRetry && (state === 'offline' || state === 'failed') ? (
+            <Pressable
+              onPress={onRetry}
+              accessibilityRole="button"
+              android_ripple={{ color: label }}
+              style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', marginVertical: 8, paddingHorizontal: 20, borderRadius: 22, borderWidth: 1.5, borderColor: label, overflow: 'hidden' }}
+            >
+              <Text variant="bodySmall" style={{ color: labelStrong, fontWeight: '700', textAlign: 'center' }}>{t('common.retry')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Air around the drawing: the pin stands over its point and the vehicle's halo is 34 wide. */
+const AIR = { top: 52, side: 36, bottom: 36 };
+/** Close up, one metre is at most one point: two places side by side are not a journey. */
+const CLOSEST = 1;
+
+/** The route on nothing, drawn like on the map. North is up. */
+function RouteSketch({ theme, picture, width, height }: { theme: MapThemeName; picture: MapPicture; width: number; height: number }) {
+  const { route, drivenM, pickup, dropoff, stops, vehicle } = picture;
+  const { self, halo } = MAP_THEME[theme];
+  const line = route ? [pointAlong(route, drivenM), ...route.points.filter((_, i) => route.atM[i]! > drivenM)] : [];
+  const places = [...line, ...stops, pickup, dropoff, vehicle].filter((place): place is GeoPoint => place !== null);
+  if (places.length < 2 || width <= 0 || height <= 0) return null;
+
+  const lats = places.map((place) => place.latitude);
+  const lngs = places.map((place) => place.longitude);
+  const middle = { latitude: (Math.min(...lats) + Math.max(...lats)) / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2 };
+  const metresPerLng = 111_195 * Math.cos((middle.latitude * Math.PI) / 180);
+  const wideM = (Math.max(...lngs) - Math.min(...lngs)) * metresPerLng;
+  const tallM = (Math.max(...lats) - Math.min(...lats)) * 111_195;
+  const scale = Math.min(
+    CLOSEST,
+    Math.max(1, width - 2 * AIR.side) / Math.max(1, wideM),
+    Math.max(1, height - AIR.top - AIR.bottom) / Math.max(1, tallM),
+  );
+  const at = (place: GeoPoint) => ({
+    x: width / 2 + (place.longitude - middle.longitude) * metresPerLng * scale,
+    y: (height + AIR.top - AIR.bottom) / 2 - (place.latitude - middle.latitude) * 111_195 * scale,
+  });
+  const points = line.map(at).map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const strokes = route ? routeLayers(theme, route.kind, 'a', 0).filter((layer) => layer.paint['line-opacity'] === 1) : [];
+  const box = (place: GeoPoint, w: number, h: number, anchorY = 0.5) => ({
+    position: 'absolute' as const,
+    left: at(place).x - w / 2,
+    top: at(place).y - h * anchorY,
+  });
+
+  return (
+    <View style={{ width, height }}>
+      <Svg width={width} height={height}>
+        {strokes.map(({ id, paint, layout }) => {
+          const strokeWidth = paint['line-width'] as number;
+          const dash = paint['line-dasharray'] as number[] | undefined;
+          return (
+            <Polyline
+              key={id}
+              points={points}
+              fill="none"
+              stroke={paint['line-color'] as string}
+              strokeWidth={strokeWidth}
+              strokeLinejoin="round"
+              strokeLinecap={layout?.['line-cap'] as 'round' | 'butt'}
+              strokeDasharray={dash?.map((length) => length * strokeWidth)}
+            />
+          );
+        })}
+        {vehicle && (
+          <>
+            <Circle cx={at(vehicle).x} cy={at(vehicle).y} r={34} fill={halo.color} fillOpacity={halo.opacity} />
+            <Circle cx={at(vehicle).x} cy={at(vehicle).y} r={10} fill={self.fill} stroke={self.ring} strokeWidth={3} />
+          </>
+        )}
+      </Svg>
+      {stops.map((stop, index) => (
+        <View key={index} style={box(stop, 28, 28)}><StopMarker index={index + 1} size={28} mode={theme} /></View>
+      ))}
+      {dropoff && (
+        <View style={box(dropoff, DROPOFF_PIN.width, DROPOFF_PIN.height, 1 - DROPOFF_PIN.underTip / DROPOFF_PIN.height)}>
+          <DropoffPin />
+        </View>
+      )}
+      {pickup && <View style={box(pickup, 39, 39)}><PickupMarker theme={theme} /></View>}
+    </View>
+  );
+}
