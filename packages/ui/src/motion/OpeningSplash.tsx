@@ -15,7 +15,10 @@ export interface OpeningSplashProps {
   onPinLoad?: () => void;
   /** Small line at the bottom: what tells the driver app from the rider one. */
   tagline: string;
-  /** The white pin the native splash shows (assets/adaptive-icon.png). */
+  /**
+   * The white pin the native splash shows: assets/adaptive-icon.png at the size
+   * it is drawn (360 px for 120 dp). The 1024 px one took longer to decode.
+   */
   pinSource: ImageSourcePropType;
   wordmarkSource: ImageSourcePropType;
   vehicleSource: ImageSourcePropType;

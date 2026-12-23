@@ -359,7 +359,7 @@ function RootLayoutInner() {
         playing={openingDrawn}
         onPinLoad={onPinLoad}
         tagline="Modo conductor · Cuba"
-        pinSource={require('../assets/adaptive-icon.png')}
+        pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
         vehicleSource={require('../assets/opening/triciclo.png')}
         onMeasured={reportOpening}
