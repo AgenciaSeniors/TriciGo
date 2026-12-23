@@ -1,0 +1,250 @@
+// ============================================================
+// Cuenta Corporativa, Facturación: a read that failed is not a figure (TG-459).
+//
+// A failed read of the month's rides printed 0 rides, 0 spent and the whole
+// budget as facts, and a failed balance printed 0. The section now says what it
+// could not load, with one retry, and keeps what it did load. Answers can cross
+// (two companies, a retry, a card payment): each one stays with its company, and
+// an older one never replaces a newer one.
+// ============================================================
+
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+
+const checkout = vi.hoisted(() => ({ present: vi.fn(async () => undefined), prewarm: vi.fn(async () => undefined) }));
+// The payment WebView is a native module.
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ ...checkout, checkoutElement: null }),
+}));
+
+import { paymentService } from '@tricigo/api';
+import CorporateProfileScreen from '../../../app/profile/corporate';
+import { useAuthStore } from '@/stores/auth.store';
+
+const USER = '00000000-0000-4000-8000-00000000c001';
+const company = (id: string, name: string, budget: number) => ({
+  id, name, status: 'approved', created_by: USER, contact_phone: '+5350000001',
+  monthly_budget_trc: budget, per_ride_cap_trc: 0, current_month_spent: 0,
+  allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
+});
+const A = company('00000000-0000-4000-8000-00000000c0a1', 'Empresa Uno', 9000);
+const B = company('00000000-0000-4000-8000-00000000c0b2', 'Empresa Dos', 0);
+
+const r = (key: string) => tr(`corporate.${key}`, { ns: 'rider' });
+const BILLING = () => r('billing_section');
+const BILLING_ERROR = () => r('billing_load_error');
+const BALANCE_ERROR = () => r('balance_load_error');
+const RETRY = () => tr('retry');
+const amount = (n: string) => new RegExp(`(?<![\\d.,−-])${n} TriciCoin`);
+const ZERO = amount('0');
+
+type Answer = (req: FakeRequest) => Response | Promise<Response>;
+let backend: FakeSupabase;
+let companies: Array<typeof A>;
+/** What each read of a company answers now. */
+let month: Record<string, Answer>;
+let recent: Record<string, Answer>;
+let balance: Record<string, Answer>;
+
+const failure: Answer = () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 });
+const rides = (...fares: number[]): Answer => () => json(fares.map((fare_trc, i) => ({ id: `ride-${i}`, fare_trc, created_at: '2026-12-10T15:00:00Z' })));
+const available = (n: number): Answer => () => json({ available: n, held: 0 });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+function gate() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  return { after: (answer: Answer): Answer => async (req) => { await wait; return answer(req); }, open: () => act(async () => { release(); }) };
+}
+const idOf = (req: FakeRequest) => [A, B].find((c) => decodeURIComponent(req.path).includes(c.id))!.id;
+
+beforeEach(async () => {
+  checkout.present.mockClear();
+  companies = [A];
+  month = { [A.id]: rides(300, 200), [B.id]: rides(70) };
+  recent = { ...month };
+  balance = { [A.id]: available(12345), [B.id]: available(777) };
+  backend = installFakeSupabase();
+  await backend.signIn({ id: USER });
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/corporate_employees', (req) =>
+    restRowsResponse(req, companies.map((c) => ({ role: 'admin', corporate_account_id: c.id, corporate_accounts: c }))));
+  backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [[A, B].find((c) => req.path.includes(c.id)) ?? A]));
+  backend.onPath('/rest/v1/corporate_rides', (req) =>
+    (req.path.includes('select=fare_trc') ? month : recent)[idOf(req)]!(req));
+  backend.onPath('/rest/v1/rpc/get_corporate_balance', (req) =>
+    balance[(req.body as { p_account_id: string }).p_account_id]!(req));
+  useAuthStore.setState({ user: { id: USER } as never });
+});
+
+async function openBilling(index = 0) {
+  await waitFor(() => expect(queryAllButtons(BILLING())).toHaveLength(companies.length), 10_000);
+  await press(queryAllButtons(BILLING())[index]!);
+}
+const loaded = () => waitFor(() => expect(screenText()).toContain(r('billing_total_rides')));
+
+describe('Facturación: a read that fails', { timeout: 30_000 }, () => {
+  it('shows the month and the balance when both are read', async () => {
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await loaded();
+    for (const n of ['500', '8[.,]?500', '12[.,]?345']) expect(screenText()).toMatch(amount(n));
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
+  it.each([['the month', () => { month[A.id] = failure; }], ['the recent rides', () => { recent[A.id] = failure; }]])(
+    '%s fails: it says so with a retry, never 0 rides or the whole budget, and the balance stays', async (_what, fail) => {
+      fail();
+      await renderScreen(CorporateProfileScreen);
+      await openBilling();
+      await waitFor(() => expect(screenText()).toContain(BILLING_ERROR()));
+      expect(screenText()).not.toContain(r('billing_total_rides'));
+      // Only the company's own card names the budget; the section does not.
+      expect(screenText().split(r('billing_budget_remaining'))).toHaveLength(2);
+      expect(screenText()).not.toMatch(ZERO);
+      expect(screenText()).toMatch(amount('12[.,]?345'));
+
+      month[A.id] = rides(300, 200);
+      recent[A.id] = rides(300, 200);
+      await press(getButton(RETRY()));
+      await loaded();
+      expect(screenText()).toMatch(amount('8[.,]?500'));
+      expect(screenText()).not.toContain(BILLING_ERROR());
+    });
+
+  it('the balance fails: it says so instead of 0, the month stays, and the retry reads it', async () => {
+    balance[A.id] = failure;
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()));
+    expect(screenText()).not.toMatch(ZERO);
+    expect(screenText()).toMatch(amount('8[.,]?500'));
+
+    balance[A.id] = available(12345);
+    await press(getButton(RETRY()));
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    expect(screenText()).not.toContain(BALANCE_ERROR());
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
+  it('both fail: one retry reads both, and a retry that fails says it again', async () => {
+    month[A.id] = failure;
+    balance[A.id] = failure;
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await waitFor(() => expect(screenText()).toContain(BILLING_ERROR()));
+    expect(screenText()).toContain(BALANCE_ERROR());
+    expect(queryAllButtons(RETRY())).toHaveLength(1);
+    await press(getButton(RETRY()));
+    await settle();
+    expect(screenText()).toContain(BILLING_ERROR());
+    expect(screenText()).not.toMatch(ZERO);
+
+    month[A.id] = rides(300, 200);
+    balance[A.id] = available(12345);
+    await press(getButton(RETRY()));
+    await loaded();
+    expect(screenText()).toMatch(amount('12[.,]?345'));
+  });
+
+  it('a real 0 is shown as 0, and a company without a budget says so, not −1', async () => {
+    companies = [B];
+    month[B.id] = rides();
+    recent[B.id] = rides();
+    balance[B.id] = available(0);
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await loaded();
+    expect(screenText()).toMatch(ZERO);
+    expect(screenText()).toContain(r('billing_unlimited'));
+    expect(screenText()).not.toMatch(/[−-]1 TriciCoin/);
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+});
+
+describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
+  it('a late answer of one company never shows under another', async () => {
+    companies = [A, B];
+    const late = gate();
+    month[A.id] = late.after(rides(300, 200));
+    balance[A.id] = late.after(available(12345));
+    await renderScreen(CorporateProfileScreen);
+    await openBilling(0);
+    await press(queryAllButtons(BILLING())[1]!);
+    await waitFor(() => expect(screenText()).toMatch(amount('777')));
+    await late.open();
+    await settle();
+    expect(screenText()).toMatch(amount('777'));
+    expect(screenText()).not.toMatch(amount('12[.,]?345'));
+    expect(screenText()).not.toMatch(amount('500'));
+  });
+
+  it('an older read that ends last does not replace the retry', async () => {
+    const late = gate();
+    let reads = 0;
+    balance[A.id] = (req) => {
+      reads += 1;
+      if (reads === 1) return late.after(available(5))(req);
+      return available(12345)(req);
+    };
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await press(queryAllButtons(BILLING())[0]!); // close and open again: a second read
+    await press(queryAllButtons(BILLING())[0]!);
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    await late.open();
+    await settle();
+    expect(screenText()).toMatch(amount('12[.,]?345'));
+  });
+
+  it('an older read that fails does not say so while a newer one is on its way', async () => {
+    const [first, second] = [gate(), gate()];
+    let reads = 0;
+    balance[A.id] = (req) => { reads += 1; return reads === 1 ? first.after(failure)(req) : second.after(available(12345))(req); };
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await press(queryAllButtons(BILLING())[0]!);
+    await press(queryAllButtons(BILLING())[0]!);
+    await first.open();
+    await settle();
+    expect(screenText()).not.toContain(BALANCE_ERROR());
+    await second.open();
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+  });
+
+  it('a newer read that fails first does not hide an older one that ends well', async () => {
+    const late = gate();
+    let reads = 0;
+    balance[A.id] = (req) => { reads += 1; return reads === 1 ? late.after(available(12345))(req) : failure(req); };
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await press(queryAllButtons(BILLING())[0]!);
+    await press(queryAllButtons(BILLING())[0]!);
+    await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()));
+    await late.open();
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    expect(screenText()).not.toContain(BALANCE_ERROR());
+  });
+
+  it('after a credited payment, a balance that cannot be read says so and does not keep the old one', async () => {
+    vi.spyOn(paymentService, 'createRechargeIntent').mockResolvedValue({ intentId: 'intent-1', redirectUrl: 'https://pay.test/1' } as never);
+    vi.spyOn(paymentService, 'pollIntentStatus').mockResolvedValue({ status: 'completed', corporate_account_id: A.id } as never);
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    balance[A.id] = failure;
+    month[A.id] = failure;
+    await typeInto(getField(r('recharge_amount_usd')), '150');
+    await press(getButton(r('recharge_btn')));
+    await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()), 5_000);
+    expect(screenText()).not.toMatch(amount('12[.,]?345'));
+    // The month did not change with the payment: what was read stays.
+    expect(screenText()).toMatch(amount('8[.,]?500'));
+
+    balance[A.id] = available(27345);
+    await press(getButton(RETRY()));
+    await waitFor(() => expect(screenText()).toMatch(amount('27[.,]?345')));
+  });
+});

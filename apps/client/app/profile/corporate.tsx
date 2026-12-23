@@ -13,6 +13,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
+import { useCompanyBilling } from '@/hooks/useCompanyBilling';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
@@ -27,7 +28,7 @@ import Toast from 'react-native-toast-message';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
-import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
+import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
   triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
@@ -164,10 +165,8 @@ export default function CorporateProfileScreen() {
 
   // Billing state
   const [billingExpanded, setBillingExpanded] = useState<string | null>(null);
-  const [billingSummary, setBillingSummary] = useState<CorporateBillingSummary | null>(null);
-  const [corporateBalance, setCorporateBalance] = useState<number | null>(null);
-  const [corporateRides, setCorporateRides] = useState<CorporateRide[]>([]);
-  const [loadingBilling, setLoadingBilling] = useState(false);
+  const { billingOf, readBilling } = useCompanyBilling();
+  const [retryingBilling, setRetryingBilling] = useState<string | null>(null);
 
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
@@ -256,30 +255,20 @@ export default function CorporateProfileScreen() {
     );
   };
 
-  const handleToggleBilling = useCallback(async (accountId: string) => {
+  const handleToggleBilling = (accountId: string) => {
     if (billingExpanded === accountId) {
       setBillingExpanded(null);
       return;
     }
     setBillingExpanded(accountId);
-    setLoadingBilling(true);
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      setBillingSummary(null);
-      setCorporateBalance(null);
-      setCorporateRides([]);
-    } finally {
-      setLoadingBilling(false);
-    }
-  }, [billingExpanded]);
+    void readBilling(accountId);
+  };
+
+  const retryBilling = async (accountId: string) => {
+    setRetryingBilling(accountId);
+    await readBilling(accountId);
+    setRetryingBilling((now) => (now === accountId ? null : now));
+  };
 
   const handleDownloadInvoice = async (accountId: string) => {
     setGeneratingInvoice(true);
@@ -360,21 +349,6 @@ export default function CorporateProfileScreen() {
   // catches the universal-link return and redirects here with ?intent=.
   const RETURN_URL_BASE = 'https://tricigo.com/app/client/profile/corporate';
 
-  const refreshBilling = useCallback(async (accountId: string) => {
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      // best-effort refresh
-    }
-  }, []);
-
   const handleRecharge = async (accountId: string) => {
     if (!userId) return;
     const amountUsd = parseFloat(rechargeAmount.trim());
@@ -427,7 +401,7 @@ export default function CorporateProfileScreen() {
           text1: t('corporate.recharge_success', { defaultValue: 'Recarga exitosa' }),
         });
         setRechargeAmount('');
-        await refreshBilling(accountId);
+        await readBilling(accountId, { credited: true });
       } else if (final.status === 'failed') {
         Alert.alert(
           t('common:errors.generic_title', { defaultValue: 'Error' }),
@@ -470,7 +444,7 @@ export default function CorporateProfileScreen() {
           const intentCorpId = final.corporate_account_id;
           if (intentCorpId) {
             setBillingExpanded(intentCorpId);
-            await refreshBilling(intentCorpId);
+            await readBilling(intentCorpId, { credited: true });
           }
         }
       } catch {
@@ -702,6 +676,7 @@ export default function CorporateProfileScreen() {
 
       {accounts.map((acc) => {
         const isAdmin = roleMap[acc.id] === 'admin';
+        const { month, balance } = billingOf(acc.id);
         const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
@@ -991,49 +966,71 @@ export default function CorporateProfileScreen() {
 
               {billingExpanded === acc.id && (
                 <View className="mt-2">
-                  {loadingBilling ? (
+                  {month === undefined || balance === undefined ? (
                     <Text variant="bodySmall" color="secondary" className="text-center py-3">
                       {t('common:loading', { defaultValue: 'Cargando...' })}
                     </Text>
                   ) : (
                     <>
-                      {/* Billing summary card */}
-                      {billingSummary && (
-                        <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                      {/* Billing summary card: what could not be read says so, never a 0 (TG-459) */}
+                      <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                        {month ? (
                           <View className="flex-row justify-between mb-2">
                             <View>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_rides', { defaultValue: 'Viajes este mes' })}
                               </Text>
-                              <Text variant="h4">{billingSummary.total_rides}</Text>
+                              <Text variant="h4">{month.summary.total_rides}</Text>
                             </View>
                             <View className="items-end">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_spent', { defaultValue: 'Total gastado' })}
                               </Text>
-                              <Text variant="h4" color="accent">{formatTRC(billingSummary.total_spent_trc)}</Text>
+                              <Text variant="h4" color="accent">{formatTRC(month.summary.total_spent_trc)}</Text>
                             </View>
                           </View>
-                          <View className="flex-row justify-between">
-                            <View>
+                        ) : (
+                          <Text variant="body" className="mb-2" accessibilityRole="alert">
+                            {t('corporate.billing_load_error')}
+                          </Text>
+                        )}
+                        <View className="flex-row justify-between">
+                          {month && (
+                            <View className="flex-1 pr-3">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}
                               </Text>
                               <Text variant="body" className="font-semibold">
-                                {formatTRC(billingSummary.budget_remaining_trc)}
+                                {month.summary.budget_remaining_trc < 0
+                                  ? t('corporate.billing_unlimited')
+                                  : formatTRC(month.summary.budget_remaining_trc)}
                               </Text>
                             </View>
-                            {corporateBalance !== null && (
-                              <View className="items-end">
-                                <Text variant="caption" color="secondary">
-                                  {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
-                                </Text>
-                                <Text variant="body" className="font-semibold">{formatTRC(corporateBalance)}</Text>
-                              </View>
+                          )}
+                          <View className={month ? 'flex-1 items-end' : 'flex-1'}>
+                            <Text variant="caption" color="secondary">
+                              {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
+                            </Text>
+                            {balance === null ? (
+                              <Text variant="body" className={month ? 'text-right' : undefined} accessibilityRole="alert">
+                                {t('corporate.balance_load_error')}
+                              </Text>
+                            ) : (
+                              <Text variant="body" className="font-semibold">{formatTRC(balance)}</Text>
                             )}
                           </View>
-                        </Card>
-                      )}
+                        </View>
+                        {(!month || balance === null) && (
+                          <Button
+                            title={t('common:retry')}
+                            variant="outline"
+                            size="md"
+                            className="mt-3"
+                            loading={retryingBilling === acc.id}
+                            onPress={() => { void retryBilling(acc.id); }}
+                          />
+                        )}
+                      </Card>
 
                       {/* Recharge button (admin) — corporate $100–$10,000 USD per PR F design */}
                       <View className="mb-3">
@@ -1111,12 +1108,12 @@ export default function CorporateProfileScreen() {
                       </View>
 
                       {/* Recent corporate rides */}
-                      {corporateRides.length > 0 && (
+                      {month && month.rides.length > 0 && (
                         <View>
                           <Text variant="bodySmall" color="secondary" className="mb-2">
                             {t('corporate.billing_recent_rides', { defaultValue: 'Viajes recientes' })}
                           </Text>
-                          {corporateRides.map((ride) => (
+                          {month.rides.map((ride) => (
                             <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
                               <Text variant="caption" color="secondary">
                                 {new Date(ride.created_at).toLocaleDateString('es-CU', {
@@ -1131,12 +1128,6 @@ export default function CorporateProfileScreen() {
                             </View>
                           ))}
                         </View>
-                      )}
-
-                      {!billingSummary && corporateRides.length === 0 && (
-                        <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                          {t('corporate.billing_no_data', { defaultValue: 'Sin datos de facturación' })}
-                        </Text>
                       )}
                     </>
                   )}

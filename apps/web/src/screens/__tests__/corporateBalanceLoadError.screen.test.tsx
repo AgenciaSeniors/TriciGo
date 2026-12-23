@@ -94,6 +94,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/corporate_employees', (req) =>
     restRowsResponse(req, [{ corporate_account_id: COMPANY.id, role: 'admin', corporate_accounts: COMPANY }]),
   );
+  backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
   balance = serverError;
   backend.onPath('/rest/v1/rpc/get_corporate_balance', (req) => balance(req));
   await backend.signIn(RIDER);

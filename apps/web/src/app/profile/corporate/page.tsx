@@ -31,12 +31,12 @@ type AccountWithMeta = CorporateAccount & {
   role: CorporateEmployeeRole | null;
 };
 const NO_ACCOUNTS: AccountWithMeta[] = [];
+type CompanyMonth = { summary: CorporateBillingSummary; rides: CorporateRide[] };
 type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
 
 /**
  * The company's balance, or null when it could not be read: never a balance of
- * 0 (TG-454). corporateService.getCorporateBalance answers 0 on any error, so
- * this reads it with walletService's, which throws. A 0 from here is real.
+ * 0 (TG-454). A 0 from here is real.
  */
 async function readCompanyBalance(accountId: string): Promise<number | null> {
   try {
@@ -113,28 +113,44 @@ export default function CorporatePage() {
 
   // Billing summary + recent rides (parity with the client "Facturación" card)
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
-  const [billingSummary, setBillingSummary] = useState<CorporateBillingSummary | null>(null);
-  const [billingRides, setBillingRides] = useState<CorporateRide[]>([]);
-  const [loadingBilling, setLoadingBilling] = useState(false);
+  // Per company, like the balances: null when the read failed, undefined while it is read (TG-459).
+  const [companyMonths, setCompanyMonths] = useState<Record<string, CompanyMonth | null | undefined>>({});
+  const monthReadsRef = useRef<Record<string, { started: number; shown: number }>>({});
 
-  const handleToggleBilling = async (accountId: string) => {
-    if (billingAccountId === accountId) { setBillingAccountId(null); return; }
-    setBillingAccountId(accountId);
-    setLoadingBilling(true);
-    setBillingSummary(null);
-    setBillingRides([]);
+  // Opening the section again and "Reintentar" read while another read may be on
+  // its way: an answer never replaces the one of a read that started later, and a
+  // failure never takes away what was read before.
+  const readMonth = async (accountId: string) => {
+    const reads = (monthReadsRef.current[accountId] ??= { started: 0, shown: 0 });
+    const mine = ++reads.started;
+    let value: CompanyMonth | null = null;
     try {
       const [summary, rides] = await Promise.all([
         corporateService.getBillingSummary(accountId),
         corporateService.getCorporateRides(accountId, 0, 10),
       ]);
-      setBillingSummary(summary);
-      setBillingRides(rides);
-    } catch {
-      // Silent — the section just stays empty; the rest of the page is unaffected.
-    } finally {
-      setLoadingBilling(false);
+      value = { summary, rides };
+    } catch (err) {
+      console.warn('Failed to load company billing:', err);
     }
+    if (mine < reads.shown) return;
+    if (value) {
+      reads.shown = mine;
+      setCompanyMonths((prev) => ({ ...prev, [accountId]: value }));
+    } else if (mine === reads.started) {
+      setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId] ?? null }));
+    }
+  };
+
+  const handleToggleBilling = (accountId: string) => {
+    if (billingAccountId === accountId) { setBillingAccountId(null); return; }
+    setBillingAccountId(accountId);
+    retryMonth(accountId);
+  };
+  const retryMonth = (accountId: string) => {
+    // A failed read says "loading" again; a month already read stays while it is read again.
+    setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId] ?? undefined }));
+    void readMonth(accountId);
   };
 
   // Employee reports state
@@ -727,6 +743,7 @@ export default function CorporatePage() {
               : 0;
             const isAdmin = acc.role === 'admin';
             const companyBalance = corporateBalances[acc.id];
+            const month = companyMonths[acc.id];
             const isEditing = editingId === acc.id;
             const justSaved = saveSuccess === acc.id;
             const justRecharged = rechargeSuccess === acc.id;
@@ -871,51 +888,67 @@ export default function CorporatePage() {
                         : t('corporate_billing_show', { defaultValue: 'Ver facturación' })}
                     </button>
                     {billingAccountId === acc.id && (
-                      <div style={{ marginTop: '0.6rem' }}>
-                        {loadingBilling ? (
-                          <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      // The focus moves here with "Reintentar": its button goes away.
+                      <div tabIndex={-1} style={{ marginTop: '0.6rem', outline: 'none' }}>
+                        {month === undefined ? (
+                          <p role="status" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                             {t('corporate_billing_loading', { defaultValue: 'Cargando facturación...' })}
                           </p>
+                        ) : month === null ? (
+                          <>
+                            <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                              {t('corporate_billing_load_error')}
+                            </p>
+                            <button
+                              type="button"
+                              aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
+                              onClick={(e) => {
+                                e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                                retryMonth(acc.id);
+                              }}
+                              style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+                            >
+                              {t('corporate_balance_retry')}
+                            </button>
+                          </>
                         ) : (
                           <>
-                            {billingSummary && (
-                              <div style={{ background: 'var(--bg-page)', border: '1px solid var(--border-light)', borderRadius: '0.6rem', padding: '0.85rem', marginBottom: '0.6rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                                  <div>
-                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_rides', { defaultValue: 'Viajes este mes' })}</p>
-                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>{billingSummary.total_rides}</p>
-                                  </div>
-                                  <div style={{ textAlign: 'right' }}>
-                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_spent', { defaultValue: 'Total gastado' })}</p>
-                                    <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary-text)' }}>{formatTRC(billingSummary.total_spent_trc)}</p>
-                                  </div>
+                            <div style={{ background: 'var(--bg-page)', border: '1px solid var(--border-light)', borderRadius: '0.6rem', padding: '0.85rem', marginBottom: '0.6rem' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                                <div>
+                                  <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_rides', { defaultValue: 'Viajes este mes' })}</p>
+                                  <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>{month.summary.total_rides}</p>
                                 </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                  <div>
-                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}</p>
-                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                      {billingSummary.budget_remaining_trc < 0
-                                        ? t('corporate_billing_unlimited', { defaultValue: 'Ilimitado' })
-                                        : formatTRC(billingSummary.budget_remaining_trc)}
-                                    </p>
-                                  </div>
-                                  <div style={{ textAlign: 'right' }}>
-                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                      {companyBalance === undefined
-                                        ? t('wallet.loading_balance')
-                                        : companyBalance === null
-                                          ? t('corporate_balance_load_error')
-                                          : formatTRC(companyBalance)}
-                                    </p>
-                                  </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_total_spent', { defaultValue: 'Total gastado' })}</p>
+                                  <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary-text)' }}>{formatTRC(month.summary.total_spent_trc)}</p>
                                 </div>
                               </div>
-                            )}
-                            {billingRides.length > 0 && (
+                              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <div>
+                                  <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}</p>
+                                  <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    {month.summary.budget_remaining_trc < 0
+                                      ? t('corporate_billing_unlimited', { defaultValue: 'Ilimitado' })
+                                      : formatTRC(month.summary.budget_remaining_trc)}
+                                  </p>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
+                                  <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    {companyBalance === undefined
+                                      ? t('wallet.loading_balance')
+                                      : companyBalance === null
+                                        ? t('corporate_balance_load_error')
+                                        : formatTRC(companyBalance)}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                            {month.rides.length > 0 && (
                               <div>
                                 <p style={{ margin: '0 0 0.35rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{t('corporate_billing_recent_rides', { defaultValue: 'Viajes recientes' })}</p>
-                                {billingRides.map((ride) => (
+                                {month.rides.map((ride) => (
                                   <div key={ride.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.4rem 0', borderBottom: '1px solid var(--border-light)' }}>
                                     <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                                       {new Intl.DateTimeFormat('es', { timeZone: cubaTimeZone(ride.created_at), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ride.created_at))}
@@ -924,11 +957,6 @@ export default function CorporatePage() {
                                   </div>
                                 ))}
                               </div>
-                            )}
-                            {!billingSummary && billingRides.length === 0 && (
-                              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', textAlign: 'center', padding: '0.5rem 0' }}>
-                                {t('corporate_billing_empty', { defaultValue: 'Sin actividad de facturación este mes.' })}
-                              </p>
                             )}
                           </>
                         )}

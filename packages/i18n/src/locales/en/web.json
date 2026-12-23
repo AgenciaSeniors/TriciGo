@@ -1288,7 +1288,7 @@
   "corporate_billing_budget_remaining": "Budget remaining",
   "corporate_billing_unlimited": "Unlimited",
   "corporate_billing_recent_rides": "Recent rides",
-  "corporate_billing_empty": "No billing activity this month.",
+  "corporate_billing_load_error": "We couldn't load the billing",
   "corporate_per_ride": "Max per ride",
   "corporate_services": "Allowed services",
   "corporate_hours": "Allowed hours",

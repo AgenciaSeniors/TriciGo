@@ -1288,7 +1288,7 @@
   "corporate_billing_budget_remaining": "Orçamento restante",
   "corporate_billing_unlimited": "Ilimitado",
   "corporate_billing_recent_rides": "Viagens recentes",
-  "corporate_billing_empty": "Sem atividade de faturamento este mês.",
+  "corporate_billing_load_error": "Não conseguimos carregar o faturamento",
   "corporate_per_ride": "Máximo por viagem",
   "corporate_services": "Serviços permitidos",
   "corporate_hours": "Horário permitido",

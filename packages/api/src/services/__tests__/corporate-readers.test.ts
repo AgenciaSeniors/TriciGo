@@ -40,6 +40,8 @@ const CREATOR_PROTECTED = 'Quien creó la empresa no se puede quitar ni cambiar 
 let signedIn: string;
 let applied00624: boolean;
 let updateFailure: QueryError | null;
+/** The next read of this table fails. */
+let readFailure: Partial<Record<string, QueryError>>;
 let rpcFailure: Partial<Record<string, QueryError>>;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let reads: Array<{ table: string; filters: Array<[string, unknown]> }>;
@@ -135,6 +137,7 @@ function from(table: string) {
     },
     single: () => {
       record();
+      if (readFailure[table]) return Promise.resolve({ data: null, error: readFailure[table] });
       const found = rows();
       if (found.length !== 1) return Promise.resolve({ data: null, error: queryError('PGRST116', 'JSON object requested, multiple (or no) rows returned') });
       return Promise.resolve({ data: found[0], error: null });
@@ -175,6 +178,7 @@ function from(table: string) {
     },
     then: (resolve: (value: Result) => unknown, reject?: (reason: unknown) => unknown) => {
       record();
+      if (readFailure[table]) return Promise.resolve({ data: null, error: readFailure[table] }).then(resolve, reject);
       let found = rows();
       if (range) found = found.slice(range[0], range[1] + 1);
       return Promise.resolve({ data: found, error: null }).then(resolve, reject);
@@ -212,6 +216,7 @@ beforeEach(() => {
   signedIn = SECOND_ADMIN;
   applied00624 = true;
   updateFailure = null;
+  readFailure = {};
   rpcFailure = {};
   rpcCalls = [];
   reads = [];
@@ -243,39 +248,69 @@ beforeEach(() => {
 
 describe('the company balance (00624)', () => {
   it('reads the wallet that funds the company, which a second admin cannot read directly', async () => {
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(5000);
     await expect(walletService.getCorporateBalance(COMPANY)).resolves.toEqual({ available: 5000, held: 100 });
-    expect(rpcCalls.map((c) => c.fn)).toEqual(['get_corporate_balance', 'get_corporate_balance']);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['get_corporate_balance']);
   });
 
   it('sends the argument names the migration declares', async () => {
-    await corporateService.getCorporateBalance(COMPANY);
+    await walletService.getCorporateBalance(COMPANY);
     expect(Object.keys(rpcCalls[0]!.args).sort()).toEqual(declaredParams('get_corporate_balance'));
   });
 
   it('shows 0 for a company the server does not know', async () => {
-    await expect(corporateService.getCorporateBalance('unknown')).resolves.toBe(0);
     await expect(walletService.getCorporateBalance('unknown')).resolves.toEqual({ available: 0, held: 0 });
   });
 
   it('before 00624, reads the creator\'s wallet instead of a wallet keyed by the company id', async () => {
     applied00624 = false;
     signedIn = CREATOR;
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(5000);
     await expect(walletService.getCorporateBalance(COMPANY)).resolves.toEqual({ available: 5000, held: 100 });
     const walletReads = reads.filter((r) => r.table === 'wallet_accounts');
     expect(walletReads.length).toBeGreaterThan(0);
     for (const r of walletReads) expect(r.filters).toContainEqual(['user_id', CREATOR]);
   });
 
-  it('gives 0 to an employee who is not an admin, without failing the screen', async () => {
+  it('refuses an employee who is not an admin: an error, not a 0 (TG-459)', async () => {
     signedIn = EMPLOYEE;
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(0);
+    await expect(walletService.getCorporateBalance(COMPANY)).rejects.toMatchObject({ code: '42501' });
   });
 
-  it('the panel reader still surfaces an unexpected failure', async () => {
+  it('surfaces an unexpected failure', async () => {
     rpcFailure.get_corporate_balance = queryError('', 'TypeError: Network request failed');
     await expect(walletService.getCorporateBalance(COMPANY)).rejects.toMatchObject({ message: 'TypeError: Network request failed' });
+  });
+});
+
+describe('the billing of the month (TG-459)', () => {
+  const timeout = () => queryError('57014', 'canceling statement due to statement timeout');
+
+  it('adds up the rides and takes them off the monthly budget', async () => {
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    await expect(corporateService.getBillingSummary(COMPANY)).resolves.toEqual({
+      total_rides: 2, total_spent_trc: 500, budget_remaining_trc: 1500,
+    });
+  });
+
+  it('a month without rides is a real 0, with the whole budget left', async () => {
+    db.corporate_rides = [];
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    await expect(corporateService.getBillingSummary(COMPANY)).resolves.toEqual({
+      total_rides: 0, total_spent_trc: 0, budget_remaining_trc: 2000,
+    });
+  });
+
+  it('rides that cannot be read are an error, not 0 rides and the whole budget', async () => {
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    readFailure.corporate_rides = timeout();
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('a company that cannot be read is an error, not an unlimited budget', async () => {
+    readFailure.corporate_accounts = timeout();
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toMatchObject({ code: '57014' });
+    readFailure = {};
+    db.corporate_accounts = [];
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toThrow();
   });
 });
 

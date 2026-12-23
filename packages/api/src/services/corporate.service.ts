@@ -22,7 +22,6 @@ import {
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
-import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
@@ -547,6 +546,7 @@ export const corporateService = {
     return (data ?? []) as CorporateRide[];
   },
 
+  /** The month's rides against the budget. Throws when either read fails: 0 rides, or no budget, is always real (TG-459). */
   async getBillingSummary(accountId: string): Promise<CorporateBillingSummary> {
     const supabase = getSupabaseClient();
 
@@ -554,18 +554,20 @@ export const corporateService = {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 
-    const { data: rides } = await supabase
+    const { data: rides, error } = await supabase
       .from('corporate_rides')
       .select('fare_trc')
       .eq('corporate_account_id', accountId)
       .gte('created_at', monthStart);
+    if (error) throw error;
 
     const totalRides = rides?.length ?? 0;
     const totalSpent = (rides ?? []).reduce((sum: number, r: { fare_trc: number }) => sum + r.fare_trc, 0);
 
     // Get budget
     const account = await this.getAccount(accountId);
-    const budgetRemaining = account && account.monthly_budget_trc > 0
+    if (!account) throw new Error('CORPORATE_ACCOUNT_NOT_FOUND');
+    const budgetRemaining = account.monthly_budget_trc > 0
       ? Math.max(0, account.monthly_budget_trc - totalSpent)
       : -1; // -1 means unlimited
 
@@ -688,24 +690,6 @@ export const corporateService = {
       .eq('is_active', true);
     if (error) return 0;
     return count ?? 0;
-  },
-
-  /**
-   * The available balance of the wallet that funds the company (its
-   * creator's corporate_cash). Only the company's admins may read it: anyone
-   * else, and any failure, gets 0, so a screen opened by a plain employee
-   * still loads.
-   */
-  async getCorporateBalance(accountId: string): Promise<number> {
-    try {
-      return (await readCorporateBalance(accountId)).available;
-    } catch (error) {
-      logger.warn('corporate_balance_unavailable', {
-        accountId,
-        error: String((error as { message?: string } | null)?.message ?? error),
-      });
-      return 0;
-    }
   },
 
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
