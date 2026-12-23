@@ -10,8 +10,9 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { getOnlineStatus, nearbyService } from '@tricigo/api';
-import type { MapThemeName } from '@tricigo/utils/mapBrand';
+import { mapStyleFor, type MapThemeName } from '@tricigo/utils/mapBrand';
 import { createOfflineMapSync, keepOfflineLogsPrivate } from '@tricigo/utils/offlineMapSync';
 import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
 import { getMapboxGL } from '@/lib/mapbox';
@@ -36,8 +37,9 @@ const offlineMap = createOfflineMapSync({
     const at = await readCachedLocation();
     return at && { lat: at.latitude, lng: at.longitude };
   },
-  theme: () => themeStore.getState().resolvedScheme,
+  styleURL: () => mapStyleFor(themeStore.getState().resolvedScheme),
   isOnline: getOnlineStatus,
+  watchNetwork: (heard) => NetInfo.addEventListener(({ isConnected }) => heard(isConnected !== false)),
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
 });
 

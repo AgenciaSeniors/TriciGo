@@ -45,6 +45,9 @@ library changes any of these.
   says it again. The JS manager stops listening at each one, so the error of a style
   that is still on its way (iOS loads it apart from the tiles) is lost unless it is
   asked to listen again.
+- Neither system tells JavaScript that a style arrived, only that it failed. On Android the
+  style is part of the region's load, and its last event is the same as the one of the last
+  tile pack. On iOS its load ends in silence. `getPackStatus` compares the counts of tiles.
 - iOS writes the name of a pack, which is its cell, and the SDK's own text to the
   console, in a release build too.
 - `resume()` loads the same region again: only what is missing is downloaded.
@@ -84,13 +87,22 @@ Rules:
 2. Deleting comes last: only when the pack the map needs here is complete, and only
    (a) another revision of the same style in this cell, (b) this cell's pack in a style
    no map draws any more (`navigation-night`), (c) other cells, least recently used
-   first, over the budget.
+   first, over the budget. And (a) and (b) only when the style of the new one is proven
+   (rule 4). Over the budget without that proof, only half packs and packs in the style of
+   the new one go: Mapbox keeps each style once for all of them, so those can be drawn only
+   if the new one can.
 3. The other theme's pack stays. Its tiles are the same ones (light-v11 and dark-v11
    ask for the same tilesets), so deleting it frees almost nothing and automatic dark
    mode would download it again every evening.
 4. Complete means the SDK's own store says so, with at least one resource, and no
-   error since. Those counts are of the tiles, so nothing is deleted on account of a new
-   pack until two minutes have passed without its style failing.
+   error since. Those counts are of the tiles. The style is proven when a map that asked for
+   it with the phone cut off from any network got it, in a session where its pack was
+   there. It counts for that style in every cell, and is remembered with the revision.
+   Being offline for the app is not enough: that is our server not answering, and Mapbox can
+   answer all the same. Until there is proof the pack is used, both packs stay, and the SDK
+   goes over the new one again in later sessions: at once, then after 1, 2, 4… hours, up to
+   once a day. A map that does not get its style in 15 s without signal takes the other
+   theme, and that pack is finished with the next signal.
 5. A failure waits 25 s, then twice as much each time; an attempt that got something
    further starts the wait over. The person does not have to move. Up to 30 min when it
    was the signal or a question that costs nothing. Up to 6 h, starting at 30 min with a
@@ -120,8 +132,12 @@ const { mapTheme, onStyleLoaded } = useDrawableMapTheme(wantedTheme);
 
 With signal it returns `wantedTheme`. Without signal it returns the theme of a
 complete pack when the wanted one is not on the phone, and it keeps what the map
-already shows. The driver's packs follow the theme its map declares through this
-call. A test in each app fails when its map follows the theme without calling it.
+already shows. `onStyleLoaded` is also what proves a style. A test in each app fails when
+its map follows the theme without calling both.
+
+The driver's packs do not depend on this call. Their style is the one of the `MapView` on
+screen (`apps/driver/src/lib/mapOnScreen.ts`), so they are right with the map of before
+(`navigation-night`) and with the new one, whichever reaches `master` first.
 
 ## Tests
 

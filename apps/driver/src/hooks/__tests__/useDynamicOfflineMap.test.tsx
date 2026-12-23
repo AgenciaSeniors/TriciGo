@@ -7,12 +7,13 @@
  * them failed before the shared runner. How a pack is downloaded, finished,
  * retried and deleted is tested in packages/utils (offlineMapSync, offlineMapRaces).
  */
-import { act, useEffect } from 'react';
+import { act, createElement, forwardRef, useEffect, useState, type ComponentType } from 'react';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
+import { mapStyleFor } from '@tricigo/utils/mapBrand';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT } from '@tricigo/utils/mapStyles';
 import { FakePhone, loadOfflineManager, restartManager, usePhone } from '../../../../../tools/vitest/fake-mapbox-offline';
 
@@ -35,10 +36,37 @@ const local = createRequire(import.meta.url);
 const mapbox = local.resolve('@rnmapbox/maps');
 const before = local.cache[mapbox];
 let manager: unknown;
+/** The styles the native map was asked to draw, in order. */
+let drawn: string[] = [];
+interface NativeMapProps {
+  styleURL?: string;
+  onDidFinishLoadingStyle?: () => void;
+}
+/** The library's own map: a style finishes loading if there is signal, or if it is on the phone. */
+const NativeMap = forwardRef<unknown, NativeMapProps>(function MapView({ styleURL = '', onDidFinishLoadingStyle }, _ref) {
+  useEffect(() => {
+    drawn.push(styleURL);
+    const timer = setTimeout(() => {
+      if (phone.online || phone.styles.has(styleURL)) onDidFinishLoadingStyle?.();
+    }, 500);
+    return () => clearTimeout(timer);
+    // The callback is a new one on every render, and only a new style makes the map load again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleURL]);
+  return null;
+});
 const setLogCallback = vi.fn<(taken: (log: { message: string }) => boolean) => void>();
 beforeAll(async () => {
   manager = await loadOfflineManager();
-  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken(), Logger: { setLogCallback } };
+  const library = new Proxy({
+    offlineManager: manager,
+    setAccessToken: () => phone.setAccessToken(),
+    Logger: { setLogCallback },
+    MapView: NativeMap,
+  } as Record<string, unknown>, {
+    // Whatever else of the library a map uses: the camera, its sources and its layers.
+    get: (own, name) => own[name as string] ?? forwardRef(() => null),
+  });
   local.cache[mapbox] = { loaded: true, exports: { default: library } } as NodeModule;
 });
 afterAll(() => {
@@ -50,6 +78,7 @@ let phone: FakePhone;
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 12) });
   phone = usePhone(new FakePhone());
+  drawn = [];
   vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'pk.test');
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -69,11 +98,19 @@ async function openApp({ saved = {}, server, online = true }: { saved?: Record<s
   const { default: storage } = await import('@react-native-async-storage/async-storage');
   for (const [key, value] of Object.entries(saved)) await storage.setItem(key, JSON.stringify(value));
   const { default: NetInfo } = await import('@react-native-community/netinfo');
+  // As NetInfo does: whoever starts to listen hears how things are right away. The app hears about the signal
+  // from there (src/lib/connectivity.ts).
+  const heard: ((state: object) => void)[] = [];
+  vi.mocked(NetInfo.addEventListener).mockImplementation((listener) => {
+    heard.push(listener as (state: object) => void);
+    heard.at(-1)!({ isConnected: phone.online, isInternetReachable: phone.online });
+    return () => {};
+  });
   const { installFakeSupabase, json } = await import('@tricigo/screen-test/fakeSupabase');
   const { useLocationStore } = await import('@/stores/location.store');
   const { useDynamicOfflineMap, useDrawableMapTheme } = await import('@/hooks/useDynamicOfflineMap');
-  // The app hears about the signal from NetInfo (src/lib/connectivity.ts).
-  const heard = vi.mocked(NetInfo.addEventListener).mock.calls.map(([listener]) => listener as (state: object) => void);
+  const { loadNativeMapbox } = await import('@/lib/nativeMapbox');
+  const MapView = (loadNativeMapbox() as unknown as { MapView: ComponentType<NativeMapProps> }).MapView;
   const signal = (is: boolean) => {
     phone.online = is;
     heard.forEach((listener) => listener({ isConnected: is, isInternetReachable: is }));
@@ -84,25 +121,20 @@ async function openApp({ saved = {}, server, online = true }: { saved?: Record<s
   const backend = installFakeSupabase();
   backend.onPath(RPC, async () => (server ? await server() : streets()));
 
-  const map = { theme: '' };
   function Root() {
     useDynamicOfflineMap();
     return null;
   }
-  /** As RideMapView will use it: the style it is given finishes loading if the phone can draw it. */
+  /** A map that follows the theme, as RideMapView does from #2052 on. */
   function Map({ theme }: { theme: 'light' | 'dark' }) {
     const { mapTheme, onStyleLoaded } = useDrawableMapTheme(theme);
-    map.theme = mapTheme;
-    useEffect(() => {
-      if (phone.online || phone.styles.has(mapTheme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT)) onStyleLoaded();
-    }, [mapTheme, onStyleLoaded]);
-    return null;
+    return createElement(MapView, { styleURL: mapStyleFor(mapTheme), onDidFinishLoadingStyle: onStyleLoaded });
   }
   return {
-    streets, backend, Root, Map, map,
+    streets, backend, Root, Map, MapView,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
-    /** The home screen, whose map says which theme it draws, over the app root. */
+    /** The home screen over the app root. */
     show: async (theme: 'light' | 'dark') => {
       const home = await renderScreen(Map, { theme });
       const root = await renderScreen(Root);
@@ -211,8 +243,45 @@ describe('the cases of #1985', () => {
   });
 });
 
-describe('the theme the driver\'s maps draw', () => {
-  it('is the one that is downloaded, and nothing is until a map says it', async () => {
+/** The map of the home screen as it is in this branch, whichever it is, with what the home gives it. */
+describe('the driver\'s own map', () => {
+  const openHome = async (left: (style: string) => void = () => {}) => {
+    const app = await openApp();
+    const { RideMapView } = await import('@/components/RideMapView');
+    await renderScreen(RideMapView as ComponentType<Record<string, unknown>>, { darkStyle: true, driverLocation: { latitude: 23.1357, longitude: -82.3666 } });
+    await pass(6_000);
+    expect(drawn.length).toBeGreaterThan(0);
+    const style = drawn.at(-1)!;
+    left(style);
+    await renderScreen(app.Root);
+    return { app, style };
+  };
+  const styles = () => phone.complete.map((name) => phone.regions.get(name)!.styleURI);
+
+  it('has a pack in the style it draws, half an hour after the app opens', async () => {
+    const { style } = await openHome();
+    await pass(30 * 60_000);
+    expect(styles()).toEqual([style]);
+  });
+
+  it('if it follows the theme, draws the one useDrawableMapTheme gives and tells it when it is drawn', () => {
+    const source = readFileSync(join(__dirname, '../../components/RideMapView.tsx'), 'utf8');
+    const missing = ['useDrawableMapTheme(', 'onStyleLoaded()'].filter((call) => !source.includes(call));
+    expect(source.includes('mapStyleFor(') ? missing : []).toEqual([]);
+  });
+
+  it('has the half pack of its style finished', async () => {
+    let name = '';
+    const { style } = await openHome((is) => { name = `${CELL}_${is.split('/').at(-1)}_r1`; phone.store(name, is, NE, SW, 2); });
+    await pass(30 * 60_000);
+    expect(phone.names('resumePackDownload')).toContain(name);
+    expect(created()).toEqual([]);
+    expect(styles()).toEqual([style]);
+  });
+});
+
+describe('the style of the map on screen', () => {
+  it('is the one that is downloaded, and nothing is until there is a map', async () => {
     const app = await openApp();
     await renderScreen(app.Root);
     await poll();
@@ -223,6 +292,18 @@ describe('the theme the driver\'s maps draw', () => {
     expect(created()).toEqual([LIGHT_PACK]);
   });
 
+  it('is the home\'s, whatever map is opened on top of it', async () => {
+    const app = await openApp();
+    await app.show('dark');
+    const past = await renderScreen(app.MapView, { styleURL: MAP_STYLE_LIGHT });
+    await poll();
+    await poll();
+    expect(created()).toEqual([DARK_PACK]);
+    await past.unmount();
+    await poll();
+    expect(created()).toEqual([DARK_PACK]);
+  });
+
   it('is not downloaded in a build without the Mapbox token, and the SDK is not touched', async () => {
     vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', '');
     const app = await openApp();
@@ -231,17 +312,19 @@ describe('the theme the driver\'s maps draw', () => {
     expect(phone.calls).toEqual([]);
   });
 
-  it('replaces the navigation-night pack of before only when the new one is whole', async () => {
+  it('replaces the navigation-night pack of before when a map has drawn the new one without signal', async () => {
     phone.store(CELL, MAP_STYLE_NAV_NIGHT, NE, SW);
     const app = await openApp({ saved: { [META]: { [CELL]: { tiles: 900, lastUsedAt: 1, styleURL: MAP_STYLE_NAV_NIGHT } } } });
-    const whole: string[][] = [];
-    phone.onCall = ({ op }) => { if (op === 'deletePack') whole.push(phone.complete); };
-    await app.show('dark');
-    await poll();
-    await poll();
-    expect(whole).toEqual([]); // its style can still fail for two minutes
-    await pass(3 * 60_000);
-    expect(whole).toEqual([[CELL, DARK_PACK]]);
+    const { home } = await app.show('dark');
+    await pass(1_000);
+    await pass(10 * 60_000);
+    // The map on screen got its style with signal, so when that goes it says nothing.
+    await app.signal(false);
+    await pass(60_000);
+    expect(phone.complete).toEqual([CELL, DARK_PACK]);
+    await home.unmount();
+    await renderScreen(app.Map, { theme: 'dark' });
+    await pass(1_000);
     expect(phone.complete).toEqual([DARK_PACK]);
   });
 
@@ -250,10 +333,36 @@ describe('the theme the driver\'s maps draw', () => {
     const app = await openApp({ online: false });
     await app.show('dark');
     await pass(1_000);
-    expect(app.map.theme).toBe('light');
+    expect(drawn.at(-1)).toBe(MAP_STYLE_LIGHT);
     await app.signal(true);
     await pass(1_000);
-    expect(app.map.theme).toBe('dark');
+    expect(drawn.at(-1)).toBe(MAP_STYLE_DARK);
+    await poll();
+    expect(created()).toEqual([DARK_PACK]);
+  });
+
+  it('changes with the map', async () => {
+    const app = await openApp();
+    let draw!: (styleURL: string) => void;
+    await renderScreen(function Home() {
+      const [styleURL, setStyleURL] = useState(MAP_STYLE_LIGHT);
+      draw = setStyleURL;
+      return createElement(app.MapView, { styleURL });
+    });
+    await renderScreen(app.Root);
+    await poll();
+    await act(async () => draw(MAP_STYLE_DARK));
+    await poll();
+    expect(created()).toEqual([LIGHT_PACK, DARK_PACK]);
+  });
+
+  it('is the one of the map that is open now, and not of one that was closed', async () => {
+    const app = await openApp();
+    const first = await renderScreen(app.MapView, { styleURL: MAP_STYLE_LIGHT });
+    await first.unmount();
+    await app.show('dark');
+    await poll();
+    expect(created()).toEqual([DARK_PACK]);
   });
 });
 
@@ -263,17 +372,4 @@ it('takes what the library would write on its own about the packs: on iPhone, th
   const [taken] = setLogCallback.mock.lastCall!;
   expect(taken({ message: `Unable to fetch region for ${DARK_PACK}` })).toBe(true);
   vi.unstubAllGlobals();
-});
-
-/**
- * RideMapView belongs to another branch of TG-8. From the moment it takes its style from the theme it has
- * to ask here which theme can be drawn. That call is also what makes the driver's packs download at all.
- */
-describe('RideMapView', () => {
-  const source = readFileSync(join(__dirname, '../../components/RideMapView.tsx'), 'utf8');
-
-  it.skipIf(!source.includes('mapStyleFor('))('draws the theme useDrawableMapTheme gives, and tells it when it is drawn', () => {
-    expect(source.includes('useDrawableMapTheme('), 'missing: const { mapTheme, onStyleLoaded } = useDrawableMapTheme(phoneTheme);').toBe(true);
-    expect(source.includes('onStyleLoaded()'), 'missing: onStyleLoaded(), inside onDidFinishLoadingStyle').toBe(true);
-  });
 });

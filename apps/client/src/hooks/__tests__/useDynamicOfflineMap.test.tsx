@@ -76,7 +76,17 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
   const { installFakeSupabase, json } = await import('@tricigo/screen-test/fakeSupabase');
   const { themeStore, useThemeStore } = await import('@/stores/theme.store');
   const { useDynamicOfflineMap, useDrawableMapTheme } = await import('@/hooks/useDynamicOfflineMap');
-  const signal = (is: boolean) => { phone.online = is; setOnlineStatus(is); };
+  const { default: NetInfo } = await import('@react-native-community/netinfo');
+  // As NetInfo does: whoever starts to listen hears how things are right away.
+  const heard: ((state: object) => void)[] = [];
+  let connected: boolean | null = true;
+  vi.mocked(NetInfo.addEventListener).mockImplementation((listener) => {
+    heard.push(listener as (state: object) => void);
+    heard.at(-1)!({ isConnected: connected });
+    return () => {};
+  });
+  const network = (isConnected: boolean | null) => { connected = isConnected; heard.forEach((listener) => listener({ isConnected })); };
+  const signal = (is: boolean) => { phone.online = is; setOnlineStatus(is); network(is); };
   const phoneTheme = (scheme: 'light' | 'dark') => themeStore.getState().setSystemScheme(scheme);
   phoneTheme(theme);
   signal(online);
@@ -93,6 +103,7 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
   function Map() {
     const { mapTheme, onStyleLoaded } = useDrawableMapTheme(useThemeStore((s) => s.resolvedScheme));
     map.theme = mapTheme;
+    map.styleLoaded = onStyleLoaded;
     useEffect(() => {
       if (phone.online || phone.styles.has(mapTheme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT)) onStyleLoaded();
     }, [mapTheme, onStyleLoaded]);
@@ -102,6 +113,8 @@ async function openApp({ theme = 'light', chosen, saved = {}, server, online = t
     storage, streets, backend, Root, Map, map,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
+    /** Our server does not answer, and the phone has a network all the same, or does not know. */
+    serverDown: (isConnected: true | null) => act(async () => { setOnlineStatus(false); network(isConnected); }),
     phoneTheme: (scheme: 'light' | 'dark') => act(async () => phoneTheme(scheme)),
     remembered: async () => JSON.parse((await storage.getItem(META)) ?? '{}') as Record<string, unknown>,
   };
@@ -273,6 +286,93 @@ describe('the theme the rider\'s maps draw', () => {
     expect(app.map.theme).toBe('light');
   });
 
+  it('gives way to the other one when its style is not on the phone, and is asked for with signal', async () => {
+    phone.store(LIGHT_PACK, MAP_STYLE_LIGHT, NE, SW);
+    phone.store(DARK_PACK, MAP_STYLE_DARK, NE, SW);
+    phone.styles.delete(MAP_STYLE_DARK); // the SDK calls the pack complete all the same
+    const app = await openApp({ theme: 'dark', online: false });
+    await renderScreen(app.Root);
+    await renderScreen(app.Map);
+    await pass(14_000);
+    expect(app.map.theme).toBe('dark');
+    await pass(2_000);
+    expect(app.map.theme).toBe('light');
+    await poll();
+    expect(app.map.theme).toBe('light');
+    await app.signal(true);
+    await pass(60_000);
+    expect(app.map.theme).toBe('dark');
+    expect(phone.complete).toEqual([LIGHT_PACK, DARK_PACK]);
+    expect(phone.fetched).toEqual([MAP_STYLE_DARK]);
+  });
+
+  it('that did not come is asked for with the next signal, even if the SDK has just gone over its pack', async () => {
+    phone.store(DARK_PACK, MAP_STYLE_DARK, NE, SW);
+    phone.styles.clear();
+    const goneOver = { times: 9, at: Date.now() - 1 };
+    const app = await openApp({ theme: 'dark', online: false, saved: { [META]: { [DARK_PACK]: { lastUsedAt: Date.now(), goneOver } } } });
+    await renderScreen(app.Root);
+    await renderScreen(app.Map);
+    await pass(20_000);
+    await app.signal(true);
+    await pass(60_000);
+    expect(phone.complete).toEqual([DARK_PACK]);
+  });
+
+  describe('is proof that its style is on the phone', () => {
+    const OLD_PACK = `${CELL}_light-v11_r0`;
+    const proof = () => phone.names('deletePack').length > 0;
+    beforeEach(() => phone.store(OLD_PACK, MAP_STYLE_LIGHT, NE, SW));
+
+    it('when all of it was drawn without signal', async () => {
+      phone.store(LIGHT_PACK, MAP_STYLE_LIGHT, NE, SW);
+      const app = await openApp({ online: false });
+      await renderScreen(app.Root);
+      await renderScreen(app.Map);
+      await pass(3_000);
+      expect(phone.complete).toEqual([LIGHT_PACK]);
+    });
+
+    it.each([true, null] as const)('not when it is only our server that does not answer (a network: %s)', async (isConnected) => {
+      phone.store(LIGHT_PACK, MAP_STYLE_LIGHT, NE, SW);
+      const app = await openApp({ online: false });
+      await app.serverDown(isConnected);
+      await renderScreen(app.Root);
+      await renderScreen(app.Map);
+      await pass(60_000);
+      expect(proof()).toBe(false);
+    });
+
+    it('not when there was signal at some point since it was asked for', async () => {
+      phone.store(LIGHT_PACK, MAP_STYLE_LIGHT, NE, SW);
+      phone.styles.clear();
+      const app = await openApp({ online: false });
+      await renderScreen(app.Root);
+      await renderScreen(app.Map);
+      await app.signal(true);
+      await app.signal(false);
+      await act(async () => app.map.styleLoaded());
+      await pass(60_000);
+      expect(proof()).toBe(false);
+    });
+
+    it('not when its pack was not there yet: Mapbox can keep a style from a map drawn with signal', async () => {
+      phone.regions.clear();
+      phone.store(OLD_PACK, MAP_STYLE_DARK, NE, SW);
+      phone.styles.add(MAP_STYLE_LIGHT);
+      const app = await openApp({ online: false });
+      await renderScreen(app.Map);
+      await pass(3_000);
+      await app.signal(true);
+      await renderScreen(app.Root);
+      await pass(10 * 60_000);
+      expect(phone.complete).toContain(LIGHT_PACK);
+      await app.signal(false);
+      await pass(10 * 60_000);
+      expect((await app.storage.getItem('@tricigo/offline-style-drawn:light')) ?? '').toBe('');
+    });
+  });
+
   it('does not flip when the signal drops on a map that is already drawn', async () => {
     phone.store(DARK_PACK, MAP_STYLE_DARK, NE, SW);
     const app = await openApp();
@@ -302,8 +402,8 @@ it('takes what the library would write on its own about the packs: on iPhone, th
 describe.each(['RideMapView', 'ConfirmLocationScreen'])('%s', (map) => {
   const source = readFileSync(join(__dirname, `../../components/${map}.tsx`), 'utf8');
 
-  it.skipIf(!source.includes('mapStyleFor('))('draws the theme useDrawableMapTheme gives, and tells it when it is drawn', () => {
-    expect(source.includes('useDrawableMapTheme('), 'missing: const { mapTheme, onStyleLoaded } = useDrawableMapTheme(resolvedScheme);').toBe(true);
-    expect(source.includes('onStyleLoaded()'), 'missing: onStyleLoaded(), inside onDidFinishLoadingStyle').toBe(true);
+  it('if it follows the theme, draws the one useDrawableMapTheme gives and tells it when it is drawn', () => {
+    const missing = ['useDrawableMapTheme(', 'onStyleLoaded()'].filter((call) => !source.includes(call));
+    expect(source.includes('mapStyleFor(') ? missing : []).toEqual([]);
   });
 });
