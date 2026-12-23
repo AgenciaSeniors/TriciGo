@@ -3182,7 +3182,8 @@ function IdleView({ online }: { online: boolean }) {
                   style={{
                     fontFamily: 'Inter',
                     fontSize: 13,
-                    color: tokens.ink.subtle,
+                    // TG-100: ink.subtle is 4.29:1 on the dark raised card; secondary is 10:1.
+                    color: mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle,
                     marginBottom: 2,
                   }}
                 >
