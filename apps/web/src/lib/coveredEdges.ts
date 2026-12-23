@@ -78,11 +78,30 @@ function restingAnchor(): Element | null {
   return Math.abs(target.getBoundingClientRect().top - padding) <= 2 ? target : null;
 }
 
+/** The control with the keyboard's focus, when it is in the page and not in what covers it. */
+function focusInPage(): Element | null {
+  const el = document.activeElement;
+  if (!el?.matches(':focus-visible')) return null;
+  return [...covers.top, ...covers.bottom].some((cover) => cover.contains(el)) ? null : el;
+}
+
+/**
+ * Shows the start of a focused control taller than the room left, a blog card with enlarged text on
+ * a phone: the browser centres it, with its first lines under the header. After the browser's own
+ * scroll, which comes with the focus.
+ */
+export function showTallFocusFromStart(): void {
+  requestAnimationFrame(() => {
+    const el = focusInPage();
+    const room = window.innerHeight - heights.top - heights.bottom;
+    if (el && el.getBoundingClientRect().height > room) el.scrollIntoView({ block: 'start', behavior: 'instant' });
+  });
+}
+
 /** Shows the control with the keyboard's focus whole again, unless the reader scrolled away from it. */
 function keepFocusInView(): void {
-  const el = document.activeElement;
-  if (!el?.matches(':focus-visible')) return;
-  if ([...covers.top, ...covers.bottom].some((cover) => cover.contains(el))) return;
+  const el = focusInPage();
+  if (!el) return;
   const { top, bottom } = el.getBoundingClientRect();
   if (bottom > 0 && top < window.innerHeight) el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }

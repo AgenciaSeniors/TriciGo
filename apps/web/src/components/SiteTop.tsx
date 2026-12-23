@@ -1,7 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { coverEdge } from '@/lib/coveredEdges';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { coverEdge, showTallFocusFromStart } from '@/lib/coveredEdges';
 
 /**
  * What stays at the top of the window on every page: the offline warning and the header.
@@ -10,6 +10,10 @@ import { coverEdge } from '@/lib/coveredEdges';
 export function SiteTop({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (ref.current ? coverEdge('top', ref.current) : undefined), []);
+  useEffect(() => {
+    document.addEventListener('focusin', showTallFocusFromStart);
+    return () => document.removeEventListener('focusin', showTallFocusFromStart);
+  }, []);
   return (
     <div ref={ref} className="site-top">
       {children}

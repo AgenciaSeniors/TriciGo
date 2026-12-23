@@ -10,7 +10,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { SiteTop } from '../components/SiteTop';
-import { coverEdge, coveredHeight } from '../lib/coveredEdges';
+import { coverEdge, coveredHeight, showTallFocusFromStart } from '../lib/coveredEdges';
 
 const src = join(process.cwd(), 'src');
 const root = document.documentElement;
@@ -116,6 +116,20 @@ describe('when what covers an edge changes', () => {
     header.height = 105; // the offline warning appears
     await resize();
     expect(link.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' });
+  });
+
+  it.each([
+    ['shows a control taller than the room left from its start', 1, [[{ block: 'start', behavior: 'instant' }]]],
+    ['leaves one that fits to the browser', 0, []],
+  ])('%s', async (_name, extra, calls) => {
+    cover('top', box('header', { height: 69 }));
+    const control = box('a', { height: window.innerHeight - 69 + extra });
+    focus(control);
+    // jsdom forgets that the focus came with the keyboard by the next frame.
+    vi.spyOn(control, 'matches').mockReturnValue(true);
+    showTallFocusFromStart();
+    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    expect(vi.mocked(control.scrollIntoView).mock.calls).toEqual(calls);
   });
 
   it('leaves the page where it is when the reader has scrolled away from the focus', async () => {

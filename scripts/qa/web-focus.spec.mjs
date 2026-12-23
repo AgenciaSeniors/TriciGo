@@ -57,7 +57,7 @@ const look = () => new Promise((resolve) => {
   const wait = () => {
     still = Math.abs(scrollY - y) < 0.5 ? still + 1 : 0;
     y = scrollY;
-    if (still < 2) return requestAnimationFrame(wait);
+    if (still < 3) return requestAnimationFrame(wait);
     const el = document.activeElement;
     if (!el || el === document.body) return resolve(null);
     const style = getComputedStyle(el);
@@ -79,18 +79,14 @@ const look = () => new Promise((resolve) => {
 });
 
 /** What is wrong with a stop, or nothing. A control taller than its room (a blog card with the text
- *  at 200 %) cannot show whole: it must fill the room, which is what the browser does. */
+ *  at 200 %) cannot show whole: it shows from its start. */
 function problem(stop) {
   if (!stop.ring) return `«${stop.name}» shows no focus outline`;
   const under = stop.from - stop.top;
   const low = stop.bottom - stop.to;
-  if (stop.bottom - stop.top > stop.to - stop.from) {
-    const starts = under <= 0.5 && stop.top < stop.to - 44;
-    return starts || (under > 0 && low >= -0.5) ? null : `«${stop.name}» does not fill its room`;
-  }
   if (under > 0.5) return `«${stop.name}» starts ${under.toFixed(1)}px under the header`;
-  if (low > 0.5) return `«${stop.name}» ends ${low.toFixed(1)}px too low`;
-  return null;
+  if (low > 0.5 && stop.bottom - stop.top <= stop.to - stop.from) return `«${stop.name}» ends ${low.toFixed(1)}px too low`;
+  return stop.top < stop.to - 44 || low <= 0.5 ? null : `«${stop.name}» shows less than a line`;
 }
 
 async function walk(page, key) {
