@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir o público de uma campanha e quando é possível cancelá-la",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-campaigns"
@@ -21,4 +21,6 @@ Este guia usa os nomes que aparecem no painel em espanhol.
 
 Assim que o envio começa, você não pode mais interrompê-lo por aqui. Confira o estado e **Enviados**. Esse número não indica quantas pessoas leram a mensagem.
 
-Deixe **Código promocional (opcional)** em branco. A oferta pode ficar indisponível antes da entrega. **Por provincia** em Segmentos e **Por ciudad** em Campañas usam uma cidade. Não conte com essa seleção para alcançar uma província inteira.
+**Código promocional (opcional)** só oferece códigos públicos, aprovados e ativos que podem ser usados na hora do envio. O sistema confere o código outra vez ao salvar e logo antes de enviar. Se o código não servir mais, a campanha não sai por nenhum canal e a lista mostra **Falló** com o motivo. Enquanto a campanha está agendada, esse código não pode ser excluído. O código só aparece no e-mail: em uma campanha push, escreva-o na mensagem.
+
+**Por provincia de recogida** agrupa os passageiros pela província onde pediram a viagem mais recente. Pode não ser onde moram. **Desconocida (sin pedidos)** reúne quem nunca pediu e os poucos que pediram fora das 16 províncias.

@@ -39,7 +39,8 @@ function serveAmounts(amounts: Amounts) {
 }
 
 function writes() {
-  return backend.requests.filter(req => req.method !== 'GET' && req.method !== 'HEAD')
+  // admin_referral_review is a POST that only reads (00799).
+  return backend.requests.filter(req => req.method !== 'GET' && req.method !== 'HEAD' && !req.path.endsWith('/admin_referral_review'))
     .map(req => [req.method, req.path, req.body]);
 }
 
@@ -187,4 +188,26 @@ describe('recovering referral amounts', () => {
     expect(screenText()).toContain(label('amounts_saved'));
     expect(writes()).toEqual([post(changes)]);
   });
+});
+
+it.each(['zero', 'partial', 'unavailable'])('TG190 confirms the full snapshot after an ambiguous %s response', async mode => {
+  const changes = { referral_bonus_driver_cup: 230 };
+  const updated = { ...initial, ...changes };
+  backend.onPath(savePath, () => json({ success: true, amounts: mode === 'partial' ? changes : { ...updated, referral_bonus_cup: 0 } }));
+  await open();
+  await typeInto(field('referral_bonus_driver_cup'), '230');
+  if (mode === 'unavailable') backend.onPath(config, () => json({ message: 'offline' }, { status: 400 }));
+  else serveAmounts(updated);
+  await press(save());
+  if (mode === 'unavailable') {
+    expect(screenText()).toContain(label('amounts_saved_unavailable'));
+    expect(queryAllButtons(label('amounts_save'))).toHaveLength(0);
+    await press(getButton(label('amounts_retry')));
+    expect(screenText()).toContain(label('amounts_saved_unavailable'));
+    serveAmounts(updated);
+    await press(getButton(label('amounts_retry')));
+  }
+  expectAmounts(updated);
+  expect(isDisabled(save())).toBe(true);
+  expect(writes()).toEqual([post(changes)]);
 });
