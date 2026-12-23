@@ -260,6 +260,40 @@ describe('a ride from the first state to the last', () => {
     expect(problems).toEqual({});
   });
 
+  it('to another province: the vehicle and the destination are in it from the first street', async () => {
+    const VARADERO = { latitude: 23.1558, longitude: -81.2404 };
+    const road = [CAPITOLIO, { latitude: 23.1372, longitude: -82.3594 }, { latitude: 23.0890, longitude: -81.8800 }, VARADERO];
+    await renderMap({ ...base, dropoffLocation: VARADERO, routeCoordinates: road, rideStatus: 'in_progress', driverLocation: along(road, 0.001), driverEtaMinutes: 125 });
+    await finishStyle();
+    await settle();
+    const at = boxes();
+    expect([...hidden('the vehicle', at.vehicle, 0), ...hidden('the destination', at.dropoff, 0)]).toEqual([]);
+  });
+
+  it('a small phone with large letters: the banner takes half of the map, and what is left still shows the streets', async () => {
+    // 360 × 640: the map is 256 points, and the banner has two lines.
+    const short = { width: 328, height: 256 };
+    await renderMap({ ...base, height: short.height, bottomOverlay: 118, ...travelling(0.45).props, driverEtaMinutes: 4 });
+    await layOut(map(), short);
+    await finishStyle();
+    const wrong: Record<string, string[]> = {};
+    for (const step of [approaching(0.3), approaching(0.98), travelling(0.45), travelling(0.97), RIDE.at(-1)!]) {
+      await setProps({ ...step.props, height: short.height, bottomOverlay: 118, driverEtaMinutes: 4 });
+      await settle();
+      const going = step.props.rideStatus === 'driver_en_route' ? CAPITOLIO : HOTEL_NACIONAL;
+      const vehicle = project(vehicleAt(), short);
+      const end = project([going.longitude, going.latitude], short);
+      const inSight = ({ x, y }: { x: number; y: number }) => x > 0 && x < short.width && y > 0 && y < short.height - 118;
+      const found = [
+        ...(vehicle.zoom < 12 ? [`the map is at zoom ${vehicle.zoom.toFixed(1)}`] : []),
+        ...(inSight(vehicle) ? [] : ['the vehicle is out of sight']),
+        ...(inSight(end) ? [] : ['where it goes is out of sight']),
+      ];
+      if (found.length > 0) wrong[step.name] = found;
+    }
+    expect(wrong).toEqual({});
+  });
+
   it('the SOS button is never on the pickup or on the vehicle, wherever the driver comes from', async () => {
     const from = (angle: number, metres: number): GeoPoint => ({
       latitude: CAPITOLIO.latitude + (metres * Math.cos(angle)) / 111_320,

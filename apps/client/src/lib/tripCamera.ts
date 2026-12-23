@@ -78,7 +78,8 @@ export function freeAreas(size: MapSize, cover: MapCover = {}): ScreenRect[] {
     x: MARGIN,
     y: MARGIN,
     width: size.width - 2 * MARGIN,
-    height: size.height - 2 * MARGIN - bottom,
+    // Never nothing: a banner can be taller than the map that is left.
+    height: Math.max(1, size.height - 2 * MARGIN - bottom),
   };
   const { corner } = cover;
   if (!corner || !overlaps(corner, whole)) return [whole];
@@ -98,10 +99,12 @@ interface Extent {
   maxY: number;
 }
 
+const itemsAt = (items: FrameItems, zoom: number) => (typeof items === 'function' ? items(zoom) : items);
+
 /** What the items take up in the world drawn at `zoom`, markers included. */
 function extentAt(items: FrameItems, zoom: number): Extent {
   const extent = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-  for (const { point, box } of typeof items === 'function' ? items(zoom) : items) {
+  for (const { point, box } of itemsAt(items, zoom)) {
     if (!isFinitePoint(point)) continue;
     const { x, y } = toWorld(point, zoom);
     extent.minX = Math.min(extent.minX, x - box.left);
@@ -113,6 +116,29 @@ function extentAt(items: FrameItems, zoom: number): Extent {
 }
 
 const fits = (e: Extent, area: ScreenRect) => e.maxX - e.minX <= area.width && e.maxY - e.minY <= area.height;
+
+/**
+ * Where to frame, and with what. From the furthest zoom every point is in one place: if the
+ * markers do not fit there, they fit nowhere, and going out until they do ends in a map of
+ * the world. That is a small phone with large letters and the banner up, or a split screen:
+ * there the markers count for half of the free area at most, and the rest is for the streets.
+ */
+function framings(items: FrameItems, size: MapSize, cover: MapCover): Array<{ area: ScreenRect; items: FrameItems }> {
+  const all = extentAt(items, MIN_ZOOM);
+  const areas = freeAreas(size, cover);
+  const roomy = areas.filter((area) => fits(all, area));
+  if (roomy.length > 0) return roomy.map((area) => ({ area, items }));
+  return areas.map((area) => {
+    const share = Math.max(0, Math.min(area.width / (all.maxX - all.minX), area.height / (all.maxY - all.minY)) / 2);
+    return {
+      area,
+      items: (zoom: number) => itemsAt(items, zoom).map(({ point, box }) => ({
+        point,
+        box: { left: box.left * share, right: box.right * share, top: box.top * share, bottom: box.bottom * share },
+      })),
+    };
+  });
+}
 
 function frameIn(items: FrameItems, area: ScreenRect, size: MapSize, maxZoom: number): TripCamera {
   let zoom = maxZoom;
@@ -144,20 +170,21 @@ export function frameItems(
 ): TripCamera | null {
   if (!(size.width > 0) || !(size.height > 0)) return null;
   if (extentAt(items, maxZoom).minX === Infinity) return null;
-  return freeAreas(size, cover)
-    .map((area) => frameIn(items, area, size, maxZoom))
+  return framings(items, size, cover)
+    .map((framing) => frameIn(framing.items, framing.area, size, maxZoom))
     .reduce((best, next) => (next.zoom > best.zoom + 1e-6 ? next : best));
 }
 
 /** Whether the camera already shows every item clear of what covers the map. */
 export function showsItems(camera: TripCamera, items: FrameItems, size: MapSize, cover: MapCover): boolean {
-  const e = extentAt(items, camera.zoom);
   const center = toWorld({ longitude: camera.center[0], latitude: camera.center[1] }, camera.zoom);
   const left = center.x - size.width / 2;
   const top = center.y - size.height / 2;
-  return freeAreas(size, cover).some((area) =>
-    e.minX - left >= area.x - 1 && e.maxX - left <= area.x + area.width + 1
-    && e.minY - top >= area.y - 1 && e.maxY - top <= area.y + area.height + 1);
+  return framings(items, size, cover).some(({ area, items: framed }) => {
+    const e = extentAt(framed, camera.zoom);
+    return e.minX - left >= area.x - 1 && e.maxX - left <= area.x + area.width + 1
+      && e.minY - top >= area.y - 1 && e.maxY - top <= area.y + area.height + 1;
+  });
 }
 
 /**

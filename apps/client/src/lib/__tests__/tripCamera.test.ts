@@ -71,6 +71,51 @@ describe.each(PHONES)('$name', ({ size, cover }) => {
   });
 });
 
+describe('a map too short for its markers', () => {
+  // 360 × 640 with large system letters: 40 % of the window, and a banner of two lines. Then a split screen.
+  const SHORT: Array<{ name: string; size: MapSize; cover: MapCover; farthest: number }> = [
+    { name: 'large letters', size: { width: 328, height: 256 }, cover: { corner: { x: 260, y: 12, width: 56, height: 56 }, bottom: 118 }, farthest: 12 },
+    { name: 'split screen', size: { width: 328, height: 200 }, cover: { corner: { x: 260, y: 12, width: 56, height: 56 }, bottom: 98 }, farthest: 12 },
+    // Six points of map are left: nothing to read there, but nothing broken either.
+    { name: 'a sliver', size: { width: 328, height: 120 }, cover: { corner: { x: 260, y: 12, width: 56, height: 56 }, bottom: 98 }, farthest: 8 },
+  ];
+  // The vehicle with its minutes above and the drop beside it: 134 points of markers.
+  const VEHICLE = { left: 26, right: 26, top: 84, bottom: 26 };
+  const BESIDE = { left: 60, right: 0, top: 50, bottom: 50 };
+
+  it.each(SHORT)('keeps the streets and both points in sight, not the whole world: $name', ({ size, cover, farthest }) => {
+    for (const [from, to, atLeast] of [[HOTEL_NACIONAL, HOTEL_NACIONAL, 16.5], [CAPITOLIO, HOTEL_NACIONAL, farthest]] as const) {
+      const items: FrameItem[] = [{ point: from, box: VEHICLE }, { point: to, box: BESIDE }];
+      const camera = frameItems(items, size, cover, 16.5)!;
+      expect(camera.zoom).toBeGreaterThanOrEqual(atLeast);
+      for (const { point } of items) {
+        const at = onScreen(camera, { point, box: square(0) }, size);
+        expect(at.x).toBeGreaterThan(0);
+        expect(at.x).toBeLessThan(size.width);
+        expect(at.y).toBeGreaterThan(0);
+        expect(at.y).toBeLessThan(size.height - cover.bottom!);
+      }
+      // And it is a frame like any other: the map does not move again while nothing does.
+      expect(showsItems(camera, items, size, cover)).toBe(true);
+      expect(nextCamera(camera, items, size, cover, 16.5)).toBe(camera);
+    }
+  });
+
+  it('a place where they do fit goes first, even if it is seen from further away', () => {
+    // Beside the button there are 228 points of height; under it, 100 that come closer with the markers cut.
+    const size = { width: 328, height: 256 };
+    const cover = { corner: { x: 260, y: 80, width: 56, height: 56 } };
+    const items: FrameItem[] = [{ point: CAPITOLIO, box: VEHICLE }, { point: HOTEL_NACIONAL, box: BESIDE }];
+    const camera = frameItems(items, size, cover, 16.5)!;
+    for (const item of items) {
+      const box = onScreen(camera, item, size);
+      expect(box.x + box.width).toBeLessThanOrEqual(260);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(256);
+    }
+  });
+});
+
 describe('the free areas', () => {
   it('are the band under the SOS button and the one beside it', () => {
     const areas = freeAreas({ width: 328, height: 320 }, { corner: { x: 256, y: 20, width: 56, height: 56 } });
