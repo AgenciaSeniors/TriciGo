@@ -13,7 +13,7 @@ import { BottomNav } from './BottomNav';
 import { SidebarProvider } from './SidebarContext';
 import { ThemeProvider } from './ThemeProvider';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
-import { ModalFocusGuard } from '@/components/ui/ModalFocusGuard';
+import { watchDialogs } from '@/components/ui/dialogFocus';
 import { AdminUserProvider, useAdminUser } from '@/lib/useAdminUser';
 import { PanelRoleProvider, usePanelRole } from '@/lib/panelRole';
 import { SupportWaitingBanner } from '@/components/support/SupportWaitingBanner';
@@ -51,13 +51,14 @@ function SkipLink() {
 /** The panel once the role is known. Marketing does not get support's waiting-rides banner. */
 function ShellLayout({ children }: { children: React.ReactNode }) {
   const { role, loading } = usePanelRole();
+  // From the first click: a window gives the focus back to the control that opened it.
+  useEffect(watchDialogs, []);
   if (loading) return <ShellSpinner />;
   const isMarketing = menuRole(role) === 'marketing';
 
   return (
     <div className="flex h-dvh bg-surface-sunken text-ink">
       <SkipLink />
-      <ModalFocusGuard />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header />

@@ -6,8 +6,8 @@
  *  - what was typed in it is not lost by accident (`tryToLeave`);
  *  - when it closes, the focus goes back to the control that opened it.
  *
- * AdminDialog registers its own window. ModalFocusGuard registers the ones a page still draws by
- * hand, so they follow the same rules.
+ * AdminDialog registers its own window, and so does the phone menu (Sidebar). There is no other kind:
+ * panelWindows.test.ts fails when a page draws one by hand.
  */
 
 const FOCUSABLE = [
@@ -151,10 +151,6 @@ export function watchDialogs() {
 /** Where the focus goes when the opener is gone (its row was deleted): the page, not its top. */
 function pageContent(): HTMLElement | null {
   return document.getElementById('main-content');
-}
-
-export function isOpenWindow(node: HTMLElement): boolean {
-  return windows.some((w) => w.node === node);
 }
 
 /** Registers an open window. Call the returned function when it closes. */
