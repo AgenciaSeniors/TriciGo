@@ -94,8 +94,9 @@ export interface CorporateRequestDecision {
 }
 
 /**
- * Deciding erases what the company sent (00812), so it only counts on a request that is still
- * pending: the button of a tab left open would erase the contact of a company already approved.
+ * Deciding erases what the company sent (00812) and cannot be undone, so it only counts on a request
+ * that is still pending. The button of a tab left open also rejected a company already approved, or
+ * approved one that was rejected and has no contact any more.
  */
 function requestAlreadyDecided(): AppError {
   return new AppError('La cuenta cambió mientras la revisabas. Recarga la página y vuelve a intentarlo.', 'account_changed', 409);
