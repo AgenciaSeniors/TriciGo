@@ -2632,6 +2632,9 @@
     "export_error": "Não foi possível exportar: {{message}}"
   },
   "campaigns": {
+    "discard_title": "Descartar o rascunho?",
+    "discard_body": "Você perderá o conteúdo e as opções desta campanha não salva.",
+    "discard_submit": "Descartar rascunho",
     "title": "Campanhas",
     "new_campaign": "Nova campanha",
     "no_campaigns": "Não há campanhas",

@@ -2632,6 +2632,9 @@
     "export_error": "Could not export: {{message}}"
   },
   "campaigns": {
+    "discard_title": "Discard this draft?",
+    "discard_body": "The content and settings of this unsaved campaign will be lost.",
+    "discard_submit": "Discard draft",
     "title": "Campaigns",
     "new_campaign": "New campaign",
     "no_campaigns": "No campaigns",

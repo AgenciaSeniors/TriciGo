@@ -2632,6 +2632,9 @@
     "export_error": "No se pudo exportar: {{message}}"
   },
   "campaigns": {
+    "discard_title": "¿Descartar el borrador?",
+    "discard_body": "Perderás el contenido y las opciones de esta campaña sin guardar.",
+    "discard_submit": "Descartar borrador",
     "title": "Campañas",
     "new_campaign": "Nueva campaña",
     "no_campaigns": "No hay campañas",
