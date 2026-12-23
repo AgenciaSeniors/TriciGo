@@ -52,7 +52,7 @@ export { matchingService } from './services/matching.service';
 export { fraudService } from './services/fraud.service';
 export { supportService } from './services/support.service';
 export { referralService, REFERRAL_AMOUNT_KEYS, REFERRAL_ERROR_MESSAGES } from './services/referral.service';
-export type { InviteCodeResult, ReferralAmountKey, ReferralAmounts, ReferralErrorCode } from './services/referral.service';
+export type { InviteCodeResult, ReferralAmountKey, ReferralAmounts, ReferralErrorCode, ReferralReview } from './services/referral.service';
 export { acquisitionCodeService, ACQUISITION_CODE_PATTERN, normalizeAcquisitionCode } from './services/acquisition-code.service';
 export type {
   AcquisitionCode,
@@ -134,6 +134,7 @@ export {
   type CampaignSendResult,
   type CampaignChannelResult,
   PASSENGER_ONLY_SEGMENTS,
+  PICKUP_PROVINCE_UNKNOWN,
   type SegmentCountKey,
   type SegmentUser,
   type SegmentPage,
