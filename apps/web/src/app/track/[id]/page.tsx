@@ -47,7 +47,7 @@ import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useRideOfferStats } from './useRideOfferStats';
 import { useTripShare } from '../../../hooks/useTripShare';
-import { createShareReadGuard, keepShareToken, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
+import { createShareReadGuard, keepShareToken, rideShareText, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
 import { useShareAction, wasShared } from '../../../lib/useShareAction';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -347,12 +347,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
         fetchRide();
       }
       const url = buildShareUrl(token);
-      // Who books for someone else does not travel, and a package is not "mi viaje".
-      const text = ride?.ride_mode === 'cargo' ? t('track.share_message_delivery', { url })
-        : ride?.requester_rides_along !== false ? t('common:web.share_trip_message', { url })
-        : guest.name ? t('track.share_message_guest', { name: guest.name, url })
-        : t('track.share_message_ride', { url });
-      return shareOrCopy({ title: 'TriciGo', text, copyText: url });
+      return shareOrCopy({ title: 'TriciGo', text: rideShareText(t, ride, guest.name, url), copyText: url });
     });
     // The browser answered about a link that was revoked, or replaced, meanwhile: its address does not
     // come back to the screen, and the ride is not shared.
@@ -1002,7 +997,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             >
               <p>
                 {t('track.finish_body', {
-                  driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'Tu chofer' }),
+                  driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'El conductor' }),
                   amount: formatCUP(riderChargedTotal(ride)),
                   defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}, más la espera si la hubo.',
                 })}
@@ -1115,7 +1110,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {showRatingReminder && canRate && (
             <TrackNotice
               role="status"
-              title={t('track.rating_reminder', { defaultValue: 'No olvides calificar tu viaje' })}
+              title={t('track.rating_reminder', { defaultValue: 'No olvides calificar el viaje' })}
               actions={(
                 <button
                   type="button"

@@ -3,6 +3,7 @@ import { sharedByRiderKey } from '@tricigo/utils/shareRide';
 // ============================================================
 // Sharing a ride's tracking link on the web (TG-18, points 3 and 7).
 //
+// - rideShareText: what the message says, for every place that shares a ride.
 // - shareOrCopy: the browser's share sheet (Web Share API) when there is one,
 //   and the clipboard when there is not, as the app does with Share.share.
 // - The "shared by the rider" mark, the one the app keeps in AsyncStorage
@@ -10,6 +11,24 @@ import { sharedByRiderKey } from '@tricigo/utils/shareRide';
 //   the same key. With it, the ride screen offers "Dejar de compartir" only
 //   when the rider shared the link (QA R2-06).
 // ============================================================
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/**
+ * What the message says about the ride, wherever it is shared from. Who books for someone else does not
+ * travel, and a package is not "mi viaje". `passenger` is null until the server says the name.
+ */
+export function rideShareText(
+  t: Translate,
+  ride: { ride_mode?: string | null; requester_rides_along?: boolean | null } | null,
+  passenger: string | null,
+  url: string,
+): string {
+  if (ride?.ride_mode === 'cargo') return t('web:track.share_message_delivery', { url });
+  const forSomeoneElse = ride?.requester_rides_along === false;
+  if (!forSomeoneElse) return t('common:web.share_trip_message', { url });
+  return passenger ? t('web:track.share_message_guest', { name: passenger, url }) : t('web:track.share_message_ride', { url });
+}
 
 /** What happened when the rider asked to share. */
 export type ShareOutcome = 'shared' | 'copied' | 'canceled' | 'failed';

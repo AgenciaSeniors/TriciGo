@@ -30,6 +30,6 @@ En **Mis Reportes de Seguridad**, más abajo en la misma pantalla, ves hasta cin
 ## En la web
 
 1. Entra en **Perfil** y abre **Centro de seguridad**. Los tres teléfonos están en **Botón SOS**.
-2. Para un asunto sin urgencia, elige **Reportar un problema**. Si tienes un viaje en curso, se adjunta solo y verás **Este ticket incluye tu viaje.** La respuesta llega a **Perfil** → **Soporte**.
+2. Para un asunto sin urgencia, elige **Reportar un problema**. Si tienes un viaje en curso, se adjunta solo y verás **Este ticket incluye el viaje.** La respuesta llega a **Perfil** → **Soporte**.
 
 En **Mis reportes**, más abajo en la misma página, ves hasta cinco incidentes recientes.

@@ -29,6 +29,7 @@ vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates
 
 import TrackRidePage from '@/app/track/[id]/page';
 import { forgetRideShared } from '@/lib/rideShare';
+import { travelerTexts } from '@/__tests__/helpers/travelerWords';
 import { DROPOFF, PICKUP, RIDE_ID, TOKEN, serveRide, type TrackServer } from './trackServer';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -36,13 +37,6 @@ vi.setConfig({ testTimeout: 20_000 });
 const web = (key: string, vars?: Record<string, unknown>) => tr(key, { ns: 'web', ...vars });
 const NAME = 'Ana P.';
 const GUEST = { requester_rides_along: false };
-
-/** What only the person who travels can read. */
-const TRAVELS: Record<string, RegExp> = {
-  es: /recogerte|tu destino|tu conductor|tu chofer|llegaste|llegué|estás llegando|mi viaje|tu viaje|te espera|te está|lo veo/i,
-  en: /pick you up|your destination|your driver|your ride|your trip|did you arrive|i arrived|you are arriving|you're arriving|my trip|my ride|waiting for you|i see/i,
-  pt: /buscar você|te buscar|seu destino|seu motorista|sua viagem|você chegou|cheguei|você está chegando|minha viagem|esperando você|estou vendo/i,
-};
 
 let server: TrackServer;
 
@@ -65,6 +59,7 @@ const asks = (target: 'pickup' | 'destination') => ({
   gps_check_distance_m: 240, gps_override_requested_at: DAY, gps_override_target: target,
   gps_override_request_id: '77777777-7777-4777-8777-777777777777', gps_override_confirmed_at: null, gps_override_rejection_id: null,
 });
+const refused = { gps_override_rejection_id: '88888888-8888-4888-8888-888888888888', gps_override_rejected_at: DAY };
 const STATES: [string, Record<string, unknown>, ((s: TrackServer) => void)?][] = [
   ['searching', { status: 'searching', driver_id: null }],
   ['accepted', { status: 'accepted' }],
@@ -72,18 +67,25 @@ const STATES: [string, Record<string, unknown>, ((s: TrackServer) => void)?][] =
   ['the driver at the pickup', { status: 'arrived_at_pickup', driver_arrived_at: DAY }],
   ['the driver says they are at the pickup, and the GPS doubts it', { status: 'driver_en_route', ...asks('pickup') }],
   ['the driver says they are at the destination, and the GPS doubts it', { status: 'in_progress', pickup_at: DAY, ...asks('destination') }],
+  ['the driver was told that nobody confirmed the pickup', { status: 'driver_en_route', ...asks('pickup'), ...refused }],
+  ['the driver was told that nobody confirmed the destination', { status: 'in_progress', pickup_at: DAY, ...asks('destination'), ...refused }],
+  ['another search, after the driver canceled', { status: 'searching', driver_id: null, driver_redispatch_at: DAY }],
   ['the trip, close to the destination', { status: 'in_progress', pickup_at: DAY }, (s) => { s.driverAt = DROPOFF; }],
   ['the driver without GPS', { status: 'accepted', driver_gps_status: 'unavailable' }],
   ['the driver asks to end it', {
     status: 'in_progress', payment_method: 'tricicoin', pickup_at: DAY, finish_requested_at: DAY,
   }],
+  ['the driver asks to end it, and their name did not load', {
+    status: 'in_progress', payment_method: 'tricicoin', pickup_at: DAY, finish_requested_at: DAY,
+  }, (s) => { s.backend.onPath('/rest/v1/rpc/get_ride_party_profiles', () => json(null)); }],
   ['at the destination', { status: 'arrived_at_destination', pickup_at: DAY }],
   ['completed', { status: 'completed', final_fare_cup: 1250, completed_at: DAY }],
+  ['completed and paid with TriciCoin, with the tip', { status: 'completed', payment_method: 'tricicoin', final_fare_cup: 1250, completed_at: DAY, tip_amount: 0 }],
   ['canceled', { status: 'canceled', canceled_at: DAY, cancellation_reason: 'too_far' }],
   ['disputed', { status: 'disputed', final_fare_cup: 1250, completed_at: DAY }],
 ];
 
-describe.each(['es', 'en', 'pt'])('nothing says that whoever booked it travels (%s)', (lng) => {
+describe.each(['es', 'en', 'pt'] as const)('nothing says that whoever booked it travels (%s)', (lng) => {
   it.each(STATES)('%s', async (_state, extra, before) => {
     await act(async () => { await i18n.changeLanguage(lng); });
     await open(extra, before);
@@ -92,18 +94,35 @@ describe.each(['es', 'en', 'pt'])('nothing says that whoever booked it travels (
       : extra.finish_requested_at || extra.gps_override_target === 'destination' ? 'track.finish_title_guest'
       : extra.gps_override_target === 'pickup' ? 'guest_ride.arrival_title' : null;
     if (question) await waitFor(() => getByText(i18n.t(question, { ns: 'web', lng, name: NAME, driver: 'Carlos' })));
-    expect(screenText().match(TRAVELS[lng]!)).toBeNull();
+    expect(travelerTexts(lng)).toEqual([]);
   });
 });
 
-describe.each(['es', 'en', 'pt'])('canceling it (%s)', (lng) => {
+describe('the answer to an arrival', () => {
+  it.each(['pickup', 'destination'] as const)('says that the driver knows that nobody confirmed it (%s)', async (target) => {
+    await open({ status: target === 'pickup' ? 'driver_en_route' : 'in_progress', ...asks(target), ...refused });
+    await waitFor(() => getByText(web('guest_ride.arrival_refusal_saved')));
+  });
+
+  it.each(['es', 'en', 'pt'] as const)('a no that could not be sent speaks of the driver, not of theirs (%s)', async (lng) => {
+    await act(async () => { await i18n.changeLanguage(lng); });
+    await open({ status: 'driver_en_route', ...asks('pickup') }, (s) => {
+      s.backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }));
+    });
+    await press(await waitFor(() => getButton(i18n.t('guest_ride.arrival_no', { ns: 'web', lng }))));
+    await waitFor(() => getByText(i18n.t('track.arrival_no_not_sent', { ns: 'web', lng })));
+    expect(travelerTexts(lng)).toEqual([]);
+  });
+});
+
+describe.each(['es', 'en', 'pt'] as const)('canceling it (%s)', (lng) => {
   it.each(['driver_en_route', 'arrived_at_pickup'])('%s: neither the note nor the reasons speak of who booked it', async (status) => {
     await act(async () => { await i18n.changeLanguage(lng); });
     await open({ status });
     await waitFor(() => getByText(i18n.t('guest_ride.ride_for', { ns: 'web', lng, name: NAME })));
     await press(getButton(i18n.t('ride.cancel_ride', { ns: 'rider', lng })));
+    expect(travelerTexts(lng, document.querySelector('[role="dialog"]')!)).toEqual([]);
     const dialog = document.querySelector('[role="dialog"]')!.textContent!;
-    expect(dialog.match(TRAVELS[lng]!)).toBeNull();
     expect(dialog).toContain(i18n.t('guest_ride.cancel_reason_safety', { ns: 'web', lng }));
     expect(dialog).not.toContain(i18n.t('ride.cancel_reason_safety', { ns: 'rider', lng }));
   });

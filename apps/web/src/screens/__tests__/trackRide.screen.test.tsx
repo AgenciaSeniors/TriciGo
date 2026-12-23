@@ -442,7 +442,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('recovers the persistent notice on reload, keeps the price and offers cancel', async () => {
     row = returnedSearch();
     await renderScreen(TrackRidePage);
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(screenText()).toContain('1,500');
     expect(getButton(rider('ride.cancel_ride'))).toBeTruthy();
     expect(screenText()).not.toContain('Carlos Pérez');
@@ -463,7 +463,7 @@ describe('TG-65 redispatch on tracking', () => {
       return json({ success: true, rating_penalized: false, fee_cup: 0 });
     });
     await press(getButton(rider('ride.cancel_confirm')));
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
       p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
@@ -478,7 +478,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('does not label an ordinary search as a driver cancellation', async () => {
     row = ride({ status: 'searching', driver_id: null }); await renderScreen(TrackRidePage);
     await waitFor(() => getButton(rider('ride.cancel_ride')));
-    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).not.toContain(rider('ride.driver_redispatch_notice'));
   });
 });
 
@@ -498,10 +498,10 @@ it('TG-65 polling ignores a late old assignment after the new unassigned search'
   row = ride({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z',
     driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
   await advance(3100);
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   give(); await flush();
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
   expect(screenText()).toContain('1,500');
   expect(screenText()).not.toContain('Carlos Pérez');
   expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);

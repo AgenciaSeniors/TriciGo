@@ -4,11 +4,11 @@ import { formatPhoneForDisplay } from '@tricigo/utils';
 import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient, incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { getSupabaseClient, incidentService, rideService, trustedContactService, useRideGuestLabel } from '@tricigo/api';
 import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
-import { rememberRideShared } from '@/lib/rideShare';
+import { rememberRideShared, rideShareText } from '@/lib/rideShare';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { supportReportHref } from '@/lib/supportReport';
 
@@ -26,6 +26,7 @@ export default function SafetyPage() {
   const [selectedRideId, setSelectedRideId] = useState('');
   const activeRide = activeRides.find((ride) => ride.id === selectedRideId && ride.customer_id === userId)
     ?? activeRides.find((ride) => ride.customer_id === userId) ?? null;
+  const guest = useRideGuestLabel(activeRide, userId, true);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
@@ -71,7 +72,7 @@ export default function SafetyPage() {
       let token = await rideService.getShareTokenForRide(activeRide.id);
       if (!token) token = await rideService.generateShareToken(activeRide.id);
       const url = `https://tricigo.com/track/share/${token}`;
-      const message = t('web.share_trip_message', { url });
+      const message = rideShareText(t, activeRide, guest.name, url);
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({ title: 'TriciGo', text: message, url });
         // The ride screen offers "Dejar de compartir" once the rider shared (TG-18, point 7).
@@ -231,7 +232,7 @@ export default function SafetyPage() {
       {/* Share My Trip — active-trip live-share (parity con handleShareTrip móvil) */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.share_trip', { defaultValue: 'Compartir mi viaje' })}
+          {t('web.share_trip', { defaultValue: 'Compartir el viaje' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
@@ -241,7 +242,7 @@ export default function SafetyPage() {
               </svg>
             </div>
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-              {t('web.share_trip_desc', { defaultValue: 'Comparte un enlace de seguimiento en vivo con quien quieras durante tu viaje.' })}
+              {t('web.share_trip_desc', { defaultValue: 'Comparte un enlace de seguimiento en vivo con quien quieras durante el viaje.' })}
             </p>
           </div>
           {activeRide && activeRides.length > 1 && (
@@ -331,9 +332,9 @@ export default function SafetyPage() {
         </h3>
         <ul style={{ margin: 0, paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_1', { defaultValue: 'Verifica siempre la placa del vehículo antes de abordar' })}</li>
-          <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_2', { defaultValue: 'Comparte tu viaje en tiempo real con tus contactos' })}</li>
+          <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_2', { defaultValue: 'Comparte el viaje en tiempo real con tus contactos' })}</li>
           <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_3', { defaultValue: 'Usa el botón SOS si te sientes en peligro' })}</li>
-          <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_4', { defaultValue: 'Califica a tu conductor después de cada viaje' })}</li>
+          <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{t('web.safety_tip_4', { defaultValue: 'Califica al conductor después de cada viaje' })}</li>
         </ul>
       </div>
     </main>

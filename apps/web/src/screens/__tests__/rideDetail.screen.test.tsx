@@ -1,7 +1,8 @@
 // The detail of a past ride (/rides/[id]): who travelled, and a way out when something fails
 // (TG-10, TG-18).
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -20,6 +21,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 import RideDetailPage from '@/app/rides/[id]/page';
+import { travelerTexts } from '@/__tests__/helpers/travelerWords';
 
 const web = (key: string, options = {}) => tr(key, { ns: 'web', ...options });
 const rider = (key: string, options = {}) => tr(key, { ns: 'rider', ...options });
@@ -61,6 +63,19 @@ describe('web /rides/[id]', () => {
     await waitFor(() => expect(screenText()).toContain(web('guest_ride.ride_for', { name: 'María' })));
     await waitFor(() => expect(screenText()).toContain(web('guest_ride.rate_question', { name: 'María', driver: 'Carlos' })));
     expect(screenText()).not.toContain(rider('ride.rate_driver_named', { name: 'Carlos' }));
+  });
+
+  it.each(['es', 'en', 'pt'] as const)('of a ride for someone else, nothing says that whoever booked it traveled, nor the tip (%s)', async (lng) => {
+    ride.requester_rides_along = false;
+    await act(async () => { await i18n.changeLanguage(lng); });
+    try {
+      await open();
+      await waitFor(() => expect(screenText()).toContain(i18n.t('guest_ride.rate_question', { ns: 'web', lng, name: 'María', driver: 'Carlos' })));
+      expect(screenText()).toContain(i18n.t('ride.tip_subtitle', { ns: 'web', lng }));
+      expect(travelerTexts(lng)).toEqual([]);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 
   it('shows what the driver was told about the pickup', async () => {

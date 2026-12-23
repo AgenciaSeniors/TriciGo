@@ -104,7 +104,9 @@ export function ArrivalRequestCard({ ride, rideId, passenger, onAnswer, refresh 
       {body && <p>{body}</p>}
       {prompt.kind === 'rejected' && (
         <p role="status">
-          {t(prompt.target === 'destination' ? 'track.arrival_refusal_saved_destination' : 'track.arrival_refusal_saved_pickup')}
+          {guest ? t('guest_ride.arrival_refusal_saved')
+            : destination ? t('track.arrival_refusal_saved_destination')
+            : t('track.arrival_refusal_saved_pickup')}
         </p>
       )}
       {failure && failure.key === promptKey && <p role="alert" className="track-error">{failure.text}</p>}
