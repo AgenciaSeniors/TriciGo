@@ -9,7 +9,7 @@ import { act } from 'react';
 import * as Notifications from 'expo-notifications';
 import { formatCUP } from '@tricigo/utils';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
@@ -42,11 +42,12 @@ const PROFILE = '22222222-2222-4222-8222-222222222220';
 const summary = () => document.querySelector('[data-testid="home-summary"]') as HTMLElement | null;
 
 describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_000 }, () => {
+  let backend: FakeSupabase;
   beforeEach(async () => {
     vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue(
       { status: 'granted', granted: true, canAskAgain: true } as never,
     );
-    const backend = installFakeSupabase();
+    backend = installFakeSupabase();
     backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
     backend.onPath('/rest/v1/rpc/', () => json(null));
     backend.onPath('/rest/v1/wallet_accounts', (req) => {
@@ -85,6 +86,23 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
     await renderScreen(HomeScreen);
     await waitFor(() => expect(summary()).not.toBeNull());
     expect(screenText()).not.toContain(plus);
+  });
+
+  // In one line with the trips, a 320 pt phone cut it in "3 viajes · ↑ 64% vs a…".
+  it('online, the comparison with yesterday has a line of its own', async () => {
+    const ride = (id: string, fare: number) => ({
+      id, status: 'completed', final_fare_cup: fare, estimated_fare_cup: fare, tip_amount: 0,
+      completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 0 }],
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [req.path.includes('completed_at=lt.') ? ride('y1', 1000) : ride('r1', 1640)]));
+    useDriverStore.setState({
+      profile: { id: PROFILE, user_id: USER.id, status: 'approved', is_online: true } as never,
+      isOnline: true,
+    } as never);
+    await renderScreen(HomeScreen);
+    const lines = () => [...summary()!.querySelectorAll('*')].filter((el) => !el.children.length).map((el) => el.textContent);
+    await waitFor(() => expect(lines()).toContain(`↑ 64% ${tr('home.compare_yesterday', D)}`));
+    expect(lines()).toContain(tr('home.trips_count_one', { ...D, count: 1 }));
   });
 
   it('the sheet stops under the header', async () => {

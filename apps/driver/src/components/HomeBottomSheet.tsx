@@ -239,10 +239,12 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // the full one would push into the map reserve, and past that the map gives way.
   const reachableForSize = useOnlineStatus();
   const withLastRide = props.lastRideEarning != null;
+  const compare = props.isOnline ? compareEarnings(props.todayEarnings.amount, props.yesterdayEarnings?.amount ?? null) : null;
+  const withComparison = compare?.symbol != null;
   const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
-    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide,
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison,
   });
-  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide);
+  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison);
   const mustShowH = homeSheetMustShow({
     summaryH: summaryShownH,
     footerH: footerH || homeFooterHeight({
@@ -1380,10 +1382,13 @@ function HomeSummary({
         </RNText>
         <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
           {t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
-          {compare?.symbol && compare.delta !== null
-            ? ` · ${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`
-            : ''}
         </RNText>
+        {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it. */}
+        {!compact && compare?.symbol && compare.delta !== null && (
+          <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+            {`${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`}
+          </RNText>
+        )}
         {lastRideEarning != null && (
           <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary }} numberOfLines={compact ? 1 : undefined} adjustsFontSizeToFit={compact}>
             {t('home.last_ride_earning', {

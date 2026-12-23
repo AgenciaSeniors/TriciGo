@@ -169,6 +169,17 @@ describe('m3 B4: the lowest snap holds the summary and the action', () => {
     expect(mustShowH).toBe(HOME_SHEET_CONTENT_TOP + 140 + 104);
   });
 
+  it('the comparison with yesterday is one more line of the full form, and the compact one leaves it out', () => {
+    expect(homeSummaryHeight('full', false, true) - homeSummaryHeight('full', false)).toBe(18);
+    expect(homeSummaryHeight('compact', false, true)).toBe(homeSummaryHeight('compact', false));
+    // Online the full form takes 184 pt without it: 202 with it.
+    const phone = { topInset: 84, isOnline: true, isOnBreak: false, reachable: true, withLastRide: false };
+    const at = (containerH: number, withComparison: boolean) => homeSummaryVariant({ ...phone, containerH, withComparison });
+    expect(at(84 + HOME_SHEET_MIN_MAP_H + 184, false)).toBe('full');
+    expect(at(84 + HOME_SHEET_MIN_MAP_H + 201, true)).toBe('compact');
+    expect(at(84 + HOME_SHEET_MIN_MAP_H + 202, true)).toBe('full');
+  });
+
   it('a big phone keeps the full summary', () => {
     expect(homeSummaryVariant({ containerH: 736, topInset: 84, isOnline: true, isOnBreak: true, reachable: true, withLastRide: true })).toBe('full');
   });

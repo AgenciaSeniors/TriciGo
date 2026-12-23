@@ -183,9 +183,10 @@ export const HOME_SUMMARY_LINES = {
 export type HomeSummaryVariant = keyof typeof HOME_SUMMARY_LINES;
 
 /** The summary's height (its 1 pt border included, its bottom margin not). */
-export function homeSummaryHeight(variant: HomeSummaryVariant, withLastRide: boolean): number {
+export function homeSummaryHeight(variant: HomeSummaryVariant, withLastRide: boolean, withComparison = false): number {
   const l = HOME_SUMMARY_LINES[variant];
-  const lines = 1 + (withLastRide ? 1 : 0); // the trip count, and the last ride's figure
+  // The trip count, the last ride's figure and, only in the full form, the comparison with yesterday.
+  const lines = 1 + (withLastRide ? 1 : 0) + (withComparison && variant === 'full' ? 1 : 0);
   return 2 + 2 * l.padV + l.label + l.labelGap + l.amount + lines * (l.line + l.lineGap);
 }
 
@@ -213,13 +214,14 @@ export function homeFooterHeight({
  * covered. An unknown window height (0) keeps the full form.
  */
 export function homeSummaryVariant({
-  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide,
+  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false,
 }: {
   containerH: number; topInset: number; isOnline: boolean; isOnBreak: boolean; reachable: boolean; withLastRide: boolean;
+  withComparison?: boolean;
 }): HomeSummaryVariant {
   if (containerH <= 0) return 'full';
   const cap = Math.max(0, containerH - topInset) - HOME_SHEET_MIN_MAP_H;
-  const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide)
+  const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide, withComparison)
     + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false });
   return full <= cap ? 'full' : 'compact';
 }
