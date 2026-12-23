@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { readBlogView, type BlogPostView } from '@/lib/blogView';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { looksLikeHtml, parseTextBlocks } from '@/lib/textBlocks';
@@ -109,13 +110,7 @@ export default async function BlogPostPage() {
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb (matches the BreadcrumbList JSON-LD above) */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.5rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <Link href="/blog" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Blog</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ display: 'inline-block', maxWidth: '100%', color: 'var(--text-secondary)' }}>{title}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Blog', href: '/blog' }, { name: title }]} />
 
       {post.cover_image_url && (
         <div style={{ position: 'relative', width: '100%', height: 300, marginBottom: '1.5rem' }}>
@@ -170,26 +165,15 @@ export default async function BlogPostPage() {
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
           Pide un triciclo, una moto o un auto desde la web o desde la app de TriciGo.
         </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-          <Link
-            href="/book"
-            style={{
-              padding: '0.7rem 1.2rem',
-              borderRadius: '0.75rem',
-              background: 'var(--primary)',
-              color: 'var(--on-primary)',
-              fontWeight: 700,
-              fontSize: '0.9rem',
-              textDecoration: 'none',
-            }}
-          >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 1.25rem', alignItems: 'center' }}>
+          <Link href="/book" className="btn-base btn-primary-solid">
             Pedir un viaje
           </Link>
           <a
             href={PLAY_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}
+            className="tap-link"
           >
             Descargar la app para Android
           </a>
@@ -197,7 +181,7 @@ export default async function BlogPostPage() {
             href={APP_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: 'var(--primary-text)', fontWeight: 700, fontSize: '0.9rem' }}
+            className="tap-link"
           >
             Descargar la app para iPhone
           </a>

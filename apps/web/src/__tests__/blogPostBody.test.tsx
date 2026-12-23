@@ -96,9 +96,12 @@ describe('blog post body', () => {
 
   it('shows the four steps of the guide as an ordered list', async () => {
     const html = await render(GUIDE);
-    const list = html.match(/<ol[^>]*>([\s\S]*?)<\/ol>/)?.[1] ?? '';
-    expect([...list.matchAll(/<li[^>]*>/g)]).toHaveLength(4);
-    expect(list).toContain('Elige triciclo, moto o auto.');
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    // The first list of the page is the way back to the blog.
+    const list = [...root.querySelectorAll('ol')].find((ol) => !ol.closest('nav'))!;
+    expect(list.querySelectorAll('li')).toHaveLength(4);
+    expect(list.textContent).toContain('Elige triciclo, moto o auto.');
     expect(html).toMatch(/<p[^>]*>[\s\S]*Pedir un viaje con TriciGo es fácil\.[\s\S]*<\/p>/);
     expect(html).toContain('href="mailto:soporte@tricigo.com"');
   });

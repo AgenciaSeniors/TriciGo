@@ -1,4 +1,5 @@
-// TG-427. A fixed width can override the space available for the article.
+// TG-427. A fixed width can override the space available for the article, and a narrow column
+// used to cut the words of its cells in two.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -34,14 +35,22 @@ test('authored tables fit the reading column', async (t) => {
             documentWidth: document.documentElement.scrollWidth,
             inside: rect.left >= column.left && rect.right <= column.right + 1,
             fits: cells.every(cell => cell.clientWidth > 0 && cell.scrollWidth <= cell.clientWidth),
+            // Each cell of this table is one word.
+            whole: cells.every(cell => {
+              const word = document.createRange();
+              word.selectNodeContents(cell);
+              return word.getClientRects().length === 1;
+            }),
             width: rect.width,
+            rows: el.querySelector('tr').getBoundingClientRect().width,
           };
         });
         assert.equal(result.documentWidth, width, 'the whole article must stay on screen');
         assert.ok(result.inside, 'the table must respect the column edge even on desktop');
         assert.ok(result.fits, 'every cell must fit without clipping');
+        assert.ok(result.whole, 'no word is cut in two');
         if (size === 'width="180"') assert.equal(result.width, 180);
-        if (!size && font === 16) assert.ok(result.width < 300, 'keep the natural table width');
+        if (!size && font === 16) assert.ok(result.rows < 300, 'keep the natural table width');
       });
     }
   }

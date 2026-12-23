@@ -112,6 +112,7 @@ export default async function BlogPage({
             // Without it WebKit keeps the field at its own minimum width and
             // pushes "Buscar" 5 px past a 360 px screen (TG-58).
             minWidth: 0,
+            minHeight: 44,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
@@ -122,6 +123,7 @@ export default async function BlogPage({
         <button
           type="submit"
           style={{
+            minHeight: 44,
             padding: '0.7rem 1.4rem',
             borderRadius: '0.75rem',
             border: 'none',
@@ -155,7 +157,7 @@ export default async function BlogPage({
           <p style={{ marginBottom: '1rem' }}>
             Prueba con otra palabra, por ejemplo «triciclo», «tarifas» o «mensajería».
           </p>
-          <Link href="/blog" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+          <Link href="/blog" className="tap-link">
             Ver todas las publicaciones
           </Link>
         </div>
@@ -182,13 +184,12 @@ export default async function BlogPage({
                     />
                   </div>
                 ) : (
-                  // Branded fallback header for posts without a cover image, so
-                  // the listing stays uniform (mirrors the dynamic OG card).
+                  // Without a cover, the night blue and the wordmark of the image a shared
+                  // post shows (opengraph-image.tsx). Orange stays for the button.
                   <div
                     style={{
-                      width: '100%',
-                      height: 200,
-                      background: 'var(--gradient-primary)',
+                      height: 'clamp(7.5rem, 25vw, 200px)',
+                      background: '#1a1a2e',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -199,7 +200,7 @@ export default async function BlogPage({
                       alt="TriciGo"
                       width={180}
                       height={43}
-                      style={{ width: 180, height: 'auto', opacity: 0.95 }}
+                      style={{ width: 180, height: 'auto' }}
                     />
                   </div>
                 )}
@@ -239,7 +240,7 @@ export default async function BlogPage({
           }}
         >
           {slice.page > 1 ? (
-            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" className="tap-link">
               ← Más recientes
             </Link>
           ) : (
@@ -249,7 +250,7 @@ export default async function BlogPage({
             {`Página ${slice.page} de ${slice.pages}`}
           </span>
           {slice.page < slice.pages ? (
-            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page + 1, query)} rel="next" className="tap-link">
               Anteriores →
             </Link>
           ) : (
