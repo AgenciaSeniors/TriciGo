@@ -10,11 +10,13 @@
 //   - a scroll screen with a cream box (Edit profile): the box reaches the edge
 //     and carries the inset;
 //   - a tab (My trips): the tab bar covers the home indicator, nothing is added;
+//   - a scroll screen under the sign-up's header (Documents, Review): the scroll runs to the
+//     edge and its content carries the inset;
 //   - a fixed layout (the review wait): keeps the bottom edge.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
@@ -30,6 +32,8 @@ import PrivacyScreen from '../../../app/profile/privacy';
 import EditProfileScreen from '../../../app/profile/edit';
 import TripsScreen from '../../../app/(tabs)/trips';
 import PendingScreen from '../../../app/onboarding/pending';
+import DocumentsScreen from '../../../app/onboarding/documents';
+import ReviewScreen from '../../../app/onboarding/review';
 import VehiclesScreen from '../../../app/profile/vehicles';
 
 vi.mock('react-native-webview', () => ({ WebView: () => null }));
@@ -108,6 +112,27 @@ describe('driver screens at the bottom edge', () => {
     expect(screenSafeAreaPadding().bottom).toBe(0);
     const [box] = creamBoxes();
     expect(box && window.getComputedStyle(box).paddingBottom).toBe(`${32 + HOME_INDICATOR}px`);
+  });
+
+  // While the page moved, their button was cut 34 pt above the edge. 24 is Android's gesture bar,
+  // and 0 a phone with a home button. The sign-up's header covers the top.
+  describe.each([
+    ['documents', DocumentsScreen],
+    ['review', ReviewScreen],
+  ] as const)('sign-up, %s', (_, Step) => {
+    it.each([HOME_INDICATOR, 24, 0])('the scroll reaches the edge and its content ends with the inset, once (%i pt)', async (bottom) => {
+      setSafeAreaInsets({ top: 59, bottom });
+      await renderScreen(Step);
+
+      expect(screenSafeAreaPadding()).toMatchObject({ top: 0, bottom: 0 });
+      const [scrollView] = verticalScrollViews();
+      const footer = getButton(tr('onboarding.switch_account_prompt', { ns: 'driver' })).parentElement!;
+      let end = 0;
+      for (let el = footer.parentElement!; el !== scrollView; el = el.parentElement!) {
+        end += Number.parseFloat(window.getComputedStyle(el).paddingBottom) || 0;
+      }
+      expect(end).toBe(bottom);
+    });
   });
 
   it('my trips tab: the cream box runs down to the tab bar, which already covers the home indicator', async () => {
