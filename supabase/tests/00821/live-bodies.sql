@@ -1,4 +1,4 @@
--- The two functions 00819 patches, as production has them: the push as 00781 leaves it (md5 568cb418),
+-- The two functions 00821 patches, as production has them: the push as 00781 leaves it (md5 568cb418),
 -- the assignment as 00739 leaves it over 00781 (md5 71499ed4). Rebuilt from
 -- supabase/tests/00781/live-bodies.sql plus the patches of 00781 and 00739. scaffold.sql checks each md5.
 

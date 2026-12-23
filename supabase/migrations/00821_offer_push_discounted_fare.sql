@@ -1,4 +1,4 @@
--- 00819_offer_push_discounted_fare.sql
+-- 00821_offer_push_discounted_fare.sql
 --
 -- The push of an offer says the fare the rider pays, and what TriciGo adds (TG-102).
 --
@@ -27,10 +27,14 @@
 --
 -- Two functions, patched in place from the live body, each behind its md5:
 --   notify_driver_new_offer()                       568cb4184bc590ad7be287fcf4372b69 (00781)
---     -> c8b7037bf7291dec6742d84ac30cdcad
+--     -> a7167d8fc0881f89605972347edadc9d
 --   admin_assign_ride_to_driver(uuid,uuid,text)     71499ed45801a9d1fa7f3140ef9b4691 (00739 over 00781)
---     -> 39971adb7473593ffd1e38b645745bbc
--- Both bodies were read in production on 2026-12-23 (read only). They are what 00356 + 00708 + 00781
+--     -> d0500d92ee66103a9d20c412f2141063
+--   the same one after 00816                        76058720386155402c9f2786ad449202
+--     => 8660dd468f58fc4cc1d07f988a17cebf
+-- 00816 (a service turned off keeps the rides already requested) goes in before this one, or is not in
+-- at all: if this one went first, 00816 would find a body it does not know and stop.
+-- The two bodies of today were read in production on 2026-12-23 (read only). They are what 00356 + 00708 + 00781
 -- leave for the push, and 00628 + 00671 + 00677 + 00683 + 00753 + 00781 + 00739 for the assignment.
 -- With any other body this migration stops with nothing applied. To read them again:
 --   SELECT p.oid::regprocedure, md5(replace(p.prosrc, chr(13), '')), p.proconfig
@@ -42,8 +46,8 @@
 -- push then keeps today's text. The patched functions keep their owner, grants, SECURITY DEFINER,
 -- search_path and their own exception handling.
 -- A second run finds the new bodies and changes nothing. A later migration that redefines one of the
--- two functions starts from the body this one leaves and keeps its "-- 00819" line.
--- Rehearsal: supabase/tests/00819/run.sh, and mutants.sh.
+-- two functions starts from the body this one leaves and keeps its "-- 00821" line.
+-- Rehearsal: supabase/tests/00821/run.sh, and mutants.sh.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -179,55 +183,59 @@ REVOKE ALL ON FUNCTION public._assign_push_discounted_body(public.rides) FROM PU
 
 -- 2. The two pushes -----------------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION pg_temp.m00819_patch(p_fn text, p_old_md5 text, p_new_md5 text, p_from text, p_to text)
+-- p_old_md5 and p_new_md5: each body it knows, and the one it becomes, in the same order.
+CREATE OR REPLACE FUNCTION pg_temp.m00821_patch(p_fn text, p_old_md5 text[], p_new_md5 text[], p_from text, p_to text)
 RETURNS void
 LANGUAGE plpgsql
 AS $fn$
 DECLARE
   v_oid oid := to_regprocedure(p_fn);
   v_md5 text;
+  v_want text;
   v_def text;
   v_from text := replace(p_from, chr(13), '');
 BEGIN
   IF v_oid IS NULL THEN
-    RAISE EXCEPTION '00819: % is missing', p_fn;
+    RAISE EXCEPTION '00821: % is missing', p_fn;
   END IF;
   SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 = p_new_md5 THEN
-    RAISE NOTICE '00819: % already patched', p_fn;
+  IF v_md5 = ANY (p_new_md5) THEN
+    RAISE NOTICE '00821: % already patched', p_fn;
     RETURN;
   END IF;
-  IF v_md5 IS DISTINCT FROM p_old_md5 THEN
-    RAISE EXCEPTION '00819: % has a body this migration does not know (md5 %, expected %): read the live body and redo the patch',
-      p_fn, v_md5, p_old_md5;
+  v_want := p_new_md5[array_position(p_old_md5, v_md5)];
+  IF v_want IS NULL THEN
+    RAISE EXCEPTION '00821: % has a body this migration does not know (md5 %, expected %): read the live body and redo the patch',
+      p_fn, v_md5, array_to_string(p_old_md5, ' or ');
   END IF;
   v_def := replace(pg_get_functiondef(v_oid), chr(13), '');
   IF (length(v_def) - length(replace(v_def, v_from, ''))) / length(v_from) <> 1 THEN
-    RAISE EXCEPTION '00819: % does not have exactly once: %', p_fn, v_from;
+    RAISE EXCEPTION '00821: % does not have exactly once: %', p_fn, v_from;
   END IF;
   EXECUTE replace(v_def, v_from, replace(p_to, chr(13), ''));
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 IS DISTINCT FROM p_new_md5 THEN
-    RAISE EXCEPTION '00819: % ended with md5 %, expected %', p_fn, v_md5, p_new_md5;
+  IF v_md5 IS DISTINCT FROM v_want THEN
+    RAISE EXCEPTION '00821: % ended with md5 %, expected %', p_fn, v_md5, v_want;
   END IF;
 END
 $fn$;
 
-SELECT pg_temp.m00819_patch('public.notify_driver_new_offer()',
-  '568cb4184bc590ad7be287fcf4372b69', 'c8b7037bf7291dec6742d84ac30cdcad',
+SELECT pg_temp.m00821_patch('public.notify_driver_new_offer()',
+  ARRAY['568cb4184bc590ad7be287fcf4372b69'], ARRAY['a7167d8fc0881f89605972347edadc9d'],
 $p$    || ' · ' || v_fare_label;
 $p$,
 $p$    || ' · ' || v_fare_label;
-  -- 00819: with a discount, the fare the rider pays and what TriciGo adds, as the offer card says.
+  -- 00821: with a discount, the fare the rider pays and what TriciGo adds, as the offer card says.
   v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);
 $p$);
 
-SELECT pg_temp.m00819_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
-  '71499ed45801a9d1fa7f3140ef9b4691', '39971adb7473593ffd1e38b645745bbc',
+SELECT pg_temp.m00821_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
+  ARRAY['71499ed45801a9d1fa7f3140ef9b4691', '76058720386155402c9f2786ad449202'],
+  ARRAY['d0500d92ee66103a9d20c412f2141063', '8660dd468f58fc4cc1d07f988a17cebf'],
 $p$                  || 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.',
 $p$,
-$p$                  || COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819: the fare after the discount
+$p$                  || COALESCE(public._assign_push_discounted_body(v_ride),  -- 00821: the fare after the discount
                   'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.'),
 $p$);
@@ -245,18 +253,18 @@ BEGIN
     IF pg_get_userbyid(v_fn.proowner) <> 'postgres' OR NOT v_fn.prosecdef
        OR NOT ('search_path=public, pg_catalog' = ANY (COALESCE(v_fn.proconfig, '{}')))
        OR (SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1 THEN
-      RAISE EXCEPTION '00819: % must be owned by postgres and SECURITY DEFINER with search_path public, pg_catalog (owner %, definer %, settings %)',
+      RAISE EXCEPTION '00821: % must be owned by postgres and SECURITY DEFINER with search_path public, pg_catalog (owner %, definer %, settings %)',
         v_fn.proname, pg_get_userbyid(v_fn.proowner), v_fn.prosecdef, v_fn.proconfig;
     END IF;
-    IF position('-- 00819' IN v_fn.prosrc) = 0 OR position('EXCEPTION WHEN OTHERS' IN v_fn.prosrc) = 0 THEN
-      RAISE EXCEPTION '00819: % lost its patch or its exception handling', v_fn.proname;
+    IF position('-- 00821' IN v_fn.prosrc) = 0 OR position('EXCEPTION WHEN OTHERS' IN v_fn.prosrc) = 0 THEN
+      RAISE EXCEPTION '00821: % lost its patch or its exception handling', v_fn.proname;
     END IF;
   END LOOP;
   IF has_function_privilege('anon', 'public.notify_driver_new_offer()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.notify_driver_new_offer()', 'EXECUTE')
      OR has_function_privilege('anon', 'public.admin_assign_ride_to_driver(uuid,uuid,text)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.admin_assign_ride_to_driver(uuid,uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00819: the grants of the two pushes changed';
+    RAISE EXCEPTION '00821: the grants of the two pushes changed';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p
              WHERE p.pronamespace = 'public'::regnamespace
@@ -264,7 +272,7 @@ BEGIN
                                  '_offer_push_discounted_body', '_assign_push_discounted_body')
                AND (has_function_privilege('anon', p.oid, 'EXECUTE')
                     OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))) THEN
-    RAISE EXCEPTION '00819: a client can execute a text helper';
+    RAISE EXCEPTION '00821: a client can execute a text helper';
   END IF;
 END
 $check$;

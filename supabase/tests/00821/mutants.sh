@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Mutants of migration 00819: each one breaks the migration in one way, and run.sh must notice.
-#   supabase/tests/00819/mutants.sh [migration file]
+# Mutants of migration 00821: each one breaks the migration in one way, and run.sh must notice.
+#   supabase/tests/00821/mutants.sh [migration file]
 # The helpers are created as written, so a wrong helper must be seen by tests.sql. A wrong patch of a
 # push ends on another md5, which the migration itself refuses. A broken check must be seen by the
 # cases of run.sh. Exit 0 every mutant was caught, 1 one survived, 2 it could not run (the migration
@@ -8,13 +8,13 @@
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
-MIG="${1:-$(echo "$DIR"/../../migrations/00819_*.sql)}"
+MIG="${1:-$(echo "$DIR"/../../migrations/00821_*.sql)}"
 TMP="$(mktemp -d)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 SRC=$(cat "$MIG") || exit 2
 n=0; survived=0
 
-"$DIR/run.sh" "$MIG" >"$TMP/base.log" 2>&1 || { cat "$TMP/base.log"; echo "the migration must pass run.sh before its mutants run" >&2; exit 2; }
+bash "$DIR/run.sh" "$MIG" >"$TMP/base.log" 2>&1 || { cat "$TMP/base.log"; echo "the migration must pass run.sh before its mutants run" >&2; exit 2; }
 
 # mutant <name> <from> <to>: a copy of the migration with the text replaced; it must be there exactly once.
 mutant() {
@@ -23,13 +23,16 @@ mutant() {
   [ "$rest" != "$text" ] || { echo "'$name' changes nothing: the text is not in the migration: $from" >&2; exit 2; }
   [ "${rest/"$from"/}" = "$rest" ] || { echo "'$name' is ambiguous: the text is there twice: $from" >&2; exit 2; }
   n=$((n + 1))
-  local at="$TMP/00819_m$n"
+  local at="$TMP/00821_m$n"
   mkdir "$at" && cp "$DIR"/run.sh "$DIR"/*.sql "$at/" && printf '%s\n' "${text/"$from"/"$to"}" > "$at/migration" || exit 2
-  if "$at/run.sh" "$at/migration" >"$at/log" 2>&1; then
-    survived=$((survived + 1)); echo "SURVIVED $n: $name"
-  else
-    echo "caught   $n: $name"
-  fi
+  local rc=0
+  bash "$at/run.sh" "$at/migration" >"$at/log" 2>&1 || rc=$?
+  # Only run.sh's own "the migration is wrong" counts: anything else is a run that never tested it.
+  case "$rc" in
+    0) survived=$((survived + 1)); echo "SURVIVED $n: $name" ;;
+    1) echo "caught   $n: $name" ;;
+    *) cat "$at/log" >&2; echo "'$name' could not run (exit $rc)" >&2; exit 2 ;;
+  esac
 }
 
 mutant 'the partner discount is not paid back' 'OR COALESCE(p_ride.partner_discount_cup, 0) > 0)' ')'
@@ -66,9 +69,10 @@ mutant 'a failing fare loses the offer push' "  v_fare := public._offer_push_far
   RETURN public._push_fit('Recogida: ', p_ride.pickup_address,"
 mutant 'a client can run a helper' 'REVOKE ALL ON FUNCTION public._push_fit(text, text, text, integer, integer) FROM PUBLIC, anon, authenticated;' ''
 mutant 'the offer push is not wired' '  v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);' '  v_body := v_body;'
-mutant 'the support push is not wired' "|| COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819" "|| COALESCE(NULL::text,  -- 00819"
+mutant 'the support push is not wired' "|| COALESCE(public._assign_push_discounted_body(v_ride),  -- 00821" "|| COALESCE(NULL::text,  -- 00821"
 mutant 'the search_path is not checked' "       OR NOT ('search_path=public, pg_catalog' = ANY (COALESCE(v_fn.proconfig, '{}')))" ''
 mutant 'other settings are refused' "(SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1" "array_length(v_fn.proconfig, 1) <> 1"
+mutant 'the body of 00816 is not known' "'71499ed45801a9d1fa7f3140ef9b4691', '76058720386155402c9f2786ad449202'" "'71499ed45801a9d1fa7f3140ef9b4691', 'unknown'"
 mutant 'the CRLF clean-up is gone' 'EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '"''"');' 'NULL;'
 
 echo "$((n - survived)) of $n mutants caught"

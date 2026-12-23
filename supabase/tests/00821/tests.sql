@@ -1,4 +1,4 @@
--- Tests of 00819: what the push of a new offer and the push of a ride support assigned say.
+-- Tests of 00821: what the push of a new offer and the push of a ride support assigned say.
 -- Each failure is a row in rehearsal._t_fail; run.sh prints them.
 SET client_min_messages = warning;
 
@@ -136,6 +136,16 @@ SELECT pg_temp.check('T29 support, a ride for later with a promo',
 SELECT pg_temp.check('T30 support, a ride for later with no discount: today''s text',
   regexp_replace(pg_temp.later(0, false), ' [ap]\. m\. ', ' x. m. '),
   'Para las HH:MM x. m. (hora de Cuba). Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
+
+-- Over the body of 00816 (after-00816.sql): the service was turned off after the request, and the
+-- ride is still assigned with its discount in the push.
+UPDATE public.service_type_configs SET is_active = false;
+SELECT pg_temp.check('T33 support, promo, a service turned off after the request',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · 2,000 CUP · +500 CUP de promoción, los paga TriciGo. Abre la app.')
+WHERE EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure
+                AND position('-- 00816' IN prosrc) > 0);
+UPDATE public.service_type_configs SET is_active = true;
 
 -- 7. Owner, grants, settings.
 SELECT pg_temp.check('T26 the push functions keep their search_path',

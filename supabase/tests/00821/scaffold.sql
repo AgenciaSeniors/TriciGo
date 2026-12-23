@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of 00819 (the offer push says the discounted fare, TG-102): the columns
+-- Scaffold of the rehearsal of 00821 (the offer push says the discounted fare, TG-102): the columns
 -- the two patched functions read, stubs of what they call, and the two functions as production has them
 -- (live-bodies.sql, checked by md5 at the end). No PostGIS: the patched code never reads a location.
 SET client_min_messages = warning;

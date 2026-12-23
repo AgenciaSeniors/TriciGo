@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rehearsal of 00819 (the offer push says the discounted fare, TG-102). Contract: supabase/tests/README.md.
-#   supabase/tests/00819/run.sh none | supabase/migrations/<file>
+# Rehearsal of 00821 (the offer push says the discounted fare, TG-102). Contract: supabase/tests/README.md.
+#   supabase/tests/00821/run.sh none | supabase/migrations/<file>
 # Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -19,9 +19,22 @@ apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1;
 # The database goes away on every exit, an early one included.
 trap '"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
 
+# tests.sql on the current database; its failures go to $found.
+suite() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || { echo "FAIL tests.sql raised an error"; exit 1; }
+  found=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+  found=${found//$'\r'/}
+}
+fail_table() {
+  db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);" >/dev/null \
+    || { echo "could not create rehearsal._t_fail"; exit 2; }
+}
+
 fresh
-db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);" >/dev/null \
-  || { echo "could not create rehearsal._t_fail"; exit 2; }
+fail_table
 
 if [ "$MIG" != none ]; then
   # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
@@ -31,12 +44,8 @@ if [ "$MIG" != none ]; then
   done
 fi
 
-rc=0
-db -f "$DIR/tests.sql" >/dev/null || rc=$?
-[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
-[ "$rc" -eq 0 ] || { echo "FAIL tests.sql raised an error"; exit 1; }
-fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
-fails=${fails//$'\r'/}
+suite
+fails="$found"
 
 if [ "$MIG" != none ]; then
   TMP="$(mktemp -d)"
@@ -54,6 +63,16 @@ if [ "$MIG" != none ]; then
     [ "$crs" = 0 ] || fails+=$'\n'"CRLF copy: $crs functions keep a carriage return"
   else
     fails+=$'\n'"CRLF copy: the migration failed"
+  fi
+  # 00816 changes the same assignment. Applied before this one, the texts are the same.
+  fresh
+  db -f "$DIR/after-00816.sql" >/dev/null || { echo "could not apply after-00816.sql"; exit 2; }
+  if apply "$MIG" && apply "$MIG"; then
+    fail_table
+    suite
+    [ -z "$found" ] || fails+=$'\n'"$(echo "$found" | sed 's/^/after 00816: /')"
+  else
+    fails+=$'\n'"after 00816: the migration failed"
   fi
   # A body it does not know: it stops, with nothing applied.
   fresh
