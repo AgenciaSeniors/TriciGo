@@ -113,11 +113,12 @@ function TicketThread({ ticketId }: { ticketId: string }) {
             ))}
           </ol>
         )}
-      <ThreadEnd count={messages.length} />
       {closed ? (
-        <CardMessage action={<ButtonLink small href="/support">{t('support.new_ticket')}</ButtonLink>}>
-          {t('common:profile.ticket_closed_message', { status: statusOf(ticket.status).toLowerCase() })}
-        </CardMessage>
+        <div className={styles.threadFoot}>
+          <CardMessage action={<ButtonLink small href="/support">{t('support.new_ticket')}</ButtonLink>}>
+            {t('common:profile.ticket_closed_message', { status: statusOf(ticket.status).toLowerCase() })}
+          </CardMessage>
+        </div>
       ) : (
         userId && <Composer ticketId={ticketId} userId={userId} onSent={(message) => {
           // The reply shows even when the thread cannot be read again; the read brings the ticket's new status.
@@ -125,11 +126,12 @@ function TicketThread({ ticketId }: { ticketId: string }) {
           void reload();
         }} />
       )}
+      <ThreadEnd count={messages.length} />
     </AccountPage>
   );
 }
 
-/** Keeps the newest message in sight: at once when the page opens, gently when one arrives. */
+/** Keeps the newest message in sight, right above the field: at once when the page opens, gently when one arrives. */
 function ThreadEnd({ count }: { count: number }) {
   const end = useRef<HTMLDivElement>(null);
   const seen = useRef<number | null>(null);
@@ -139,7 +141,7 @@ function ThreadEnd({ count }: { count: number }) {
     }
     seen.current = count;
   }, [count]);
-  return <div ref={end} className={styles.threadEnd} />;
+  return <div ref={end} />;
 }
 
 /**
@@ -183,7 +185,7 @@ function Composer({ ticketId, userId, onSent }: { ticketId: string; userId: stri
 
   const label = t('common:profile.ticket_message_placeholder');
   return (
-    <form onSubmit={send} className={styles.composer}>
+    <form onSubmit={send} className={`${styles.threadFoot} ${styles.composer}`}>
       {failed && <FormMessage tone="error">{t('common:profile.ticket_send_failed')}</FormMessage>}
       <div className={styles.composerRow}>
         <textarea

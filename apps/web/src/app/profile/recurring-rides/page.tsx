@@ -280,7 +280,7 @@ function RecurringRides({ userId }: { userId: string | null }) {
           )}
 
           {formTarget && (
-            <div ref={formRef} className={styles.scrollTarget}>
+            <div ref={formRef}>
               <Card padded>
                 <Fields>
                   <h2 className={styles.formTitle}>{t(editing ? 'web.recurring_edit_title' : 'web.recurring_new_title')}</h2>

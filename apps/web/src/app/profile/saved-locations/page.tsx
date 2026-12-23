@@ -384,10 +384,10 @@ function SavedLocations({ userId }: { userId: string | null }) {
             </div>
           )}
 
-          {message && <div ref={messageRef} className={styles.scrollTarget}><FormMessage tone={message.tone}>{message.text}</FormMessage></div>}
+          {message && <div ref={messageRef}><FormMessage tone={message.tone}>{message.text}</FormMessage></div>}
 
           {locations.length > 0 ? (
-            <div ref={listRef} className={styles.scrollTarget}>
+            <div ref={listRef}>
               <List>
                 {locations.map((loc, index) => {
                   const name = savedPlaceLabel(loc, placeNames);
@@ -428,7 +428,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
           )}
 
           {showForm && (
-            <div ref={formRef} className={styles.scrollTarget}>
+            <div ref={formRef}>
               <Card padded>
                 <Fields>
                   <h2 className={styles.formTitle}>{t(editing ? 'web.edit_location' : 'web.new_location')}</h2>
