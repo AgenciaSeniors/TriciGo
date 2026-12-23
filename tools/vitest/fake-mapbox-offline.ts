@@ -90,8 +90,13 @@ export function tilesOf(ne: Corner, sw: Corner, minZoom: number, maxZoom: number
   return tiles;
 }
 
-/** The tile packs those tiles come in: one per index tile and group of zooms. */
+const counted = new Map<string, string[]>();
+
+/** The tile packs those tiles come in: one per index tile and group of zooms. The same region is counted once. */
 export function tilePacksOf(styleURI: string, ne: Corner, sw: Corner, minZoom: number, maxZoom: number): string[] {
+  const key = [styleURI, ne, sw, minZoom, maxZoom].join('|');
+  const before = counted.get(key);
+  if (before) return [...before];
   const packs = new Set<string>();
   for (const { id, maxZoom: top } of tilesets(styleURI)) {
     for (const { z, x, y } of tilesOf(ne, sw, minZoom, Math.min(maxZoom, top))) {
@@ -100,6 +105,7 @@ export function tilePacksOf(styleURI: string, ne: Corner, sw: Corner, minZoom: n
       packs.add(`${id}/${index}/${Math.floor(x / up)}/${Math.floor(y / up)}`);
     }
   }
+  counted.set(key, [...packs]);
   return [...packs];
 }
 

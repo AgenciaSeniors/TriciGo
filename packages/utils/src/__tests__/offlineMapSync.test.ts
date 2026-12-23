@@ -21,6 +21,9 @@ const DARK_PACK = offlinePackName(CELL, DARK);
 const POLL = 30_000;
 const MIN = 60_000;
 
+// They take a second or two here. CI runs the suites of every package at once, and is several times slower.
+vi.setConfig({ testTimeout: 60_000 });
+
 let manager: OfflineMapSdk;
 let phone: FakePhone;
 /** AsyncStorage: it outlives the app. */

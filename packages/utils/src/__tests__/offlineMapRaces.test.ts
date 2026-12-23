@@ -17,6 +17,9 @@ const REGIONS: Record<string, RegionBounds> = {
   'cell_166_-632': { sw: [-75.83998, 19.98412], ne: [-75.72062, 20.03999] },
 };
 
+// They take a second or two here. CI runs the suites of every package at once, and is several times slower.
+vi.setConfig({ testTimeout: 60_000 });
+
 let manager: OfflineMapSdk;
 beforeAll(async () => {
   manager = await loadOfflineManager<OfflineMapSdk>();
