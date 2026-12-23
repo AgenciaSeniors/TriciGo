@@ -121,6 +121,7 @@ import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
+import { KeptRoom } from '@/components/KeptRoom';
 import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
@@ -2379,6 +2380,7 @@ function NativeHomeScreen() {
     // detected the outage. Leave server rejections visible.
     if (error === getErrorMessage({ status: 0 })) setError(null);
   }, [online]);
+  const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
   // returns because hooks cannot run conditionally.
@@ -2530,7 +2532,7 @@ function NativeHomeScreen() {
     // in view (TG-70, TG-107).
     const enableScroll = flowStep !== 'active' && flowStep !== 'searching' && flowStep !== 'completed';
     const edges = rideFlowScreenEdges(flowStep);
-    const screenEdges = online ? edges : (edges ?? ['top', 'left', 'right', 'bottom']).filter((edge) => edge !== 'top');
+    const screenEdges = topEdgeFree ? edges : (edges ?? ['top', 'left', 'right', 'bottom']).filter((edge) => edge !== 'top');
     return (
       <>
         <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
@@ -2560,7 +2562,7 @@ function NativeHomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
-        <IdleView online={online} />
+        <IdleView topEdgeFree={topEdgeFree} />
       </Animated.View>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
@@ -2580,7 +2582,7 @@ function NativeHomeScreen() {
 
 // ── Idle View ──────────────────────────────────────────────
 
-function IdleView({ online }: { online: boolean }) {
+function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const draft = useRideStore((s) => s.draft);
@@ -2970,7 +2972,7 @@ function IdleView({ online }: { online: boolean }) {
       <ScrollView
         testID="home-scroll"
         contentContainerStyle={{
-          paddingTop: (online ? insets.top : 0) + 8,
+          paddingTop: (topEdgeFree ? insets.top : 0) + 8,
           paddingHorizontal: 20,
           paddingBottom: 120,
         }}
@@ -4014,7 +4016,7 @@ function SelectingView({ openPicker }: {
     triggerHaptic('medium');
     void confirmRide();
   });
-  const topInset = online ? insets.top : 0;
+  const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
     () => draft.waypoints
       .filter((w): w is { address: string; location: NonNullable<typeof w.location> } => w.address !== '' && w.location !== null)
@@ -4547,6 +4549,14 @@ function SelectingView({ openPicker }: {
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
     deliveryVehicleChosen,
   });
+  // TG-90: another hour, stop or point drops the price until the new one comes. What was on the
+  // sheet because there was a price stays meanwhile, without an amount, so nothing moves.
+  const showsFare = !!selectedEstimate && !tooClose;
+  const hadFare = useRef(false);
+  if (showsFare) hadFare.current = true;
+  else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
+  const keepsFare = !showsFare && hadFare.current;
+  const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
   const walletShort =
@@ -5026,7 +5036,8 @@ function SelectingView({ openPicker }: {
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
                     </Text>
                   </View>
-                  <View style={{ alignItems: 'flex-end' }}>
+                  {/* Its width decides how many lines the description takes. */}
+                  <KeptRoom testID={`price-${slug}`} filled={motoLocked || (!!est && !tooClose)} style={{ alignItems: 'flex-end' }}>
                     {motoLocked ? (
                       <>
                         <Text variant="caption" color="tertiary">
@@ -5070,7 +5081,7 @@ function SelectingView({ openPicker }: {
                         accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando...' })}
                       />
                     ) : null}
-                  </View>
+                  </KeptRoom>
                 </Pressable>
               );
             })}
@@ -5269,15 +5280,14 @@ function SelectingView({ openPicker }: {
 
             <NativeGuestRideForm />
 
-            {/* TG-90 / TG-395: repricing can swap the two passenger controls
-                as well as the fare. Keep both below the day and time. */}
+            {/* TG-90 / TG-395: above what a new price can change. */}
             {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
 
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
                 rider is asked the passenger count only once. */}
             {draft.serviceType !== 'mensajeria' &&
-              !(draft.serviceType === 'triciclo_basico' && draft.shareRide && selectedEstimate && selectedEstimate.estimated_fare_cup > 0) && (
+              !(offersSharing && draft.shareRide) && (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, marginBottom: 4 }}>
                 <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{t('ride.passengers', { defaultValue: 'Pasajeros' })}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -5288,40 +5298,6 @@ function SelectingView({ openPicker }: {
                   <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(6, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>+</Text>
                   </Pressable>
-                </View>
-              </View>
-            )}
-
-            {/* Paso 4: Fare estimate summary box. Never for a trip too short to
-                price (TG-83), even if a late answer for the previous trip lands. */}
-            {selectedEstimate && !tooClose && (
-              <View style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-                    {totalDiscountCup > 0 && (
-                      <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
-                    )}
-                    <Text accessibilityLiveRegion="polite" style={{ fontSize: 18, fontWeight: '800' }}>{formatFare(netCup, netTrc)}</Text>
-                  </View>
-                </View>
-                <Text variant="caption" color="secondary">
-                  {[
-                    `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
-                    `~${Math.ceil(selectedEstimate.estimated_duration_s / 60)} min`,
-                    isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~$${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)}` : null,
-                  ].filter(Boolean).join(' · ')}
-                </Text>
-                {/* TG-36: what the price is made of and why, in the words of the receipt. */}
-                <View style={{ marginTop: 8 }}>
-                  <FareLines
-                    fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
-                    tricicoin={draft.paymentMethod === 'tricicoin'}
-                    discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
-                      : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
-                    waitTerms={selectedEstimate.wait_terms}
-                    scheduled={!!draft.scheduledAt}
-                  />
                 </View>
               </View>
             )}
@@ -5350,7 +5326,7 @@ function SelectingView({ openPicker }: {
             </View>
 
             {/* Mixed payment slider */}
-            {draft.paymentMethod === 'mixed' && selectedEstimate && !tooClose && (
+            {draft.paymentMethod === 'mixed' && (showsFare || keepsFare) && (
               <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">
@@ -5375,12 +5351,12 @@ function SelectingView({ openPicker }: {
                   </Pressable>
                 </View>
                 <Text variant="caption" color="tertiary" style={{ textAlign: 'center', marginTop: 8 }}>
-                  {t('ride.mixed_split_amounts', {
+                  {showsFare ? t('ride.mixed_split_amounts', {
                     defaultValue: '{{wallet}} billetera + {{cash}} efectivo',
                     // Of what the rider pays: the server splits the fare after the discount (TG-36).
                     wallet: formatCUP(mixedWalletCup),
                     cash: formatCUP(netCup - mixedWalletCup),
-                  })}
+                  }) : t('home.calculating', { defaultValue: 'Calculando...' })}
                 </Text>
               </View>
             )}
@@ -5417,7 +5393,7 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
-            {/* TG-106: an applied code is a line of the price above, not a second box here. */}
+            {/* TG-106: an applied code is a line of the price below, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && (
               <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
@@ -5426,7 +5402,7 @@ function SelectingView({ openPicker }: {
             )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}
-            {draft.serviceType === 'triciclo_basico' && selectedEstimate && selectedEstimate.estimated_fare_cup > 0 && (
+            {offersSharing && (
               <View style={{ marginBottom: 8 }}>
                 <Pressable
                   onPress={() => { triggerHaptic('light'); handleShareRideToggle(!draft.shareRide); }}
@@ -5476,6 +5452,53 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            {/* Paso 4: Fare estimate summary box. Never for a trip too short to
+                price (TG-83), even if a late answer for the previous trip lands.
+                Under every control: its lines change with the hour and the discount, and
+                over "Método de pago" each new price moved it (TG-90). While the price is
+                asked again the box stays, without an amount: the list keeps its length. */}
+            {(showsFare || keepsFare) && (
+              <KeptRoom testID="fare-box" filled={showsFare} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
+                {!selectedEstimate || !showsFare ? (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
+                    <Text variant="caption" color="secondary">
+                      {ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—'}
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                        {totalDiscountCup > 0 && (
+                          <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
+                        )}
+                        <Text accessibilityLiveRegion="polite" style={{ fontSize: 18, fontWeight: '800' }}>{formatFare(netCup, netTrc)}</Text>
+                      </View>
+                    </View>
+                    <Text variant="caption" color="secondary">
+                      {[
+                        `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                        `~${Math.ceil(selectedEstimate.estimated_duration_s / 60)} min`,
+                        isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~$${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)}` : null,
+                      ].filter(Boolean).join(' · ')}
+                    </Text>
+                    {/* TG-36: what the price is made of and why, in the words of the receipt. */}
+                    <View style={{ marginTop: 8 }}>
+                      <FareLines
+                        fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
+                        tricicoin={draft.paymentMethod === 'tricicoin'}
+                        discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                          : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                        waitTerms={selectedEstimate.wait_terms}
+                        scheduled={!!draft.scheduledAt}
+                      />
+                    </View>
+                  </>
+                )}
+              </KeptRoom>
+            )}
           </ScrollView>
           {/* TG-106: the list fades out above the button instead of being cut by it. */}
           <View pointerEvents="none" style={{ height: 0 }}>
@@ -6877,11 +6900,9 @@ function SearchingView() {
   );
 }
 
-function RideChoices() {
-  const { t } = useTranslation('rider');
-  const { shownAddress } = useShownAddress();
-  const { activeRidesById, pendingReviewsById, selectRide, resumeBooking, selectedRideId, bookingStep, flowStep, isLoading, guestRidesEnabled } = useRideStore();
-  const userId = useAuthStore((state) => state.user?.id);
+/** What the bar with the rider's rides shows, or null when there is no bar. */
+function rideChoicesOf(state: ReturnType<typeof useRideStore.getState>, userId: string | undefined) {
+  const { activeRidesById, pendingReviewsById, bookingStep, flowStep, guestRidesEnabled } = state;
   const rides = Object.values(activeRidesById).filter((ride) => ride.customer_id === userId);
   const reviews = Object.values(pendingReviewsById).filter((ride) => ride.customer_id === userId);
   const booking = flowStep === 'selecting' || flowStep === 'reviewing';
@@ -6891,28 +6912,77 @@ function RideChoices() {
     if (!guestRidesEnabled && rides.length < 2 && !reviews.length
       && !rides.some((ride) => ride.requester_rides_along === false)) return null;
   }
+  return {
+    rides: [...rides, ...reviews],
+    canBook: !booking && (!!bookingStep || (rides.length < 2 && (guestRidesEnabled
+      || rides.every((ride) => ride.requester_rides_along === false)))),
+  };
+}
+
+/**
+ * Whether the screen under them still has the clock over it. The bar of rides and
+ * the offline notice (app-providers) are above every home screen and take that
+ * space: whoever is under them must not leave it again.
+ */
+function useTopEdgeFree(): boolean {
+  const online = useOnlineStatus();
+  const userId = useAuthStore((state) => state.user?.id);
+  const choices = useRideStore((state) => rideChoicesOf(state, userId) !== null);
+  return online && !choices;
+}
+
+function RideChoices() {
+  const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
+  const insets = useSafeAreaInsets();
+  const online = useOnlineStatus();
+  const tokens = useTokens();
+  const mode = useThemeStore((state) => state.resolvedScheme);
+  const userId = useAuthStore((state) => state.user?.id);
+  const state = useRideStore();
+  const choices = rideChoicesOf(state, userId);
+  if (!choices) return null;
+  const { selectRide, resumeBooking, selectedRideId, bookingStep, isLoading } = state;
+  // Two sides, one under the other when the text is large.
+  const card = {
+    flexGrow: 1, flexBasis: 150, minHeight: 44, justifyContent: 'center' as const, borderRadius: 12,
+    paddingHorizontal: 12, paddingVertical: 8, backgroundColor: tokens.bg.elev1, borderWidth: 2, borderColor: tokens.line,
+  };
   return (
-    <View className="flex-row flex-wrap gap-2 px-3 py-2">
-      {[...rides, ...reviews].map((ride) => (
-        <Pressable key={ride.id} accessibilityRole="button" disabled={isLoading}
-          accessibilityState={{ selected: ride.id === selectedRideId }}
-          className="rounded-lg border border-neutral-300 px-3 py-2"
-          onPress={() => selectRide(ride.id)}>
-          <Text color={selectedRideId === ride.id ? 'accent' : 'secondary'}>
-            {t(ride.status === 'completed' ? 'guest_ride.rate'
-              : ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride')}
+    <View testID="ride-choices" style={{
+      flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingBottom: 10,
+      paddingTop: (online ? insets.top : 0) + 8, backgroundColor: tokens.bg.paper,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.line,
+    }}>
+      {/* The clock is over this bar, not over the screen below. */}
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+      {choices.rides.map((ride) => {
+        const selected = ride.id === selectedRideId;
+        return (
+          <Pressable key={ride.id} accessibilityRole="button" disabled={isLoading}
+            accessibilityState={{ selected }} aria-selected={selected}
+            style={{ ...card, borderColor: selected ? tokens.ink.primary : tokens.line }}
+            onPress={() => selectRide(ride.id)}>
+            <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: selected ? '700' : '600' }}>
+              {t(ride.status === 'completed' ? 'guest_ride.rate'
+                : ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride')}
+            </Text>
+            <Text variant="caption" numberOfLines={1} style={{ color: tokens.ink.secondary }}>{shownAddress(ride.dropoff_address)}</Text>
+            {ride.status !== 'completed' && <Text variant="caption" style={{ color: tokens.ink.secondary }}>
+              {t(ride.status === 'searching' ? 'ride.searching_driver' : 'ride.status_' + ride.status)}
+            </Text>}
+          </Pressable>
+        );
+      })}
+      {choices.canBook && (
+        <Pressable accessibilityRole="button" disabled={isLoading} onPress={resumeBooking}
+          style={{ ...card, flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'flex-start' }}>
+          <Ionicons name={bookingStep ? 'arrow-undo-outline' : 'add'} size={20} color={tokens.ink.primary} />
+          <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600', flexShrink: 1 }}>
+            {t(bookingStep ? 'guest_ride.resume' : 'guest_ride.book_another')}
           </Text>
-          <Text variant="caption" color="secondary" numberOfLines={1}>{shownAddress(ride.dropoff_address)}</Text>
-          {ride.status !== 'completed' && <Text variant="caption" color="secondary">
-            {t(ride.status === 'searching' ? 'ride.searching_driver' : 'ride.status_' + ride.status)}
-          </Text>}
         </Pressable>
-      ))}
-      {!booking && (bookingStep || (rides.length < 2 && (guestRidesEnabled
-        || rides.every((ride) => ride.requester_rides_along === false)))) && <Pressable accessibilityRole="button" disabled={isLoading}
-        className="rounded-lg border border-neutral-300 px-3 py-2" onPress={resumeBooking}>
-        <Text color="accent">{t(bookingStep ? 'guest_ride.resume' : 'guest_ride.book_another')}</Text>
-      </Pressable>}
+      )}
     </View>
   );
 }

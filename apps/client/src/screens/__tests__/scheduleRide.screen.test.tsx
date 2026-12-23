@@ -154,6 +154,72 @@ describe('rider app, "Programar viaje"', () => {
     expect(toggle()!.compareDocumentPosition(fare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, 30000);
 
+  // The emulator (P19): each new price still moved "Método de pago". Nothing over it depends on the
+  // price now, and what does keeps its place and its size while the price is on its way.
+  it('a new price moves nothing over "Método de pago", and what is under it keeps its place', async () => {
+    const size = { width: 0, height: 0 };
+    const offset = (side: 'width' | 'height') => function (this: HTMLElement) {
+      const id = this.dataset.testid ?? '';
+      return id === 'fare-box' ? { width: 328, height: 143 }[side] : id.startsWith('price-') ? { width: 91, height: 41 }[side] : size[side];
+    };
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(offset('width'));
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(offset('height'));
+    let tellSize!: (el: Element) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: (entries: Array<{ target: Element }>) => void) { tellSize = (target) => callback([{ target }]); }
+      observe() { /* The test says when. */ }
+      unobserve() { /* Nothing to stop. */ }
+      disconnect() { /* Nothing to stop. */ }
+    });
+    const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const room = (id: string) => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId(id)!)[side as 'minWidth']);
+    const sharing = () => document.querySelector('[role="switch"][aria-label="Compartir viaje"]');
+    // What is drawn over "Método de pago" from the schedule on, in order.
+    const overPayment = () => {
+      const row = toggle()!.parentElement!;
+      const payment = getByText('Método de pago');
+      const list = Array.from(row.parentElement!.children);
+      return list.slice(list.indexOf(row) + 1, list.indexOf(payment)).map((el) => el.textContent);
+    };
+    try {
+      await openBookingSheet();
+      await waitFor(() => expect(toggle()).not.toBeNull());
+      await press(getButton('Mixto'));
+      await press(toggle()!);
+      await waitFor(() => getButton(/^Programar Triciclo · /));
+      const fare = () => getByText('Tarifa estimada');
+      expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(sharing()).not.toBeNull();
+      const before = overPayment();
+      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico']) tellSize(byTestId(id)!); });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+      // The price of the new hour takes a while.
+      let answer!: () => void;
+      const slow = new Promise<void>((resolve) => { answer = resolve; });
+      backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
+      await press(getButton(/^Hora:/));
+      await pickWallClock(year, month, day, 3, 30);
+      await waitFor(() => getButton('Calculando...'));
+      expect(byTestId('fare-box')!.textContent).toBe('Tarifa estimadaCalculando...');
+      expect(room('fare-box')).toEqual(['328px', '143px']);
+      expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+      expect(overPayment()).toEqual(before);
+      // They need a price, and stay while it comes.
+      expect(sharing()).not.toBeNull();
+      expect(screenText()).toMatch(/Billetera: \d+%/);
+
+      await act(async () => answer());
+      await waitFor(() => getButton(/^Programar Triciclo · 2,000 CUP/));
+      expect(byTestId('fare-box')!.textContent).toContain('2,000 CUP');
+      expect(room('fare-box')).not.toContain('143px');
+      expect(overPayment()).toEqual(before);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  }, 30000);
+
   it('an hour that is too close is said on the sheet and never sent', async () => {
     await openBookingSheet();
     await waitFor(() => expect(toggle()).not.toBeNull());
@@ -432,6 +498,9 @@ describe('rider app, the detail of a scheduled ride', () => {
 
 describe('TG-395 schedule and seat controls during repricing', () => {
   const sharing = () => document.querySelector<HTMLElement>('[role="switch"][aria-label="Compartir viaje"]');
+  // The box is there also while the price is asked again (TG-90): only the amount goes.
+  const fareBox = () => document.querySelector('[data-testid="fare-box"]')!.textContent;
+  const priced = () => waitFor(() => expect(fareBox()).toMatch(/CUP/));
   async function start(shared: boolean) {
     await openBookingSheet();
     await waitFor(() => expect(toggle()).not.toBeNull());
@@ -439,7 +508,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     await waitFor(() => expect(sharing()).not.toBeNull());
     if (shared) await press(sharing()!);
     await act(async () => { useRideStore.getState().setPassengerCount(2); });
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
   }
 
   function checkOrder(nested: boolean) {
@@ -472,13 +541,14 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     try {
       await pickDate();
       await waitFor(() => expect(blocked).toBe(true));
-      expect(screenText()).not.toContain('Tarifa estimada');
+      expect(fareBox()).toBe('Tarifa estimadaCalculando...');
       expect(queryAllButtons(/^Programar Triciclo/)).toHaveLength(0);
-      checkOrder(false);
+      // The same seat control: another one in its place moved what is under it.
+      checkOrder(shared);
     } finally {
       await act(async () => { release(); });
     }
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
     checkOrder(shared);
     const draft = useRideStore.getState().draft;
     expect(scheduleToField(draft.scheduledAt!).slice(0, 10)).toBe(DAY);
@@ -503,7 +573,7 @@ describe('TG-395 schedule and seat controls during repricing', () => {
       await pickDate();
       await waitFor(() => expect(reads).toBe(1));
       await pickDate(y, m, d);
-      await waitFor(() => getByText('Tarifa estimada'));
+      await priced();
       checkOrder(true);
     } finally {
       await act(async () => { release(); });
@@ -523,10 +593,11 @@ describe('TG-395 schedule and seat controls during repricing', () => {
     });
     await pickDate();
     const retry = await waitFor(() => getButton('Reintentar'));
-    checkOrder(false);
+    expect(fareBox()).toBe('Tarifa estimada—');
+    checkOrder(true);
     fail = false;
     await press(retry);
-    await waitFor(() => getByText('Tarifa estimada'));
+    await priced();
     checkOrder(true);
     expect(inserts()).toHaveLength(0);
   }, 30000);
