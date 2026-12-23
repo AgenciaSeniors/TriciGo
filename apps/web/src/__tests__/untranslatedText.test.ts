@@ -15,9 +15,6 @@ import {
 
 /** Spanish that stays Spanish in every language, each with its reason. */
 const ALLOWED: Allowed[] = [
-  ...['Google Play', 'App Store', 'TriciGo · Google Play', 'TriciGo · App Store'].map((text) => ({
-    text, file: 'src/components/ui/StoreButtons.tsx', reason: 'app and store names are identical in every locale',
-  })),
   { text: 'Go', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'ID:', reason: 'label of the ride\'s short id; ID is the same in every language' },
   { text: 'km', reason: 'unit, the same in every language' },
@@ -58,7 +55,6 @@ const ALLOWED: Allowed[] = [
   { text: '&larr;', file: 'src/app/wallet/gift/page.tsx', reason: 'arrow symbol' },
   { text: '+53XXXXXXXX', file: 'src/app/wallet/gift/page.tsx', reason: 'phone number format, the same in every language' },
   { text: '&larr;', file: 'src/app/wallet/gift/scan/page.tsx', reason: 'arrow symbol' },
-  { text: '&asymp;', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&asymp; $', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&middot;', file: 'src/app/wallet/page.tsx', reason: 'separator dot' },
   { text: '&middot;', file: 'src/app/web-footer.tsx', reason: 'separator dot' },
@@ -112,6 +108,7 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx',
     'src/components/ServiceLanding.tsx',
     'src/components/CoverageNote.tsx',
+    'src/components/ui/Breadcrumbs.tsx',
     'src/lib/coverageClaim.ts',
   ].map((file) => ({ file, reason: MARKETING })),
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(

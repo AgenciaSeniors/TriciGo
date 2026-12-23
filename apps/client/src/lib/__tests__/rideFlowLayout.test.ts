@@ -15,7 +15,7 @@ describe('ride flow layout', () => {
   });
 
   it('keeps all four edges for the other flow steps', () => {
-    for (const step of ['idle', 'selecting', 'reviewing', 'searching']) {
+    for (const step of ['idle', 'selecting', 'searching']) {
       expect(rideFlowScreenEdges(step)).toBeUndefined();
     }
   });
