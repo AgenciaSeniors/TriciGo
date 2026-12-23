@@ -28,9 +28,10 @@ const look = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
 vi.mock('react-native', async (original) => {
   const { createElement, forwardRef } = await import('react');
   const rn = (await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>());
-  // react-native-web drops accessibilityRole="text"; data-role keeps what the phone receives.
-  const View = forwardRef<unknown, { accessibilityRole?: string; dataSet?: object }>((props, ref) => createElement(rn.View as string, {
-    ...props, ref, ...(props.accessibilityRole && { dataSet: { ...props.dataSet, role: props.accessibilityRole } }),
+  // react-native-web drops accessibilityRole="text" and `accessible`; data-role and data-accessible
+  // keep what the phone receives.
+  const View = forwardRef<unknown, { accessibilityRole?: string; accessible?: boolean; dataSet?: object }>((props, ref) => createElement(rn.View as string, {
+    ...props, ref, ...(props.accessibilityRole && { dataSet: { ...props.dataSet, role: props.accessibilityRole, accessible: String(!!props.accessible) } }),
   } as object));
   return { ...rn, View, useColorScheme: () => look.scheme };
 });
@@ -272,6 +273,18 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     expectReadable(tr('home.break_status', D), paper);
   });
 
+  it('off shift, the status in the sheet can be read and its dot can be seen (TG-389)', async () => {
+    await backendFor(null).signIn({ id: USER });
+    useDriverStore.setState({ isOnline: false });
+    await renderScreen(HomeScreen);
+    const name = tr('home.offline', D);
+    expectReadable(name, paper);
+    const words = queryAllByText(name).find((el) => !el.children.length)!;
+    expect(inSheet(words)).toBe(true);
+    const dot = words.previousElementSibling!;
+    expect(contrast(parseColor(getComputedStyle(dot).backgroundColor)!, behind(words, paper))).toBeGreaterThanOrEqual(3);
+  });
+
   it('off shift without signal, the reason «Conectarme» is off shows once and can be read', async () => {
     await backendFor(null).signIn({ id: USER });
     useDriverStore.setState({ isOnline: false });
@@ -384,6 +397,7 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
     // The screen reader hears the same in the three states.
     expect(el.getAttribute('aria-label')).toBe(nameOf(state));
     expect(el.dataset.role).toBe('text');
+    expect(el.dataset.accessible).toBe('true');
     expect(el.closest('button, a, [role="button"], [tabindex="0"]')).toBeNull();
     // Words only on shift with signal.
     expect(el.textContent).toBe(state === 'online' ? nameOf('online') : '');
@@ -415,6 +429,24 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
     await signal(false);
     expectPill('offline');
     expect(header.textContent).not.toContain(nameOf('offline'));
+  });
+
+  it('off shift the sheet says it in words, above «Conectarme», with signal or without it', async () => {
+    useDriverStore.setState({ isOnline: false });
+    await renderScreen(HomeScreen);
+    const written = () => queryAllByText(nameOf('offline')).filter((el) => !el.children.length);
+    for (const connected of [true, false]) {
+      await signal(connected);
+      expect(written()).toHaveLength(1);
+      const words = written()[0]!;
+      expect(pill().contains(words)).toBe(false);
+      const goOnline = document.querySelector(`[role="switch"][aria-label="${i18n.getResource(lang, 'driver', 'home.go_online')}"]`)!;
+      expect(words.compareDocumentPosition(goOnline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // The header announces the change; the sheet does not say it a second time.
+      expect(words.closest('[aria-live]')).toBeNull();
+    }
+    await act(async () => { useDriverStore.setState({ isOnline: true }); });
+    expect(written()).toHaveLength(0);
   });
 
   it.each(['ios', 'android'] as const)('each change of state replaces the pill and is announced once (%s)', async (os) => {

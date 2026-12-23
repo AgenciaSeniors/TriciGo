@@ -55,6 +55,8 @@ const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nu
 // Semantic colors (Cuban-agnostic — same in light + dark)
 const STATE_SUCCESS = '#22C55E';
 const STATE_WARNING = '#F59E0B';
+/** The grey of the header's dot off shift. */
+const STATE_OFFLINE = '#737373';
 const STATE_DANGER = '#EF4444';
 const STATE_INFO = '#3B82F6';
 
@@ -598,6 +600,9 @@ function SheetContent({
 
     return (
       <View style={styles.sheetContent}>
+        {/* The header shows only a grey dot off shift, so the words are here (TG-389). */}
+        <StatusPill variant="offline" label={t('home.offline')} palette={palette} />
+
         {/* Greeting */}
         <RNText
           style={{
@@ -1233,16 +1238,19 @@ function Banner({
 }
 
 interface StatusPillProps {
-  variant: 'online' | 'break';
+  variant: 'online' | 'break' | 'offline';
   label: string;
   pulseAnim?: Animated.Value;
   palette: Palette;
 }
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
-  const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
-  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
-  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
+  const dotColor = variant === 'online' ? STATE_SUCCESS : variant === 'offline' ? STATE_OFFLINE : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406). The grey is for the dot only.
+  const labelColor =
+    variant === 'offline' ? palette.ink.secondary
+      : variant === 'break' && palette === cubanLight ? colors.warning.dark
+        : dotColor;
   return (
     <View
       style={{
