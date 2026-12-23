@@ -2382,6 +2382,11 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
+/* The header is sticky: a link reached with Shift+Tab stops below it, not under it (TG-129). */
+.transport-hub a {
+  scroll-margin-block: min(6rem, 35vh) 6px;
+}
+
 /* Leave room for the focus outline and its offset when tabbing near an edge. */
 .footer-grid .footer-link {
   scroll-margin-block: 6px;

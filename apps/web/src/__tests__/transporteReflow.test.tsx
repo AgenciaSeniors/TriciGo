@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import TransporteHubPage from '../app/transporte/page';
@@ -21,6 +23,15 @@ it('bounds the coverage heading and gutters on narrow screens while keeping a sc
   expect(page.getAttribute('style')).toContain('padding:3rem min(5vw, 1.5rem)');
   expect(page.style.overflowWrap).toBe('anywhere');
   expect(page.style.overflowX).not.toBe('hidden');
+});
+
+// The header is sticky: going back with Shift+Tab left "Google Play" under it. Measured in
+// Chrome with 32 px text at 320 px; jsdom only checks that the rule reaches the links.
+it('leaves room for the sticky header when the focus goes back to a link', async () => {
+  const page = await renderHub();
+  const css = readFileSync(join(__dirname, '../app/globals.css'), 'utf8');
+  expect(css).toMatch(/\.transport-hub a \{\s*scroll-margin-block: min\(6rem, 35vh\) 6px;\s*\}/);
+  expect(page.classList.contains('transport-hub')).toBe(true);
 });
 
 it('lets cards grow with the reader’s font or use a single column without losing provinces', async () => {
