@@ -10,6 +10,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { createWebMap } from '@/lib/createWebMap';
+import { keepCornerUnderSiteTop } from '@/lib/siteTopCorner';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 import type { LocationPreset } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
@@ -430,9 +431,12 @@ export default function BookingMap({
       },
     });
     mapRef.current = map;
+    // TG-8: the sticky map goes under the site's header (the offline notice, the footer pushing it up).
+    const stopCorner = keepCornerUnderSiteTop(map);
 
     return () => {
       stopWatching();
+      stopCorner();
       appearanceRef.current?.stop();
       appearanceRef.current = null;
       if (animFrameRef.current) {

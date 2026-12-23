@@ -10,6 +10,7 @@ import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { createWebMap } from '@/lib/createWebMap';
+import { keepCornerUnderSiteTop } from '@/lib/siteTopCorner';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -142,9 +143,12 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
+    // TG-8: a map in the page's flow goes under the sticky header as the page scrolls.
+    const stopCorner = keepCornerUnderSiteTop(map);
 
     return () => {
       stopWatching();
+      stopCorner();
       appearance.stop();
       map.remove();
       mapRef.current = null;
