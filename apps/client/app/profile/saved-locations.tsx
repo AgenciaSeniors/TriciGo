@@ -88,7 +88,7 @@ export default function SavedLocationsScreen() {
       setLocations(cp.saved_locations ?? []);
       setError(null);
     }).catch((err) => {
-      if (read === latestRead.current) setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.saved_locations'));
     }).finally(() => { if (read === latestRead.current) setLoading(false); });
   }, [user]);
 

@@ -43,7 +43,7 @@ export default function TrustedContactsScreen() {
       const data = await trustedContactService.getContacts(user.id);
       setContacts(data);
     } catch (err) {
-      setError(readErrorKey(err));
+      setError(readErrorKey(err, 'rider.trusted_contacts'));
     } finally {
       setLoading(false);
     }

@@ -49,7 +49,7 @@ export default function TrustedContactsScreen() {
       setContacts(data);
       setError(null);
     } catch (err) {
-      if (read === latestRead.current) setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'driver.trusted_contacts'));
     } finally {
       if (read === latestRead.current) {
         setLoading(false);

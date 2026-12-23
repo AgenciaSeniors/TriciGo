@@ -80,7 +80,7 @@ export default function ReferralScreen() {
       if (Number.isFinite(parsedWelcome) && parsedWelcome > 0) setWelcomeBonusCup(parsedWelcome);
     } catch (err) {
       if (read !== latestRead.current) return;
-      setError(readErrorKey(err));
+      setError(readErrorKey(err, 'rider.referral'));
     } finally {
       if (read === latestRead.current) {
         setLoading(false);

@@ -126,7 +126,7 @@ export default function HelpScreen() {
       setTickets(data);
       setError(null);
     } catch (err) {
-      if (read === latestRead.current) setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.help_tickets'));
     } finally {
       if (read === latestRead.current) setLoadingTickets(false);
     }

@@ -64,7 +64,7 @@ export default function DevicesScreen() {
     deviceService
       .listMyDevices()
       .then(setDevices)
-      .catch((err) => setError(readErrorKey(err)))
+      .catch((err) => setError(readErrorKey(err, 'rider.devices')))
       .finally(() => setLoading(false));
   }, []);
 

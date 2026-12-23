@@ -60,7 +60,7 @@ export default function VehiclesScreen() {
         setVehicles(list);
         setError(null);
       })
-      .catch((err) => { if (read === lastRead.current) setError(readErrorKey(err)); });
+      .catch((err) => { if (read === lastRead.current) setError(readErrorKey(err, 'driver.vehicles')); });
   }, [driverId]);
 
   // The list changes behind the screen: a review, an edit, a new vehicle.

@@ -68,7 +68,7 @@ export default function DocumentsScreen() {
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
-      setError(readErrorKey(err));
+      setError(readErrorKey(err, 'driver.documents'));
     } finally {
       setLoading(false);
     }

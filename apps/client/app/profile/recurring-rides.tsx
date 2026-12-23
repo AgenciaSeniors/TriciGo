@@ -63,7 +63,7 @@ export default function RecurringRidesScreen() {
       setRides(data);
       setError(null);
     } catch (err) {
-      if (read === latestRead.current) setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.recurring_rides'));
     } finally {
       if (read === latestRead.current) setLoading(false);
     }
