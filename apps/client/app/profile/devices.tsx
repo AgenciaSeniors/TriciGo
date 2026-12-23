@@ -57,6 +57,8 @@ function DeviceList() {
   const latestRead = useRef(0);
   const { t } = useTranslation('common');
   const tokens = useTokens();
+  // #EF4444 is 3.65:1 on the light paper; its dark step is over 7. On the dark paper it is 5.1.
+  const danger = tokens === cubanDark ? colors.error.DEFAULT : colors.error.dark;
   const reset = useAuthStore((s) => s.reset);
   const [devices, setDevices] = useState<KnownDevice[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
@@ -300,7 +302,7 @@ function DeviceList() {
             paddingHorizontal: 16,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: '#EF4444',
+            borderColor: danger,
             backgroundColor: 'transparent',
             minHeight: 52,
             marginTop: 8,
@@ -310,8 +312,8 @@ function DeviceList() {
         >
           {({ pressed }) => (
             <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
-              <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-              <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
+              <Ionicons name="log-out-outline" size={20} color={danger} />
+              <Text style={{ color: danger, fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
                 {signingOutAll
                   ? t('processing', { defaultValue: 'Procesando…' })
                   : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
