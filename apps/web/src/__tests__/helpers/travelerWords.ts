@@ -4,9 +4,9 @@
  * find any of it. Used on the screens (trackGuestRide) and on the locale files (guestRideTexts).
  */
 export const TRAVELER_WORDS: Record<'es' | 'en' | 'pt', RegExp> = {
-  es: /(?<!\p{L})(?:(?:tu|mi) (?:conductor|chofer|destino|recogida|viaje)(?!\p{L})|recoger(?:te|nos)|te (?:espera|está|recoge|busca|lleva|deja)|llegaste|llegué|estás llegando|viajaste|(?:no|sí,) lo ve[so](?!\p{L}))/iu,
+  es: /(?<!\p{L})(?:(?:tu|mi) (?:conductor|chofer|destino|recogida|punto de recogida|viaje)(?!\p{L})|recoger(?:te|nos)|te (?:espera|está|recoge|busca|lleva|deja)|llegaste|llegué|estás llegando|viajaste|(?:no|sí,) lo ve[so](?!\p{L}))/iu,
   en: /\b(?:(?:your|my) (?:driver(?! balance)|destination|pickup|ride|trip)\b|pick(?:ing)? you up|waiting for you\b|did you (?:arrive|reach)|i(?:'ve| have)? arrived|you(?: are|'re) arriving|you have(?: not)? arrived|yes, i'm here|(?:i|you) (?:don't |can |can't |cannot )?see them)/i,
-  pt: /(?<!\p{L})(?:(?:seu|meu) (?:motorista|destino|embarque)(?!\p{L})|(?:sua|minha) (?:viagem|corrida)(?!\p{L})|buscar você|buscá-lo|te buscar|esperando você|você (?:já |ainda não )?(?:chegou|viajou)|você está chegando|cheguei|estou vendo|não o vê)/iu,
+  pt: /(?<!\p{L})(?:(?:seu|meu) (?:motorista|destino|embarque|ponto de embarque)(?!\p{L})|(?:sua|minha) (?:viagem|corrida)(?!\p{L})|buscar você|buscá-lo|te buscar|esperando você|você (?:já |ainda não )?(?:chegou|viajou)|você está chegando|cheguei|estou vendo|não o vê)/iu,
 };
 
 /**

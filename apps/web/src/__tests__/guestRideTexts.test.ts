@@ -108,6 +108,7 @@ describe('the texts of a ride for someone else, in every page of the web (TG-10)
     const asking = sourceFiles(join(root, 'src')).filter((path) => readFileSync(path, 'utf8').includes('requester_rides_along'))
       .map((path) => path.slice(root.length + 1).replaceAll('\\', '/'));
     expect(asking.length).toBeGreaterThan(5);
+    expect(reach.files).toEqual(expect.arrayContaining(['src/app/book/BookingMap.tsx', 'src/app/track/TrackingMap.tsx']));
     expect(asking.filter((file) => !reach.files.includes(file))).toEqual([]);
     expect(shown.size).toBeGreaterThan(1500);
   });
@@ -155,6 +156,13 @@ describe('the walk itself', () => {
     ['a built key', 'return t(`a.status_${name}`);', ['a.status_']],
   ])('%s', (_what, body, expected, before = '') => {
     expect(keysOf(page(body as string, before as string))).toEqual(expected);
+  });
+
+  it('follows a component loaded with import()', () => {
+    expect(keysOf({
+      ...page('return <Map />;', "const Map = dynamic(() => import('./map'), { ssr: false });"),
+      'src/map.tsx': "const HINT = 'b.hint';\nexport default function Map({ guest }) { return guest ? t('b.guest') : t(HINT); }",
+    })).toEqual(['b.hint', 'b.guest']);
   });
 
   it('follows components and helpers into other files, and only the ones that are shown', () => {

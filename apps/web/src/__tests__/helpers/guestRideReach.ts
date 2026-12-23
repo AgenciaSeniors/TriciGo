@@ -219,7 +219,7 @@ export function guestRideKeys(entries: string[], { root, packages }: ReachOption
       const from = mod.imported.get(name);
       if (!from) return;
       const to = locate(from.from, mod.path);
-      if (to) enqueueExport(to, from.name);
+      if (to && !enqueueExport(to, from.name)) throw new Error(`guestRideKeys: ${from.name} of ${from.from} was not found, asked from ${mod.path}`);
     };
     const add = (node: ts.Node, text: string, template: boolean, ns: string | null) => {
       const line = mod.sf.getLineAndCharacterOfPosition(node.getStart(mod.sf)).line + 1;
@@ -274,6 +274,12 @@ export function guestRideKeys(entries: string[], { root, packages }: ReachOption
         const called = ts.isCallExpression(node.parent) && node.parent.arguments[0] === node && /^t[a-z]{0,2}$/i.test(node.parent.expression.getText(mod.sf));
         if (called || KEY.test(node.text)) add(node, node.text, false, callNs(node));
         return;
+      }
+      // dynamic(() => import('./TheMap')): whatever it takes from the module, all of it.
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [from] = node.arguments;
+        const to = from && ts.isStringLiteral(from) ? locate(from.text, mod.path) : null;
+        if (to) enqueueExport(to, '*');
       }
       if (ts.isTemplateExpression(node) && /^(?:[a-z]+:)?[a-z][a-z0-9_]*\./i.test(node.head.text)) add(node, node.head.text, true, callNs(node));
       if (ts.isIdentifier(node)) {
