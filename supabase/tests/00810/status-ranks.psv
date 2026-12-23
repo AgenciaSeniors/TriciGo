@@ -1,0 +1,17 @@
+# status|rank: what a D7 receipt can replace in sms_deliveries (TG-152, 00810).
+# A receipt is stored only over a lower rank; with the same rank the first one stays.
+# One contract, two readers: the rehearsal checks public._d7_receipt_rank against it, and
+# supabase/functions/process-sms-dlr/index.test.ts checks the webhook's copy (the path it uses
+# while the function does not exist). A new status goes here, in the CHECK, and in both.
+queued|0
+scheduled|0
+unknown|0
+sent|1
+un_delivered|2
+expired|2
+failed|2
+rejected|2
+insufficient_credit|2
+not_reachable|2
+spam_content|2
+delivered|3
