@@ -348,7 +348,12 @@ export default function TrackingMap({
       : phase === 'arrived' ? [pickup]
       : phase === 'trip' ? [driver!, ...via, dropoff, ...ahead]
       : [pickup, ...via, dropoff, ...driven, ...(plan?.path.points ?? NO_STOPS)];
-    return { key: `${phase}|${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${waypointsKey}|${trailKey}`, points, maxZoom: phase === 'plan' || phase === 'trail' ? 16 : 17 };
+    return {
+      key: `${phase}|${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${waypointsKey}|${trailKey}`,
+      points,
+      dropoff: phase === 'approach' || phase === 'arrived' ? undefined : dropoff,
+      maxZoom: phase === 'plan' || phase === 'trail' ? 16 : 17,
+    };
   }, [phase, driver, pickup, dropoff, via, driven, plan, street, atPickup, pickupLat, pickupLng, dropoffLat, dropoffLng, waypointsKey, trailKey]);
   useRideCamera(map, frameRef, view, t('map.recenter', { defaultValue: 'Centrar el mapa en el viaje' }));
 

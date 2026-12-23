@@ -47,8 +47,12 @@ export function coveredInsets(map: HTMLElement, covers = ALL_COVERS): Insets {
   return { top: Math.round(from - box.top), bottom: Math.round(box.bottom - to) };
 }
 
-/** Room around what the camera shows: a pin and its rim, and air. */
-const ROOM = { top: 60, bottom: 40, side: 44 };
+/** Room around what the camera shows: half a disc and its rim, and air. */
+const ROOM = { top: 34, bottom: 24, side: 40 };
+/** Above a drop pin, which stands on its point. */
+const PIN_ROOM = 60;
+/** What the room may take of a short strip: the rest is for the trip. */
+const ROOM_PART = 0.45;
 /** Smaller than this there is nothing to see: the sheet is all the way up. */
 export const MIN_VIEW_PX = 80;
 
@@ -62,19 +66,33 @@ export interface CameraPadding {
 /**
  * The padding of a camera that shows the pins in the part of the map that is
  * not covered. Null when that part is too small: the camera stays where it is.
+ * `pinOnTop` is false when a disc, and not a drop pin, is the highest thing.
  */
-export function framePadding(size: { width: number; height: number }, covered: Insets): CameraPadding | null {
+export function framePadding(
+  size: { width: number; height: number },
+  covered: Insets,
+  pinOnTop = true,
+): CameraPadding | null {
   const free = size.height - covered.top - covered.bottom;
   if (free < MIN_VIEW_PX || size.width < MIN_VIEW_PX) return null;
   // In a short strip the room gives way before the pins do.
-  const part = Math.min(1, (free * 0.6) / (ROOM.top + ROOM.bottom));
+  const above = pinOnTop ? PIN_ROOM : ROOM.top;
+  const part = Math.min(1, (free * ROOM_PART) / (above + ROOM.bottom));
   const side = Math.min(ROOM.side, size.width * 0.2);
   return {
-    top: Math.round(covered.top + ROOM.top * part),
+    top: Math.round(covered.top + above * part),
     bottom: Math.round(covered.bottom + ROOM.bottom * part),
     left: Math.round(side),
     right: Math.round(side),
   };
+}
+
+/** Whether a drop pin at `pin` stands near the top of what the points take. */
+export function standsOnTop(pin: GeoPoint | null | undefined, points: readonly GeoPoint[]): boolean {
+  if (!pin || points.length === 0) return false;
+  const lat = points.map((p) => p.latitude);
+  const south = Math.min(...lat);
+  return pin.latitude - south >= (Math.max(...lat) - south) * 0.6;
 }
 
 /** The box around some points, as Mapbox takes it: southwest, northeast. */

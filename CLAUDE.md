@@ -1368,7 +1368,11 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **No agregar un hash ni un nonce al CSP por ese script:** con cualquiera de los dos, el navegador ignora `'unsafe-inline'` y bloquea los scripts de Next.
 - **El tema se cambia solo con `setThemePreference`** (`webTheme.ts`). Lo que se ve antes de hidratar (el logo) se elige con CSS: `theme-light-only` y `theme-dark-only`.
 - **Un campo de texto nuevo** lleva `input-base`, o fondo y color propios; lo exige `webTheme.test.tsx`. Un interruptor apagado usa `--switch-off` y un botón deshabilitado, `--border` con `--text-tertiary`.
-- **Un mapa nuevo** usa `pageMapStyle()` y `followPageAppearance()` (`mapAppearance.ts`): siguen el tema y el idioma, y vuelven a dibujar las fuentes propias (`ownSources`) cuando cambia el estilo. Mientras baja el estilo nuevo el mapa no tiene fuentes: un dato que llega por su cuenta (una ruta pedida) se escribe con `setSourceData`, nunca con `getSource().setData`, o se pierde.
+- **Los mapas de la web (TG-8, 2026-12-23)** se arman con las piezas de `apps/web/src/lib/map/`: `useWebMap` crea el mapa, sigue el tema y el idioma, y da su estado (cargando, lento, falló, listo) con «Reintentar»; `route.ts` dibuja la ruta con sus dos trazos, `markers.ts` los pines, `vehicleMarker.ts` el vehículo y `useRideCamera` encuadra el viaje. Colores, grosores y tamaños salen de `packages/utils/src/mapBrand.ts` (`--map-*` en el CSS); `mapBrandGuard.test.ts` falla con un color o una URL de estilo escritos a mano.
+  - **Lo que la página escribe sobre el mapa de un viaje lleva `data-covers-map`**: la cámara y los botones cuentan solo la parte del mapa que queda libre entre el encabezado, la hoja y esos avisos (`coveredInsets`). Sin esa marca, el conductor o el destino quedan detrás.
+  - **Un dato que llega por su cuenta se escribe con el `setSourceData` de `useWebMap`**: mientras baja el estilo nuevo el mapa no tiene fuentes, y lo escrito con `getSource().setData` se pierde.
+  - **Las pruebas** usan el mapa de mentira `src/screens/__tests__/support/fakeMapbox.ts`.
+  - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
 
 ### `KeyboardAvoidingView` no sirve dentro de `Screen` (Android 2026-11-20, QA R2-07; iPhone 2026-12-10, TG-150)
 

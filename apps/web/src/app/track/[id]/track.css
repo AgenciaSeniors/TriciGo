@@ -54,8 +54,10 @@
 
 .track-panel-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 4px 12px;
   margin-bottom: var(--space-xs);
 }
 
@@ -585,14 +587,10 @@
   letter-spacing: 0.02em;
 }
 
-.track-status-badge--searching {
+.track-status-badge--searching,
+.track-status-badge--active {
   background: rgba(255, 77, 0, 0.08);
   color: var(--primary-text);
-}
-
-.track-status-badge--active {
-  background: rgba(59, 130, 246, 0.08);
-  color: #3b82f6;
 }
 
 .track-status-badge--completed {

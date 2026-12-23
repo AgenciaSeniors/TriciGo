@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import type { GeoPoint } from '@tricigo/utils';
-import { ALL_COVERS, boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS, type Insets } from './camera';
+import { ALL_COVERS, boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS, standsOnTop, type Insets } from './camera';
 import { RecenterControl } from './recenterControl';
 
 const MOVE_MS = 700;
@@ -26,6 +26,8 @@ export interface RideView {
   /** Another one is another scene: the camera goes there at once. */
   key: string;
   points: readonly GeoPoint[];
+  /** The drop pin, when it is one of them: it stands on its point and needs room above. */
+  dropoff?: GeoPoint;
   maxZoom: number;
 }
 
@@ -114,9 +116,12 @@ export function useRideCamera(
   });
   const target = useCallback(() => {
     const box = frameRef.current;
-    const bounds = latest.current && boundsOf(latest.current.points);
-    const padding = box && framePadding({ width: box.clientWidth, height: box.clientHeight }, covered.current);
-    return bounds && padding ? { bounds, padding, maxZoom: latest.current!.maxZoom } : null;
+    const shown = latest.current;
+    const bounds = shown && boundsOf(shown.points);
+    if (!box || !bounds) return null;
+    const size = { width: box.clientWidth, height: box.clientHeight };
+    const padding = framePadding(size, covered.current, standsOnTop(shown.dropoff, shown.points));
+    return padding && { bounds, padding, maxZoom: shown.maxZoom };
   }, [frameRef, covered]);
   show.current = (animate) => {
     const to = target();

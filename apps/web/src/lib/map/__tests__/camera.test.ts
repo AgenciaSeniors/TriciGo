@@ -1,7 +1,7 @@
 // What the camera of a ride shows: the part of the map nothing covers (TG-8).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS } from '../camera';
+import { boundsOf, coveredInsets, framePadding, MIN_VIEW_PX, PAGE_COVERS, standsOnTop } from '../camera';
 
 /** An element at a place of the screen: jsdom has no layout. */
 function put(html: string, top: number, height: number, left = 0, width = 390): HTMLElement {
@@ -77,9 +77,19 @@ describe('the part of the map that is covered', () => {
 });
 
 describe('the room around the pins', () => {
-  it('is inside the free part, with more above, where the drop pin stands', () => {
-    const padding = framePadding({ width: 390, height: 780 }, { top: 69, bottom: 351 })!;
-    expect(padding).toEqual({ top: 129, bottom: 391, left: 44, right: 44 });
+  it('is inside the free part, with more above when a drop pin stands there', () => {
+    const size = { width: 390, height: 780 };
+    const covered = { top: 69, bottom: 351 };
+    expect(framePadding(size, covered)).toEqual({ top: 129, bottom: 375, left: 40, right: 40 });
+    expect(framePadding(size, covered, false)).toEqual({ top: 103, bottom: 375, left: 40, right: 40 });
+  });
+
+  it('leaves more than half of a short strip to the trip', () => {
+    // 320 × 568 with the bar of the trip: 100 px between the header and the bar.
+    for (const pinOnTop of [true, false]) {
+      const padding = framePadding({ width: 320, height: 568 }, { top: 69, bottom: 399 }, pinOnTop)!;
+      expect(568 - padding.top - padding.bottom).toBeGreaterThanOrEqual(54);
+    }
   });
 
   it('gives way in a short strip before the pins do', () => {
@@ -99,4 +109,13 @@ it('the box of some points goes from the southwest to the northeast', () => {
   expect(boundsOf([
     { latitude: 23.14, longitude: -82.36 }, { latitude: 23.12, longitude: -82.35 }, { latitude: 23.13, longitude: -82.4 },
   ])).toEqual([[-82.4, 23.12], [-82.35, 23.14]]);
+});
+
+it('a drop pin needs room above only when it is near the top of the trip', () => {
+  const south = { latitude: 23.12, longitude: -82.36 };
+  const north = { latitude: 23.14, longitude: -82.38 };
+  expect(standsOnTop(north, [south, north])).toBe(true);
+  expect(standsOnTop(south, [south, north])).toBe(false);
+  expect(standsOnTop(south, [south])).toBe(true);
+  expect(standsOnTop(undefined, [south, north])).toBe(false);
 });

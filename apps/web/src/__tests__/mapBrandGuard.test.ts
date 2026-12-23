@@ -72,4 +72,28 @@ describe('the maps of the web', () => {
   it('no file of the web writes the URL of a map style', () => {
     expect(lines(files, /mapbox:\/\/styles|streets-v\d+|(light|dark)-v\d+|navigation-(day|night)/)).toEqual([]);
   });
+
+  // The buttons of the map were on top of "No pudimos cargar el mapa" at 360 px.
+  it('hide their buttons while there is no map', () => {
+    const css = files.find(({ file }) => file === 'lib/map/map.css')!.text;
+    expect(css).toMatch(/\.map-frame:has\(> \.map-status\) \.mapboxgl-ctrl-top-right \{\s*display: none;/);
+  });
+});
+
+describe('the page of a ride', () => {
+  const css = files.find(({ file }) => file === 'app/track/[id]/track.css')!.text;
+
+  it('says the state of the ride in the colours of the brand, not in blue', () => {
+    expect(css).toMatch(/\.track-status-badge--searching,\s*\.track-status-badge--active \{[^}]*var\(--primary-text\)/);
+    expect(css).not.toMatch(/#3b82f6|59, 130, 246/);
+  });
+});
+
+// With the text at 200 % the promo field was 571 px wide on a 360 px phone, and
+// the fixed bar with "Solicitar viaje" grew with it, out of the screen.
+it('the promo field of /book lets its button go to the next line', () => {
+  const book = files.find(({ file }) => file === 'app/book/page.tsx')!.text;
+  const field = book.slice(book.lastIndexOf('<div', book.indexOf('value={promoCode}')), book.indexOf("t('rider:ride.apply_promo'"));
+  expect(field).toContain("flexWrap: 'wrap'");
+  expect(field).toContain('minWidth: 0');
 });
