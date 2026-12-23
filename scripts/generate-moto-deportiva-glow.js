@@ -41,7 +41,7 @@ const OUTPUTS = [
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow.png', scale: 1 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
   { file: 'apps/client/assets/vehicles/markers/moto_deportiva_glow@3x.png', scale: 3 },
-  // The web only ships @2x markers (apps/web/public/images/vehicles/markers).
+  // The web loads its markers at @2x, whatever the screen.
   { file: 'apps/web/public/images/vehicles/markers/moto_deportiva_glow@2x.png', scale: 2 },
 ];
 
