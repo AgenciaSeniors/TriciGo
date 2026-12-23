@@ -13,7 +13,7 @@
 }
 ---
 
-El pago con tarjeta no está disponible desde Cuba. El saldo de esta recarga solo sirve para pagar comisiones de la plataforma. No es reembolsable.
+El pago con tarjeta no está disponible desde Cuba. El saldo de esta recarga solo sirve para pagar comisiones de la plataforma y no es reembolsable.
 
 1. En la app de conductor, abre **TriciCoin** y toca **Recargar**.
 2. Elige una opción o escribe entre 20 y 500 USD en **Monto personalizado (USD)**. Si ves una cantidad en CUP o un número de viajes, son estimaciones. La tasa puede cambiar hasta que inicies el pago y las comisiones varían según el viaje.

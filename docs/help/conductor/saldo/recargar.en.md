@@ -13,7 +13,7 @@
 }
 ---
 
-Card payments are unavailable from Cuba. You can use this credit only to pay platform commissions. It is non-refundable.
+Card payments are unavailable from Cuba. You can use the credit from this top-up only to pay platform commissions, and it is non-refundable.
 
 1. In the driver app, open **TriciCoin** and tap **Top up**.
 2. Pick an option or enter 20 to 500 USD in **Custom amount (USD)**. Any CUP amount or trip count shown is an estimate. The exchange rate may change before you start payment, and commissions vary by trip.
