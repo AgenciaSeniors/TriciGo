@@ -150,7 +150,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
       <Text variant="h4" className="mb-4">
         {t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
       </Text>
