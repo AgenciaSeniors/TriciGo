@@ -18,6 +18,20 @@ The screen reloads the list. Reopen the item to check the saved values.
 
 Migration 00275 synchronized the terms and privacy text. Both apps
 and the web have readers for those slugs. Review the driver contract
-dependency in 00405 before a legal change. The apps use translated
-FAQ keys in their Help screens, so editing the FAQ row alone does
-not change those questions.
+dependency in 00405 before a legal change. The rider app uses translated
+FAQ keys in its Help screen, so editing the FAQ row alone does not
+change those questions.
+
+## Questions of the driver's Help
+
+`/content/driver-faqs` edits `support_faqs` (00800), for admin and super
+admin. A question has a fixed key, its text in Spanish, English and
+Portuguese, up to eight other ways to ask it (Spanish, for the assistant),
+an order and a published mark. Publishing needs the three languages.
+
+`supportFaqService.save` sends the revision that the editor opened. If
+somebody saved in between, `admin_save_support_faq` changes nothing and
+answers `faq_changed`; the page shows both texts and the editor chooses. Every
+save leaves a `save_support_faq` row in `admin_actions`. The driver app reads
+the published rows, and the [assistant](driver-assistant.md) quotes them as its
+official text, so a correction works from the next question.

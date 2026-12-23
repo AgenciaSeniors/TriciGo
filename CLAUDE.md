@@ -5742,6 +5742,20 @@ Un viaje programado nace `searching`, igual que uno para ahora. Hasta la 00739, 
 - **El panel de `/track` en el celular es una hoja que se arrastra** (`TrackPanel`). Un diálogo va fuera de ese panel: su `backdrop-filter` atrapa todo lo que tenga `position: fixed` adentro.
 - **En `/book`, los avisos del botón van en `requestNotices`**, que se dibuja en el botón de escritorio y en la barra fija del celular (solo uno se ve). Un error de un campo del envío va al lado del campo (`deliveryError`).
 
+### La Piquera: el asistente automático del conductor (TG-38 y TG-32; 00800 y 00801, 2026-12-23)
+
+Cuatro personajes de plastilina (Pancho, Yani, Rafa y Mariela) contestan dudas dentro de la app del conductor. Plan: `docs/superpowers/plans/2026-12-23-tg38-la-piquera.md`. Encenderlo, ajustarlo y diagnosticarlo: `docs/runbooks/driver-assistant.md`.
+
+- **Está apagado hasta que `driver_assistant_mode` diga otra cosa** (`off`, `test` solo para cuentas `is_test`, `on`). Sin la 00801 o sin la clave del proveedor, ninguna pantalla lo ofrece.
+- **Usa modelos abiertos en Scaleway (París).** Las condiciones de Claude no admiten usuarios en Cuba. El proveedor vive en un solo archivo, `provider.ts`.
+- **El modelo nunca escribe una cifra.** Lee la cuenta con cuatro funciones (`assistant_my_approval`, `_balance`, `_trips`, `_reputation`), que toman al conductor de la sesión, y nombra los datos por su id. La app los dibuja con su etiqueta, y `check.ts` rechaza una cifra, un plazo, una promesa, un enlace o una afirmación que la cuenta contradice. Hay una corrección; después sale una frase fija. Un dato nuevo se agrega en `facts.ts`, en los tres idiomas, y cambia el texto de privacidad (`docs/privacy/driver-assistant.md`).
+- **No tiene ninguna función que escriba.** El ticket, el pedido de revisión y el reporte los escribe la app con la sesión del conductor, después de «Confirmar y enviar».
+- **El gasto se reserva antes de preguntar.** `assistant_begin_turn` toma el peor caso de la fila del mes con un `UPDATE` condicional. Un cupo que comparten todos no se protege con un bloqueo por persona: dos conductores a la vez lo pasarían.
+- **Las preguntas de la Ayuda del conductor salen de `support_faqs`** (panel: Contenido → Preguntas de Ayuda), no de los JSON, y son también el texto oficial del asistente. Una regla que cambia se corrige ahí y en su guía de `docs/help/conductor/`; después, `node scripts/assistant/guides.mjs` (una prueba falla si `guides.ts` quedó vieja) y redesplegar la función.
+- **El motivo de un rechazo lo lee la pantalla de espera con `assistant_my_approval`.** Antes lo buscaba en `admin_actions`, que un conductor no puede leer: nunca mostró nada.
+- **En un andamio, el md5 va antes del nombre de la función:** `('get_service_role_key', '<md5>')` hacía fallar gitleaks, que toma por una clave un hash después de un nombre con «key». `('<md5>', 'get_service_role_key')` pasa.
+- Pruebas: `supabase/tests/00800` y `00801`, `supabase/functions/driver-assistant/*.test.ts` (proveedor falso), las pantallas con `@tricigo/screen-test` y las 90 preguntas de `docs/qa/driver-assistant.md`, que cuestan dinero y necesitan el OK de Eduardo.
+
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 
 Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el freno de SMS de login) se mergearon con `No tests because:`. Desde el 2026-11-28, `packages/screen-test` dibuja pantallas enteras en jsdom con vitest. Plan: `docs/superpowers/plans/2026-11-28-screen-tests.md`.

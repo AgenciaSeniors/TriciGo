@@ -2,7 +2,11 @@
 
 Both apps list the account's tickets under Profile → Help. The rider app
 also has a Support screen that links to Help. The rider FAQ has a search
-field. Driver Help has expandable questions. Email and WhatsApp links open
+field. Driver Help has expandable questions, the published ones of
+`support_faqs` (00800), which the panel edits; without a connection it says
+that they could not be loaded and keeps the contacts and the tickets. The
+driver's Help also opens the [assistant](driver-assistant.md) when it is on.
+Email and WhatsApp links open
 external apps. The configured numbers come from `support_whatsapp_phones`
 (00682), with the support contact first when available (00683).
 

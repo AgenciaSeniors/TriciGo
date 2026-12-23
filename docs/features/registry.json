@@ -170,6 +170,27 @@
         "conductor": "cuenta/documentos-del-conductor"
       }
     },
+    "driver-assistant": {
+      "state": "flag",
+      "flags": [
+        "driver_assistant_mode",
+        "driver_assistant_daily_limit",
+        "driver_assistant_monthly_usd",
+        "driver_assistant_model"
+      ],
+      "screens": [
+        "apps/driver/app/assistant.tsx",
+        "apps/driver/app/onboarding/assistant.tsx",
+        "apps/admin/src/app/assistant/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx"
+      ],
+      "articles": {
+        "conductor": "ayuda/asistente",
+        "panel/admin": "operacion/asistente",
+        "panel/operador": "operacion/asistente",
+        "panel/marketing": "operacion/asistente"
+      }
+    },
     "driver-profile": {
       "state": "on",
       "flags": [
@@ -471,7 +492,8 @@
       "state": "on",
       "flags": [],
       "screens": [
-        "apps/admin/src/app/content/page.tsx"
+        "apps/admin/src/app/content/page.tsx",
+        "apps/admin/src/app/content/driver-faqs/page.tsx"
       ],
       "articles": {
         "panel/admin": "difusion/contenido"
