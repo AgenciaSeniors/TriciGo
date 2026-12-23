@@ -42,11 +42,13 @@ export function CookieChoiceButton() {
         aria-describedby={choice === undefined ? undefined : statusId}
         onClick={() => setNotSaved(!clearConsent())}
         style={{
+          minHeight: 44,
           padding: '0.6rem 1rem',
           borderRadius: '0.6rem',
           border: '1px solid var(--border)',
           background: 'transparent',
           color: 'var(--text-primary)',
+          fontFamily: 'inherit',
           fontSize: '0.9rem',
           fontWeight: 600,
           cursor: 'pointer',
