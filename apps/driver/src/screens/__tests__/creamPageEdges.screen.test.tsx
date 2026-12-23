@@ -4,7 +4,8 @@
 // white showed on each side (14 on master). «Mis reseñas», «Usuarios bloqueados»
 // and the wallet already had the page to the edges with the gutter inside it; now
 // every one of them does, also while it loads and when a read fails (TG-329), so
-// the page does not jump between states.
+// the page does not jump between states. Point 4: «Mi desempeño» had no top space,
+// so its header sat 14 pt higher than the others.
 //
 // The screens are rendered whole. `sideMargin` adds up the left padding of every
 // ancestor, so the page is at the edge when its own margin is 0.
@@ -14,9 +15,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentType } from 'react';
 import { blockService, driverService, trustedContactService } from '@tricigo/api';
 import { reviewService } from '@tricigo/api/services/review';
-import { getButton, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { headerTop, sideMargin } from '@tricigo/screen-test/brand-layout';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
@@ -33,6 +35,7 @@ import EditProfileScreen from '../../../app/profile/edit';
 import EditVehicleScreen from '../../../app/profile/edit-vehicle';
 import HelpScreen from '../../../app/profile/help';
 import PenaltiesScreen from '../../../app/profile/penalties';
+import PerformanceScreen from '../../../app/profile/performance';
 import ReferralScreen from '../../../app/profile/referral';
 import ReviewsScreen from '../../../app/profile/reviews';
 import SafetyScreen from '../../../app/profile/safety';
@@ -94,6 +97,7 @@ const SCREENS: [string, ComponentType][] = [
   ['edit-vehicle', EditVehicleScreen],
   ['help', HelpScreen],
   ['penalties', PenaltiesScreen],
+  ['performance', PerformanceScreen],
   ['referral', ReferralScreen],
   ['reviews', ReviewsScreen],
   ['safety', SafetyScreen],
@@ -129,5 +133,39 @@ describe('a failed first read keeps the page where it was (TG-329, TG-104)', () 
     await renderScreen(Screen);
     await waitFor(() => expect(queryAllButtons('Reintentar').length).toBeGreaterThan(0), 3000);
     expectPageToTheEdges(47);
+  });
+});
+
+const SNAPSHOT = {
+  acceptanceRate: 0.9, cancellationRate: 0.05, completionRate: 0.95, ratingAvg: 4.8,
+  avgResponseTimeS: 12, totalRidesCompleted: 20, totalRidesOffered: 25,
+};
+
+describe('«Mi desempeño» in each of its states (TG-104)', () => {
+  const states: [string, () => void, () => void][] = [
+    ['without a driver profile', () => useDriverStore.getState().setProfile(null as never),
+      () => { getByText(tr('performance.no_profile', { ns: 'driver' })); }],
+    ['while it loads', () => { vi.spyOn(driverService, 'getDriverStats').mockReturnValue(new Promise(() => undefined)); },
+      () => { getButton('Volver'); }],
+    ['when the read fails', () => { vi.spyOn(driverService, 'getDriverStats').mockRejectedValue(READ_FAILED); },
+      () => { getButton(tr('performance.retry', { ns: 'driver' })); }],
+    ['without data', () => { vi.spyOn(driverService, 'getDriverStats').mockResolvedValue(null as never); },
+      () => { getByText(tr('performance.no_data', { ns: 'driver' })); }],
+    ['with data', () => { vi.spyOn(driverService, 'getDriverStats').mockResolvedValue(SNAPSHOT as never); },
+      () => { getByText(tr('performance.acceptance_label', { ns: 'driver' })); }],
+  ];
+  it.each(states)('%s', async (_name, arrange, shown) => {
+    arrange();
+    setSafeAreaInsets({ top: 47, bottom: 34 });
+    await renderScreen(PerformanceScreen);
+    await waitFor(shown, 3000);
+    expectPageToTheEdges(47);
+  });
+
+  it('starts its cards on the same 20 pt gutter', async () => {
+    vi.spyOn(driverService, 'getDriverStats').mockResolvedValue(SNAPSHOT as never);
+    await renderScreen(PerformanceScreen);
+    const label = await waitFor(() => getByText(tr('performance.acceptance_label', { ns: 'driver' })), 3000);
+    expect(sideMargin(label.parentElement!)).toBe(SCREEN_GUTTER);
   });
 });
