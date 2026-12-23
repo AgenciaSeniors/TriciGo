@@ -26,6 +26,8 @@ import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { colors } from '@tricigo/theme';
+import { allClasses, compileNativewind, hex, textColor } from './support/nativewindColors';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
 const mapSignals = vi.hoisted(() => ({
@@ -99,6 +101,9 @@ vi.mock('@/lib/nativeMapbox', async () => {
   }) };
 });
 
+// Copies className into data-nw so a test can resolve NativeWind colours; nothing else changes.
+vi.mock('react-native', async (orig) =>
+  (await import('./support/nativewindColors')).classNameRecorder(await orig<Record<string, unknown>>()));
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
@@ -1503,8 +1508,11 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
     const title = tr('trip.arrival_manual_action', D);
     const label = [...manualButton()!.querySelectorAll<HTMLElement>('*')].find((el) => el.textContent === title && !el.children.length);
+    expect(label).toBeDefined();
+    // react-native-web drops className, so the colour comes from NativeWind's compiler in the light scheme:
     // primary-500 (#FF4D00) on the panel's #18203A, not primary-700 (#BF3800, 2.89:1).
-    expect(label && getComputedStyle(label).color).toBe('rgb(255, 77, 0)');
+    const nw = await compileNativewind(allClasses(manualButton()!));
+    expect(hex(textColor(label!, nw, 'light')!.color)).toBe(colors.primary[500]);
   });
 
   it('an older eligible answer that arrives after a newer refusal never reopens the action (B2)', async () => {
