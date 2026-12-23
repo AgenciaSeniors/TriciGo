@@ -1273,6 +1273,8 @@
   "corporate_budget": "Presupuesto",
   "corporate_remaining": "TriciCoin restante",
   "corporate_balance": "Saldo corporativo",
+  "corporate_balance_load_error": "No pudimos cargar el saldo",
+  "corporate_balance_retry": "Reintentar",
   "corporate_recharge_btn": "Recargar",
   "corporate_recharge_amount_usd": "Monto USD ($100–$10,000)",
   "corporate_generating": "Generando...",
