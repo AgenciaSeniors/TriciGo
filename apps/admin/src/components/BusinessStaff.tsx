@@ -1,0 +1,61 @@
+'use client';
+
+// Who works in a company, on /businesses/[id] (TG-444). It reads on its own: a
+// list that failed says so and is read again, and the company stays on the page.
+
+import { useCallback } from 'react';
+import { Users } from 'lucide-react';
+import { corporateService, type PanelPageOptions } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n';
+import type { CorporateEmployeeWithUser } from '@tricigo/types';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { PANEL_PAGE_SIZES, usePanelList } from '@/hooks/usePanelList';
+import { CORPORATE_ROLE_LABEL, labelFor } from '@/lib/labels';
+
+/** The page gives it a key with the signed-in person, and starts over with another company. */
+export function BusinessStaff({ accountId }: { accountId: string }) {
+  const { t } = useTranslation('admin');
+  const getPage = useCallback((page: PanelPageOptions<unknown>) => corporateService.getEmployeesPage(accountId, page), [accountId]);
+  const getTotal = useCallback((_filters: unknown, signal: AbortSignal) => corporateService.getAccountEmployeeCount(accountId, signal), [accountId]);
+  const { rows, total, loading, failed, refresh, pagination, paginate } = usePanelList({}, getPage, getTotal, { pageSize: 50 });
+
+  const columns: DataColumn<CorporateEmployeeWithUser>[] = [
+    { id: 'name', header: t('common.name', { defaultValue: 'Nombre' }), cell: (person) => person.users.full_name || '-', primary: true },
+    { id: 'phone', header: t('common.phone', { defaultValue: 'Teléfono' }), cell: (person) => person.users.phone || '-', secondary: true },
+    {
+      id: 'role',
+      header: t('common.role', { defaultValue: 'Rol' }),
+      cell: (person) => (
+        <span className={`px-2 py-0.5 rounded text-xs ${person.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
+          {labelFor(t, CORPORATE_ROLE_LABEL, person.role)}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: t('common.status', { defaultValue: 'Estado' }),
+      cell: () => <span className="px-2 py-0.5 rounded text-xs bg-green-100 text-green-700">{t('common.active', { defaultValue: 'Activo' })}</span>,
+    },
+  ];
+
+  return (
+    <section>
+      {/* Without a number while nobody knows it: the rows of a page are not how many there are. */}
+      <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.employees_title')}{total !== null && ` (${total})`}</h3>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        keyField="id"
+        loading={loading}
+        error={failed ? t('businesses.employees_error') : null}
+        onRetry={refresh}
+        empty={{ icon: Users, title: t('businesses.no_employees', { defaultValue: 'Sin empleados' }) }}
+        // Nobody knows what is on a page that failed: its footer would say that there is nothing.
+        pagination={failed ? undefined : pagination}
+        onPaginationChange={paginate}
+        pageSizes={PANEL_PAGE_SIZES}
+        density="dense"
+      />
+    </section>
+  );
+}

@@ -2450,6 +2450,7 @@
     "suspend": "Suspend",
     "reactivate": "Reactivate",
     "employees_title": "Employees",
+    "employees_error": "We couldn't read the company's employees.",
     "rides_title": "Corporate Rides",
     "policy_title": "Policies",
     "wallet_title": "Corporate trip credits",
