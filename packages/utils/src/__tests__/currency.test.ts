@@ -338,6 +338,10 @@ describe('formatCurrency (deprecated)', () => {
 // serviceTypeToVehicleType
 // ============================================================
 describe('serviceTypeToVehicleType', () => {
+  it('maps the bicycle delivery slug to bicicleta', () => {
+    expect(serviceTypeToVehicleType('bicicleta_envio')).toBe('bicicleta');
+  });
+
   it('maps triciclo types', () => {
     expect(serviceTypeToVehicleType('triciclo_basico')).toBe('triciclo');
     expect(serviceTypeToVehicleType('triciclo_premium')).toBe('triciclo');
@@ -488,5 +492,27 @@ describe('walletUsdBreakdown', () => {
     expect(b.protectedUsd).toBeNull();
     expect(b.allProtected).toBe(false);
     expect(b.equivalentUsd).toBeCloseTo(-0.2, 6);
+  });
+});
+
+// ── TG-122: signed movement amounts ───────────────────────────────────────────────────────────
+import { formatSignedCUP, formatSignedTriciCoin } from '../currency';
+
+describe('signed movement formatters (TG-122)', () => {
+  it('prefix a credit once and keep a debit negative', () => {
+    expect(formatSignedCUP(5000)).toBe('+5,000 CUP');
+    expect(formatSignedCUP(-1)).toBe('-1 CUP');
+    expect(formatSignedTriciCoin(-150)).toBe('-150 TriciCoin');
+    expect(formatSignedTriciCoin(250)).toBe('+250 TriciCoin');
+  });
+
+  it('never render a missing amount as zero', () => {
+    expect(formatSignedCUP(null)).toBe('');
+    expect(formatSignedCUP(Number.NaN)).toBe('');
+    expect(formatSignedTriciCoin(undefined)).toBe('');
+  });
+
+  it('a zero stays without a sign', () => {
+    expect(formatSignedCUP(0)).toBe('0 CUP');
   });
 });

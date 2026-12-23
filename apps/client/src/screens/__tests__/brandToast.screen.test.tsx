@@ -146,6 +146,14 @@ describe('brand toasts (TG-103)', () => {
     }
   });
 
+  it.each([...KINDS, 'emergency'] as const)('%s: limits the toast to the available width (TG-349)', async (kind) => {
+    const { style } = await renderToast(kind);
+    // The library centers the touch target. An uncapped 340-point box starts
+    // at −10 in a 320-point window and loses the entire five-point accent.
+    expect(style.width).toBe('340px');
+    expect(style.maxWidth).toBe('100%');
+  });
+
   it('without text2 only the title is drawn, as before', async () => {
     const { texts } = await renderToast('error', params({ type: 'error', text2: undefined }));
     expect(texts.map((t) => t.textContent)).toEqual(['Viaje solicitado']);

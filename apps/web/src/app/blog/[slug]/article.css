@@ -1,0 +1,12 @@
+/* Authored images may be wider than the column. Keep smaller images at their
+   intended width and preserve the aspect ratio when a large one shrinks. */
+.blog-article-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Keep line breaks and spacing while allowing the article's overflow-wrap
+   to break a long token on narrow screens. */
+.blog-article-body pre {
+  white-space: pre-wrap;
+}

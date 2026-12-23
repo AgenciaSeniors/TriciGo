@@ -18,6 +18,7 @@
  * raw text.
  */
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { blockService, incidentService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 
@@ -70,11 +71,14 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
   const panelId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  // The question is a dialog on the page, not window.confirm() (TG-135).
+  const { confirm, dialog, isOpen: asking } = useConfirmDialog();
 
   // The chat's panel closes on Escape (focus goes back to the toggle) and on a
   // tap or click outside it.
   useEffect(() => {
-    if (origin !== 'chat' || !open) return;
+    // While the question is open, its own Escape and backdrop answer it.
+    if (origin !== 'chat' || !open || asking) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setOpen(false);
@@ -89,12 +93,17 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer);
     };
-  }, [origin, open]);
+  }, [origin, open, asking]);
 
   async function handleBlock() {
     if (busy || blocked) return;
-    const question = `${t('block.confirm_title', { ns: 'common' })}\n\n${t('block.confirm_msg', { ns: 'common' })}`;
-    if (!window.confirm(question)) return;
+    const ok = await confirm({
+      title: t('block.confirm_title', { ns: 'common' }),
+      message: t('block.confirm_msg', { ns: 'common' }),
+      confirmLabel: t('block.block_driver', { ns: 'common' }),
+      destructive: true,
+    });
+    if (!ok) return;
     setBusy('block');
     setNotice(null);
     try {
@@ -111,8 +120,13 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
 
   async function handleReport() {
     if (busy || reported) return;
-    const question = `${t('driver_safety.report_confirm_title')}\n\n${t('driver_safety.report_confirm_msg')}`;
-    if (!window.confirm(question)) return;
+    const ok = await confirm({
+      title: t('driver_safety.report_confirm_title'),
+      message: t('driver_safety.report_confirm_msg'),
+      confirmLabel: t('driver_safety.report'),
+      destructive: true,
+    });
+    if (!ok) return;
     setBusy('report');
     setNotice(null);
     try {
@@ -217,12 +231,14 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
           {t('driver_safety.card_desc')}
         </p>
         {actions}
+        {dialog}
       </section>
     );
   }
 
   return (
     <div ref={wrapperRef} style={{ marginLeft: 'auto', position: 'relative' }}>
+      {dialog}
       <button
         ref={toggleRef}
         type="button"

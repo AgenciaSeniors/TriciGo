@@ -21,6 +21,18 @@ function isInModalOf(content: HostNode, field: HostNode): boolean {
   return false;
 }
 
+/** Whether the field being typed in is known and is not in `view`: another screen's, or a Modal's. */
+export function isTypingOutside(view: View | null): boolean {
+  const field = TextInput.State.currentlyFocusedInput() as HostNode | null;
+  if (!field) return false;
+  let node = field.parentElement;
+  while (node && node !== (view as HostNode | null)) {
+    if (node.tagName?.includes('ModalHostView')) return true;
+    node = node.parentElement;
+  }
+  return !node;
+}
+
 /** A keyboard on screen. The measures answer later: by then it may have closed. */
 export interface ShownKeyboard {
   event: KeyboardEventLike;

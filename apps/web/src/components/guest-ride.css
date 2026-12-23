@@ -1,0 +1,37 @@
+.guest-ride-form,
+.guest-ride-form label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.guest-ride-form {
+  margin-block: var(--space-md);
+  border: 0;
+}
+
+.guest-ride-form input {
+  min-width: 0;
+}
+
+.guest-ride-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-sm);
+}
+
+.guest-ride-options button {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: var(--space-sm);
+}
+
+.guest-ride-options svg {
+  flex-shrink: 0;
+}
+
+.guest-ride-options button:focus-visible {
+  outline-color: var(--text-primary);
+}

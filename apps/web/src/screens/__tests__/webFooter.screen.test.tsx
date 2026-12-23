@@ -11,7 +11,7 @@
 //   stay).
 // ============================================================
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -39,6 +39,22 @@ function hrefs(): string[] {
 }
 
 describe('web footer', () => {
+  it('distinguishes the inline store links from surrounding text without relying on color', async () => {
+    const css = document.createElement('style');
+    css.textContent = readFileSync(join(__dirname, '../../app/globals.css'), 'utf8');
+    document.head.append(css);
+    try {
+      await render();
+      const links = document.querySelectorAll('.footer-stores a');
+      expect(links).toHaveLength(2);
+      for (const link of links) {
+        expect(getComputedStyle(link).textDecoration).toContain('underline');
+      }
+    } finally {
+      css.remove();
+    }
+  });
+
   it('links no Instagram and no Facebook account', async () => {
     await render();
     expect(hrefs().filter((h) => /instagram\.com/i.test(h))).toEqual([]);
@@ -74,7 +90,16 @@ describe('web footer', () => {
     expect(hrefs()).toContain('https://anpc.ro/ce-este-sal/');
   });
 
-  it('keeps both store links together, so they do not break across lines', async () => {
+  it('lets the narrow layout hide just the decorative store separator (TG-314)', async () => {
+    await render();
+    const stores = document.querySelector('.footer-stores');
+    const separator = stores?.querySelector('.footer-store-separator[aria-hidden="true"]');
+    expect(separator?.textContent?.trim()).toBe('·');
+    expect(separator?.previousElementSibling?.textContent).toBe('Google Play');
+    expect(separator?.nextElementSibling?.textContent).toBe('App Store');
+  });
+
+  it('keeps both store links in one group in reading order', async () => {
     await render();
     const stores = document.querySelector('.footer-stores');
     expect(stores).not.toBeNull();

@@ -6,6 +6,8 @@ import { deviceService, authService, type KnownDevice } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { describeUserAgent, getWebDeviceId } from '@/lib/webDevice';
 import { formatProfileDate } from '@/lib/profileDate';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FormMessage } from '@/components/FormField';
 
 export default function DevicesPage() {
   const { t, i18n } = useTranslation();
@@ -14,6 +16,9 @@ export default function DevicesPage() {
   const [error, setError] = useState(false);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  // Questions and errors on the page, not in confirm() / alert() (TG-135).
+  const { confirm, dialog } = useConfirmDialog();
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentDeviceId(getWebDeviceId());
@@ -50,18 +55,32 @@ export default function DevicesPage() {
   }
 
   async function handleRevoke(device: KnownDevice) {
-    if (!confirm(t('web.revoke_device_confirm', { device: deviceLabel(device) }))) return;
+    const ok = await confirm({
+      title: t('devices.revoke_confirm_title'),
+      message: t('web.revoke_device_confirm', { device: deviceLabel(device) }),
+      confirmLabel: t('devices.revoke'),
+      destructive: true,
+    });
+    if (!ok) return;
+    setActionError(null);
     try {
       await deviceService.revokeDevice(device.id);
       await loadDevices();
     } catch (err) {
       console.error('Error revoking device:', err);
-      alert(t('devices.revoke_error'));
+      setActionError(t('devices.revoke_error'));
     }
   }
 
   async function handleSignOutAll() {
-    if (!confirm(t('web.sign_out_all_confirm'))) return;
+    const ok = await confirm({
+      title: t('devices.sign_out_all_confirm_title'),
+      message: t('web.sign_out_all_confirm'),
+      confirmLabel: t('devices.sign_out_all_button'),
+      destructive: true,
+    });
+    if (!ok) return;
+    setActionError(null);
     setLoggingOut(true);
     try {
       // Global scope: this is the one action where the user explicitly
@@ -72,14 +91,14 @@ export default function DevicesPage() {
       // Leaving here would read as done while the other sessions stay open.
       console.error('Error signing out everywhere:', err);
       setLoggingOut(false);
-      alert(t('web.sign_out_all_error'));
+      setActionError(t('web.sign_out_all_error'));
       return;
     }
     window.location.href = '/';
   }
 
   const DeleteIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="3 6 5 6 21 6" />
       <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
     </svg>
@@ -107,6 +126,7 @@ export default function DevicesPage() {
       <p style={{ fontSize: '0.85rem', color: 'var(--text-tertiary)', margin: '0 0 1.5rem' }}>
         {t('web.devices_subtitle')}
       </p>
+      {dialog}
 
       {loading ? (
         <p style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '2rem 0' }}>
@@ -211,9 +231,10 @@ export default function DevicesPage() {
                   </p>
                 </div>
                 <button
-                  onClick={() => handleRevoke(device)}
+                  type="button"
+                  onClick={() => { void handleRevoke(device); }}
                   aria-label={`${t('devices.revoke')}: ${title}`}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', flexShrink: 0 }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', flexShrink: 0, minWidth: 44, minHeight: 44 }}
                 >
                   <DeleteIcon />
                 </button>
@@ -229,9 +250,12 @@ export default function DevicesPage() {
         </p>
       )}
 
+      {actionError && <div style={{ marginBottom: '1rem' }}><FormMessage tone="error">{actionError}</FormMessage></div>}
+
       {/* Sign out everywhere */}
       <button
-        onClick={handleSignOutAll}
+        type="button"
+        onClick={() => { void handleSignOutAll(); }}
         disabled={loggingOut}
         style={{
           display: 'block', width: '100%', padding: '0.875rem',

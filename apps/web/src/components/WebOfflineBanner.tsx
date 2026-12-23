@@ -37,15 +37,10 @@ export function WebOfflineBanner() {
       role="status"
       aria-live="polite"
       style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
         padding: '8px 16px',
         backgroundColor: '#b91c1c',
         color: '#ffffff',
         textAlign: 'center',
-        zIndex: 10000,
         fontSize: 13,
         fontWeight: 600,
       }}

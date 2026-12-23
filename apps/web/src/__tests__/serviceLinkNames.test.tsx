@@ -4,6 +4,7 @@ import { ServiceLanding } from '../components/ServiceLanding';
 import { getAllServiceSlugs, getOtherServices } from '../lib/services';
 
 vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] }));
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => ({ ok: false, reason: 'empty' }) }));
 
 it.each(getAllServiceSlugs())('names each related service once on /%s', async slug => {
   const page = document.createElement('div');
