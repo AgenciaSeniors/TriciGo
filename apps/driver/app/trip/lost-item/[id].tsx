@@ -177,10 +177,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   // A report the driver just wrote is newer than any read still on its way,
   // but not newer than a close already on screen: closed and returned are
   // final, so a late answer to a write never takes the report back from them.
+  // The answer belongs to the report it was written to: once a read on focus
+  // shows another report of the trip, the late answer is dropped.
   const showWritten = (updated: LostItem) => {
     const current = shown.current;
+    if (current && current.id !== updated.id) return;
     if (
-      current?.id === updated.id
+      current
       && NO_ANSWER_STATUSES.has(current.status)
       && !NO_ANSWER_STATUSES.has(updated.status)
     ) return;
@@ -190,14 +193,15 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   };
 
   const handleRespond = async (found: boolean) => {
+    const target = item?.id;
     setSubmitting(true);
     try {
       const updated = await answerLostItem(item, user?.id, found, response);
       if (updated && mounted.current) showWritten(updated);
     } catch {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
         Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
@@ -207,6 +211,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   const handleArrangeReturn = async () => {
     if (!item) return;
+    const target = item.id;
     setSubmitting(true);
     try {
       const updated = await lostItemService.arrangeReturn(item.id, {
@@ -216,9 +221,9 @@ function LostItemDetail({ rideId }: { rideId: string }) {
       });
       if (mounted.current) showWritten(updated);
     } catch {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
         Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {
@@ -228,14 +233,15 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   const handleMarkReturned = async () => {
     if (!item || !user?.id) return;
+    const target = item.id;
     setSubmitting(true);
     try {
       const updated = await lostItemService.markReturned(item.id, user.id);
       if (mounted.current) showWritten(updated);
     } catch {
-      // A failure that arrives after the screen left (another trip, Back)
-      // says nothing on the screen now shown.
-      if (mounted.current) {
+      // A failure that arrives after the screen left (another trip, Back,
+      // another report of the trip) says nothing on the screen now shown.
+      if (mounted.current && shown.current?.id === target) {
         Alert.alert(t('common.error'), t('lost_found.submission_failed'));
       }
     } finally {

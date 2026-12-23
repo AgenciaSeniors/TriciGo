@@ -533,3 +533,86 @@ describe('a late answer to a write after support closed the report', () => {
     expect(queryAllButtons(label('arrange_return'))).toHaveLength(0);
   });
 });
+
+// A write to report A can answer after a read on focus already showed a newer
+// report of the same trip. The answer belongs to A: B stays on screen, with
+// nothing of A's description, status or actions.
+describe('a late answer to a write after a newer report of the trip is shown', () => {
+  const reportC = {
+    id: '00000000-0000-4000-8000-0000000002e2',
+    ride_id: rideA,
+    category: 'phone',
+    description: 'Teléfono de prueba con funda gris',
+    status: 'reported',
+    driver_found: null,
+  };
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+
+  async function writeThenNewerReport(
+    startA: object,
+    action: string,
+    answerA: (req: FakeRequest) => Response,
+  ) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let rows: object[] = [startA];
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        await gate;
+        return answerA(req);
+      }
+      return restRowsResponse(req, rows);
+    });
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(label(action)));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    rows = [reportC];
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(reportC.description));
+    await act(async () => release());
+    await act(async () => undefined);
+  }
+
+  function expectNewerReportOnly() {
+    expect(screenText()).toContain(reportC.description);
+    expect(screenText()).not.toContain(reportA.description);
+    expectAnswerForm(true);
+    for (const key of ['arrange_return', 'mark_returned']) {
+      expect(queryAllButtons(label(key)), key).toHaveLength(0);
+    }
+    for (const key of ['status_found', 'status_return_arranged', 'status_returned']) {
+      expect(screenText(), key).not.toContain(label(key));
+    }
+  }
+
+  const answer = (row: object) => (req: FakeRequest) => restRowsResponse(req, [row]);
+  const foundA = { ...reportA, status: 'found', driver_found: true };
+  const arrangedA = { ...foundA, status: 'return_arranged', return_location: 'Parque de prueba' };
+
+  it('drops a late answer to «Lo encontré»', async () => {
+    await writeThenNewerReport(reportA, 'found_item', answer(foundA));
+    expectNewerReportOnly();
+  });
+
+  it('drops a late return arrangement', async () => {
+    await writeThenNewerReport(foundA, 'arrange_return', answer(arrangedA));
+    expectNewerReportOnly();
+  });
+
+  it('drops a late «Marcar como devuelto»', async () => {
+    await writeThenNewerReport(arrangedA, 'mark_returned', answer({ ...arrangedA, status: 'returned' }));
+    expectNewerReportOnly();
+  });
+
+  it('shows no alert when the write to the older report fails', async () => {
+    await writeThenNewerReport(reportA, 'found_item', () =>
+      json({ code: 'P0001', message: 'Error de prueba del reporte anterior' }, { status: 400 }));
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expectNewerReportOnly();
+  });
+});
