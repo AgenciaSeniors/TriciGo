@@ -421,11 +421,21 @@ class NavigationControl {
   }
 }
 
+/** The credit: folded, it is a button with its English name. */
 class AttributionControl {
   constructor(readonly options: { compact?: boolean } = {}) {}
   onAdd() {
     const el = document.createElement('div');
-    el.className = 'mapboxgl-ctrl mapboxgl-ctrl-attrib';
+    el.className = `mapboxgl-ctrl mapboxgl-ctrl-attrib${this.options.compact ? ' mapboxgl-compact' : ''}`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mapboxgl-ctrl-attrib-button';
+    button.setAttribute('aria-label', 'Toggle attribution');
+    const icon = document.createElement('span');
+    icon.className = 'mapboxgl-ctrl-icon';
+    icon.title = 'Toggle attribution';
+    button.appendChild(icon);
+    el.appendChild(button);
     return el;
   }
 }

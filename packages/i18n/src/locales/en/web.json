@@ -1412,6 +1412,7 @@
   "map": {
     "zoom_in": "Zoom in on the map",
     "zoom_out": "Zoom out of the map",
+    "credits": "Map credits",
     "recenter": "Center the map on the ride",
     "two_fingers": "Use two fingers to move the map",
     "wheel_ctrl": "Use Ctrl and the wheel to zoom the map",

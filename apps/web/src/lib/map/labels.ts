@@ -13,6 +13,7 @@ export function mapControlNames(t: Translate) {
   return {
     zoomIn: t('web:map.zoom_in', { defaultValue: 'Acercar el mapa' }),
     zoomOut: t('web:map.zoom_out', { defaultValue: 'Alejar el mapa' }),
+    credits: t('web:map.credits', { defaultValue: 'Créditos del mapa' }),
   };
 }
 
@@ -27,17 +28,19 @@ function gestureNotices(t: Translate): [string, string][] {
   ];
 }
 
-/** Names the map and its zoom buttons. `name` is what this map shows. */
+/** Names the map and its buttons. `name` is what this map shows. */
 export function nameMap(map: Pick<mapboxgl.Map, 'getCanvas' | 'getContainer'>, name: string, t: Translate): void {
   const canvas = map.getCanvas();
   canvas.setAttribute('role', 'region');
   canvas.setAttribute('aria-label', name);
-  const { zoomIn, zoomOut } = mapControlNames(t);
+  const { zoomIn, zoomOut, credits } = mapControlNames(t);
   for (const [notice, text] of gestureNotices(t)) {
     const el = map.getContainer().querySelector(notice);
     if (el) el.textContent = text;
   }
-  for (const [button, label] of [['.mapboxgl-ctrl-zoom-in', zoomIn], ['.mapboxgl-ctrl-zoom-out', zoomOut]] as const) {
+  for (const [button, label] of [
+    ['.mapboxgl-ctrl-zoom-in', zoomIn], ['.mapboxgl-ctrl-zoom-out', zoomOut], ['.mapboxgl-ctrl-attrib-button', credits],
+  ] as const) {
     const el = map.getContainer().querySelector<HTMLElement>(button);
     if (!el) continue;
     el.setAttribute('aria-label', label);

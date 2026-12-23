@@ -1412,6 +1412,7 @@
   "map": {
     "zoom_in": "Acercar el mapa",
     "zoom_out": "Alejar el mapa",
+    "credits": "Créditos del mapa",
     "recenter": "Centrar el mapa en el viaje",
     "two_fingers": "Usa dos dedos para mover el mapa",
     "wheel_ctrl": "Usa Ctrl y la rueda para acercar el mapa",

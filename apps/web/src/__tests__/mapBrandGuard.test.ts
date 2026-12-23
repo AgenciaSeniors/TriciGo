@@ -69,6 +69,19 @@ describe('the maps of the web', () => {
     expect(lines(maps, /style: (?!pageMapStyle\(\))/).filter((line) => line.includes('useWebMap.ts'))).toEqual([]);
   });
 
+  // Mapbox and OpenStreetMap ask for their credit on every map, and two of the four had none
+  // (mapCredit.screen.test.tsx opens them). Here: a fifth one has it too, and nothing covers it.
+  it('show the credit, from the place that creates them, over the sheet and the pins', () => {
+    expect(lines(files, /new mapboxgl\.AttributionControl\(/).map((line) => line.split(':')[0])).toEqual(['lib/map/useWebMap.ts']);
+    const css = files.find(({ file }) => file === 'lib/map/map.css')!.text;
+    const corner = /\.map-frame \.mapboxgl-ctrl-bottom-right \{([^}]*)\}/.exec(css)![1]!;
+    expect(corner).toContain('bottom: var(--map-covered-bottom, 0px);');
+    const pins = [...css.matchAll(/\.map-(?:self|vehicle|stop|place|place--selected|pickup|dropoff) \{[^}]*?z-index: (\d+)/g)]
+      .map((match) => Number(match[1]));
+    expect(pins.length).toBeGreaterThanOrEqual(6);
+    expect(Number(/z-index: (\d+)/.exec(corner)![1])).toBeGreaterThan(Math.max(...pins));
+  });
+
   it('no file of the web writes the URL of a map style', () => {
     expect(lines(files, /mapbox:\/\/styles|streets-v\d+|(light|dark)-v\d+|navigation-(day|night)/)).toEqual([]);
   });
