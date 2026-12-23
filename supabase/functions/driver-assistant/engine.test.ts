@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 // The evaluation of TG-38: 90 questions, and the account data behind each one.
 import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
@@ -338,6 +339,8 @@ describe('the mood is decided by the facts', () => {
   it('and when the model is the one that sees it, the guide and the face are the same', async () => {
     const { result } = await run([answer({ frases: ['animo', 'entiendo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
     expect(result.answer).toMatchObject({ text: phrase('sos'), mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    // The app knows by this id when to show the button that dials 106.
+    expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });
   it('nor is told that the assistant is out of order', async () => {
     for (const failure of [new ProviderError('timeout'), new ProviderError('http', 401), new Error('boom')]) {

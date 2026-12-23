@@ -211,8 +211,9 @@ ids (cheaper and faster), and the voice notes of the next delivery can be record
 
 Every request stays under 48,000 characters, measured as it is sent, and an answer under 300 tokens.
 That is what the reservation covers, four times, with the dearest model. What was already read is not
-sent again, and the oldest turns are dropped until it fits. Each message is measured once, so a reply
-that is far too long costs the function no time.
+sent again, and the oldest turns are dropped until it fits. The size is measured once before each call,
+so a reply that is far too long costs the function no time. The biggest question there can be, with
+everything there is to read and a correction, takes 43,860: a test says so if a guide grows too much.
 
 ### Nobody is offered an assistant that cannot answer
 
@@ -398,5 +399,5 @@ commit of the first round and pass on this one. R1 was fixed too, and that round
 
 **A whole review of the branch as it goes to `master` (`tg38-piquera-v2`)** was asked for after it: the
 answer had been redesigned since round 1, and three things changed after round 2. The size of a request
-is measured once per message (a reply without limit took 78 seconds in CI); an answer about danger
-dials 106; what a sentence says is below is always below.
+is measured once per call (it was once per reading: a reply without limit took 78 seconds in CI); an
+answer about danger dials 106; what a sentence says is below is always below.
