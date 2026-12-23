@@ -1,0 +1,182 @@
+-- Every check records what does not hold. Columns of 00812 are read through to_jsonb, so the same
+-- file runs without the migration and says what is missing.
+CREATE FUNCTION pg_temp.ok(p_name text, p_ok boolean, p_detail text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_ok IS NOT TRUE THEN INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail); END IF; END $$;
+CREATE FUNCTION pg_temp.be(p_user uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN PERFORM set_config('role', 'authenticated', true), set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true); END $$;
+CREATE FUNCTION pg_temp.root() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN PERFORM set_config('role', 'none', true), set_config('request.jwt.claim.sub', '', true); END $$;
+-- The private row without its key, nulls out: '{}' means that nothing of the form is left.
+CREATE FUNCTION pg_temp.form(p uuid) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_strip_nulls(to_jsonb(d)) - 'account_id' - 'resolution' - 'resolved_at' - 'resolved_by'
+    FROM public.corporate_request_details d WHERE d.account_id = p $$;
+CREATE FUNCTION pg_temp.mark(p uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws('/', to_jsonb(d)->>'resolution', left(to_jsonb(d)->>'resolved_by', 4))
+    FROM public.corporate_request_details d WHERE d.account_id = p $$;
+CREATE FUNCTION pg_temp.contact(p uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT concat('[', contact_phone, '][', contact_email, ']') FROM public.corporate_accounts WHERE id = p $$;
+
+DO $old$
+DECLARE
+  o constant text := '00000000-0000-4000-8000-0000000000';
+  n text;
+BEGIN
+  FOREACH n IN ARRAY ARRAY['01', '02', '03'] LOOP
+    PERFORM pg_temp.ok('B1 a request decided before keeps none of its form: ' || n, pg_temp.form((o || n)::uuid) = '{}', pg_temp.form((o || n)::uuid)::text);
+  END LOOP;
+  PERFORM pg_temp.ok('B2 the author comes from the panel log', pg_temp.mark((o || '01')::uuid) = 'approved/cccc', pg_temp.mark((o || '01')::uuid));
+  PERFORM pg_temp.ok('B2 without a log, the decision has no author', pg_temp.mark((o || '02')::uuid) = 'rejected', pg_temp.mark((o || '02')::uuid));
+  PERFORM pg_temp.ok('B2 a suspended company was approved first', pg_temp.mark((o || '03')::uuid) = 'approved', pg_temp.mark((o || '03')::uuid));
+  PERFORM pg_temp.ok('B2 a rejected request without a private row gets its decision', pg_temp.mark((o || '07')::uuid) = 'rejected', pg_temp.mark((o || '07')::uuid));
+  PERFORM pg_temp.ok('B3 the time is the one of the log, of the approval or of the last change',
+    (SELECT array_agg((to_jsonb(d)->>'resolved_at')::timestamptz ORDER BY d.account_id)
+       FROM public.corporate_request_details d WHERE d.account_id::text ~ '^0{8}-.*0[1237]$')
+      = ARRAY['2026-12-02 12:00:01+00', '2026-12-10 12:00+00', '2026-12-03 12:00+00', '2026-12-10 12:00+00']::timestamptz[]);
+  PERFORM pg_temp.ok('B4 approved and suspended companies keep their contact',
+    pg_temp.contact((o || '01')::uuid) = '[+5351111101][vieja01@example.invalid]' AND pg_temp.contact((o || '03')::uuid) = '[+5351111103][vieja03@example.invalid]');
+  PERFORM pg_temp.ok('B5 rejected companies lose it', pg_temp.contact((o || '02')::uuid) = '[][]' AND pg_temp.contact((o || '07')::uuid) = '[][]',
+    pg_temp.contact((o || '02')::uuid) || pg_temp.contact((o || '07')::uuid));
+  PERFORM pg_temp.ok('B6 a pending request is not touched',
+    pg_temp.form((o || '04')::uuid) = '{"contact_name":"Persona 04","sector":"tourism","comments":"Nota 04","requires_invoice":true}'
+    AND pg_temp.mark((o || '04')::uuid) = '' AND pg_temp.contact((o || '04')::uuid) = '[+5351111104][vieja04@example.invalid]');
+  PERFORM pg_temp.ok('B7 fleets are not touched', pg_temp.contact((o || '05')::uuid) = '[+5351111105][vieja05@example.invalid]'
+    AND pg_temp.contact((o || '06')::uuid) = '[+5351111106][vieja06@example.invalid]'
+    AND NOT EXISTS (SELECT FROM public.corporate_request_details WHERE account_id IN ((o || '05')::uuid, (o || '06')::uuid)));
+END $old$;
+
+DO $new$
+DECLARE
+  alice constant uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  bob   constant uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  carol constant uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  eve   constant uuid := 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  op    constant uuid := '00000000-0000-0000-0000-000000000011';
+  form  constant jsonb := '{"contact_name":"Ángela","sector":"tourism","employees_count_range":"1-10","estimated_rides_per_month":0,"requires_invoice":false,"preferred_payment":"cash","comments":"Llámame al 5355"}';
+  ids uuid[] := '{}';
+  k uuid; v uuid; w uuid; got jsonb; was jsonb; who uuid; i int;
+BEGIN
+  -- Seven requests of Alice, through the real form function.
+  FOR i IN 1..7 LOOP
+    PERFORM pg_temp.be(alice);
+    k := ('10000000-0000-4000-8000-00000000000' || i)::uuid;
+    ids := ids || (public.submit_corporate_client_request_keyed(alice, k, 'Nueva ' || i, '+535222222' || i, 'nueva' || i || '@example.invalid', 'NIT', '08:00', '18:00', form)->>'id')::uuid;
+  END LOOP;
+
+  PERFORM pg_temp.be(carol);
+  PERFORM pg_temp.ok('A1 an admin reads a pending request whole', public.get_corporate_request_details(ids[1]) = form);
+  PERFORM pg_temp.root();
+  UPDATE public.corporate_accounts SET monthly_budget_trc = 5, name = 'Nueva 1b' WHERE id = ids[1];
+  PERFORM pg_temp.ok('A2 another change of a pending company erases nothing', pg_temp.form(ids[1]) = form AND pg_temp.contact(ids[1]) LIKE '[+53%');
+
+  -- The applicant cannot decide, so cannot erase either: the guard of 00625 puts the status back.
+  PERFORM pg_temp.be(alice);
+  UPDATE public.corporate_accounts SET status = 'rejected' WHERE id = ids[1];
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('A3 a status written by the applicant erases nothing', pg_temp.form(ids[1]) = form
+    AND (SELECT status FROM public.corporate_accounts WHERE id = ids[1]) = 'pending');
+
+  -- A decision that is rolled back erases nothing.
+  BEGIN
+    PERFORM pg_temp.be(carol);
+    UPDATE public.corporate_accounts SET status = 'rejected', suspended_reason = 'No' WHERE id = ids[1];
+    RAISE EXCEPTION USING ERRCODE = 'P0099';
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;
+  END;
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('A4 a decision that is undone gives everything back', pg_temp.form(ids[1]) = form AND pg_temp.contact(ids[1]) LIKE '[+53%');
+
+  -- Approved, as the panel writes it.
+  PERFORM pg_temp.be(carol);
+  UPDATE public.corporate_accounts SET status = 'approved', approved_at = now() WHERE id = ids[1];
+  got := public.get_corporate_request_details(ids[1]);
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('P1 approved: nothing of the form is left', pg_temp.form(ids[1]) = '{}', pg_temp.form(ids[1])::text);
+  PERFORM pg_temp.ok('P2 approved: the phone and the email stay', pg_temp.contact(ids[1]) = '[+5352222221][nueva1@example.invalid]', pg_temp.contact(ids[1]));
+  PERFORM pg_temp.ok('P3 approved: what, who and when stay', pg_temp.mark(ids[1]) = 'approved/cccc'
+    AND (SELECT (to_jsonb(d)->>'resolved_at')::timestamptz FROM public.corporate_request_details d WHERE account_id = ids[1]) = now(), pg_temp.mark(ids[1]));
+  PERFORM pg_temp.ok('P4 approved: the panel reads the decision and no form', got - 'resolved_at' = '{"resolution":"approved","resolved_by_name":"Carol Admin","contact_erased":false}' AND got ? 'resolved_at', got::text);
+
+  -- Rejected.
+  SELECT to_jsonb(a) INTO was FROM public.corporate_accounts a WHERE id = ids[2];
+  PERFORM pg_temp.be(carol);
+  UPDATE public.corporate_accounts SET status = 'rejected', suspended_reason = 'Faltan papeles' WHERE id = ids[2];
+  got := public.get_corporate_request_details(ids[2]);
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('R1 rejected: nothing of the form, the phone or the email is left', pg_temp.form(ids[2]) = '{}' AND pg_temp.contact(ids[2]) = '[][]', pg_temp.contact(ids[2]));
+  PERFORM pg_temp.ok('R2 rejected: the rest of the account does not change',
+    (SELECT to_jsonb(a) - 'contact_phone' - 'contact_email' - 'updated_at' FROM public.corporate_accounts a WHERE id = ids[2])
+      = (was || '{"status":"rejected","suspended_reason":"Faltan papeles"}') - 'contact_phone' - 'contact_email' - 'updated_at');
+  PERFORM pg_temp.ok('R3 rejected: the panel reads the decision and that the contact went', got - 'resolved_at' = '{"resolution":"rejected","resolved_by_name":"Carol Admin","contact_erased":true}', got::text);
+  PERFORM pg_temp.ok('R4 the other requests keep theirs', pg_temp.form(ids[3]) = form AND pg_temp.contact(ids[3]) LIKE '[+53%');
+
+  -- Sent again after the rejection: the same id is the same request, a new one is a new company.
+  PERFORM pg_temp.be(alice);
+  got := public.submit_corporate_client_request_keyed(alice, '10000000-0000-4000-8000-000000000002', 'Nueva 2', '+5352222222', 'nueva2@example.invalid', 'NIT', '08:00', '18:00', form);
+  v := (public.submit_corporate_client_request_keyed(alice, '20000000-0000-4000-8000-000000000002', 'Nueva 2', '+5352222222', 'nueva2@example.invalid', 'NIT', '08:00', '18:00', form || '{"comments":"Ahora sí"}')->>'id')::uuid;
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('N1 a repeated send gives the rejected account and revives nothing', (got->>'id')::uuid = ids[2] AND got->>'contact_phone' = '' AND pg_temp.form(ids[2]) = '{}', got::text);
+  PERFORM pg_temp.ok('N2 a new request stores its own data', v <> ids[2] AND pg_temp.form(v) = form || '{"comments":"Ahora sí"}' AND pg_temp.contact(v) = '[+5352222222][nueva2@example.invalid]' AND pg_temp.mark(v) = '');
+
+  -- Later changes of a company are not the decision of its request.
+  SELECT to_jsonb(d) INTO was FROM public.corporate_request_details d WHERE account_id = ids[1];
+  PERFORM pg_temp.be(eve);
+  UPDATE public.corporate_accounts SET status = 'suspended', suspended_at = now() WHERE id = ids[1];
+  UPDATE public.corporate_accounts SET status = 'approved', suspended_at = NULL WHERE id = ids[1];
+  UPDATE public.corporate_accounts SET status = 'rejected' WHERE id = ids[1];
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('S1 suspending, reactivating and closing a company keep its contact', pg_temp.contact(ids[1]) = '[+5352222221][nueva1@example.invalid]', pg_temp.contact(ids[1]));
+  PERFORM pg_temp.ok('S2 and keep the first decision', was ? 'resolution' AND was = (SELECT to_jsonb(d) FROM public.corporate_request_details d WHERE account_id = ids[1]));
+
+  -- Fleets keep their contact. The form of a company that became one still goes.
+  INSERT INTO public.corporate_accounts (name, contact_phone, contact_email, created_by) VALUES ('Flota', '+5353333333', 'flota@example.invalid', alice) RETURNING id INTO w;
+  INSERT INTO public.driver_fleets VALUES (w), (ids[3]);
+  PERFORM pg_temp.be(carol);
+  UPDATE public.corporate_accounts SET status = 'rejected' WHERE id IN (w, ids[3]);
+  UPDATE public.corporate_accounts SET status = 'approved', is_fleet_owner = true WHERE id = ids[4];
+  got := public.get_corporate_request_details(ids[3]);
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('F1 a rejected fleet keeps its contact and gets no private row', pg_temp.contact(w) = '[+5353333333][flota@example.invalid]' AND pg_temp.form(w) IS NULL, pg_temp.contact(w));
+  PERFORM pg_temp.ok('F2 a company that became a fleet loses the form and keeps the contact', pg_temp.form(ids[3]) = '{}' AND pg_temp.contact(ids[3]) = '[+5352222223][nueva3@example.invalid]', pg_temp.contact(ids[3]));
+  PERFORM pg_temp.ok('F3 approved with the fleet flag in the same change', pg_temp.form(ids[4]) = '{}' AND pg_temp.contact(ids[4]) = '[+5352222224][nueva4@example.invalid]');
+  PERFORM pg_temp.ok('F4 the panel does not read the request of a fleet', got IS NULL, got::text);
+
+  -- A decision without a session (SQL, service role) has no author and still erases.
+  UPDATE public.corporate_accounts SET status = 'rejected' WHERE id = ids[5];
+  PERFORM pg_temp.ok('D1 a decision without a session', pg_temp.mark(ids[5]) = 'rejected' AND pg_temp.form(ids[5]) = '{}' AND pg_temp.contact(ids[5]) = '[][]', pg_temp.mark(ids[5]));
+  -- Suspended before any decision: the form waits for the decision.
+  UPDATE public.corporate_accounts SET status = 'suspended' WHERE id = ids[6];
+  PERFORM pg_temp.ok('D2 suspended while pending is not a decision', pg_temp.form(ids[6]) = form);
+  UPDATE public.corporate_accounts SET status = 'approved' WHERE id = ids[6];
+  PERFORM pg_temp.ok('D3 and its approval is', pg_temp.form(ids[6]) = '{}' AND pg_temp.contact(ids[6]) LIKE '[+53%');
+
+  -- Nobody writes the form back into a decided request, and only admins read it.
+  BEGIN
+    UPDATE public.corporate_request_details SET contact_name = 'Otra vez' WHERE account_id = ids[2];
+    PERFORM pg_temp.ok('G1 a decided request takes form data again', false);
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  FOREACH who IN ARRAY ARRAY[alice, bob, op, NULL::uuid] LOOP
+    PERFORM pg_temp.be(who);
+    BEGIN
+      PERFORM public.get_corporate_request_details(ids[2]);
+      PERFORM pg_temp.ok('G2 someone who is not an admin reads the decision', false, who::text);
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+      PERFORM 1 FROM public.corporate_request_details;
+      PERFORM pg_temp.ok('G3 a client reads the private table', false, who::text);
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+      EXECUTE format('SELECT public._close_corporate_request(%L, ''rejected'', now(), NULL)', ids[7]);
+      PERFORM pg_temp.ok('G4 a client erases a request on its own', false, who::text);
+    EXCEPTION WHEN insufficient_privilege OR undefined_function THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_temp.root();
+  PERFORM pg_temp.ok('G5 a pending request nobody decided is whole', pg_temp.form(ids[7]) = form);
+
+  -- The account deletion of 00796 still removes the row.
+  UPDATE public.corporate_accounts SET created_by = '00000000-0000-0000-0000-000000000099' WHERE id = ids[2];
+  PERFORM pg_temp.ok('G6 anonymizing the applicant removes the row', NOT EXISTS (SELECT FROM public.corporate_request_details WHERE account_id = ids[2]));
+END $new$;

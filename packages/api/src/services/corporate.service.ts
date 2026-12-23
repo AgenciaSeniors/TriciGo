@@ -83,6 +83,14 @@ interface CorporateRequestDetails {
   comments: string | null;
 }
 
+/**
+ * Deciding erases what the company sent (00812), so it only counts on a request that is still
+ * pending: the button of a tab left open would erase the contact of a company already approved.
+ */
+function requestAlreadyDecided(): AppError {
+  return new AppError('La cuenta cambió mientras la revisabas. Recarga la página y vuelve a intentarlo.', 'account_changed', 409);
+}
+
 /** What get_corporate_client_request_receipt (00793) answers for an id. */
 export interface CorporateRequestReceipt {
   account_id: string;
@@ -268,20 +276,24 @@ export const corporateService = {
    * for the fleet. With the flag, dispatch offers the rides billed to the
    * account only to its active fleet drivers, once it has one (00336/00337).
    * An account with no fleet keeps whatever flag it had. Throws, approving
-   * nothing, when the fleet lookup fails.
+   * nothing, when the fleet lookup fails or the request is not pending any more
+   * ('account_changed').
    */
   async approveAccount(accountId: string, adminId: string): Promise<void> {
     const supabase = getSupabaseClient();
     const hasFleet = (await fleetService.getAccountIdsWithFleet([accountId])).has(accountId);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         approved_at: new Date().toISOString(),
         ...(hasFleet ? { is_fleet_owner: true } : {}),
       })
-      .eq('id', accountId);
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
     if (error) throw error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -291,13 +303,17 @@ export const corporateService = {
     });
   },
 
+  /** Throws 'account_changed', rejecting nothing, when the request is not pending any more. */
   async rejectAccount(accountId: string, adminId: string, reason: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({ status: 'rejected', suspended_reason: reason })
-      .eq('id', accountId);
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
     if (error) throw error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
