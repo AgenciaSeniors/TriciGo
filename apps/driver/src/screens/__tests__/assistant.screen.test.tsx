@@ -19,6 +19,7 @@ import { tr as text } from '@tricigo/screen-test/i18n';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
+import { CharacterStage } from '@/components/assistant/CharacterStage';
 import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -167,6 +168,18 @@ describe('a question', () => {
     expect(screenText()).toContain('¿Me alcanza?');
     expect(screenText()).toContain(`Pancho: ${ANSWER.text}`);
   });
+  it('with another one starts another conversation', async () => {
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    await press(byId('assistant-change')!);
+    await press(byId('assistant-face-yani')!);
+    await press(byId('assistant-talk')!);
+    await see('assistant-greeting');
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    expect(questions().map((question) => [question.character, question.conversation_id])).toEqual([['pancho', null], ['yani', null]]);
+  });
   it('from the last hours is there when it opens again', async () => {
     facts = mine({ conversation: { id: 'c-9', character: 'pancho', turns: [{ id: 't-0', question: '¿Qué me falta?', answer: { ...ANSWER, text: 'La selfie.' }, helped: null, proposalOutcome: null, at: '' }] } });
     await open();
@@ -175,6 +188,14 @@ describe('a question', () => {
     await ask('¿Y ahora?');
     await see('assistant-answer');
     expect(questions()[0]!.conversation_id).toBe('c-9');
+  });
+  it('what one said is never put in the mouth of another', async () => {
+    facts = mine({ conversation: { id: 'c-9', character: 'pancho', turns: [{ id: 't-0', question: '¿Qué me falta?', answer: { ...ANSWER, text: 'La selfie.' }, helped: null, proposalOutcome: null, at: '' }] } });
+    await open({ character: 'yani' });
+    expect(byId('assistant-earlier')).toBeNull();
+    await ask('¿Y ahora?');
+    await see('assistant-answer');
+    expect(questions()[0]).toMatchObject({ character: 'yani', conversation_id: null });
   });
   it('tells whether it helped, and a no offers a person', async () => {
     await open();
@@ -283,6 +304,19 @@ describe('the cards', () => {
     await press(byId('assistant-see-ticket')!);
     expect(router.push).toHaveBeenCalledWith('/profile/ticket-detail?ticketId=k-1');
   });
+  it('Cancel writes nothing, takes the card away and is noted for the panel', async () => {
+    await answered({ type: 'ticket' });
+    await press(byId('assistant-card-cancel')!);
+    expect(byId('assistant-card')).toBeNull();
+    expect(written()).toEqual([]);
+    await waitFor(() => expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'cancelled' }]));
+  });
+  it('to go online it goes back to the home that is already open, and does not stack another', async () => {
+    await answered({ type: 'navigate', screen: 'connect' });
+    await press(byId('assistant-open')!);
+    expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)');
+    expect(router.push).not.toHaveBeenCalled();
+  });
   it('one that did not go stays there to try again', async () => {
     let fail = true;
     backend.onPath('/rest/v1/support_tickets', () => { if (fail) throw new TypeError('Network request failed'); return json({ id: 'k-1' }); });
@@ -362,6 +396,10 @@ describe('the picture', () => {
     await open();
     await waitFor(() => { if (byId('assistant-pose-glad') || byId('assistant-pose-serious') || byId('assistant-pose-talk')) throw new Error('already there'); }, 1000);
     await waitFor(() => { if (!byId('assistant-pose-serious')) throw new Error('not yet'); }, 6000);
+  });
+  it('who asked the phone for less movement finds the character already there', async () => {
+    await renderScreen(() => <CharacterStage character="yani" mode="arrive" height={300} label="Yani" />);
+    expect(byId('assistant-pose-glad')).not.toBeNull();
   });
   it('gives way to the words when the letters are big', async () => {
     const size = vi.spyOn(RN, 'useWindowDimensions');

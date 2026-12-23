@@ -52,13 +52,14 @@ export interface Assistant {
 
 const said = (turn: AssistantTurn) => ({ id: turn.id, question: turn.question, text: turn.answer.text });
 
+/** For one character: whoever draws it mounts another one for another character (`key`). */
 export function useAssistant(character: AssistantCharacter, locale: AssistantLocale): Assistant {
   const [access, setAccess] = useState<Assistant['access']>('loading');
   const [mine, setMine] = useState<Assistant['mine']>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const [earlier, setEarlier] = useState<Assistant['earlier']>([]);
-  const conversation = useRef<{ id: string; character: AssistantCharacter } | null>(null);
+  const conversation = useRef<string | null>(null);
   const loads = useRef(0);
   const asking = useRef(0);
   const waiting = useRef(false);
@@ -77,16 +78,17 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
         setMine(answer);
         setAccess('open');
         setRemaining(answer.remaining);
-        // Once: what is said from here on is already on the screen.
-        if (answer.conversation && !conversation.current) {
-          conversation.current = { id: answer.conversation.id, character: answer.conversation.character };
+        // Once: what is said from here on is already on the screen. The last conversation can be with
+        // another character, and what that one said is not theirs.
+        if (answer.conversation?.character === character && !conversation.current) {
+          conversation.current = answer.conversation.id;
           setEarlier(answer.conversation.turns.map(said));
         }
       })
       .catch(() => {
         if (load === loads.current) setAccess((now) => (now === 'loading' ? 'unreachable' : now));
       });
-  }, []);
+  }, [character]);
   useRefreshOnFocus(reload);
   // An answer that arrives after leaving has nobody to read it.
   useEffect(() => () => { loads.current++; asking.current++; }, []);
@@ -98,16 +100,6 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
       setEarlier((turns) => (turns.some((turn) => turn.id === done.turnId) ? turns : [...turns, { id: done.turnId!, question: done.question, text: done.answer!.text }]));
     }
   }, []);
-
-  // Another character is another conversation; what was said with the first one stays with them.
-  useEffect(() => {
-    if (!conversation.current || conversation.current.character === character) return;
-    conversation.current = null;
-    asking.current++;
-    waiting.current = false;
-    setEarlier([]);
-    setExchange(null);
-  }, [character]);
 
   const ask = useCallback((text: string) => {
     const question = text.trim().slice(0, MAX_QUESTION);
@@ -124,12 +116,12 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
       waiting.current = false;
       setExchange({ id, question, ...next });
     };
-    assistantService.ask({ character, locale, text: question, conversationId: conversation.current?.id ?? null, clientMessageId: id })
+    assistantService.ask({ character, locale, text: question, conversationId: conversation.current, clientMessageId: id })
       .then((reply) => {
         if (turn !== asking.current) return;
         switch (reply.status) {
           case 'ok':
-            conversation.current = { id: reply.conversationId, character };
+            conversation.current = reply.conversationId;
             if (reply.remaining !== null) setRemaining(reply.remaining);
             settle({ status: 'answered', turnId: reply.turnId, answer: reply.answer });
             break;
