@@ -28,7 +28,7 @@ beforeEach(() => {
     ...(await import('./support/phoneAppearance')).reactNative,
   }));
   vi.doMock('nativewind', async () => (await import('./support/phoneAppearance')).nativewind);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   shown = { map: 'light', app: [] };
 });
 afterEach(() => {
@@ -97,6 +97,29 @@ describe('the theme of the driver map', () => {
       await settle();
       expect(shown.map).toBe(now);
     }
+  });
+
+  it('changes at the phone’s own hour while the driver drives: nobody touches the phone or leaves the app', async () => {
+    const phone = await openApp('light');
+    for (const now of ['dark', 'light'] as const) {
+      phone.changePhone(now);
+      await settle(6 * 60_000);
+      expect(shown.map).toBe(now);
+      expect(phone.schemes()).toEqual({ reactNative: 'light', nativewind: 'light' });
+    }
+    expect(shown.app.filter((scheme) => scheme === 'dark'), 'the rest of the app stays light').toEqual([]);
+  });
+
+  it('asks the phone a few times an hour, and not at all behind another app', async () => {
+    const phone = await openApp('dark');
+    const before = phone.timesAsked();
+    await settle(60 * 60_000);
+    expect(phone.timesAsked() - before).toBeGreaterThanOrEqual(6);
+    expect(phone.timesAsked() - before).toBeLessThanOrEqual(12);
+    await act(async () => phone.appGoes('background'));
+    const behind = phone.timesAsked();
+    await settle(60 * 60_000);
+    expect(phone.timesAsked()).toBe(behind);
   });
 
   it('never draws the rest of the app dark while it asks the phone', async () => {

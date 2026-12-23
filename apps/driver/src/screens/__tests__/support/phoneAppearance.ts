@@ -47,6 +47,7 @@ let answer: Scheme | 'unspecified' = 'light';
 let interop: InteropColorScheme;
 /** How long the phone's UI thread takes to do what the app asked for. */
 let answersAfterMs = 0;
+let asked = 0;
 
 function hear(scheme: Scheme) {
   answer = scheme;
@@ -59,6 +60,7 @@ const Appearance = {
   // the phone sends its own, and it sends it only if it is another one (TG-93). The phone
   // does what it is asked for later and in order, on its UI thread.
   setColorScheme(scheme: Scheme | 'unspecified' | null) {
+    if (scheme === 'unspecified') asked += 1;
     answer = scheme ?? setting;
     const apply = () => {
       const before = override ?? setting;
@@ -116,6 +118,7 @@ export function startPhone(scheme: Scheme): void {
   override = null;
   answer = scheme;
   answersAfterMs = 0;
+  asked = 0;
   interop = loadInterop();
 }
 
@@ -136,12 +139,21 @@ export function windowGetsFocus(): void {
   tellAppState('focus', 'active');
 }
 
+/** The app goes behind another one, or comes to the front. */
+export function appGoes(state: 'background' | 'active'): void {
+  AppState.currentState = state;
+  tellAppState('change', state);
+}
+
 /** The person leaves the app and comes back. */
 export function leaveAndComeBack(): void {
-  for (const state of ['background', 'active']) {
-    AppState.currentState = state;
-    tellAppState('change', state);
-  }
+  appGoes('background');
+  appGoes('active');
+}
+
+/** Times the app stopped forcing its scheme, to hear the phone's. */
+export function timesAsked(): number {
+  return asked;
 }
 
 /**
