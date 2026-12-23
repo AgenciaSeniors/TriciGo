@@ -2365,7 +2365,8 @@ function WebHomeScreen() {
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 {centerAddressLoading ? (
-                  <span style={{ fontSize: 13, color: subtleText.light }}>
+                  // TG-100 B4: 13 px is above the «subtle» size, so «muted» (#525252 on the white card).
+                  <span style={{ fontSize: 13, color: colors.text.secondary }}>
                     {t('home.web_finding_address', { defaultValue: 'Buscando dirección...' })}
                   </span>
                 ) : (
