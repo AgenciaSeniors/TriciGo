@@ -19,10 +19,11 @@ describe('the words of La Piquera', () => {
     }
     expect(new Set(LOCALES.map((locale) => text[locale])).size).toBeGreaterThan(1);
   });
-  it('has ids that do not repeat, and no figure', () => {
+  it('has ids that do not repeat, and no figure but the number of the police', () => {
     expect(Object.keys(OPENINGS).filter((id) => id in PHRASES)).toEqual([]);
     expect([...GREETINGS, ...LIGHT].filter((id) => !(id in OPENINGS))).toEqual([]);
-    for (const [, text] of ours) for (const locale of LOCALES) expect(text[locale]).not.toMatch(/\d/);
+    for (const [, text] of ours) for (const locale of LOCALES) expect(text[locale].replace('106', '')).not.toMatch(/\d/);
+    for (const locale of LOCALES) expect(PHRASES.sos!.text[locale]).toContain('106');
   });
 });
 

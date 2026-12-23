@@ -4,14 +4,15 @@
 // It writes nothing anywhere: index.ts stores the result.
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
-import { GREETINGS, LIGHT, numbered, OPENINGS, PHRASES } from './phrases.ts';
+import { GREETINGS, LIGHT, type Needs, numbered, OPENINGS, PHRASES } from './phrases.ts';
 import { published, systemPrompt, TOOLS } from './prompt.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
 /** The opening is one of them. */
 const MAX_SENTENCES = 5;
-const MAX_TEXT = 700;
+/** A published answer has 900 characters at most: it fits whole after an opening. */
+const MAX_TEXT = 1000;
 const MAX_FACTS = 4;
 const MAX_GUIDES = 2;
 /** What the functions can bring to the conversation. */
@@ -53,12 +54,11 @@ export interface TurnResult {
 }
 
 /** One of ours, and what goes with it. */
-interface Sentence {
+interface Sentence extends Needs {
   id: string;
   text: string;
   source?: Source;
   facts?: string[];
-  button?: true;
 }
 const FALLBACK = ['no_se', 'equipo'];
 const AGAIN = JSON.stringify({ nota: 'Ya lo leíste: está más arriba.' });
@@ -67,7 +67,10 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 const SAFETY = ['a_salvo', 'sos'];
 
 /** Only the unmistakable: in danger, the official safety guide is always under the answer. */
-const DANGER = /(?<!\p{L})(?:en peligro|me (?:asaltaron|robaron|atacaron|golpearon|amenaz\p{L}+|est[aá]n siguiendo)|asalto|accidente|choqu[eé]|armad[oa]|in danger|robbed|attacked|threaten\p{L}*|accident|em perigo|assalt\p{L}+|fui roubad[oa]|acidente|amea[cç]\p{L}+)(?!\p{L})/iu;
+const DANGER = /(?<!\p{L})(?:en peligro|me (?:asaltaron|atacaron|golpearon|amenaz\p{L}+|est[aá]n siguiendo)|asalto|accidente|choqu[eé]|armad[oa]|in danger|attacked|threaten\p{L}*|accident|em perigo|assalt\p{L}+|acidente|amea[cç]\p{L}+)(?!\p{L})/iu;
+/** "Me robaron 450 de mi saldo" is a complaint about a charge. */
+const ROBBED = /(?<!\p{L})(?:me robaron|robbed|me roubaram|fui roubad[oa])(?!\p{L})/iu;
+const A_CHARGE = /saldo|comisi|recarg|tricicoin|balance|commission|top.?up|comiss/iu;
 const SAFETY_GUIDE = 'seguridad/ayuda';
 
 const parse = (json: string): Record<string, unknown> => {
@@ -96,7 +99,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
   const guides = new Map<string, Guide>();
-  const danger = DANGER.test(input.question);
+  const danger = DANGER.test(input.question) || (ROBBED.test(input.question) && !A_CHARGE.test(input.question));
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const result = (answer: Answer | null, outcome: string, keyRefused = false): TurnResult => ({ answer, outcome, keyRefused, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
@@ -105,7 +108,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const sentences = new Map<string, Sentence>();
   const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
   for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
-  for (const [id, phrase] of Object.entries(PHRASES)) offer({ id, text: phrase.text[locale], button: phrase.button });
+  for (const [id, { text, ...needs }] of Object.entries(PHRASES)) offer({ id, text: text[locale], ...needs });
   for (const faq of faqs) {
     const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
     for (const [id, text] of numbered(faq.topic, faq.answer)) offer({ id, text, source });
@@ -252,27 +255,27 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return approval?.status === 'approved' || Number(reputation?.stars) >= 4.5 ? 'glad' : 'normal';
   }
 
-  /** The sentences that exist, once each, the opening first. A model that names a question means its answer. */
-  function choose(ids: unknown, feeling: Mood, button: boolean): Sentence[] {
-    const named = list(ids).flatMap((name) => {
+  /** The sentences that exist, once each. A model that names a question means its answer. */
+  function find(ids: string[]): Sentence[] {
+    return [...new Set(ids.flatMap((name) => {
       const id = (/[\p{L}\p{N}_]+(?:\.\d+)?/u.exec(name)?.[0] ?? '').toLowerCase();
       const one = sentences.get(id);
       return one ? [one] : [...sentences.values()].filter((sentence) => sentence.source?.id === `faq/${id}`);
-    });
-    const usable = [...new Set(named)].filter((sentence) => (!sentence.button || button) && !(feeling === 'serious' && LIGHT.includes(sentence.id)));
-    const opening = usable.find((sentence) => sentence.id in OPENINGS);
-    const rest = usable.filter((sentence) => !(sentence.id in OPENINGS));
-    let room = MAX_TEXT;
-    return [...(opening ? [opening] : []), ...rest].slice(0, MAX_SENTENCES).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
+    }))];
   }
 
   /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
   function compose(args: Record<string, unknown>): Answer | null {
-    const ids = [...(danger ? SAFETY : []), ...list(args.frases)];
-    const offered = action(args.accion, args.viaje) ?? (ids.some((id) => PHRASES[id.toLowerCase()]?.ticket) ? { type: 'ticket' } : null);
+    const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
+    const asked = action(args.accion, args.viaje);
+    const offered: Action | null = named.some((sentence) => sentence.person) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered);
-    const chosen = choose(ids, feeling, offered !== null);
-    return chosen.some((sentence) => !(sentence.id in OPENINGS) || GREETINGS.includes(sentence.id)) ? assemble(chosen, feeling, offered, list(args.datos)) : null;
+    const read = [...readings.values()].some((reading) => reading !== null);
+    const opening = named.find(({ id }) => id in OPENINGS && (danger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
+    const rest = named.filter((sentence) => !(sentence.id in OPENINGS) && (!sentence.button || offered) && (!sentence.data || read));
+    let room = MAX_TEXT;
+    const chosen = [...(opening ? [opening] : []), ...rest].slice(0, MAX_SENTENCES).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
+    return rest.length || (opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, list(args.datos)) : null;
   }
 
   function assemble(chosen: Sentence[], feeling: Mood, offered: Action | null, named: string[]): Answer {
@@ -290,7 +293,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       text: chosen.map((sentence) => (/[.!?…]["”»)]?$/.test(sentence.text) ? sentence.text : `${sentence.text}.`)).join(' '),
       mood: feeling,
       facts: [...new Set(facts)].slice(0, MAX_FACTS),
-      source: mostUsed(sources) ?? (safety && danger ? { id: `guia/${safety.id}`, title: safety.title[locale], text: safety.text[locale] } : null),
+      source: danger && safety ? { id: `guia/${safety.id}`, title: safety.title[locale], text: safety.text[locale] } : mostUsed(sources),
       action: offered,
     };
   }

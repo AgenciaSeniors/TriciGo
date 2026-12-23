@@ -84,6 +84,12 @@ describe('approval', () => {
       'Tienes documentos por revisar.', 'Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.',
     ]);
   });
+  it('does not say that nothing is missing with a rejected vehicle', () => {
+    const data = { ...APPROVAL, vehicle: { type: 'moto', review: 'rejected', reason: 'Sin foto' } };
+    expect(says('mi_aprobacion', data)).toEqual(['Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.', 'Tu solicitud está en revisión, pero antes hay que completar lo que falta.']);
+    expect(read('mi_aprobacion', data).canRequestReview).toBe(false);
+    expect(values('mi_aprobacion', data)).not.toHaveProperty('otra_revision');
+  });
   it('does not invent the reason of a suspension', () => {
     expect(says('mi_aprobacion', { status: 'suspended', reason: null })).toEqual(['Tu cuenta está suspendida, y solo una persona del equipo puede revisarlo.', 'No hay un motivo escrito.']);
     expect(says('mi_aprobacion', { status: 'suspended', reason: 'Quejas' })[1]).toBe('Abajo está el motivo que escribió el equipo.');

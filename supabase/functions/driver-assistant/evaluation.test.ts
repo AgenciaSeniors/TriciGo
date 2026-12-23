@@ -18,7 +18,7 @@ const perfect = vi.fn(async ({ messages }: CompletionRequest) => {
   const item = cases.find((candidate) => candidate.question === question)!;
   const tools = messages.some((message) => message.role === 'tool') ? [] : Object.keys(item.fixtures);
   const calls = tools.length ? tools.map((name) => ({ id: name, name, arguments: '{}' }))
-    : [{ id: 'r', name: 'responder', arguments: JSON.stringify({ frases: ['abajo'], accion: ACTIONS[item.proposal] }) }];
+    : [{ id: 'r', name: 'responder', arguments: JSON.stringify({ frases: ['abajo', 'explica'], accion: ACTIONS[item.proposal] }) }];
   return { content: '', toolCalls: calls, inputTokens: 3000, outputTokens: 100 };
 });
 
@@ -31,7 +31,7 @@ describe('the evaluation runner', () => {
     const { code, out } = cli(['score'], JSON.stringify(filled));
     expect(out).toMatchObject({ failed: [], pending: [], underOneUsd: true });
     expect(code).toBe(0);
-    expect(filled.rows.find((row: { id: string }) => row.id === 'account-low').answer).toBe('Abajo tienes los datos de tu cuenta.\n· Tu saldo: 8 TriciCoin\n· Comisión del viaje más barato: 12 TriciCoin\n· Te falta: 4 TriciCoin');
+    expect(filled.rows.find((row: { id: string }) => row.id === 'account-low').answer).toBe('Abajo tienes los datos de tu cuenta. Cuéntame un poco más: ¿qué ves en la pantalla?\n· Tu saldo: 8 TriciCoin\n· Comisión del viaje más barato: 12 TriciCoin\n· Te falta: 4 TriciCoin');
   });
 
   it('stops before it goes over the money it was given', async () => {

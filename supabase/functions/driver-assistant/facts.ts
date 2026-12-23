@@ -178,8 +178,8 @@ function approval(data: Data, locale: Locale): Reading {
   }
 
   const last = number(data.lastRequestHoursAgo);
-  const complete = !missing.length && !rejected.length;
-  const canRequest = typeof data.canRequestReview === 'boolean' ? data.canRequestReview : waiting && complete && (last === null || last >= 24);
+  const complete = !missing.length && !rejected.length && vehicle.review !== 'rejected';
+  const canRequest = typeof data.canRequestReview === 'boolean' ? data.canRequestReview : last === null || last >= 24;
   if (waiting && complete) {
     out.add('otra_revision', text('Pedir que la revisen', 'Ask for a review', 'Pedir a análise'),
       canRequest ? text('Ya puedes', 'You can now', 'Você já pode')

@@ -18,7 +18,7 @@ const input = (changes: Partial<TurnInput> = {}): TurnInput => ({
 });
 type Reply = Partial<Completion> | Error;
 const call = (name: string, args: unknown = {}, id = `${name}_1`) => ({ id, name, arguments: JSON.stringify(args) });
-const answer = (args: Record<string, unknown> = {}): Reply => ({ toolCalls: [call('responder', { frases: ['abajo'], accion: 'ninguna', ...args })] });
+const answer = (args: Record<string, unknown> = {}): Reply => ({ toolCalls: [call('responder', { frases: ['explica'], accion: 'ninguna', ...args })] });
 
 /** A model that says what the test tells it to, and keeps what it was asked. */
 function run(replies: Reply[], account: Partial<Record<AccountTool, unknown>> = {}, changes: Partial<TurnInput> = {}, times: number[] = []) {
@@ -114,6 +114,11 @@ describe('what a driver reads is ours, whatever the model writes', () => {
     const many = await run([answer({ frases: ['automatico', 'no_se', 'no_hago', 'solo_tu_cuenta', 'secretos', 'precio', 'sin_plazo'] })]);
     expect(words(many.result.answer!.text)).toHaveLength(5);
   });
+  it('shows whole the longest answer that the panel can publish, in one sentence and after an opening', async () => {
+    const long = `A${'a'.repeat(898)}.`;
+    const { result } = await run([answer({ frases: ['entiendo', 'larga.1'] })], {}, { faqs: [{ topic: 'larga', question: '¿?', answer: long }] });
+    expect(result).toMatchObject({ outcome: 'ok', answer: { text: `${OPENINGS.entiendo!.pancho.es} ${long}` } });
+  });
   it('understands an id however it arrives, and a whole question as its answer', async () => {
     const said = async (frases: unknown) => (await run([answer({ frases })])).result.answer!.text;
     const both = 'Paga la comisión de cada viaje. Es del 15 %.';
@@ -123,15 +128,21 @@ describe('what a driver reads is ours, whatever the model writes', () => {
     expect((await run([answer({ frases: ['mira'] }), answer({ frases: ['mira'] })])).result.outcome).toBe('fallback');
     expect((await run([answer({ frases: ['gracias'] })])).result).toMatchObject({ outcome: 'ok', answer: { text: OPENINGS.gracias!.pancho.es, action: null } });
   });
-  it('is not light about a rejection, and does not talk about a button that is not there', async () => {
+  it('is not light about a rejection, and does not talk about a button or about data that are not there', async () => {
     const { result } = await run([{ toolCalls: [call('mi_aprobacion')] }, answer({ frases: ['animo', 'C1', 'boton'] })], rejected);
     expect(result.answer!.text).toBe('Tu solicitud fue rechazada: puedes corregirla y volver a subir los documentos.');
     const { result: button } = await run([answer({ frases: ['animo', 'comision.1', 'boton'], accion: 'recargar' })]);
     expect(button.answer!.text).toBe(`${OPENINGS.animo!.pancho.es} Paga la comisión de cada viaje. ${phrase('boton')}`);
+    const below = async (replies: Reply[]) => (await run(replies, { mi_saldo: { balanceTriciCoin: 5 } })).result.answer!.text;
+    expect(await below([answer({ frases: ['abajo', 'comision.1'] })])).toBe('Paga la comisión de cada viaje.');
+    expect(await below([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['abajo'] })])).toBe(phrase('abajo'));
   });
   it('whoever is sent to a person has the button for it', async () => {
-    expect((await run([answer({ frases: ['equipo'] })])).result.answer!.action).toEqual({ type: 'ticket' });
-    expect((await run([answer({ frases: ['equipo'], accion: 'recargar' })])).result.answer!.action).toEqual({ type: 'navigate', screen: 'recharge' });
+    const offered = async (frases: string[], accion: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases, accion })], { mis_viajes_y_ofertas: { rides: [{ id: 'r-1', status: 'completed' }] } })).result.answer!.action;
+    for (const frases of [['equipo'], ['[Reclamo]']]) for (const accion of ['ninguna', 'recargar']) expect(await offered(frases, accion)).toEqual({ type: 'ticket' });
+    // A report reaches a person too.
+    expect(await offered(['equipo'], 'problema_viaje')).toEqual({ type: 'incident', rideId: 'r-1' });
+    expect(await offered(['comision.1'], 'recargar')).toEqual({ type: 'navigate', screen: 'recharge' });
   });
 });
 
@@ -196,7 +207,7 @@ describe('what the model can and cannot do', () => {
     const read = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['comision.1', 'G1.1', 'G1.2'] })]);
     expect(read.result.answer!.source).toEqual({ id: `guia/${guide.id}`, title: guide.title.es, text: guide.text.es });
     expect(guide.text.es).toContain(read.result.answer!.text.split('. ')[1]!);
-    expect((await run([answer({ frases: ['abajo'] })])).result.answer!.source).toBeNull();
+    expect((await run([answer()])).result.answer!.source).toBeNull();
     // A guide that was not read has no sentences.
     expect((await run([answer({ frases: ['G1.1'] }), answer({ frases: ['G1.1'] })])).result.outcome).toBe('fallback');
   });
@@ -288,10 +299,17 @@ describe('the mood is decided by the facts', () => {
   const danger = { question: 'Me asaltaron ahora mismo' };
   const safety = `${phrase('a_salvo')} ${phrase('sos')}`;
   it('nobody jokes with a driver in danger, and the official steps are always there', async () => {
-    const { result } = await run([answer({ frases: ['animo', 'gracias', 'comision.1'] })], {}, danger);
-    expect(result.answer).toMatchObject({ text: `${OPENINGS.gracias!.pancho.es} ${safety} Paga la comisión de cada viaje.`, mood: 'serious' });
+    const { result } = await run([answer({ frases: ['gracias', 'entiendo', 'comision.1'] })], {}, danger);
+    expect(result.answer).toMatchObject({ text: `${safety} Paga la comisión de cada viaje.`, mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    const { result: sorry } = await run([answer({ frases: ['equipo', 'lamento'] })], {}, danger);
+    expect(sorry.answer).toMatchObject({ text: `${OPENINGS.lamento!.pancho.es} ${safety} ${phrase('equipo')}`, action: { type: 'ticket' } });
     const { result: only } = await run([answer({ frases: ['animo'] })], {}, danger);
     expect(only.answer).toMatchObject({ text: safety, mood: 'serious', source: { id: 'guia/seguridad/ayuda' }, action: null });
+  });
+  it('knows a robbery from a complaint about a charge', async () => {
+    const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
+    for (const question of ['Me robaron el triciclo', 'I was robbed', 'Me roubaram na rua', 'Hubo un accidente y me cobraron la comisión']) expect(await said(question), question).toContain(phrase('a_salvo'));
+    for (const question of ['Me robaron 450 de mi saldo', 'I was robbed of my commission', 'Me roubaram o saldo', 'Me robaron en la recarga']) expect(await said(question), question).toBe(phrase('explica'));
   });
   it('nor is told that the assistant is out of order', async () => {
     for (const failure of [new ProviderError('timeout'), new ProviderError('http', 401), new Error('boom')]) {
@@ -361,7 +379,7 @@ describe('limits', () => {
   const full = (letter = 'ñ'): Partial<TurnInput> => ({
     model: 'deepseek-v4.1-flash-1214', question: long(500 / letter.length, letter),
     faqs: Array.from({ length: 200 }, (_, index) => ({ topic: `tema_${index}`, question: long(160), answer: `${long(440)}. A${long(440)}.` })),
-    history: Array.from({ length: 16 }, (_, index) => ({ question: long(500 / letter.length, letter), text: long(700), facts: ['saldo', 'M1', 'M2', 'M3'], sameConversation: index < 10 })),
+    history: Array.from({ length: 16 }, (_, index) => ({ question: long(500 / letter.length, letter), text: long(1000), facts: ['saldo', 'M1', 'M2', 'M3'], sameConversation: index < 10 })),
   });
   const guides = [...GUIDES].sort((a, b) => b.text.es.length - a.text.es.length).slice(0, 2);
   const everything = (Object.keys(account) as AccountTool[]).map((tool) => call(tool));
