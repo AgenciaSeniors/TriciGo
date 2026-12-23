@@ -3,7 +3,7 @@
 // Who works in a company, on /businesses/[id] (TG-444). It reads on its own: a
 // list that failed says so and is read again, and the company stays on the page.
 
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Users } from 'lucide-react';
 import { corporateService, type PanelPageOptions } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -18,6 +18,11 @@ export function BusinessStaff({ accountId }: { accountId: string }) {
   const getPage = useCallback((page: PanelPageOptions<unknown>) => corporateService.getEmployeesPage(accountId, page), [accountId]);
   const getTotal = useCallback((_filters: unknown, signal: AbortSignal) => corporateService.getAccountEmployeeCount(accountId, signal), [accountId]);
   const { rows, total, loading, failed, refresh, pagination, paginate } = usePanelList({}, getPage, getTotal, { pageSize: 50 });
+  // The company removes people while a page is open here, and the next one is empty:
+  // one page back, until there is somebody. usePanelList does it only after a refresh.
+  const { page, pageSize } = pagination;
+  const emptied = !loading && !failed && rows.length === 0 && page > 0;
+  useEffect(() => { if (emptied) paginate({ page: page - 1, pageSize }); }, [emptied, page, pageSize, paginate]);
 
   const columns: DataColumn<CorporateEmployeeWithUser>[] = [
     { id: 'name', header: t('common.name', { defaultValue: 'Nombre' }), cell: (person) => person.users.full_name || '-', primary: true },
@@ -46,7 +51,7 @@ export function BusinessStaff({ accountId }: { accountId: string }) {
         columns={columns}
         rows={rows}
         keyField="id"
-        loading={loading}
+        loading={loading || emptied}
         error={failed ? t('businesses.employees_error') : null}
         onRetry={refresh}
         empty={{ icon: Users, title: t('businesses.no_employees', { defaultValue: 'Sin empleados' }) }}
