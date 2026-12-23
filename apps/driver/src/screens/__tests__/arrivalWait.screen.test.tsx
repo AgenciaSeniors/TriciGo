@@ -151,6 +151,8 @@ const panelText = () => panel()?.textContent ?? '';
 const footer = () => document.querySelector<HTMLElement>('[data-testid="sheet-footer"]')!;
 const stepButton = () => footer().querySelector<HTMLElement>('[data-testid^="trip-step-action"]')!;
 const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+/** With 00783 the sheet says the yes; on the server of today there is only the notice, as before. */
+const expectYesOnSheet = (version: Version) => (version === 'today' ? expect(panel()).toBeNull() : expect(panelText()).toContain(text('rider_confirmed_arrival_title')));
 /** What the 5 s poll does, now. */
 const poll = async () => { await act(async () => { requestTripSync(); }); await settle(); };
 const moveTo = async (p: { latitude: number; longitude: number }) => { await act(async () => { useLocationStore.setState({ ...p, heading: null }); }); await flush(); };
@@ -249,7 +251,7 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
 
     server.yes();
     await poll();
-    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
+    expectYesOnSheet(version);
     expect(stepButton()).toBe(button);
     expect(footer().lastElementChild).toBe(last);
   });
@@ -297,7 +299,7 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     // Confirmed: nothing left to ask him.
     server.yes();
     await poll();
-    expect(panel()!.querySelector('[data-testid="arrival-call"]')).toBeNull();
+    expect(document.querySelector('[data-testid="arrival-call"]')).toBeNull();
   });
 
   it('without a phone, the wait has no call and nothing breaks', async () => {
@@ -316,10 +318,12 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     await poll();
     expect(toldYes()).toBe(1);
     expect(toasts().at(-1)).toMatchObject({ text1: text('rider_confirmed_arrival_title'), text2: text('rider_confirmed_arrival_sub_destination') });
-    // The sheet says the same, and the step leads again, still 260 m away.
-    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
-    expect(panelText()).toContain(text('rider_confirmed_arrival_sub_destination'));
-    expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-primary');
+    expectYesOnSheet(version);
+    if (version === 'with 00783') {
+      // The sheet says the same, and the step leads again, still 260 m away.
+      expect(panelText()).toContain(text('rider_confirmed_arrival_sub_destination'));
+      expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-primary');
+    }
 
     for (let i = 0; i < 3; i++) await poll();
     // Something else of the ride changes: it is not another yes.
@@ -347,22 +351,6 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     expect(server.asked).toBe(1);
   });
 
-  it('a yes that reaches the screen before the answer of the tap is told after it, and never as a wait', async () => {
-    holdSteps = true;
-    await open(version);
-    await press(getButton(text('action_arrived_destination')));
-    // The passenger answers while the answer of the tap is still on its way.
-    server.yes();
-    await poll();
-    // His own tap is travelling: «toca Llegué» would be about a tap he just made.
-    expect(toldYes()).toBe(0);
-    heldStep!(undefined as never);
-    await settle();
-    expect(toldYes()).toBe(1);
-    expect(saidWaiting()).toBe(0);
-    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
-  });
-
   it('an older read that arrives late does not take the yes back', async () => {
     await open(version);
     await arrive();
@@ -372,7 +360,7 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     expect(toldYes()).toBe(1);
     await act(async () => { const s = useDriverRideStore.getState(); s.applyServerTrip(before, s.tripTicket()); });
     await settle();
-    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
+    expectYesOnSheet(version);
     await poll();
     expect(toldYes()).toBe(1);
   });
@@ -390,6 +378,81 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     offline = false;
     await poll();
     expect(toldYes()).toBe(1);
+  });
+
+  it('within 100 m there is nothing to wait for: the panel goes and the step leads', async () => {
+    await open(version);
+    await arrive();
+    expect(panel()).not.toBeNull();
+    await moveTo(westOf(DROPOFF, 60));
+    expect(panel()).toBeNull();
+    expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-primary');
+    await moveTo(westOf(DROPOFF, 260));
+    expect(panelText()).toContain(text('arrival_waiting_no_distance'));
+  });
+
+  it('another ride that comes on screen with a yes is not announced, and the first one is not told again', async () => {
+    await open(version);
+    await arrive();
+    server.yes();
+    await poll();
+    expect(toldYes()).toBe(1);
+    const first = server.row;
+    // Support takes this ride from him and gives him another, whose passenger already said yes.
+    const asked = new Date(Date.now() - 20_000).toISOString();
+    server.row = { ...first, id: RIDE_B, version: 40, gps_override_requested_at: asked, gps_override_confirmed_at: new Date().toISOString(),
+      ...(version === 'with 00783' ? { gps_override_request_id: '99999999-9999-4999-8999-999999999999' } : {}) } as Ride;
+    await poll();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    expectYesOnSheet(version);
+    expect(toldYes()).toBe(1);
+    // And the first one comes back.
+    server.row = { ...first, version: 41 };
+    await poll();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_A);
+    await poll();
+    expect(toldYes()).toBe(1);
+  });
+
+  it('another driver who signs in on this phone gets neither the notice nor the call of the first one', async () => {
+    const dial = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await open(version);
+    await arrive();
+    const rideOfA = server;
+    // A signs out in the middle of the wait; B signs in, with a trip of his own that waits for nobody.
+    rideOfA.yes();
+    await act(async () => { useDriverRideStore.getState().reset(); });
+    server = makeServer(version, { id: RIDE_B, driver_id: B.driver, version: 40 });
+    riderPhone = '+12025550102';
+    await act(async () => { signIn(B); });
+    await settle();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    expect(toldYes()).toBe(0);
+    expect(panel()).toBeNull();
+    await arrive();
+    await press(panel()!.querySelector<HTMLElement>('[data-testid="arrival-call"]')!);
+    expect(dial.mock.calls).toEqual([['tel:+12025550102']]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The yes tied to its request, on the sheet and in the notice: the server has to name the request.
+describe('the yes, server with 00783', () => {
+  const version: Version = 'with 00783';
+  it('a yes that reaches the screen before the answer of the tap is told after it, and never as a wait', async () => {
+    holdSteps = true;
+    await open(version);
+    await press(getButton(text('action_arrived_destination')));
+    // The passenger answers while the answer of the tap is still on its way.
+    server.yes();
+    await poll();
+    // His own tap is travelling: «toca Llegué» would be about a tap he just made.
+    expect(toldYes()).toBe(0);
+    heldStep!(undefined as never);
+    await settle();
+    expect(toldYes()).toBe(1);
+    expect(saidWaiting()).toBe(0);
+    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
   });
 
   it('with the app away the yes waits for the driver: read there or on the way back, it is told once', async () => {
@@ -435,84 +498,78 @@ describe.each(VERSIONS)('the wait at the destination, server %s', (version) => {
     // Another request, another yes.
     expect(toldYes()).toBe(2);
   });
+});
 
-  it('within 100 m there is nothing to wait for: the panel goes and the step leads', async () => {
-    await open(version);
-    await arrive();
-    expect(panel()).not.toBeNull();
-    await moveTo(westOf(DROPOFF, 60));
-    expect(panel()).toBeNull();
-    expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-primary');
-    await moveTo(westOf(DROPOFF, 260));
-    expect(panelText()).toContain(text('arrival_waiting_no_distance'));
+// ---------------------------------------------------------------------------------------------
+describe('this driver app with the passenger app and the server of today', () => {
+  /** What the passenger app already on the phones asks (1.8.1): a request, and no yes on the row, from any time. */
+  const passengerIsAsked = () => !!server.row.gps_override_requested_at && !server.row.gps_override_confirmed_at;
+  const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+
+  it.each(VERSIONS)('server %s: the sheet only waits for a passenger who has the question on his phone', async (version) => {
+    // A yes at the pickup, given long ago. The server of today keeps it on the row; the one with 00783 clears it.
+    const pickupYes = { gps_override_requested_at: ago(960), gps_override_confirmed_at: ago(950), pickup_at: ago(900) };
+    await open(version, version === 'today' ? pickupYes : { pickup_at: pickupYes.pickup_at });
+    for (let i = 0; i < 2; i++) {
+      await arrive();
+      await poll();
+      expect(server.row.status).toBe('in_progress');
+      expect({ sheetWaits: panelText().includes(text('arrival_waiting_no_distance')), passengerIsAsked: passengerIsAsked() })
+        .toEqual(version === 'today' ? { sheetWaits: false, passengerIsAsked: false } : { sheetWaits: true, passengerIsAsked: true });
+    }
   });
 
-  it('another ride that comes on screen with a yes is not announced, and the first one is not told again', async () => {
-    await open(version);
+  it('server today, nobody asked at the pickup: he has the question, and the sheet waits', async () => {
+    await open('today');
     await arrive();
+    await poll();
+    expect(panelText()).toContain(text('arrival_waiting_no_distance'));
+    expect(passengerIsAsked()).toBe(true);
+  });
+
+  it.each(VERSIONS)('server %s: a yes at the pickup, the ride started, and «Llegué» 260 m away before 5 minutes', async (version) => {
+    await open(version, { status: 'arrived_at_pickup', gps_override_requested_at: ago(120), gps_override_confirmed_at: ago(110), pickup_at: null,
+      ...(version === 'today' ? {} : { gps_override_requested_at: null, gps_override_confirmed_at: null }) } as Partial<Ride>);
+    server.write({ status: 'in_progress', pickup_at: ago(100) } as Partial<Ride>);
+    await poll();
+    // Nothing about a yes nobody gave for this point, before or after the tap.
+    expect(panel()).toBeNull();
+    expect(toldYes()).toBe(0);
+    await arrive();
+    if (version === 'today') {
+      // The server of today takes the yes of the pickup here too, with any version of the app. Only 00783 closes it.
+      expect(server.row.status).toBe('arrived_at_destination');
+      expect(saidWaiting()).toBe(0);
+    } else {
+      expect(server.row.status).toBe('in_progress');
+      expect(passengerIsAsked()).toBe(true);
+      expect(panelText()).toContain(text('arrival_waiting_no_distance'));
+    }
+    expect(toldYes()).toBe(0);
+  });
+
+  it('server today: asked at the pickup and answered during the ride, the driver is told, because the server will take it', async () => {
+    await open('today', { gps_override_requested_at: ago(120), pickup_at: ago(100) });
+    expect(passengerIsAsked()).toBe(true);
     server.yes();
     await poll();
     expect(toldYes()).toBe(1);
-    const first = server.row;
-    // Support takes this ride from him and gives him another, whose passenger already said yes.
-    const asked = new Date(Date.now() - 20_000).toISOString();
-    server.row = { ...first, id: RIDE_B, version: 40, gps_override_requested_at: asked, gps_override_confirmed_at: new Date().toISOString(),
-      ...(version === 'with 00783' ? { gps_override_request_id: '99999999-9999-4999-8999-999999999999' } : {}) } as Ride;
-    await poll();
-    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
-    expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
-    expect(toldYes()).toBe(1);
-    // And the first one comes back.
-    server.row = { ...first, version: 41 };
-    await poll();
-    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_A);
     await poll();
     expect(toldYes()).toBe(1);
-  });
-
-  it('another driver who signs in on this phone gets neither the notice nor the call of the first one', async () => {
-    const dial = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
-    await open(version);
     await arrive();
-    const rideOfA = server;
-    // A signs out in the middle of the wait; B signs in, with a trip of his own that waits for nobody.
-    rideOfA.yes();
-    await act(async () => { useDriverRideStore.getState().reset(); });
-    server = makeServer(version, { id: RIDE_B, driver_id: B.driver, version: 40 });
-    riderPhone = '+12025550102';
-    await act(async () => { signIn(B); });
-    await settle();
-    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
-    expect(toldYes()).toBe(0);
-    expect(panel()).toBeNull();
-    await arrive();
-    await press(panel()!.querySelector<HTMLElement>('[data-testid="arrival-call"]')!);
-    expect(dial.mock.calls).toEqual([['tel:+12025550102']]);
+    expect(server.row.status).toBe('arrived_at_destination');
   });
 });
 
 // ---------------------------------------------------------------------------------------------
 describe('the yes of the pickup and the wait at the destination', () => {
-  it('server today: the yes of the pickup is on the row for the whole ride; it is neither told nor taken as this one', async () => {
-    const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
-    await open('today', { gps_override_requested_at: ago(960), gps_override_confirmed_at: ago(950), pickup_at: ago(900) });
-    await poll();
-    expect(toldYes()).toBe(0);
-    expect(panel()).toBeNull();
-    await arrive();
-    // It used to show nothing here, for good.
-    expect(panelText()).toContain(text('arrival_waiting_no_distance'));
-    await poll();
-    expect(panelText()).toContain(text('arrival_waiting_no_distance'));
-    expect(toldYes()).toBe(0);
-    server.yes();
-    await poll();
-    expect(toldYes()).toBe(1);
-  });
-
-  it('server today: the app closed and opened again still shows who it waits for', async () => {
-    await open('today', { gps_override_requested_at: new Date(Date.now() - 20_000).toISOString() });
+  it.each(VERSIONS)('server %s: the app closed and opened again', async (version) => {
+    await open(version, { gps_override_requested_at: new Date(Date.now() - 20_000).toISOString(),
+      ...(version === 'today' ? {} : { gps_override_request_id: '5a2f6c1e-9b0d-4f7e-8a1c-000000000001', gps_override_target: 'destination' }) } as Partial<Ride>);
     expect(useDriverRideStore.getState().arrivalWait).toBeNull();
+    // With 00783 the row says who it waits for. Without it the row cannot tell: as before, the next «Llegué» asks again.
+    expect(panelText().includes(text('arrival_waiting_no_distance'))).toBe(version === 'with 00783');
+    await arrive();
     expect(panelText()).toContain(text('arrival_waiting_no_distance'));
   });
 
@@ -523,7 +580,7 @@ describe('the yes of the pickup and the wait at the destination', () => {
     server.yes();
     await poll();
     expect(toasts().at(-1)).toMatchObject({ text1: text('rider_confirmed_arrival_title'), text2: text('rider_confirmed_arrival_sub_pickup') });
-    expect(panelText()).toContain(text('rider_confirmed_arrival_sub_pickup'));
+    expectYesOnSheet(version);
     await arrive(text('action_arrived'));
     expect(useDriverRideStore.getState().activeTrip?.status).toBe('arrived_at_pickup');
     expect(toldYes()).toBe(1);
@@ -683,6 +740,33 @@ describe('the one distance, with a pin off the road', () => {
     // Everywhere on the screen, the title included. The other number is the banner's next maneuver, on the street.
     expect(distancesIn(screenText()).filter((d) => d === expected).length).toBeGreaterThanOrEqual(3);
     expect(new Set(distancesIn(screenText()))).toEqual(new Set([formatDistance(50), expected]));
+  });
+
+  it.each([5, 10])('turning in 40 m before the road ends, a position every %d m: it goes down all the way, with no jump', async (every) => {
+    // The pin is 195 m north of the end of the street.
+    const pin = { latitude: LAT + 195 / 111_195, longitude: roadEnd.longitude };
+    const from = westOf(roadEnd, 40);
+    nav.route = route(from);
+    await open('with 00783', { dropoff_lat: pin.latitude, dropoff_lng: pin.longitude, dropoff_location: pin } as Partial<Ride>, from);
+    await arrive();
+    const steps = Math.ceil(haversineDistance(from, pin) / every);
+    const read: number[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const at = { latitude: from.latitude + ((pin.latitude - from.latitude) * i) / steps, longitude: from.longitude + ((pin.longitude - from.longitude) * i) / steps };
+      if (haversineDistance(at, pin) <= 100) break; // From here «Llegué» goes through and there is no wait.
+      // A phone gives a position a second: time enough for the navigation to ask for another route.
+      await moveTo(at);
+      await advance(1_000);
+      const [shown] = distancesIn(panelText());
+      expect(shown).toBeDefined();
+      read.push(Number(shown!.split(' ')[0]));
+    }
+    expect(read.length).toBeGreaterThan(8);
+    expect(read[0]).toBeGreaterThan(280);
+    for (let i = 1; i < read.length; i++) {
+      expect(read[i], read.join(', ')).toBeLessThanOrEqual(read[i - 1]!);
+      expect(read[i - 1]! - read[i]!, read.join(', ')).toBeLessThanOrEqual(every * 3);
+    }
   });
 });
 

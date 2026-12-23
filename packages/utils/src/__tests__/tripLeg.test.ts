@@ -125,12 +125,50 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     const pin = { latitude: 23.13 + 195 / 111_195, longitude: -82.376 };
     const on = (k: number) => ({ latitude: turnIn.latitude + (pin.latitude - turnIn.latitude) * k, longitude: turnIn.longitude + (pin.longitude - turnIn.longitude) * k });
     const left = [0, 0.25, 0.5, 0.75, 1].map((k) => measureLegAlongRoute(on(k), ROUTE, 120, {}, pin)!.distanceM);
-    // It used to add the way back to the road and the way in again: 293, 370, 423, 468, 507.
+    // It used to add the way back to the road and the way in again, so it grew: 293, 370, 423, 468, 507.
     for (let i = 1; i < left.length; i++) expect(left[i]!).toBeLessThan(left[i - 1]!);
     expect(left.at(-1)).toBe(0);
     [0, 0.25, 0.5, 0.75].forEach((k, i) => expect(left[i]!).toBeGreaterThanOrEqual(Math.floor(haversineDistance(on(k), pin))));
     // With a stop still to make, the way goes back to the road first.
     expect(measureLegAlongRoute(on(0.5), ROUTE, 120, {}, pin, false)!.distanceM).toBeGreaterThan(left[2]!);
+  });
+
+  // Every fix of a phone on the way, 5 or 10 m apart: wherever he leaves the road, wherever the pin is.
+  describe.each([5, 10])('leaving the road for the pin, a position every %d m', (every) => {
+    const M_LNG = 111_195 * Math.cos((23.13 * Math.PI) / 180);
+    /** x metres east of the end of the road, y north of it. */
+    const point = (x: number, y: number) => ({ latitude: 23.13 + y / 111_195, longitude: -82.376 + x / M_LNG });
+    const walk = (from: { x: number; y: number }, to: { x: number; y: number }, forStop = true) => {
+      const pin = point(to.x, to.y);
+      const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / every);
+      return Array.from({ length: steps + 1 }, (_, i) => {
+        const at = point(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+        return { straightM: haversineDistance(at, pin), ...measureLegAlongRoute(at, ROUTE, 120, {}, pin, forStop)! };
+      });
+    };
+    it.each([
+      ['a pin past the end, leaving 40 m before it', -40, 0, 195],
+      ['leaving at the end itself', 0, 0, 195],
+      ['leaving 150 m before the end', -150, 0, 195],
+      ['a pin beside the road, leaving 60 m before it', -160, -100, 120],
+      ['a pin past the end and to the side', -30, 80, 60],
+      ['a pin close to the road', -50, -10, 25],
+    ])('%s: it only goes down, with no jump, never under the straight line', (_name, leavesAt, x, y) => {
+      const read = walk({ x: leavesAt, y: 0 }, { x, y });
+      for (let i = 1; i < read.length; i++) {
+        const drop = read[i - 1]!.distanceM - read[i]!.distanceM;
+        expect(drop, `${read[i - 1]!.distanceM} → ${read[i]!.distanceM}`).toBeGreaterThanOrEqual(0);
+        // No step takes off a hundred metres at once: at most what the road left was worth per metre, less than 3.
+        expect(drop, `${read[i - 1]!.distanceM} → ${read[i]!.distanceM}`).toBeLessThanOrEqual(every * 3);
+        expect(read[i]!.durationS).toBeLessThanOrEqual(read[i - 1]!.durationS);
+      }
+      for (const { distanceM, straightM } of read) expect(distanceM).toBeGreaterThanOrEqual(Math.floor(straightM));
+      expect(read.at(-1)!.distanceM).toBe(0);
+    });
+    it('with a stop still to make, the way goes back to the road first', () => {
+      const read = walk({ x: -40, y: 0 }, { x: 0, y: 195 }, false);
+      for (let i = 1; i < read.length; i++) expect(read[i]!.distanceM).toBeGreaterThan(read[i - 1]!.distanceM);
+    });
   });
 
   it('a route that ends at the pin, or a pin without numbers, adds nothing', () => {

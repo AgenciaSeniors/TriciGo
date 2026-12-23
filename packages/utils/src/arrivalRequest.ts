@@ -8,8 +8,6 @@ export type ArrivalTarget = 'pickup' | 'destination';
 export interface ArrivalRequestRide {
   status: string;
   driver_gps_status?: string | null;
-  /** When the ride started: before 00783, what tells a request of the destination from one of the pickup. */
-  pickup_at?: string | null;
   gps_override_requested_at?: string | null;
   gps_override_confirmed_at?: string | null;
   /** Undefined (the key is missing) while 00783 is not applied; null when there is no request. */
@@ -42,33 +40,13 @@ export function hasArrivalRequestColumns(ride: ArrivalRequestRide): boolean {
 }
 
 /**
- * Before 00783 nothing clears a yes: the one given at the pickup stays on the row for the whole ride.
- * It answers the request on the row unless it is older than it (TG-403).
- */
-function legacyRequestAnswered(ride: ArrivalRequestRide): boolean {
-  if (!ride.gps_override_confirmed_at) return false;
-  return !(Date.parse(ride.gps_override_confirmed_at) < Date.parse(ride.gps_override_requested_at ?? ''));
-}
-
-/**
- * Before 00783 nothing clears a request either: one of the pickup is a question only while the driver is on
- * his way there. Answered during the ride, its yes would let him mark the destination from anywhere (TG-403).
- */
-function legacyRequestIsOpen(ride: ArrivalRequestRide): boolean {
-  if (!ride.gps_override_requested_at || legacyRequestAnswered(ride)) return false;
-  if (ride.status === ARRIVAL_REQUEST_STATUS.pickup) return true;
-  return ride.status === ARRIVAL_REQUEST_STATUS.destination
-    && !(Date.parse(ride.gps_override_requested_at) < Date.parse(ride.pickup_at ?? ''));
-}
-
-/**
  * What the booking customer is asked. A confirmation from another leg or another request
  * never hides the current question: only the current request's own answer does.
  */
 export function riderArrivalPrompt(ride: ArrivalRequestRide | null | undefined): RiderArrivalPrompt {
   if (!ride || ride.driver_gps_status === 'unavailable') return { kind: 'none' };
   if (!hasArrivalRequestColumns(ride)) {
-    return legacyRequestIsOpen(ride) ? { kind: 'legacy' } : { kind: 'none' };
+    return ride.gps_override_requested_at && !ride.gps_override_confirmed_at ? { kind: 'legacy' } : { kind: 'none' };
   }
   const requestId = ride.gps_override_request_id;
   const target = ride.gps_override_target;

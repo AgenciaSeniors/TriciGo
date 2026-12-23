@@ -8,6 +8,8 @@
 //
 // TG-403: the passenger's yes is part of the same decision, and it belongs to one request. The sheet
 // and the notice read it from here, so an old yes is not told twice, on another leg or on another ride.
+// It needs the request the row names, so it is all behind 00783: without its columns the wait is the one
+// of before, which only stands while the passenger app of today has the question on screen.
 import type { Ride } from '@tricigo/types';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
 import { serverNowMs } from '@tricigo/api/serverClock';
@@ -44,66 +46,41 @@ function waitClearedByRow(trip: TripFields & Partial<Pick<Ride, 'version'>>, wai
   return false;
 }
 
-/** How long the server takes a yes for (update_ride_status_v2, with and without 00783), from the answer. */
+/** How long the server takes a yes for (update_ride_status_v2), from the answer. */
 export const ARRIVAL_YES_VALID_MS = 5 * 60_000;
 
-/** The request on the row for the leg the driver is on, and the passenger's answer to it. */
-interface RowRequest {
-  /** One per request: its UUID with 00783, its leg and time without it. */
-  key: string;
-  target: ArrivalTarget;
-  /** Null on a server without 00783. */
-  requestId: string | null;
-  /** When the passenger said yes to this request, server time. Null: he has not. */
-  yesAtMs: number | null;
-  rejected: boolean;
-}
-
-function requestOnRow(trip: TripFields): RowRequest | null {
+/**
+ * The request the row names (00783) for the leg the driver is on, and the passenger's yes to it. Null on
+ * the server of today: its row has two times that nothing clears and does not say what they are about, so
+ * a yes cannot be tied to a request there, and that server works as before TG-403.
+ */
+function requestOnRow(trip: TripFields): { requestId: string; target: ArrivalTarget; yesAtMs: number | null; rejected: boolean } | null {
+  const { gps_override_request_id: requestId, gps_override_target: target } = trip;
+  if (!requestId || !isArrivalTarget(target) || trip.status !== ARRIVAL_REQUEST_STATUS[target]) return null;
   const yesAtMs = Date.parse(trip.gps_override_confirmed_at ?? '');
-  if (hasArrivalRequestColumns(trip)) {
-    // 00783 names the request and its leg, and clears both when the ride moves on.
-    const { gps_override_request_id: requestId, gps_override_target: target } = trip;
-    if (!requestId || !isArrivalTarget(target) || trip.status !== ARRIVAL_REQUEST_STATUS[target]) return null;
-    return {
-      key: `${trip.id}:${requestId}`, target, requestId,
-      yesAtMs: Number.isFinite(yesAtMs) ? yesAtMs : null, rejected: !!trip.gps_override_rejection_id,
-    };
-  }
-  // Before 00783 the row has two times and no leg, and nothing clears them: the request and the yes of the
-  // pickup are still there during the ride. A request is this leg's when it was made after the leg started,
-  // and a yes answers it when it came after it. What cannot be told (NaN) is not this leg's.
-  const target = trip.status === ARRIVAL_REQUEST_STATUS.pickup ? 'pickup'
-    : trip.status === ARRIVAL_REQUEST_STATUS.destination ? 'destination' : null;
-  const startedAtMs = Date.parse((target === 'pickup' ? trip.accepted_at : trip.pickup_at) ?? '');
-  const askedAtMs = Date.parse(trip.gps_override_requested_at ?? '');
-  if (!target || !(askedAtMs >= startedAtMs)) return null;
-  return {
-    key: `${trip.id}:${target}:${trip.gps_override_requested_at}`, target, requestId: null,
-    yesAtMs: yesAtMs >= askedAtMs ? yesAtMs : null, rejected: false,
-  };
+  return { requestId, target, yesAtMs: Number.isFinite(yesAtMs) ? yesAtMs : null, rejected: !!trip.gps_override_rejection_id };
 }
 
 /**
  * The passenger's yes to «Llegué» on the leg the driver is on, while the server still takes it. The
- * key is one per request: what the driver has already been told.
+ * key is one per request: what the driver has already been told. Always null without 00783.
  */
 export function arrivalYes(
   trip: TripFields | null | undefined,
   nowMs: number = serverNowMs(),
 ): { key: string; target: ArrivalTarget } | null {
   const request = trip ? requestOnRow(trip) : null;
-  if (!request || request.yesAtMs === null || nowMs >= request.yesAtMs + ARRIVAL_YES_VALID_MS) return null;
-  return { key: request.key, target: request.target };
+  if (!trip || !request || request.yesAtMs === null || nowMs >= request.yesAtMs + ARRIVAL_YES_VALID_MS) return null;
+  return { key: `${trip.id}:${request.requestId}`, target: request.target };
 }
 
 export type DestinationConfirmationState =
   | { kind: 'none' }
   | {
-    /** The passenger said yes to this request: the ordinary «Llegué» goes through (TG-403). */
+    /** The passenger said yes to this request: the ordinary «Llegué» goes through (TG-403, with 00783). */
     kind: 'confirmed';
     target: ArrivalTarget;
-    requestId: string | null;
+    requestId: string;
     /** Server time from which the server asks the passenger again. */
     validUntilMs: number;
   }
@@ -146,7 +123,7 @@ export function arrivalWords(
   };
 }
 
-type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location' | 'version' | 'accepted_at' | 'pickup_at'>> & Partial<Pick<Ride,
+type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location' | 'version'>> & Partial<Pick<Ride,
   'gps_override_request_id' | 'gps_override_target' | 'gps_override_rejection_id' | 'gps_override_confirmed_at' | 'gps_override_requested_at'>>;
 
 /**
@@ -183,7 +160,10 @@ export function destinationConfirmationState(
     requestId = request.requestId;
     rejected = request.rejected;
   } else if (wait && wait.rideId === trip.id) {
-    // The row has not caught up yet, or it cannot tell: the gated answer speaks.
+    // The row has not caught up yet, or the server lacks 00783: the gated answer speaks.
+    // Without 00783, a yes on the row, of any time, takes the question off the passenger's phone: nobody is
+    // waited for. The driver's next «Llegué» goes out, as always.
+    if (trip.gps_override_confirmed_at && !wait.requestId) return { kind: 'none' };
     // A wait without a UUID (gated before 00783) is stale once the row has the 00783 columns: the
     // server has no identified request the passenger could answer, so the sheet stops waiting.
     if (!wait.requestId && hasArrivalRequestColumns(trip)) return { kind: 'none' };

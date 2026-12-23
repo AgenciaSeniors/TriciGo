@@ -1,7 +1,21 @@
 # TG-403 · The wait for the passenger's confirmation, on the driver's trip sheet
 
-Follows `2026-12-18-TG-160-destination-confirmation.md` (#1796), which left these out. Driver app only:
-the server of today and the one with 00783 (not applied) both have to work.
+Follows `2026-12-18-TG-160-destination-confirmation.md` (#1796), which left these out.
+
+## What it needs
+
+**2.0.0 in both apps and 00783 applied** for the yes tied to its request: on the sheet, in the notice and in
+the step button. The driver app tells the server by the columns the row already brings
+(`hasArrivalRequestColumns`), not by a version written by hand.
+
+| Server | What the driver has |
+|---|---|
+| Without 00783 (today) | The wait and the yes of before: it waits only from the answer of «Llegué» and while the row has no yes, which is when the passenger app of today asks. The yes is a notice, when its time changes on the row. |
+| With 00783 | The wait read from the row, the yes of that request on the sheet and told once, the step button leading again, and no promise past 5 minutes or 500 m. |
+| Both | Where the wait goes, its reason in words, the call, and the one distance. |
+
+The passenger app and the web do not change here. A first version also waited on the server of today after a yes
+at the pickup. The passenger app of today does not ask in that case, so nobody could answer (review B1).
 
 ## What was wrong
 
@@ -9,18 +23,17 @@ the server of today and the one with 00783 (not applied) both have to work.
 |---|---|
 | «Estás a 260m» in the notice, 438 m in the title | The server answers with the straight line; the screen measures the road (TG-78) |
 | A yes read when the app came back was never told | The notice hung from `gps_override_confirmed_at` changing between two ticks of the poll |
-| On the server of today, no wait at the destination after a yes at the pickup | Nothing clears that yes from the row, and it was read as the answer |
 | With a yes, the sheet said nothing and the step stayed outlined | The yes was only a 6 s notice |
 | «40 m» left with the arrival still held | The route ends on the road; the pin can be past it |
 | With large text the panel pushed the step action off the screen | It had no limit in the footer |
 
 ## Decisions
 
-- **One request, one yes.** `arrivalYes` gives a key per request: the UUID with 00783; the ride, the leg and
-  the time of the request without it. A request counts for the leg it was made in, and a yes for the request
-  it came after, for 5 minutes, as the server does. Each key is told once in a run of the app.
+- **One request, one yes.** `arrivalYes` gives a key per request, its UUID, and each key is told once in a run
+  of the app. A yes counts for 5 minutes, as on the server. Without 00783 there is no UUID and it is always null.
 - **One distance: the road's**, the one of TG-78, now measured to the pin itself (`measureLegAlongRoute`,
-  `target`), so it is never less than what holds the arrival. The straight line is said in words: «El GPS te
+  `target`), so it is never less than what holds the arrival. Leaving the road for the pin it only goes down: what
+  is left shrinks with what the driver has come nearer, with no threshold (review R1). The straight line is said in words: «El GPS te
   ubica lejos del punto». Showing the straight line would put two numbers on the screen again.
 - **The step action never moves.** The footer hangs from the bottom: what comes and goes is over it. Past the
   room left (`arrivalPanelMaxHeight`) the wait scrolls inside itself.
@@ -29,14 +42,13 @@ the server of today and the one with 00783 (not applied) both have to work.
   booked, the only one who can answer in the app. It uses the phones the trip already shows, with their rules.
 - **The sheet and the notice use the same words** (`arrivalWords`).
 
-- **On the server of today the passenger's question stays in its leg** (`riderArrivalPrompt`): a request of the
-  pickup is not asked during the ride, where its yes would let the driver mark the destination from anywhere.
-
 ## Not here
 
-On the server of today, a yes that crosses a second tap within milliseconds can be stored as earlier than it and
-is asked again. The server still takes the next «Llegué», and 00783 removes the case.
-
-
-The manual arrival still depends on 00783 and its switch. No push tells the driver of the answer: with the app
-closed he sees it when he opens it.
+- **On the server of today a yes at the pickup still opens the destination for 5 minutes** (00537, review B2). It is
+  the server that takes it, from any version of the app; 00783 closes it. This change neither uses nor announces it.
+- **On the server of today, «Llegué» at the destination after an old yes at the pickup** still gives its notice and
+  the passenger is not asked, as before. 00783 clears that yes when the ride moves on.
+- **Cutting across a block from an earlier street** the number can go up once, when the nearest street changes. The
+  navigation asks for another route at 35 m off the one it had; without a line it cannot.
+- The manual arrival still depends on 00783 and its switch. No push tells the driver of the answer: with the app
+  closed he sees it when he opens it.

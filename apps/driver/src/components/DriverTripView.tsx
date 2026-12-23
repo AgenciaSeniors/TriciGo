@@ -998,7 +998,7 @@ export function DriverTripView() {
   const arrivalWaitOver = arrival.kind === 'waiting'
     && (activeTrip.driver_gps_status === 'rider_consented' || (arrivalStraightM !== null && arrivalStraightM <= FINISH_RIDE_RADIUS_M));
   // The server with 00783 takes a yes up to its bypass maximum: farther away the sheet does not promise it.
-  const arrivalYesTooFar = arrival.kind === 'confirmed' && !!arrival.requestId
+  const arrivalYesTooFar = arrival.kind === 'confirmed'
     && arrivalStraightM !== null && arrivalStraightM > ARRIVAL_BYPASS_MAX_M;
   // With the passenger's yes the server takes «Llegué» from here, so the step leads again (TG-403).
   const emphasis = stepEmphasis({

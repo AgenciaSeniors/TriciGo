@@ -24,9 +24,6 @@ export type TripLeg = 'pickup' | 'dropoff';
 /** Urban speed for a leg estimated without a route: 20 km/h, Havana traffic. */
 export const LEG_ESTIMATE_SPEED_MPS = 20_000 / 3600;
 
-/** Farther than this from the route, the driver has left it: more than a phone's GPS error in a street. */
-const OFF_ROAD_M = 35;
-
 /** Two points of the same ride row match within this; they are compared, never recomputed. */
 export const SAME_POINT_TOLERANCE_M = 5;
 
@@ -91,9 +88,11 @@ function usable(p: GeoPoint | null | undefined): p is GeoPoint {
  * to the route. So what is left is never less than the straight line to the pin, which is what
  * the server holds «Llegué» by (TG-403), and it does not jump when the navigation ends there.
  *
- * `straightToTarget`: a driver who left the road and is nearer to the pin than the road's end is
- * already on that last stretch: from there it is the estimate to the pin, not back to the road and
- * out again, which grew as he got closer. False while a stop is still to be made before the pin.
+ * `straightToTarget`: a driver who leaves the road for the pin is already on that last stretch. What
+ * is left shrinks with what he has already come nearer, and he is not sent back to the road and out
+ * again, which grew as he got closer. It has no threshold, so it does not jump: on the road it is
+ * the road's measure, past its end the estimate to the pin, and moving away from the pin counts in
+ * full, as beside the road. False while a stop is still to be made before the pin.
  */
 export function measureLegAlongRoute(
   driver: GeoPoint | null | undefined,
@@ -114,18 +113,23 @@ export function measureLegAlongRoute(
   const leftOnRouteM = Math.max(0, totalM - alongM);
   const offRoadM = haversineDistance(driver, projection.projectedPoint);
   const endToTargetM = usable(target) ? haversineDistance(line[line.length - 1]!, target) : 0;
-  const toTargetM = usable(target) ? haversineDistance(driver, target) : Infinity;
-  if (straightToTarget && offRoadM > OFF_ROAD_M && toTargetM < endToTargetM) {
-    const directM = estimateRoadDistance(toTargetM);
-    return { distanceM: Math.round(directM), durationS: Math.round(directM / LEG_ESTIMATE_SPEED_MPS), source: 'route', alongM };
+  // Of what is left from the point of the road beside him: the part still to do, and how much of the way
+  // off the road was not towards the pin (1: all of it, he has to come back; 0: he goes straight to it).
+  let stillToDo = 1;
+  let astray = 1;
+  if (straightToTarget && usable(target) && offRoadM > 0) {
+    const fromRoadM = haversineDistance(projection.projectedPoint, target);
+    const toTargetM = haversineDistance(driver, target);
+    if (toTargetM < fromRoadM) {
+      stillToDo = toTargetM / fromRoadM;
+      astray = 1 - Math.min(1, (fromRoadM - toTargetM) / offRoadM);
+    }
   }
-  const backToRouteM = estimateRoadDistance(offRoadM);
   const pastRouteM = estimateRoadDistance(endToTargetM);
-  const offRouteM = backToRouteM + pastRouteM;
-  const remainingM = leftOnRouteM + offRouteM;
-  const durationS =
-    (routeDurationS > 0 ? routeDurationS * (leftOnRouteM / totalM) : leftOnRouteM / LEG_ESTIMATE_SPEED_MPS) +
-    offRouteM / LEG_ESTIMATE_SPEED_MPS;
+  const backToRouteM = estimateRoadDistance(offRoadM * astray);
+  const remainingM = (leftOnRouteM + pastRouteM) * stillToDo + backToRouteM;
+  const onRouteS = routeDurationS > 0 ? routeDurationS * (leftOnRouteM / totalM) : leftOnRouteM / LEG_ESTIMATE_SPEED_MPS;
+  const durationS = (onRouteS + pastRouteM / LEG_ESTIMATE_SPEED_MPS) * stillToDo + backToRouteM / LEG_ESTIMATE_SPEED_MPS;
   return { distanceM: Math.round(remainingM), durationS: Math.round(durationS), source: 'route', alongM };
 }
 

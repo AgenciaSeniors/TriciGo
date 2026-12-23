@@ -8,7 +8,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, presenceService, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, type ArrivalTarget } from '@tricigo/utils';
+import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
@@ -487,7 +487,7 @@ export function useDriverRideInit() {
     });
 
     /**
-     * The passenger said yes to «Llegué» (00537, 00783). Said once per request, whoever read it: the poll,
+     * The passenger said yes to «Llegué», on a server with 00783 (without it, see reconcileTrip). Said once per request, whoever read it: the poll,
      * the sync of the app coming back, a step's answer. It used to hang from a time that changed between two
      * ticks of the poll, so a yes read by the sync was never told (TG-403). With the app away, or while a tap
      * of the driver travels (its answer may already be the arrival), it waits.
@@ -786,6 +786,16 @@ export function useDriverRideInit() {
               ride_id: localTrip.id, local_status: before.status, server_status: fresh.status,
             });
           }
+          return;
+        }
+
+        // Without 00783 the row does not name the request, so a yes cannot be told by it (tellArrivalYes):
+        // it is told when its time changes on the row, as before TG-403. That server takes it for five
+        // minutes at either point.
+        if (hasArrivalRequestColumns(fresh)) return;
+        const target = fresh.status === 'driver_en_route' ? 'pickup' : fresh.status === 'in_progress' ? 'destination' : null;
+        if (target && fresh.gps_override_confirmed_at && fresh.gps_override_confirmed_at !== before?.gps_override_confirmed_at) {
+          sayArrival('confirmed', target, fresh);
         }
       } catch { /* best-effort, retry next tick */ }
     };
