@@ -276,7 +276,15 @@
     "scan_camera_error": "No pudimos abrir la cámara. Cierra otras apps que la estén usando e inténtalo de nuevo.",
     "scan_unsupported": "Este navegador no puede leer códigos QR. Escribe el código de tu amigo.",
     "scan_retry": "Intentar de nuevo",
-    "scan_type_code": "Escribir el código"
+    "scan_type_code": "Escribir el código",
+    "phone_label": "Teléfono del amigo",
+    "amount_hint": "1 TriciCoin vale 1 CUP.",
+    "amount_min": "Escribe un monto de 1 TriciCoin o más.",
+    "amount_over": "Tu saldo es {{balance}}. Escribe ese monto o uno menor.",
+    "missing_amount": "Escribe el monto para enviar el regalo.",
+    "send_to": "Enviar {{amount}} a {{name}}",
+    "message_copied": "Mensaje copiado",
+    "share_failed": "No pudimos copiarlo. Escribe tu código en el mensaje o muestra el QR."
   },
   "help": {
     "loading": "Cargando...",
