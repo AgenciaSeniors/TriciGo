@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Usuarios** and choose **Pasajeros**. Use **Desde** and **Hasta** to narrow the signup dates in Cuban time. This filter does not limit the ride dates on the record.
 2. Open a row and check **Alta** and **Cuenta activa** under **Datos**. In **Viajes como pasajero**, compare **Pedidos**, **Completados** and **Cancelados**. A pending request may count only toward the first total.

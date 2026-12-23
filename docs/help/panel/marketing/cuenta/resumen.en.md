@@ -12,6 +12,8 @@
 }
 ---
 
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
 When delivery is enabled, the digest can arrive in the morning at your panel account’s verified email address. Check the report date. It covers the previous day in Cuba. The email and its subscription page are in Spanish.
 
 1. Under **Marketing**, compare signups with a code (**Altas con código**), first rides (**Primeros viajes**) and promotion uses (**Usos de promociones**). Someone can sign up and take their first ride on different days.

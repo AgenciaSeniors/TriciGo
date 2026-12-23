@@ -14,7 +14,9 @@
 }
 ---
 
-1. Abra **Usuarios** e selecione a conta. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra **Usuarios** e selecione a conta.
 2. Em **Estadísticas**, compare **Nivel actual** com **Viajes completados**. A conta soma as viagens concluídas como passageiro e como motorista.
 3. Para consultar o mínimo de viagens de cada nível, abra **Configuración de plataforma**. Se o nível estiver acima do esperado, lembre que o cálculo automático mantém um nível superior já alcançado.
 

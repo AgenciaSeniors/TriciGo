@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Vehículos en revisión**. Choose **Reintentar** if the list fails to load. If cards remain visible after a refresh warning, choose **Recargar** before deciding.
 2. On each card, check **Foto del vehículo** and **Circulación**. For **Sin chapa**, check **Circulación o factura de compra**. If you see **No se pudo cargar**, reload the page before assuming a document is missing.

@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Incidentes**, filter by **Abiertos** and compare **Severidad** with the case description. Use **Investigar** to start investigating.
 2. If you have the detail link, open it to check the ride and any attachments. For a reported review, look for **Reseña reportada** before resolving the case.

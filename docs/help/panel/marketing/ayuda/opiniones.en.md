@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Reseñas**, choose a star rating. Set the first day in **Desde** and the last in **Hasta**. Both days count, using Cuba time.
 2. On a wide screen, check **Comentario** and **Etiquetas**. A plus sign and number after three tags show how many more tags the review has.

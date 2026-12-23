@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Crecimiento**, open **Embudo de conversión**. Choose 7, 30 or 90 days to include today. For the previous Monday through Sunday, choose **Última semana completa**. Dates follow Cuban time.
 2. Under **Resumen numérico**, compare **Solicitudes creadas** with **Aceptaciones registradas**. A ride requested on Sunday and accepted on Monday counts as a request in one week and an acceptance in the next.

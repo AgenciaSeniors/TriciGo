@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Reseñas** and select a star rating. Use **Desde** and **Hasta** to search by calendar day in Cuba.
 2. Check the author and recipient under **De → para**. Widen the window if you cannot see **Comentario**.

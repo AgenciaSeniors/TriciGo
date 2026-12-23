@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Soporte**, the inbox starts on **Abiertos**. Try **Todos** if a case is missing. Each filter loads up to 100 recent tickets. A direct link can show a ticket outside that list.
 2. Check the subject and the sender. If **Ver el viaje** appears, review the linked ride.

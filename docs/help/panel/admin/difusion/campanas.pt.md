@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Crecimiento**, abra **Segmentos** para conferir o grupo de passageiros. Escolha o grupo e selecione **Ver usuarios**. Confira **Correo confirmado** e **Acepta novedades** separadamente. Um endereço confirmado por si só não indica consentimento para receber novidades.
 2. Em **Campañas**, procure o nome e confira **Segmento**, **Canal**, **Estado** e **Programada para**. A lista consultada serve de referência. O sistema recalcula o grupo na hora do envio. Para uma campanha de motoristas, a lista de passageiros não informa quantos motoristas serão alcançados.

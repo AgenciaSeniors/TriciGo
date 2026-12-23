@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Gente**, open **Usuarios**. Search by name, phone or email. Choose **Todos** if you are unsure whether the person is already listed as a driver. **Equipo** groups staff who have panel access.
 2. Filter by **Estado**. The **Desde** and **Hasta** dates refer to account registration in Cuban time. If there are no matches, choose **Limpiar filtros** and search again.

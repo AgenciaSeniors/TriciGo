@@ -12,6 +12,8 @@
 }
 ---
 
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
 Quando o envio estiver ativo, o resumo pode chegar pela manhã ao e-mail verificado da sua conta do painel. Confira a data do relatório. Ele cobre o dia anterior no horário de Cuba. O e-mail e a página de inscrição estão em espanhol.
 
 1. Em **Marketing**, compare os cadastros com código (**Altas con código**), as primeiras corridas (**Primeros viajes**) e os usos de promoções (**Usos de promociones**). Uma pessoa pode se cadastrar em um dia e fazer a primeira corrida em outro.

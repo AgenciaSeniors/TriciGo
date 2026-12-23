@@ -14,7 +14,9 @@
 }
 ---
 
-1. Open **Usuarios** and select the account. The panel labels are in Spanish.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. Open **Usuarios** and select the account.
 2. In **Estadísticas**, compare **Nivel actual** with **Viajes completados**. The count includes completed rides as both a rider and a driver on that account.
 3. To check the minimum trip counts for each level, open **Configuración de plataforma**. If a level is higher than you expected, remember that the automatic calculation preserves a higher level already reached.
 

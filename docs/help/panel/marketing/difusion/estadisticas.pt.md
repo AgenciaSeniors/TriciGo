@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Crecimiento**, abra **Rendimiento de códigos** e escolha **Códigos de origen**. Procure o código usado para atrair cadastros. As outras abas mostram descontos por promoção ou convites por pessoa que indicou o serviço.
 2. Na mesma linha, compare **Registros** com **Con primer viaje**. Se 20 pessoas se cadastraram e 5 fizeram a primeira viagem, uma em cada quatro já viajou. Para separar os resultados de passageiros e motoristas, use **Exportar CSV** e confira as duas colunas de primeira viagem. Guarde o arquivo em um local acessível apenas à equipe autorizada.

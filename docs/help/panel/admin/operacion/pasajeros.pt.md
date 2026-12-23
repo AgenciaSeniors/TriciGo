@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Gente**, abra **Usuarios**. Pesquise por nome, telefone ou e-mail. Use **Todos** se tiver dúvida sobre a função atual da pessoa. **Equipo** reúne a equipe com acesso ao painel.
 2. Filtre por **Estado**. As datas **Desde** e **Hasta** correspondem ao cadastro da conta no horário de Cuba. Se não encontrar resultados, selecione **Limpiar filtros** e pesquise de novo.

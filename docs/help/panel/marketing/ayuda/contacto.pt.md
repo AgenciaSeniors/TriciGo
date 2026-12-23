@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Soporte**, escolha **Esperando usuario** para consultar os casos que aguardam resposta do usuário. Tente **Todos** se faltar algum. Selecione o assunto e leia a conversa.
 2. A equipe de marketing pode responder em nome do suporte. Confira o destinatário e o texto. Selecione **Enviar** ou pressione Enter uma vez e aguarde **Respuesta enviada**.

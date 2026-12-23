@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Soporte**, choose **Abiertos**. Check priority and select a subject. Wait for messages from **Usuario** and **Soporte** to load.
 2. Check the recipient and write up to 4,000 characters. Pressing Enter sends the reply just like **Enviar**. Wait for **Respuesta enviada** before switching tickets.

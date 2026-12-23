@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Usuarios** e escolha **Pasajeros**. Use **Desde** e **Hasta** para limitar as datas de cadastro no horário de Cuba. Esse filtro não restringe as datas das viagens na ficha.
 2. Abra uma linha e confira **Alta** e **Cuenta activa** em **Datos**. Em **Viajes como pasajero**, compare **Pedidos**, **Completados** e **Cancelados**. Um pedido pendente pode entrar apenas no primeiro total.

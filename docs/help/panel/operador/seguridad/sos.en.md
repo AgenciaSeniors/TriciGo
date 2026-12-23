@@ -14,7 +14,9 @@
 }
 ---
 
-1. Select **SOS activo** under the bell. If you have no alert, open **Incidentes** and check **Abiertos**. Look for the SOS row. The panel labels are in Spanish.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. Select **SOS activo** under the bell. If you have no alert, open **Incidentes** and check **Abiertos**. Look for the SOS row.
 2. In the details opened from the bell, check **Reportado por** and, if shown, **Viaje relacionado**. A passenger or driver may have raised the alert.
 3. When you start work on the case, choose **Investigar**. To find it again, use the **En investigación** filter. When you finish handling the case, choose **Resolver**.
 

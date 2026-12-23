@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Reseñas** e escolha o número de estrelas. Use **Desde** e **Hasta** para buscar por dia no horário de Cuba.
 2. Confira quem escreveu a avaliação e quem a recebeu em **De → para**. Aumente a janela se não vir **Comentario**.

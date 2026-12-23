@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Vehículos en revisión**. Se o motorista ainda aguarda a primeira aprovação, analise o veículo no perfil dele.
 2. Em **Documentos**, compare **Foto del vehículo** com **Circulación**. Para um veículo sem placa, você também pode conferir a nota fiscal de compra. Abra a imagem ou use **Ver documento** para ler um PDF.

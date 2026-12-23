@@ -15,7 +15,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Gente**, open **Conductores**. Search by name, phone or license plate. Distinguish **Registro sin terminar** from **En revisión**. If the application is missing, check **Registros incompletos** and choose **Ver ficha del conductor** on the matching row.
 2. In the record, check **Documentos**. Requirements depend on the vehicle type. For first approval, check which items are verified. An uploaded photo may still be pending. If information is missing, reload the section before deciding.

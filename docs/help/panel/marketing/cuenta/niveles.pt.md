@@ -13,7 +13,9 @@
 }
 ---
 
-1. Em **Usuarios**, abra a ficha da conta. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Em **Usuarios**, abra a ficha da conta.
 2. Em **Datos**, consulte **Nivel**. O nível considera as viagens concluídas como passageiro e como motorista na mesma conta.
 3. Para conferir a atividade apenas como passageiro, procure **Viajes como pasajero** e consulte **Completados**. Se aparecer **No disponible**, tente de novo antes de interpretar o resultado. Pode haver viagens mesmo quando o total não aparece.
 

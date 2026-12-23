@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Usuarios** e pesquise em **Todos** por telefone, nome ou e-mail. Se houver várias correspondências, confira **Rol** e **Registrado** antes de abrir a linha. Amplie a janela se a data estiver oculta.
 2. Em **Estado**, diferencie **Bloqueado** de **Activo**. Se a conta estiver ativa, confira se a dificuldade é para dirigir. Quando aparecer **Ver ficha de conductor**, consulte também esse perfil.

@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Crecimiento**, open **Rendimiento de códigos** and choose **Códigos de origen**. Find the code you used to attract signups. The other tabs show discounts by promotion or invitations by referrer.
 2. In the same row, compare **Registros** with **Con primer viaje**. If 20 people signed up and 5 took a first ride, one in four has taken a ride. To separate passenger and driver results, use **Exportar CSV** and check both first ride columns. Store the file where only authorized team members can access it.

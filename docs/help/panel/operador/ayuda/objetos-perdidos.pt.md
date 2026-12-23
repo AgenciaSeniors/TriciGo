@@ -12,7 +12,9 @@
 }
 ---
 
-1. Em **Objetos perdidos**, abra **Reportados** e selecione o relato. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Em **Objetos perdidos**, abra **Reportados** e selecione o relato.
 2. Confira **Respuesta del conductor**. A mensagem “**Aún sin respuesta del conductor.**” indica que ainda falta a resposta. **No encontrado** indica que o motorista respondeu e não encontrou o objeto.
 3. Para conferir uma devolução combinada, escolha **Entrega agendada** e abra o relato. Em **Detalles de entrega** você pode ver o local, as instruções ou a taxa, se registrados.
 4. Anote as pendências em **Notas internas** e clique em **Guardar notas**.

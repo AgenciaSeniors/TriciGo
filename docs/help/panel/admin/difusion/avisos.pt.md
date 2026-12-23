@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Contenido**, abra **Notificaciones push**. Confira **Envíos del panel** para evitar duplicações. A lista mostra até 50 registros recentes de avisos enviados manualmente.
 2. Selecione **Nuevo aviso**. Em **Audiencia**, escolha **Todos**, **Pasajeros**, **Conductores** ou **Usuario específico**. Preencha **Título** e **Cuerpo** sem incluir dados privados.

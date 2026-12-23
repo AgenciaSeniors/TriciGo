@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Reseñas**, choose a rating and date range. If you cannot find a review, try **Todas** followed by **Limpiar fechas**.
 2. Read **De → para** and **Comentario** before deciding. Use a wider screen for **Etiquetas** and **Fecha**.

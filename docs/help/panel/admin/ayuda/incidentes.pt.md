@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Incidentes**, filtre por **Abiertos** e compare **Severidad** com a descrição do caso. Use **Investigar** para iniciar a investigação.
 2. Se tiver o link dos detalhes, abra-o para conferir a corrida e os anexos disponíveis. Para uma avaliação denunciada, procure **Reseña reportada** antes de resolver o caso.

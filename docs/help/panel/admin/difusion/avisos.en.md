@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Under **Contenido**, open **Notificaciones push**. Check **Envíos del panel** to avoid duplicates. It shows up to 50 recent records of manually sent notices.
 2. Select **Nuevo aviso**. Under **Audiencia**, choose **Todos**, **Pasajeros**, **Conductores** or **Usuario específico**. Fill in **Título** and **Cuerpo** without including private details.

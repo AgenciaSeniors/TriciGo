@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Vehículos en revisión**. Se a lista não carregar, escolha **Reintentar**. Se os cartões continuarem visíveis após um aviso de falha na atualização, use **Recargar** antes de decidir.
 2. Em cada cartão, confira **Foto del vehículo** e **Circulación**. Para **Sin chapa**, confira **Circulación o factura de compra**. Se aparecer **No se pudo cargar**, recarregue a página antes de concluir que falta um documento.

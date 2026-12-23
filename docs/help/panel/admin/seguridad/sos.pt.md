@@ -14,7 +14,9 @@
 }
 ---
 
-1. Abra o sino e selecione **SOS activo** para ver o incidente. Você também pode usar o aviso na página inicial. Com vários alertas SOS, o aviso abre a lista de incidentes **Abiertos**. Procure o tipo **SOS**. Use o sino para abrir os detalhes de um SOS ativo. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra o sino e selecione **SOS activo** para ver o incidente. Você também pode usar o aviso na página inicial. Com vários alertas SOS, o aviso abre a lista de incidentes **Abiertos**. Procure o tipo **SOS**. Use o sino para abrir os detalhes de um SOS ativo.
 2. Confira **Fechas**, **Involucrados** e, se disponível, **Viaje relacionado**. Verifique o caso antes de mudar a situação.
 3. Ao iniciar o atendimento, clique em **Investigar**. O caso sai do aviso de incidentes abertos e fica em investigação. Use **Resolver** quando o atendimento terminar.
 

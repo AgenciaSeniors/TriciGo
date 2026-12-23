@@ -12,6 +12,8 @@
 }
 ---
 
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
 Quando o envio estiver ativo, o resumo pode chegar pela manhã ao e-mail verificado da sua conta do painel. Confira a data do relatório. Ele cobre o dia anterior no horário de Cuba. O e-mail e a página de inscrição estão em espanhol.
 
 1. Em **Viajes**, confira as corridas pedidas e concluídas. Em **Sin conductor**, compare os pedidos que receberam alguma oferta com os que ficaram sem oferta.

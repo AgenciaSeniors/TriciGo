@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Reseñas**, escolha a quantidade de estrelas. Selecione o primeiro dia em **Desde** e o último em **Hasta**. Os dois dias entram na busca pelo horário de Cuba.
 2. Em uma tela larga, veja **Comentario** e **Etiquetas**. Depois das três primeiras etiquetas, o número com o sinal de + mostra quantas outras há na avaliação.

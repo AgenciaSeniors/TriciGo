@@ -13,8 +13,10 @@
 }
 ---
 
-1. In **Promotions**, check the **Code**, discount and **Uses**. If you see **Awaiting approval**, review the terms before clicking **Approve and activate**. If the version changed, read the new terms before deciding again.
-2. In **Referrals**, select **Pending**. Check who invited whom and the bonus on that row. The summary figures are calculated separately and keep their scope when you filter the list.
-3. For a valid referral due for payment, select **Reward** and check the amount before confirming. **Invalidate** permanently disqualifies the referral. Check the status after the list refreshes.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-**Referral amounts (CUP)** sets the amounts for future payments. Rate changes and individual referral decisions are separate actions. If confirmation fails, look up the current status before retrying.
+1. In **Promociones**, check the **Código**, discount and **Usos**. If you see **Pendiente de aprobación**, review the terms before clicking **Aprobar y activar**. If the version changed, read the new terms before deciding again.
+2. In **Referidos**, select **Pendientes**. Check who invited whom and the bonus on that row. The summary figures are calculated separately and keep their scope when you filter the list.
+3. For a valid referral due for payment, select **Premiar** and check the amount before confirming. **Invalidar** permanently disqualifies the referral. Check the status after the list refreshes.
+
+**Montos de referidos (CUP)** sets the amounts for future payments. Rate changes and individual referral decisions are separate actions. If confirmation fails, look up the current status before retrying.

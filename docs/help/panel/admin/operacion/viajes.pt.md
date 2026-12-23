@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Operación**, abra **Viajes**. Digite o código de oito caracteres com # na frente. Em **Desde** e **Hasta**, use a data do pedido no horário de Cuba, mesmo que a viagem tenha terminado no dia seguinte.
 2. Abra a linha e compare **Origen**, **Destino** e **Método de pago**. Confira o cabeçalho da ficha. **Estimado** é uma previsão. Em uma viagem concluída, procure **Total cobrado**. Em caso de cancelamento, diferencie **Tarifa de cancelación** de **No se cobró nada**.

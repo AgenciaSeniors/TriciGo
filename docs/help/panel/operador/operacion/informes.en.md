@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Under **Panorama**, open **Pulso del lanzamiento** and choose 4, 8 or 12 weeks. Check the dates of the last full week, Monday through Sunday in Cuba. In **Semana a semana**, leave the **en curso** row out of comparisons of full weeks.
 2. Find **% sin conductor**. Add the canceled requests in **Sin oferta** and **Sin aceptar**, then divide by all requests that week. In the first group, no driver received an offer. In the second, offers went out and nobody accepted.

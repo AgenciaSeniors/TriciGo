@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Segmentos**, distinguish **Inactivos**, which includes people who have never requested a ride, from **Viajaron, +30 días sin pedir**, which requires a previous ride. This list covers passengers. You can prepare a campaign without exporting it.
 2. In **Campañas**, open **Nueva campaña**. Enter the internal name under **Nombre**. Choose **Audiencia** first, then **Segmento**. If you switch from **Pasajeros** to **Conductores** with a passenger-only segment selected, the group changes to **Todos**. Check the selection before continuing.

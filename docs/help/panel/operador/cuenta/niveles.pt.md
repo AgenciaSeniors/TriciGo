@@ -13,7 +13,9 @@
 }
 ---
 
-1. Abra **Usuarios** e selecione a conta em questão. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra **Usuarios** e selecione a conta em questão.
 2. Em **Estadísticas**, confira **Nivel actual** e **Viajes completados**.
 3. Se a pessoa dirige e também pede viagens, explique que as duas atividades contam para o nível. Viagens canceladas não contam. A avaliação em estrelas é uma medida à parte.
 

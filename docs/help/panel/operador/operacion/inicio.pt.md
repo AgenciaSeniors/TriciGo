@@ -13,11 +13,13 @@
 }
 ---
 
-1. Em **Pulso geral**, procure **O que está esperando**. Selecione **Incidentes abertos** ou **Veículos para revisar** para abrir a lista correspondente. Se aparecer um traço (—), confira a lista antes de concluir que está vazia.
-2. Para acompanhar uma viagem, volte a **Pulso geral** e abra **Viagens ativas**. No mapa ao vivo, ative **Viajes** (viagens) e **Motoristas on-line**. O círculo vazio marca o ponto de embarque. O ícone de veículo ou ponto preenchido indica a última posição conhecida do motorista.
-3. Selecione um estado da viagem, como **Buscando**. A tabela abaixo do mapa mostra as viagens nesse estado, inclusive as que estão sem um ponto de embarque válido. Selecione o estado de novo para limpar o filtro. Use **Enquadrar pontos** para voltar a ver os marcadores.
-4. Selecione o marcador do motorista e confira **Último sinal**. Se aparecer **Sem sinal**, a posição pode estar desatualizada. Use **Ver viaje** (ver viagem) quando o link estiver disponível para conferir a viagem associada.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Em **Pulso general**, procure **Lo que espera**. Selecione **Incidentes abiertos** ou **Vehículos por revisar** para abrir a lista correspondente. Se aparecer um traço (—), confira a lista antes de concluir que está vazia.
+2. Para acompanhar uma viagem, volte a **Pulso general** e abra **Viajes activos**. No mapa ao vivo, ative **Viajes** (viagens) e **Conductores en línea**. O círculo vazio marca o ponto de embarque. O ícone de veículo ou ponto preenchido indica a última posição conhecida do motorista.
+3. Selecione um estado da viagem, como **Buscando**. A tabela abaixo do mapa mostra as viagens nesse estado, inclusive as que estão sem um ponto de embarque válido. Selecione o estado de novo para limpar o filtro. Use **Encuadrar puntos** para voltar a ver os marcadores.
+4. Selecione o marcador do motorista e confira **Última señal**. Se aparecer **Sin señal**, a posição pode estar desatualizada. Use **Ver viaje** (ver viagem) quando o link estiver disponível para conferir a viagem associada.
 
 Se aparecer **Capa de conductores no disponible** (camada de motoristas indisponível), você ainda pode consultar a camada de viagens. Aguarde a próxima atualização, em cerca de 30 segundos, antes de conferir os motoristas de novo.
 
-O mapa carrega até 100 viagens por estado. Se faltar uma viagem, abra **Viagens** no menu para procurá-la.
+O mapa carrega até 100 viagens por estado. Se faltar uma viagem, abra **Viajes** no menu para procurá-la.

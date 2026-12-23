@@ -15,7 +15,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Conductores** and search by phone or license plate. If you see **Registro sin terminar**, look up the same name in **Registros incompletos** and select **Ver ficha del conductor**. Check **Documentos** to distinguish a pending file from a rejected one.
 2. If the status is **Aprobado**, clear other filters and try **En línea ahora**. This requires a recent signal from the app. **Conectado en los últimos 7 días** also includes people who have since gone offline.

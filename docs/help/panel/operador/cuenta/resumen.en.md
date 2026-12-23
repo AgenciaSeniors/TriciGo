@@ -12,6 +12,8 @@
 }
 ---
 
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
 When delivery is enabled, the digest can arrive in the morning at your panel account’s verified email address. Check the report date. It covers the previous day in Cuba. The email and its subscription page are in Spanish.
 
 1. Under **Viajes**, check requested and completed rides. Under **Sin conductor**, compare requests that received an offer with those that received none.

@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Incidentes**, choose **Abiertos**. Check **Tipo** and **Severidad** before using **Investigar** in the case row.
 2. The list refreshes. Find the case under **En investigación**. If you received a detail link, check **Involucrados** and **Viaje relacionado**. Open any attachments under **Evidencia**.

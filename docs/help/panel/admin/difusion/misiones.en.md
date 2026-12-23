@@ -12,13 +12,15 @@
 }
 ---
 
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
 Keep quests turned off. The amount shown on this screen does not guarantee the driver will be paid.
 
-1. Under **Growth**, open **Quests** and select **All**. Look for the Spanish title. If the list fails to load, select **Retry**.
-2. Read **Type** together with **Target**. For example, a **Trip count** target of 10 means the driver needs to complete 10 trips. **Reward** shows the amount in CUP.
-3. Check both dates in **Period**. Widen the window if columns are missing. A quest that starts tomorrow can already appear as **Active** today.
-4. Select **Active**, **Inactive** or **Expired** to filter the current page. If you see **No quests**, return to **All** and check the other pages. Each page loads up to 20 quests.
+1. Under **Crecimiento**, open **Misiones** and select **Todas**. Look for the Spanish title. If the list fails to load, select **Reintentar**.
+2. Read **Tipo** together with **Objetivo**. For example, a **Número de viajes** target of 10 means the driver needs to complete 10 trips. **Recompensa** shows the amount in CUP.
+3. Check both dates in **Periodo**. Widen the window if columns are missing. A quest that starts tomorrow can already appear as **Activa** today.
+4. Select **Activas**, **Inactivas** or **Expiradas** to filter the current page. If you see **Sin misiones**, return to **Todas** and check the other pages. Each page loads up to 20 quests.
 
-On the last day, the panel can show **Expired** while the driver app still lists the quest. Check the end date before replying to the driver.
+On the last day, the panel can show **Expirada** while the driver app still lists the quest. Check the end date before replying to the driver.
 
-**Activate** and **Deactivate** change the quest as soon as you select them. Read the row to check its status. Activating an expired quest leaves its end date unchanged.
+**Activar** and **Desactivar** change the quest as soon as you select them. Read the row to check its status. Activating an expired quest leaves its end date unchanged.

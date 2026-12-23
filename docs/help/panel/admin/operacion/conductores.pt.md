@@ -15,7 +15,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Gente**, abra **Conductores**. Pesquise por nome, telefone ou placa. Diferencie **Registro sin terminar** de **En revisión**. Se a solicitação não aparecer, consulte **Registros incompletos** e selecione **Ver ficha del conductor** na linha correspondente.
 2. Na ficha, consulte **Documentos**. Os requisitos dependem do tipo de veículo. Para a primeira aprovação, confira quais itens foram verificados. Uma foto enviada pode continuar pendente. Se faltarem informações, recarregue a seção antes de decidir.

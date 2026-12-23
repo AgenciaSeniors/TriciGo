@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 Como operador, você pode enviar um aviso a uma pessoa e consultar o histórico de envios manuais. Os administradores cuidam dos envios a grupos e da consulta às caixas de entrada dos usuários.
 

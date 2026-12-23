@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 As an operator you can send a notice to one person and review the manual send history. Administrators handle group notices and access to users’ inboxes.
 

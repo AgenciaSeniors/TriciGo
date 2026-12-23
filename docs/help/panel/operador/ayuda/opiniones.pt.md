@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Reseñas**, escolha a quantidade de estrelas e o período. Se não encontrar a avaliação, tente **Todas** e depois **Limpiar fechas**.
 2. Leia **De → para** e **Comentario** antes de decidir. Use uma tela mais larga para ver **Etiquetas** e **Fecha**.

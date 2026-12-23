@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Soporte**, escolha **Abiertos**. Confira a prioridade e selecione o assunto. Aguarde as mensagens de **Usuario** e **Soporte**.
 2. Confira o destinatário e escreva até 4.000 caracteres. A tecla Enter envia a resposta, assim como **Enviar**. Aguarde **Respuesta enviada** antes de trocar de chamado.

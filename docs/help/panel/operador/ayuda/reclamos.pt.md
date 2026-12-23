@@ -12,7 +12,9 @@
 }
 ---
 
-1. Em **Disputas de viajes**, abra **Abiertas** e leia as versões disponíveis. Se a disputa ainda estiver livre, clique em **Asignármela**. Depois, procure em **En revisión**. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Em **Disputas de viajes**, abra **Abiertas** e leia as versões disponíveis. Se a disputa ainda estiver livre, clique em **Asignármela**. Depois, procure em **En revisión**.
 2. Para deixar uma nota à equipe, use **Notas internas** e clique em **Guardar notas**. Para decidir o caso, escolha o resultado em **Tipo de resolución** e explique o motivo em **Notas de resolución**.
 3. Para negar o reembolso, escolha **Sin acción / denegar** e clique em **Denegar**. Para uma advertência sem pagamento, escolha **Advertencia emitida** e clique em **Resolver**.
 

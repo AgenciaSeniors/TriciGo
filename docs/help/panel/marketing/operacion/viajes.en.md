@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Viajes**. Under **Cuentas de prueba**, choose **Sin cuentas de prueba** to review real activity. If the filter fails, **Ver la lista completa** includes test records again. Avoid reporting this result as a total for real activity.
 2. Set **Desde** and **Hasta** by request date in Cuban time. Use **Completados** or **Cancelados** to check each group. Open a row and verify **Origen** and **Destino** in **Resumen**.

@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Usuarios** and search **Todos** by phone, name or email. If several rows match, check **Rol** and **Registrado** before opening one. Widen the window if the date is hidden.
 2. In **Estado**, distinguish **Bloqueado** from **Activo**. If the account is active, check whether the issue concerns driving. When **Ver ficha de conductor** appears, review that profile too.

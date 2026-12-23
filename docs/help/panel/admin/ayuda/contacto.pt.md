@@ -12,7 +12,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Soporte**, a caixa de entrada começa em **Abiertos**. Tente **Todos** se faltar um chamado. Cada filtro carrega até 100 chamados recentes. Um link direto pode mostrar um chamado fora da lista.
 2. Confira o assunto e quem escreveu. Se aparecer **Ver el viaje**, consulte a corrida associada.

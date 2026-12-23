@@ -12,7 +12,9 @@
 }
 ---
 
-1. In **Objetos perdidos**, open **Reportados** and select the report. The panel labels are in Spanish.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. In **Objetos perdidos**, open **Reportados** and select the report.
 2. Check **Respuesta del conductor**. “**Aún sin respuesta del conductor.**” means a reply is still pending. **No encontrado** means the driver replied and could not find the item.
 3. To check an agreed return, choose **Entrega agendada** and open the report. Under **Detalles de entrega** you may see the place, instructions or fee if recorded.
 4. Record outstanding work under **Notas internas** and select **Guardar notas**.

@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Panorama**, abra **Pulso del lanzamiento** e escolha 4, 8 ou 12 semanas. Confira as datas da última semana completa, de segunda a domingo no horário de Cuba. Em **Semana a semana**, deixe a linha **en curso** fora da comparação entre semanas completas.
 2. Localize **% sin conductor**. Some os pedidos cancelados em **Sin oferta** e **Sin aceptar** e divida pelo total de pedidos da semana. No primeiro grupo, nenhum motorista recebeu a oferta. No segundo, as ofertas foram enviadas e ninguém aceitou.

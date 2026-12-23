@@ -13,12 +13,14 @@
 }
 ---
 
-Use **Blog** para um artigo completo. Para um cartão que aparece durante um período específico, escolha **Anúncios do início**. Para revisar um texto legal, use **Páginas legais e FAQ**.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+Use **Blog** para um artigo completo. Para um cartão que aparece durante um período específico, escolha **Anuncios del inicio**. Para revisar um texto legal, use **Páginas legales y FAQ**.
 
 ### Artigos
 
-1. Selecione **Novo post**. Em **Slug**, digite a parte final do link. Revise o título, o resumo e o texto em espanhol e inglês.
-2. Selecione **Salvar**. Um artigo novo fica como **Rascunho**. Se editar um artigo já publicado, o texto público muda ao salvar.
+1. Selecione **Nuevo post**. Em **Slug**, digite a parte final do link. Revise o título, o resumo e o texto em espanhol e inglês.
+2. Selecione **Guardar**. Um artigo novo fica como **Borrador**. Se editar um artigo já publicado, o texto público muda ao salvar.
 3. Quando estiver pronto, selecione **Publicar**. Para retirar um artigo do ar sem apagá-lo, selecione **Despublicar**.
 
 ### Anúncios e notificações

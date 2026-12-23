@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Soporte**, choose **Esperando usuario** to check cases awaiting a user reply. Try **Todos** if one is missing. Select the subject and read the conversation.
 2. Marketing can reply as support. Check the recipient and the text. Select **Enviar** or press Enter once and wait for **Respuesta enviada**.

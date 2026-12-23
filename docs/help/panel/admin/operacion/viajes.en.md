@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Operación**, open **Viajes**. Enter the eight-character code preceded by #. For **Desde** and **Hasta**, use the Cuban date when the ride was requested, even if it finished the next day.
 2. Open the row and compare **Origen**, **Destino** and **Método de pago**. Check the record header. **Estimado** is a forecast. For a finished ride, look for **Total cobrado**. For a cancellation, distinguish **Tarifa de cancelación** from **No se cobró nada**.

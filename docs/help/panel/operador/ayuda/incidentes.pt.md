@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Incidentes**, escolha **Abiertos**. Confira **Tipo** e **Severidad** antes de usar **Investigar** na linha do caso.
 2. A lista é atualizada. Procure o caso em **En investigación**. Se recebeu um link dos detalhes, consulte **Involucrados** e **Viaje relacionado**. Abra os anexos de **Evidencia** se houver.

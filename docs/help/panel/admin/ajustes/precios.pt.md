@@ -14,9 +14,11 @@
 }
 ---
 
-1. Em **Configurações**, abra **Tipos de serviço**. Procure o serviço e confira **Ativo** e **Passageiros**. Se aparecer **Segue o preço da moto** nas entregas de bicicleta, confira também as tarifas de moto.
-2. Volte a **Configurações** e abra **Regras de tarifa**. Selecione o serviço. Na tabela, confira **Zona**, **Horário**, os dias indicados e **Ativo**. Compare a tarifa base, o preço por quilômetro, o preço por minuto e a tarifa mínima na mesma linha.
-3. A **Matriz de preços** resume os valores de triciclo, moto e carro. Ela usa uma página de regras sem o filtro de serviço. Se aparecer um traço (—) ou um preço diferente, procure a regra na tabela e confira as outras páginas. A matriz pode mostrar uma regra de outra zona.
-4. Em **Configurações**, abra **Taxa de câmbio**. **Taxa atual** indica quantos CUP equivalem a um dólar americano. Confira **Fonte** e **Atualizado**. Se aparecer **Desatualizado**, o dado tem mais de 24 horas. Consulte **Histórico de taxas** e recarregue a página antes de usar o valor.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-Os preços têm um valor de referência em dólares, por isso o equivalente em CUP pode mudar. Só um superadministrador pode salvar alterações nos tipos de serviço e nas regras. Ao consultar a taxa, evite **Definir taxa**. Confirmar uma alteração afeta as novas viagens e as recargas.
+1. Em **Ajustes**, abra **Tipos de servicio**. Procure o serviço e confira **Activo** e **Pasajeros**. Se aparecer **Sigue el precio de la moto** nas entregas de bicicleta, confira também as tarifas de moto.
+2. Volte a **Ajustes** e abra **Reglas de tarifa**. Selecione o serviço. Na tabela, confira **Zona**, **Horario**, os dias indicados e **Activo**. Compare a tarifa base, o preço por quilômetro, o preço por minuto e a tarifa mínima na mesma linha.
+3. A **Matriz de precios** resume os valores de triciclo, moto e carro. Ela usa uma página de regras sem o filtro de serviço. Se aparecer um traço (—) ou um preço diferente, procure a regra na tabela e confira as outras páginas. A matriz pode mostrar uma regra de outra zona.
+4. Em **Ajustes**, abra **Tasa de cambio**. **Tasa actual** indica quantos CUP equivalem a um dólar americano. Confira **Fuente** e **Actualizado**. Se aparecer **Desactualizado**, o dado tem mais de 24 horas. Consulte **Historial de tasas** e recarregue a página antes de usar o valor.
+
+Os preços têm um valor de referência em dólares, por isso o equivalente em CUP pode mudar. Só um superadministrador pode salvar alterações nos tipos de serviço e nas regras. Ao consultar a taxa, evite **Establecer tasa**. Confirmar uma alteração afeta as novas viagens e as recargas.

@@ -12,12 +12,14 @@
 }
 ---
 
-1. Abra **Passageiros sem motorista**. Em **Para contatar**, o período considera a data do último pedido sem motorista. Em **Contatados**, vale a data do último contato registrado. Escolha **Tudo** para incluir datas anteriores.
-2. Confira **Cupom de desculpas** e o **Status** da pessoa. Mesmo quem ainda aguarda contato pode já ter recebido um cupom automático. Cada telefone confirmado só pode receber um. Se a consulta falhar, escolha **Recarregar o cupom**. A lista de passageiros também será atualizada. Com o erro, não dá para saber se há um cupom ativo. Aguarde o resultado antes de sugerir outro desconto.
-3. Se não houver cupom ativo e você precisar criar um, escolha **Criar em Promoções**. Marque **Cupom de desculpas** ao criar a promoção. Ela é privada e também vale depois da primeira viagem. Essa opção não pode ser alterada depois.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra **Pasajeros sin conductor**. Em **Por contactar**, o período considera a data do último pedido sem motorista. Em **Contactados**, vale a data do último contato registrado. Escolha **Todo** para incluir datas anteriores.
+2. Confira **Cupón de disculpa** e o **Estado** da pessoa. Mesmo quem ainda aguarda contato pode já ter recebido um cupom automático. Cada telefone confirmado só pode receber um. Se a consulta falhar, escolha **Volver a cargar el cupón**. A lista de passageiros também será atualizada. Com o erro, não dá para saber se há um cupom ativo. Aguarde o resultado antes de sugerir outro desconto.
+3. Se não houver cupom ativo e você precisar criar um, escolha **Crearlo en Promociones**. Marque **Cupón de disculpa** ao criar a promoção. Ela é privada e também vale depois da primeira viagem. Essa opção não pode ser alterada depois.
 
 ## Antes de abrir o WhatsApp
 
-Selecione **Escrever no WhatsApp** só quando for entrar em contato. O painel registra o contato e pode conceder o cupom antes do envio da mensagem. Se o navegador bloquear a aba, escolha **Abrir WhatsApp** para continuar com a mesma mensagem.
+Selecione **Escribir por WhatsApp** só quando for entrar em contato. O painel registra o contato e pode conceder o cupom antes do envio da mensagem. Se o navegador bloquear a aba, escolha **Abrir WhatsApp** para continuar com a mesma mensagem.
 
 Confira o texto no WhatsApp antes de enviar. Se a mensagem não mencionar desconto, evite prometê-lo. O cupom válido é aplicado automaticamente na próxima viagem elegível que o passageiro pagar sem inserir outro código.

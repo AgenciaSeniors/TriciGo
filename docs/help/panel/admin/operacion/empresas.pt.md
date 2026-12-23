@@ -13,9 +13,11 @@
 }
 ---
 
-1. Abra **Empresas**, selecione **Pendentes** e abra a linha da empresa. As solicitações mais recentes aparecem primeiro. A marca **Flota** pode aparecer antes da aprovação da conta.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Abra **Empresas**, selecione **Pendientes** e abra a linha da empresa. As solicitações mais recentes aparecem primeiro. A marca **Flota** pode aparecer antes da aprovação da conta.
 2. Confira o contato e as **Políticas**. Se aparecer **Flota — conductores**, analise também os convites. Os botões na linha de cada motorista afetam apenas aquele convite. Para rejeitar um convite ou uma solicitação de frota, informe um motivo com pelo menos três caracteres.
-3. Use os botões no topo da página para decidir sobre a conta. **Aprovar** envia a decisão imediatamente. Para recusar, clique em **Rejeitar**, informe o motivo na janela e confirme. Confira o novo estado ao lado do nome da empresa.
-4. Em uma conta aprovada, **Suspender** abre uma janela para informar o motivo. Em uma conta suspensa, **Reativar** restaura a aprovação. Se o estado da frota mudou durante a análise, abra a ficha de novo antes de decidir.
+3. Use os botões no topo da página para decidir sobre a conta. **Aprobar** envia a decisão imediatamente. Para recusar, clique em **Rechazar**, informe o motivo na janela e confirme. Confira o novo estado ao lado do nome da empresa.
+4. Em uma conta aprovada, **Suspender** abre uma janela para informar o motivo. Em uma conta suspensa, **Reactivar** restaura a aprovação. Se o estado da frota mudou durante a análise, abra a ficha de novo antes de decidir.
 
 A ficha mostra até 50 funcionários e 20 viagens. A contagem de funcionários considera os registros carregados. Se aparecer uma página vazia ao avançar na lista de empresas, volte uma página e confira o filtro.

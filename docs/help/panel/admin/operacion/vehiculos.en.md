@@ -12,7 +12,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Vehículos en revisión**. If the driver is still awaiting initial approval, review the vehicle in the driver's profile.
 2. Under **Documentos**, compare **Foto del vehículo** with **Circulación**. For a vehicle without a plate, you can also check the purchase invoice. Open the image or use **Ver documento** to read a PDF.

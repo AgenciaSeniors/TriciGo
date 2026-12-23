@@ -13,8 +13,10 @@
 }
 ---
 
-1. Open **Wallets**. The page shows the **Ledger**. Filter by type, status and dates: **From** and **To** include both selected days in Havana time.
-2. For **Reference**, enter the full identifier of the linked operation. The table abbreviates it. **Export CSV** includes only the current page. Use **Clear filters** to remove the criteria.
-3. For a card recharge, open **Receipts**. Enter part of the TG- number or payment identifier and click **Search**. If **PDF** is disabled, refresh the list later. The file can still be in preparation after a recharge succeeds.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-Card recharges are credited automatically once the payment is confirmed, so there are no requests to approve. The amount totals exclude test accounts, although marked test rows can appear. If you see **Total unavailable**, narrow the search before interpreting the amounts.
+1. Open **Billeteras**. The page shows the **Libro mayor**. Filter by type, status and dates: **Desde** and **Hasta** include both selected days in Havana time.
+2. For **Referencia**, enter the full identifier of the linked operation. The table abbreviates it. **Exportar CSV** includes only the current page. Use **Limpiar filtros** to remove the criteria.
+3. For a card recharge, open **Comprobantes**. Enter part of the TG- number or payment identifier and click **Buscar**. If **PDF** is disabled, refresh the list later. The file can still be in preparation after a recharge succeeds.
+
+Card recharges are credited automatically once the payment is confirmed, so there are no requests to approve. The amount totals exclude test accounts, although marked test rows can appear. If you see **Total no disponible**, narrow the search before interpreting the amounts.

@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Segmentos**, diferencie **Inactivos**, que inclui quem nunca pediu uma viagem, de **Viajaron, +30 días sin pedir**, que exige uma viagem anterior. A lista mostra passageiros. Você pode preparar uma campanha sem exportá-la.
 2. Em **Campañas**, abra **Nueva campaña**. Preencha o nome interno em **Nombre**. Escolha primeiro **Audiencia** e depois **Segmento**. Se você mudar de **Pasajeros** para **Conductores** com um segmento exclusivo de passageiros selecionado, o grupo muda para **Todos**. Confira a seleção antes de continuar.

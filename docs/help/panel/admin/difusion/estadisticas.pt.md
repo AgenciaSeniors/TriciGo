@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Crecimiento**, abra **Embudo de conversión**. Escolha 7, 30 ou 90 dias para incluir hoje. Para conferir a semana anterior de segunda a domingo, escolha **Última semana completa**. As datas seguem o horário de Cuba.
 2. Em **Resumen numérico**, compare **Solicitudes creadas** com **Aceptaciones registradas**. Uma viagem solicitada no domingo e aceita na segunda entra como pedido em uma semana e como aceite na seguinte.

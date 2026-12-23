@@ -16,22 +16,24 @@
 }
 ---
 
-Sua página inicial é **Pulso do lançamento**. Você pode abrir **Campanhas** no menu. Se um link para **Mapa ao vivo** levar você de volta ao início, essa página está fora das permissões de Marketing.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-Se você já tem acesso, escolha **Entrar com Google** com a conta da equipe ou digite seu e-mail e senha e selecione **Entrar**.
+Sua página inicial é **Pulso del lanzamiento**. Você pode abrir **Campañas** no menu. Se um link para **Mapa en vivo** levar você de volta ao início, essa página está fora das permissões de Marketing.
+
+Se você já tem acesso, escolha **Entrar con Google** com a conta da equipe ou digite seu e-mail e senha e selecione **Entrar**.
 
 ## Se recebeu um convite
 
-Abra o link do convite. Confira o endereço de e-mail parcialmente oculto. Use a conta do Google vinculada a esse endereço ou escolha **Entrar com um código por e-mail**.
+Abra o link do convite. Confira o endereço de e-mail parcialmente oculto. Use a conta do Google vinculada a esse endereço ou escolha **Entrar con un código por correo**.
 
-1. Selecione **Enviar código**. Se já recebeu um, escolha **Já tenho um código**. Solicitar outro código substitui o anterior.
+1. Selecione **Enviar código**. Se já recebeu um, escolha **Ya tengo un código**. Solicitar outro código substitui o anterior.
 2. Digite os seis dígitos e informe seu nome, se solicitado. Escolha uma senha nova com pelo menos oito caracteres e repita a senha. Se já existir uma conta com esse endereço, a senha dela será alterada.
 3. Se aceitou o convite, mas o painel não abriu, entre com seu e-mail e a senha nova. Se o convite venceu ou foi cancelado, peça outro a um superadministrador.
 
 ## Se não conseguir entrar
 
-Se aparecer **Sem acesso ao painel**, confira qual conta usou. Se for outra, selecione **Entrar com outra conta do Google**. Se usou a conta certa e falta permissão, peça a um superadministrador que confira seu acesso.
+Se aparecer **Sin acceso al panel**, confira qual conta usou. Se for outra, selecione **Entrar con otra cuenta de Google**. Se usou a conta certa e falta permissão, peça a um superadministrador que confira seu acesso.
 
-Se esqueceu a senha, selecione **Esqueceu sua senha?**, digite o e-mail da conta e selecione **Enviar link**. Confira também a pasta de spam. Abra o link e digite duas vezes uma senha com pelo menos 12 caracteres, incluindo letra maiúscula, letra minúscula, número e símbolo. Selecione **Salvar senha** e entre de novo. A alteração encerra as outras sessões.
+Se esqueceu a senha, selecione **¿Olvidaste tu contraseña?**, digite o e-mail da conta e selecione **Enviar enlace**. Confira também a pasta de spam. Abra o link e digite duas vezes uma senha com pelo menos 12 caracteres, incluindo letra maiúscula, letra minúscula, número e símbolo. Selecione **Guardar contraseña** e entre de novo. A alteração encerra as outras sessões.
 
 Não compartilhe códigos, links pessoais ou senhas.

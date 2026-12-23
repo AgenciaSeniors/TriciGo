@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Abra **Viajes**. Em **Cuentas de prueba**, escolha **Sin cuentas de prueba** para consultar a atividade real. Se o filtro falhar, **Ver la lista completa** inclui os testes novamente. Evite usar esse resultado como total da atividade real.
 2. Ajuste **Desde** e **Hasta** pela data do pedido no horário de Cuba. Use **Completados** ou **Cancelados** para consultar cada grupo. Abra uma linha e confira **Origen** e **Destino** em **Resumen**.
