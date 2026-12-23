@@ -1,0 +1,258 @@
+'use client';
+
+// ============================================================
+// The rider's wallet on /wallet: balance, history and the month (TG-454, TG-122).
+//
+// The page kept a balance of 0 until a read answered, so a first read that
+// failed said "0 TriciCoin" as fact, and coming back to the tab brought the
+// balance without its history. Here:
+//
+// - `balance` is null until the server confirms one. A failed read never makes
+//   a number: it leaves what this account had, or nothing.
+// - One wallet read at a time. The tab coming back, "Reintentar" and a double
+//   tap share it; a credited payment asks for one more after it, because the
+//   read in progress may be from before the credit.
+// - The balance and the history are read together, so they never disagree.
+// - Everything belongs to one account. The page mounts one of these per account,
+//   and an answer that comes after it is gone is dropped.
+// ============================================================
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { walletService, paymentService } from '@tricigo/api';
+import type {
+  MonthRideValue,
+  PaymentProviderConfig,
+  WalletMovement,
+  WalletMovementCursor,
+  WalletMovementFilter,
+} from '@tricigo/types';
+
+const PAGE_SIZE = 20;
+/** The most rows one read returns (WALLET_MOVEMENTS_MAX_PAGE, 00778). */
+const MAX_ROWS = 1000;
+
+export type WebWalletBalance = Awaited<ReturnType<typeof walletService.getBalance>>;
+
+export interface WebWalletHistory {
+  filter: WalletMovementFilter;
+  items: WalletMovement[];
+  next: WalletMovementCursor | null;
+  /** 'loading' only while there is nothing to show for this filter. */
+  status: 'loading' | 'ready' | 'failed';
+  loadingMore: boolean;
+  /** "Cargar más" did not answer: the button stays and says so. */
+  moreFailed: boolean;
+  /** The server cannot filter (00778 not there): only "Todos" works. */
+  filtersOff: boolean;
+}
+
+interface WalletState {
+  balance: WebWalletBalance | null;
+  accountId: string | null;
+  /** The last read of the balance failed. With a balance, it is the last one known. */
+  failed: boolean;
+  provider: PaymentProviderConfig | null;
+  month: MonthRideValue | null;
+  history: WebWalletHistory;
+}
+
+export interface WebWallet extends WalletState {
+  /** Nothing known yet about this account and a read is on its way. */
+  loading: boolean;
+  /** Read everything again. `afterCurrent`: also if a read is already running. */
+  reload: (options?: { afterCurrent?: boolean }) => void;
+  setFilter: (filter: WalletMovementFilter) => void;
+  loadMore: () => void;
+}
+
+const EMPTY_HISTORY: WebWalletHistory = {
+  filter: 'all', items: [], next: null, status: 'loading', loadingMore: false, moreFailed: false, filtersOff: false,
+};
+
+const EMPTY_WALLET: WalletState = {
+  balance: null, accountId: null, failed: false, provider: null, month: null, history: EMPTY_HISTORY,
+};
+
+function errorCode(err: unknown): string | undefined {
+  return (err as { code?: string } | null)?.code;
+}
+
+interface Reader extends Pick<WebWallet, 'reload' | 'setFilter' | 'loadMore'> {
+  stop: () => void;
+}
+
+/** The reads of ONE account. `publish` gets the whole state each time it changes. */
+function startReader(userId: string, publish: (state: WalletState) => void, onRead: () => void): Reader {
+  let state = EMPTY_WALLET;
+  let stopped = false;
+  let reading = false;
+  let readAgain = false;
+  let historySeq = 0;
+  /** The history is being read from the top. */
+  let historyReading = false;
+  /** "Cargar más" was pressed during that read: its page starts where the new list ends. */
+  let moreWanted = false;
+
+  const set = (patch: Partial<WalletState>) => {
+    if (stopped) return;
+    state = { ...state, ...patch };
+    publish(state);
+  };
+  const setHistory = (patch: Partial<WebWalletHistory>) => set({ history: { ...state.history, ...patch } });
+
+  /** The history from the top, as many rows as are on screen: a refresh never cuts the list. */
+  async function readHistory(): Promise<void> {
+    const accountId = state.accountId;
+    if (!accountId || stopped) return;
+    const seq = ++historySeq;
+    const { filter, items, loadingMore } = state.history;
+    // A page on its way is dropped by this read, so this one covers it.
+    const limit = Math.min(Math.max(PAGE_SIZE, items.length + (loadingMore ? PAGE_SIZE : 0)), MAX_ROWS);
+    historyReading = true;
+    moreWanted = false;
+    if (items.length === 0) setHistory({ status: 'loading' });
+    try {
+      const page = await walletService.getMovements({ accountId, filter, limit });
+      if (stopped || seq !== historySeq) return;
+      historyReading = false;
+      setHistory({
+        items: page.items, next: page.next, status: 'ready', loadingMore: false, moreFailed: false, filtersOff: page.degraded,
+      });
+      if (moreWanted) loadMore();
+    } catch (err) {
+      if (stopped || seq !== historySeq) return;
+      historyReading = false;
+      if (filter !== 'all' && errorCode(err) === 'WALLET_FILTER_UNAVAILABLE') {
+        setHistory({ ...EMPTY_HISTORY, filtersOff: true });
+        await readHistory();
+        return;
+      }
+      console.error('Failed to load wallet movements:', err);
+      setHistory({ status: 'failed', loadingMore: false });
+    }
+  }
+
+  function loadMore(): void {
+    const { filter, next, loadingMore } = state.history;
+    if (historyReading) {
+      if (!next) return;
+      moreWanted = true;
+      setHistory({ loadingMore: true, moreFailed: false });
+      return;
+    }
+    if (!state.accountId || !next || loadingMore) return;
+    const seq = historySeq;
+    setHistory({ loadingMore: true, moreFailed: false });
+    walletService.getMovements({ accountId: state.accountId, filter, limit: PAGE_SIZE, cursor: next })
+      .then((page) => {
+        if (stopped || seq !== historySeq) return;
+        const known = new Set(state.history.items.map((m) => m.transaction_id));
+        setHistory({
+          items: [...state.history.items, ...page.items.filter((m) => !known.has(m.transaction_id))],
+          next: page.next, loadingMore: false,
+        });
+      })
+      .catch((err) => {
+        if (stopped || seq !== historySeq) return;
+        // The server changed the reader between two pages: start over.
+        if (errorCode(err) === 'WALLET_HISTORY_RESTART') { void readHistory(); return; }
+        console.error('Failed to load more movements:', err);
+        setHistory({ loadingMore: false, moreFailed: true });
+      });
+  }
+
+  async function readWallet(): Promise<void> {
+    onRead();
+    // Neither decides the balance: without the provider the purchase says it is
+    // not available, and without the month its card is not shown.
+    void paymentService.getActivePaymentProvider()
+      .then((name) => paymentService.getPaymentProviderConfig(name))
+      .then((provider) => set({ provider }))
+      .catch((err) => console.error('Failed to load the payment provider:', err));
+    void walletService.getMonthRideValue()
+      .then((month) => set({ month }))
+      .catch((err) => console.error('Failed to load the rides of the month:', err));
+
+    try {
+      if (!state.accountId) await walletService.ensureAccount(userId);
+      if (stopped) return;
+      const [balance, account] = await Promise.all([
+        walletService.getBalance(userId),
+        walletService.getAccount(userId),
+      ]);
+      // getBalance answers 0 when it finds no row (a session that ended, another
+      // account): without the account, that 0 is not a balance.
+      if (!account) throw new Error('The wallet account could not be read');
+      set({ balance, accountId: account.id, failed: false });
+    } catch (err) {
+      console.error('Failed to load wallet:', err);
+      set({ failed: true });
+      return;
+    }
+    await readHistory();
+  }
+
+  const reload: WebWallet['reload'] = (options) => {
+    if (stopped) return;
+    if (reading) {
+      if (options?.afterCurrent) readAgain = true;
+      return;
+    }
+    reading = true;
+    // "Reintentar" goes from the error straight to loading.
+    if (!state.balance && state.failed) set({ failed: false });
+    void (async () => {
+      do {
+        readAgain = false;
+        await readWallet();
+      } while (readAgain && !stopped);
+      reading = false;
+    })();
+  };
+
+  return {
+    reload,
+    setFilter: (filter) => {
+      if (filter === state.history.filter) return;
+      setHistory({ ...EMPTY_HISTORY, filter, filtersOff: state.history.filtersOff });
+      void readHistory();
+    },
+    loadMore,
+    stop: () => { stopped = true; },
+  };
+}
+
+/**
+ * `onRead` runs with each read of the wallet (the page reads the exchange rate then: it is
+ * optional and never holds the balance).
+ */
+export function useWebWallet(userId: string, onRead: () => void): WebWallet {
+  const [state, setState] = useState<WalletState>(EMPTY_WALLET);
+  const reader = useRef<Reader | null>(null);
+  const latestOnRead = useRef(onRead);
+  useEffect(() => { latestOnRead.current = onRead; }, [onRead]);
+
+  useEffect(() => {
+    const mine = startReader(userId, setState, () => latestOnRead.current());
+    reader.current = mine;
+    mine.reload();
+    // The balance may have changed in the app or in another tab.
+    const comeBack = () => { if (!document.hidden) mine.reload(); };
+    document.addEventListener('visibilitychange', comeBack);
+    window.addEventListener('focus', comeBack);
+    window.addEventListener('online', comeBack);
+    return () => {
+      mine.stop();
+      reader.current = null;
+      document.removeEventListener('visibilitychange', comeBack);
+      window.removeEventListener('focus', comeBack);
+      window.removeEventListener('online', comeBack);
+    };
+  }, [userId]);
+
+  const reload = useCallback<WebWallet['reload']>((options) => reader.current?.reload(options), []);
+  const setFilter = useCallback<WebWallet['setFilter']>((filter) => reader.current?.setFilter(filter), []);
+  const loadMore = useCallback<WebWallet['loadMore']>(() => reader.current?.loadMore(), []);
+
+  return { ...state, loading: !state.balance && !state.failed, reload, setFilter, loadMore };
+}

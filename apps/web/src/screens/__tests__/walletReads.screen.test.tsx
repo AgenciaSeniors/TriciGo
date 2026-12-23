@@ -1,0 +1,540 @@
+// ============================================================
+// /wallet: what was read, what was not, and every movement of the wallet.
+//
+// TG-454: a first read that failed said "0 TriciCoin" as fact, and coming back
+// to the tab brought the balance and left the history loading for ever. The six
+// cases of PR #1278 are here, against the real services and a fake backend.
+// TG-122: the history lists the signed net of each movement (00778), filtered
+// by the server, and "Este mes" counts every completed ride.
+// ============================================================
+
+import type { ComponentProps } from 'react';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exchangeRateService, notificationService, paymentService } from '@tricigo/api';
+import {
+  flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, typeInto, waitFor,
+} from '@tricigo/screen-test/dom';
+import {
+  emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import NotificationsPage from '@/app/notifications/page';
+import WalletPage from '@/app/wallet/page';
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/wallet' }));
+vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
+
+const RIDER = '11111111-1111-4111-8111-111111111111';
+const OTHER = '99999999-9999-4999-8999-999999999999';
+const ACCOUNT = '22222222-2222-4222-8222-222222222222';
+const OTHER_ACCOUNT = '88888888-8888-4888-8888-888888888888';
+const INTENT = 'e0000000-0000-4000-8000-000000000001';
+const GIFT = 'a0000000-0000-4000-8000-000000000001';
+
+const FAILED = 'No pudimos cargar tu saldo';
+const LAST_KNOWN = 'Último saldo conocido. No pudimos actualizarlo.';
+const NO_MOVEMENTS = 'No pudimos cargar tus movimientos';
+const ZERO = /(^|[^\d.,])0 TriciCoin/;
+
+const ACCOUNTS = '/rest/v1/wallet_accounts';
+const MOVEMENTS = '/rest/v1/rpc/get_my_wallet_movements';
+const OLD_HISTORY = '/rest/v1/rpc/get_my_wallet_transactions';
+const MONTH = '/rest/v1/rpc/get_my_month_ride_value';
+
+const down = () => json({ code: '57014', message: 'Timed out' }, { status: 500 });
+
+/** A row of get_my_wallet_movements (00778). */
+function movement(id: string, over: Record<string, unknown> = {}) {
+  return {
+    account_id: ACCOUNT, account_type: 'customer_cash', transaction_id: id, created_at: '2026-12-10T12:00:00Z',
+    txn_type: 'ride_payment', txn_status: 'posted', reference_category: null, kind: 'ride', net_amount: -100, leg_amounts: [-100],
+    ride_id: null, payment_intent_id: null, gift_note: null, gift_reversed: null, has_more: false, ...over,
+  };
+}
+const gift = (id: string, note: string, net = 600) => movement(id, {
+  txn_type: 'transfer_out', reference_category: 'wallet_transfer', kind: 'gift', net_amount: net, leg_amounts: [net], gift_note: note, gift_reversed: false,
+});
+
+let backend: FakeSupabase;
+/** What the fake wallet holds; a test changes it while the page is open. */
+let wallet: { balance: number; rows: unknown[]; extra: Record<string, unknown> };
+
+const accountRow = () => ({
+  id: ACCOUNT, user_id: RIDER, account_type: 'customer_cash', balance: wallet.balance, held_balance: 0,
+  anchor_usd_cents: null, unbacked_cup: wallet.balance, migration_rate: null, ...wallet.extra,
+});
+/** getBalance and getAccount read the same table; only the second asks for every column. */
+const isAccountRead = (req: FakeRequest) => req.path.includes('select=*') || req.path.includes('select=%2A');
+const reads = (path: string) => backend.requests.filter((r) => r.path.startsWith(path));
+const balanceReads = () => reads(ACCOUNTS).filter((r) => !isAccountRead(r) && r.path.includes('unbacked_cup'));
+
+function serveWallet() {
+  backend.onPath(ACCOUNTS, (req) => restRowsResponse(req, [accountRow()]));
+  backend.onPath(MOVEMENTS, () => json(wallet.rows));
+}
+async function comeBack() {
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  await flush();
+}
+function held() {
+  let release!: (res: Response) => void;
+  const answer = new Promise<Response>((resolve) => { release = resolve; });
+  return { answer, release: (res: Response) => act(async () => { release(res); }) };
+}
+
+/** Every text the page drew while `fn` ran, also one that a later render replaced. */
+async function drawnDuring(fn: () => Promise<void>): Promise<string> {
+  const seen: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const r of records) {
+      seen.push(r.oldValue ?? '', r.target.textContent ?? '');
+      for (const n of [...r.addedNodes, ...r.removedNodes]) seen.push(n.textContent ?? '');
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
+  await fn();
+  await flush();
+  observer.disconnect();
+  return seen.join(' | ');
+}
+
+beforeEach(async () => {
+  exchangeRateService.invalidateCache();
+  window.history.replaceState({}, '', '/wallet');
+  localStorage.setItem('tricigo_wallet_migration_ack', '1');
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  wallet = { balance: 2500, rows: [gift('g1', 'Feliz cumple')], extra: {} };
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
+  serveWallet();
+  await backend.signIn({ id: RIDER });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState({}, '', '/');
+});
+
+describe('TG-454: a balance that was not read is not a 0', { timeout: 30_000 }, () => {
+  it('a real 0 is shown as 0, with its empty history', async () => {
+    wallet = { balance: 0, rows: [], extra: {} };
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toMatch(ZERO));
+    await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
+    expect(screenText()).not.toContain(FAILED);
+  });
+
+  it.each([
+    ['the account', (req: FakeRequest) => isAccountRead(req)],
+    ['only the balance', (req: FakeRequest) => !isAccountRead(req)],
+    ['both', () => true],
+  ])('when %s cannot be read it says so, and "Reintentar" brings the balance and the history', async (_what, fails) => {
+    backend.onPath(ACCOUNTS, (req) => (fails(req) ? down() : restRowsResponse(req, [accountRow()])));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    expect(screenText()).not.toMatch(ZERO);
+    // No account, nothing to list: no tabs over a list that loads for ever.
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(reads(MOVEMENTS)).toHaveLength(0);
+    expect(document.querySelector('a[href="/wallet/receipts"]')).not.toBeNull();
+
+    serveWallet();
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).not.toContain(FAILED);
+    expect(reads(MOVEMENTS)).toHaveLength(1);
+  });
+
+  it('a wallet the session cannot see is not a wallet with 0', async () => {
+    backend.onPath(ACCOUNTS, (req) => emptyRestResponse(req));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    expect(screenText()).not.toMatch(ZERO);
+  });
+
+  it('"Reintentar" goes straight to loading, never through a 0', async () => {
+    backend.onPath(ACCOUNTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    const pending = held();
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => pending.answer);
+    const drawn = await drawnDuring(() => press(getButton('Reintentar')));
+    expect(drawn).not.toMatch(ZERO);
+    expect(screenText()).toContain('Cargando saldo...');
+    expect(screenText()).not.toMatch(ZERO);
+    await pending.release(down());
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+  });
+
+  it('coming back to the tab after a failed first read brings the balance and the history', async () => {
+    backend.onPath(ACCOUNTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    serveWallet();
+    await comeBack();
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(document.querySelector('[role="tablist"]')).not.toBeNull();
+    expect(reads(MOVEMENTS)).toHaveLength(1);
+  });
+
+  it('coming back while the first read is on its way does not start another', async () => {
+    const first = held();
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => first.answer);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(reads('/rest/v1/rpc/ensure_wallet_account')).toHaveLength(1));
+    await comeBack();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(screenText()).toContain('Cargando saldo...');
+    await first.release(json(ACCOUNT));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(reads('/rest/v1/rpc/ensure_wallet_account')).toHaveLength(1);
+    expect(balanceReads()).toHaveLength(1);
+    expect(reads(MOVEMENTS)).toHaveLength(1);
+  });
+
+  it('the tab coming back and a double tap on "Reintentar" are one read', async () => {
+    backend.onPath(ACCOUNTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    const before = reads('/rest/v1/rpc/ensure_wallet_account').length;
+    serveWallet();
+    const retry = getButton('Reintentar');
+    await act(async () => {
+      retry.click();
+      retry.click();
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(reads('/rest/v1/rpc/ensure_wallet_account')).toHaveLength(before + 1);
+    expect(reads(MOVEMENTS)).toHaveLength(1);
+  });
+
+  it('coming back reads the balance and the history together', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    wallet = { balance: 3100, rows: [gift('g2', 'Para el taxi'), ...wallet.rows], extra: {} };
+    await comeBack();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('Para el taxi'));
+    expect(balanceReads()).toHaveLength(2);
+    expect(reads(MOVEMENTS)).toHaveLength(2);
+    // The account exists: only the first read asks for it to be created.
+    expect(reads('/rest/v1/rpc/ensure_wallet_account')).toHaveLength(1);
+  });
+
+  it('a refresh that fails keeps the last balance and the history, and says it is the last one known', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    backend.onPath(ACCOUNTS, down);
+    await comeBack();
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).toContain('Feliz cumple');
+    expect(screenText()).not.toContain(FAILED);
+    serveWallet();
+    await comeBack();
+    await waitFor(() => expect(screenText()).not.toContain(LAST_KNOWN));
+  });
+
+  it('a session that ends on the server does not turn the balance into 0', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    backend.onPath(ACCOUNTS, (req) => emptyRestResponse(req));
+    await comeBack();
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).not.toMatch(ZERO);
+  });
+
+  it('another account starts from nothing: neither the balance nor a late answer of the first one', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    const late = held();
+    backend.onPath(ACCOUNTS, () => late.answer);
+    await comeBack();
+    // Two reads of the first account are on their way when the second one signs in.
+    backend.onPath(ACCOUNTS, down);
+    const drawn = await drawnDuring(async () => {
+      await act(async () => { await backend.signIn({ id: OTHER }); });
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+    });
+    expect(screenText()).not.toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).not.toContain('Feliz cumple');
+    expect(drawn).not.toMatch(ZERO);
+    await late.release(json({ ...accountRow(), balance: 7777 }));
+    await flush();
+    expect(screenText()).not.toMatch(/7[.,]?777/);
+
+    backend.onPath(ACCOUNTS, (req) => restRowsResponse(req, [{ ...accountRow(), id: OTHER_ACCOUNT, user_id: OTHER, balance: 40 }]));
+    backend.onPath(MOVEMENTS, () => json([{ ...gift('g9', 'De otra cuenta'), account_id: OTHER_ACCOUNT }]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('De otra cuenta'));
+    expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_account_id: OTHER_ACCOUNT });
+  });
+
+  it('without the payment provider the balance and the history show, and there is nothing to buy with', async () => {
+    vi.spyOn(paymentService, 'getActivePaymentProvider').mockRejectedValue(new Error('unavailable'));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).not.toContain(FAILED);
+    await typeInto(getField('Monto de recarga en USD'), '50');
+    expect(isDisabled(getButton('Continuar al pago'))).toBe(true);
+    expect(screenText()).toContain('no disponible temporalmente');
+  });
+});
+
+describe('TG-454: back from a card payment', { timeout: 30_000 }, () => {
+  beforeEach(() => { window.history.replaceState({}, '', `/wallet?intent=${INTENT}`); });
+
+  it('a credit after a failed first read shows the new balance, not the error', async () => {
+    let result = 'processing';
+    backend.onPath('/rest/v1/rpc/get_recharge_result', () => json(result));
+    backend.onPath(ACCOUNTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    result = 'credited';
+    wallet = { balance: 15794, rows: [movement('r1', { txn_type: 'recharge', kind: 'recharge', net_amount: 13294, leg_amounts: [13294] })], extra: {} };
+    serveWallet();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    await waitFor(() => expect(screenText()).toMatch(/15[.,]?794 TriciCoin/));
+    expect(screenText()).not.toContain(FAILED);
+    expect(window.location.search).toBe('');
+  });
+
+  it('a credit during a read from before it asks for the balance once more', async () => {
+    backend.onPath('/rest/v1/rpc/get_recharge_result', () => json('credited'));
+    const before = held();
+    backend.onPath(ACCOUNTS, (req) => (isAccountRead(req) ? restRowsResponse(req, [accountRow()]) : before.answer));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    const old = accountRow();
+    wallet.balance = 15794;
+    serveWallet();
+    await before.release(json(old));
+    await waitFor(() => expect(screenText()).toMatch(/15[.,]?794 TriciCoin/));
+    // It reads; it never pays, and never notifies anyone.
+    expect(backend.requests.filter((r) => r.path.startsWith('/functions/v1/'))).toHaveLength(0);
+  });
+});
+
+describe('TG-122: every movement, with its sign', { timeout: 30_000 }, () => {
+  it('lists what came in and what went out from the net of each movement', async () => {
+    wallet.rows = [
+      gift('in', 'Feliz cumple'),
+      gift('out', 'Para Ana', -200),
+      movement('back', { txn_type: 'adjustment', kind: 'gift_reversal', net_amount: -600, leg_amounts: [-600] }),
+      movement('bonus', { txn_type: 'promo_credit', kind: 'bonus', net_amount: 5000, leg_amounts: [5000] }),
+      movement('adj', { txn_type: 'adjustment', kind: 'adjustment', net_amount: 100, leg_amounts: [100] }),
+      movement('mixed', { net_amount: 250, leg_amounts: [400, -150] }),
+    ];
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    const rows = [...document.querySelectorAll('.wallet-tx-item')].map((el) => el.textContent ?? '');
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toMatch(/Regalo recibido.*\+600 TriciCoin/);
+    expect(rows[1]).toMatch(/Regalo enviado.*−200 TriciCoin/);
+    expect(rows[2]).toMatch(/Regalo revertido.*−600 TriciCoin/);
+    expect(rows[3]).toMatch(/Crédito promocional.*\+5[.,]?000 TriciCoin/);
+    expect(rows[4]).toMatch(/^Ajuste.*\+100 TriciCoin/);
+    expect(rows[5]).toMatch(/Ingreso por viaje.*\+250 TriciCoin/);
+    // The older reader listed "0 TriciCoin" rows as charges.
+    expect(reads(OLD_HISTORY)).toHaveLength(0);
+  });
+
+  it('"Regalos" is asked to the server, so a gift behind the first page shows', async () => {
+    backend.onPath(MOVEMENTS, (req) => json((req.body as { p_filter: string }).p_filter === 'gifts'
+      ? [gift('old', 'El de noviembre')] : [movement('fx', { txn_type: 'fx_revaluation', kind: 'fx', net_amount: 3, leg_amounts: [3] })]));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
+    await press(getButton('Filtrar por Regalos'));
+    await waitFor(() => expect(screenText()).toContain('El de noviembre'));
+    expect(screenText()).not.toContain('Ajuste por tipo de cambio');
+    // A refresh keeps the filter.
+    await comeBack();
+    await waitFor(() => expect(reads(MOVEMENTS)).toHaveLength(3));
+    expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_filter: 'gifts' });
+  });
+
+  it('a late answer of the previous filter does not replace the new one', async () => {
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    const slow = held();
+    backend.onPath(MOVEMENTS, (req) => ((req.body as { p_filter: string }).p_filter === 'rides' ? slow.answer : json([])));
+    await press(getButton('Filtrar por Viajes'));
+    await press(getButton('Filtrar por Bonos'));
+    await waitFor(() => expect(screenText()).toContain('Sin transacciones en esta categoría'));
+    await slow.release(json([movement('late')]));
+    await flush();
+    expect(screenText()).toContain('Sin transacciones en esta categoría');
+  });
+
+  it('"Cargar más" continues after the last one, and coming back keeps what was loaded', async () => {
+    const page = (from: number, more: boolean) => Array.from({ length: 20 }, (_, i) => gift(`m${from + i}`, `Regalo ${from + i}.`)).map((m) => ({ ...m, has_more: more }));
+    backend.onPath(MOVEMENTS, (req) => {
+      const body = req.body as { p_limit: number; p_before_id?: string };
+      if (body.p_before_id) return json(page(20, false));
+      return json(body.p_limit === 40 ? [...page(0, false), ...page(20, false)] : page(0, true));
+    });
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Regalo 19.'));
+    await press(getButton('Cargar más transacciones'));
+    await waitFor(() => expect(screenText()).toContain('Regalo 39.'));
+    expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_before_id: 'm19', p_before_at: '2026-12-10T12:00:00Z' });
+    expect(queryAllButtons('Cargar más transacciones')).toHaveLength(0);
+    await comeBack();
+    await waitFor(() => expect(reads(MOVEMENTS)).toHaveLength(3));
+    expect(reads(MOVEMENTS).at(-1)?.body).toMatchObject({ p_limit: 40 });
+    expect(screenText()).toContain('Regalo 39.');
+    expect(queryAllByText('Regalo 5.')).toHaveLength(1);
+  });
+
+  it('"Cargar más" that fails says so and can be pressed again', async () => {
+    let fails = true;
+    backend.onPath(MOVEMENTS, (req) => {
+      if (!(req.body as { p_before_id?: string }).p_before_id) return json([{ ...gift('m1', 'Primero'), has_more: true }]);
+      return fails ? down() : json([gift('m2', 'Segundo')]);
+    });
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Primero'));
+    await press(getButton('Cargar más transacciones'));
+    await waitFor(() => expect(screenText()).toContain(NO_MOVEMENTS));
+    expect(screenText()).toContain('Primero');
+    fails = false;
+    await press(getButton('Cargar más transacciones'));
+    await waitFor(() => expect(screenText()).toContain('Segundo'));
+    expect(screenText()).not.toContain(NO_MOVEMENTS);
+  });
+
+  it('a history that fails is not an empty one, and "Reintentar" reads it again', async () => {
+    backend.onPath(MOVEMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(NO_MOVEMENTS));
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+    expect(screenText()).not.toContain('Sin transacciones');
+    serveWallet();
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+  });
+
+  it('without 00778 it lists the older read and offers no filter it cannot apply', async () => {
+    backend.onPath(MOVEMENTS, () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }));
+    backend.onPath(OLD_HISTORY, () => json([
+      { id: 't1', type: 'recharge', status: 'posted', created_at: '2026-12-10T12:00:00Z', ledger_entries: [{ account_id: ACCOUNT, amount: 900 }] },
+      { id: 't0', type: 'ride_payment', status: 'posted', created_at: '2026-12-10T12:00:00Z', ledger_entries: [{ account_id: ACCOUNT, amount: 0 }] },
+    ]));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    expect(document.querySelectorAll('.wallet-tx-item')).toHaveLength(1);
+    expect(isDisabled(getButton('Filtrar por Regalos'))).toBe(true);
+    expect(isDisabled(getButton('Filtrar por Todos'))).toBe(false);
+  });
+});
+
+describe('TG-122: "Este mes" and the value in dollars', { timeout: 30_000 }, () => {
+  const month = (ride_count: number, total_fare_cup: number | null) =>
+    backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count, total_fare_cup }]));
+  /** The cards under "Este mes", each as "value|label". */
+  const cards = () => [...getByText('Este mes').nextElementSibling!.children]
+    .map((card) => [...card.children].map((el) => el.textContent).join('|'));
+
+  it('one cash ride is "1 Viaje", though the wallet has no movement of it', async () => {
+    wallet.rows = [];
+    month(1, 851);
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('Este mes'));
+    expect(cards()).toEqual(['1|Viaje', '851 CUP|Valor de los viajes', '851 CUP|Promedio por viaje']);
+    expect(screenText()).not.toContain('Gastado');
+  });
+
+  it('several rides, and a total that is not known when a ride has no fare', async () => {
+    month(2, 1851);
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('Este mes'));
+    expect(cards()).toEqual(['2|Viajes', '1,851 CUP|Valor de los viajes', '926 CUP|Promedio por viaje']);
+    month(3, null);
+    await comeBack();
+    await waitFor(() => expect(cards()).toEqual(['3|Viajes']));
+  });
+
+  it('says nothing without rides, or when they cannot be read', async () => {
+    month(0, null);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(screenText()).not.toContain('Este mes');
+    backend.onPath(MONTH, down);
+    await comeBack();
+    await waitFor(() => expect(reads(MONTH)).toHaveLength(2));
+    expect(screenText()).not.toContain('Este mes');
+    expect(screenText()).toMatch(/2[.,]?500 TriciCoin/);
+  });
+
+  it.each([
+    [4249, 0.3, 0, '≈ $8.50 USD'],
+    [4249, 0, 0, '≈ $8.50 USD'],
+    [2, null, 2, null],
+    [0, null, 0, null],
+  ])('balance %s with an anchor of %s cents and %s unbacked never says $0.00', async (balance, anchor, unbacked, line) => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
+    wallet = { balance, rows: [], extra: { anchor_usd_cents: anchor, unbacked_cup: unbacked } };
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toMatch(/\d TriciCoin/));
+    if (line) await waitFor(() => getByText(line));
+    await flush();
+    expect(screenText()).not.toContain('$0.00 USD');
+    expect(screenText()).not.toContain('valor protegido');
+    if (!line) expect(screenText()).not.toMatch(/≈ \$[\d.]+ USD/);
+  });
+});
+
+describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () => {
+  function serveGift(row: Record<string, unknown> | null) {
+    backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id
+      ? json(row ? [row] : []) : json([movement('fx', { kind: 'fx', txn_type: 'fx_revaluation', net_amount: 3, leg_amounts: [3] })])));
+    window.history.replaceState({}, '', `/wallet?gift=${GIFT}`);
+  }
+
+  it.each([
+    ['a gift', { type: 'wallet_credit', transfer_id: GIFT, amount: 600 }, `/wallet?gift=${GIFT}`],
+    ['another credit', { type: 'wallet_credit' }, '/wallet'],
+  ])('the notification of %s goes to its place', async (_what, data, href) => {
+    vi.spyOn(notificationService, 'subscribeToNotifications').mockReturnValue({ unsubscribe: vi.fn() } as never);
+    backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, [{
+      id: 'n1', user_id: RIDER, type: 'wallet_credit', title: 'Recibiste un regalo', body: 'Ana te envió 600 TriciCoin',
+      data, read: true, created_at: '2026-12-10T12:00:00Z',
+    }]));
+    await renderScreen(NotificationsPage);
+    await press(await waitFor(() => getButton('Recibiste un regalo')));
+    expect(router.push).toHaveBeenCalledWith(href);
+  });
+
+  it('shows it above the history, however old it is', async () => {
+    serveGift(gift('g1', 'Feliz cumple'));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Te regalaron TriciCoin'));
+    expect(screenText()).toContain('Feliz cumple');
+    expect(screenText()).toContain('+600 TriciCoin');
+    expect(screenText()).not.toContain('saldo de conductor');
+    expect(reads(MOVEMENTS).find((r) => (r.body as { p_gift_transfer_id?: string }).p_gift_transfer_id)?.body)
+      .toEqual({ p_gift_transfer_id: GIFT });
+  });
+
+  it('the gift of a driver says that it is in the balance of the driver', async () => {
+    serveGift({ ...gift('g1', 'Para gasolina'), account_id: OTHER_ACCOUNT, account_type: 'tricicoin' });
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Este regalo está en tu saldo de conductor'));
+  });
+
+  it('an id that is not a gift of this person shows nothing', async () => {
+    serveGift(null);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
+    expect(screenText()).not.toContain('Te regalaron TriciCoin');
+  });
+});
