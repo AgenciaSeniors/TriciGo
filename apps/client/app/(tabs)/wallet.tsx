@@ -115,7 +115,9 @@ const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, mar
 // The words of a movement and its amount: side by side while both fit, and the amount under the words
 // when they do not (large text left the words one letter wide).
 const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
-const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100 } as const;
+// `minWidth` is what breaks the row on a phone: React Native takes the basis of the only flexible child
+// as 0, and the amount stayed beside a title 40 points wide.
+const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100, minWidth: 100 } as const;
 const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
 // A row with a note: the note, and the day after it, go under both, as wide as the row. Beside the
 // amount a note was cut at some 45 letters.
@@ -573,7 +575,7 @@ function WebWalletScreen() {
                           {title}
                         </Text>
                         {note && (
-                          <Text variant="caption" color="tertiary" numberOfLines={MOVEMENT_NOTE_LINES}>{note}</Text>
+                          <Text variant="caption" color="tertiary" numberOfLines={movement.gift_note ? undefined : MOVEMENT_NOTE_LINES}>{note}</Text>
                         )}
                         {paymentLabel && (
                           <Text variant="caption" color="tertiary">{paymentLabel}</Text>
@@ -1111,6 +1113,7 @@ function NativeWalletScreen() {
   // which is not this one. It stays until the person leaves the tab.
   const { gift: giftId, opened: giftTap } = useLocalSearchParams<{ gift?: string; opened?: string }>();
   const [openedGift, setOpenedGift] = useState<WalletMovement | null>(null);
+  const openedGiftNote = openedGift && movementNote(openedGift, t('wallet.gift_opened_title'));
   useEffect(() => {
     setOpenedGift(null);
     if (!userId || !giftId) return;
@@ -1784,8 +1787,8 @@ function NativeWalletScreen() {
                       <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
                         {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
                       </Text>
-                      {openedGift.gift_note && (
-                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGift.gift_note}</Text>
+                      {openedGiftNote && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGiftNote}</Text>
                       )}
                       {openedGift.gift_reversed && (
                         <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>

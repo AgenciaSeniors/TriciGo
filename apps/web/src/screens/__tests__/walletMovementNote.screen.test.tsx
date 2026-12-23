@@ -41,6 +41,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ id: ACCOUNT, user_id: RIDER, account_type: 'customer_cash', balance: 2500, held_balance: 0 }]));
 });
 afterEach(async () => {
+  window.history.replaceState({}, '', '/wallet');
   vi.restoreAllMocks();
   await i18n.changeLanguage('es');
 });
@@ -81,6 +82,13 @@ describe('/wallet: the text stored with a movement', { timeout: 30_000 }, () => 
     expect(screenText()).not.toContain('texto del regalo');
   });
 
+  it('a gift from the team says its text in the history and when it is opened from its notice', async () => {
+    window.history.replaceState({}, '', '/wallet?gift=55555555-5555-4555-8555-555555555555');
+    await open([row('1', 'gift', 'Gracias por tu paciencia', { net_amount: 300, leg_amounts: [300], reference_category: 'admin_action' })], 'Gracias por tu paciencia');
+    expect(lines('Regalo recibido')[1]).toBe('Gracias por tu paciencia');
+    await waitFor(() => expect(lines('Te regalaron TriciCoin')[1]).toBe('Gracias por tu paciencia'));
+  });
+
   it('a ride that can be opened says its reference and how much of the fare it was', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ id: RIDE, payment_method: 'mixed', final_fare_cup: 4568 }]));
     await open([row('1', 'ride', REFERENCE, { txn_type: 'ride_payment', ride_id: RIDE })], '4,568 CUP');
@@ -100,6 +108,14 @@ describe('/wallet: the text stored with a movement', { timeout: 30_000 }, () => 
     expect(getByText(written).style.color).toBe('var(--text-secondary)');
     // Safari on iPhone does not turn its numbers and addresses into links either.
     expect(metadata.formatDetection).toEqual({ telephone: false, date: false, address: false, email: false });
+  });
+
+  it('has the whole width of the row, and the note of a gift is not cut', async () => {
+    const long = 'Para el café de la mañana. '.repeat(18).trim();
+    await open([row('1', 'adjustment', TEAM_NOTE), row('2', 'gift', null, { gift_note: long, net_amount: 60, leg_amounts: [60] })], TEAM_NOTE);
+    for (const text of [TEAM_NOTE, long]) expect(getByText(text).parentElement!.style.flex).toBe('1 0 100%');
+    expect(getComputedStyle(getByText(long)).getPropertyValue('-webkit-line-clamp')).toBe('');
+    expect(getComputedStyle(getByText(long)).overflow).not.toBe('hidden');
   });
 
   it('without it (00820 not applied, or nothing stored) the row is as it was', async () => {

@@ -93,11 +93,16 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
 
   it('in a gift it is its note, never the stored text', async () => {
     await open(screen, [
-      row('1', 'gift', 'texto del regalo', { gift_note: 'Para el café', net_amount: 900 }), row('2', 'gift', 'texto del regalo'),
+      row('1', 'gift', 'texto del regalo', { gift_note: 'Para el café', net_amount: 900 }), row('2', 'gift', null),
     ], 'Para el café');
     expect(lines('Regalo recibido')).toEqual(['Regalo recibido', 'Para el café', expect.stringContaining('10 dic')]);
     expect(lines('Regalo enviado')).toHaveLength(2);
     expect(screenText()).not.toContain('texto del regalo');
+  });
+
+  it('a gift from the team says the text the team wrote', async () => {
+    await open(screen, [row('1', 'gift', 'Gracias por tu paciencia', { net_amount: 300 })], 'Gracias por tu paciencia');
+    expect(lines('Regalo recibido')[1]).toBe('Gracias por tu paciencia');
   });
 
   it('the commission of a ride that can be opened has it too, and the reader hears it', async () => {
@@ -113,6 +118,25 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
     expect(document.querySelector('img[src="x"], a')).toBeNull();
     expect(getComputedStyle(getByText(written)).getPropertyValue('-webkit-line-clamp')).toBe('3');
   });
+
+  it('with large text the note has the whole row, and the amount goes under the title', async () => {
+    await open(screen, [row('1', 'adjustment', TEAM_NOTE)], TEAM_NOTE);
+    // jsdom has no layout: these are what makes it fit. React Native ignores the basis of the words when
+    // it breaks the row, so only their least width sends a wide amount under them.
+    const note = getComputedStyle(getByText(TEAM_NOTE));
+    const words = getByText('Ajuste').parentElement!;
+    expect(note.width).toBe('100%');
+    expect(getComputedStyle(words).minWidth).toBe('100px');
+    expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
+  });
+
+  it.each([['es', 'Regalo revertido'], ['en', 'Gift reversed'], ['pt', 'Presente revertido']])(
+    'in %s a gift that was taken back says so, once', async (language, title) => {
+      await i18n.changeLanguage(language);
+      await open(screen, [row('1', 'gift_reversal', 'Reversión de regalo', { net_amount: -600 })], title);
+      expect(lines(title)).toHaveLength(2);
+      expect(screenText()).not.toContain('Reversión de regalo');
+    });
 
   it('without it (00820 not applied, or nothing stored) the row is as it was', async () => {
     await open(screen, [row('1', 'bonus', undefined), row('2', 'adjustment', null)], 'Ajuste');

@@ -185,6 +185,12 @@ export function SendGiftModal({ open, loading = false, onConfirm, onCancel }: Se
             disabled={loading}
             className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none resize-none"
           />
+          {/* The person reads it in the history of their wallet (00820). */}
+          <span className="text-[11px] text-ink-subtle">
+            {t('gifts.note_hint', {
+              defaultValue: 'La persona lee este texto con su regalo: no escribas datos de otras personas ni notas internas.',
+            })}
+          </span>
         </label>
 
         <div className="mt-5 flex gap-2 justify-end">

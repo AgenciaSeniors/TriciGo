@@ -244,24 +244,30 @@ const SAYS_ONLY_THE_KIND: ReadonlySet<string> = new Set([
   'transferencia p2p', // transfer_wallet_p2p (00211)
 ]);
 
+// Characters that show nothing: they turn the direction of a text around, or split a word unseen.
+const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+// These join letters and emoji ("👨‍👩‍👧"), so they stay in a text, but alone they show nothing.
+const JOINERS = /[\u200c\u200d\ufe0e\ufe0f]/g;
+
 /** Only the words: lower case, no accents, no punctuation. */
 const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
  * The second line of a movement in the history, under its title: the note of a gift, or the text the
- * server stores with the movement (00820). Null when there is none, or when it only repeats `title`.
+ * server stores with the movement (00820; a gift from the team has only that one). Null when there is
+ * none, or when it only repeats `title`.
  *
  * People write some of these texts: show it as plain text (never as HTML, never as a link), cut at
- * MOVEMENT_NOTE_LINES. It comes back in one line and without the characters that turn the direction
- * of the text around, which could move the amount next to it.
+ * MOVEMENT_NOTE_LINES. It comes back in one line and without hidden characters: some turn the
+ * direction of the text around, which could move the amount next to it.
  */
 export function movementNote(
   movement: Pick<WalletMovement, 'kind' | 'gift_note' | 'description'>,
   title: string,
 ): string | null {
-  const stored = movement.kind === 'gift' ? movement.gift_note : movement.description;
-  const note = (stored ?? '').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
-  if (!note) return null;
+  const stored = movement.gift_note ?? movement.description;
+  const note = (stored ?? '').replace(HIDDEN, '').replace(/\s+/g, ' ').trim();
+  if (!note.replace(JOINERS, '').trim()) return null;
   if (movement.kind === 'gift') return note;
   const words = onlyWords(note);
   if (words && (SAYS_ONLY_THE_KIND.has(words) || ` ${onlyWords(title)} `.includes(` ${words} `))) return null;

@@ -44,9 +44,10 @@ interface RecentActivitySectionProps {
  *  screen; the bug-prone classification (gift direction, tip detection) lives in
  *  @tricigo/utils so the two driver surfaces stay in sync. */
 function driverTxLabel(
-  view: { kind: string; isCredit: boolean },
+  view: { kind: string; isCredit: boolean; giftReversal: boolean },
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
+  if (view.giftReversal) return t('common:wallet.txn_gift_reversal', { defaultValue: 'Regalo revertido' });
   switch (view.kind) {
     case 'recharge': return t('driver:earnings.tx_recharge', { defaultValue: 'Recarga' });
     case 'ride':

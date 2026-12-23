@@ -122,7 +122,7 @@ function toMovement(raw: unknown, accountId: string | null): WalletMovement | nu
     ride_id: text(r.ride_id),
     payment_intent_id: kind === 'recharge' ? text(r.payment_intent_id) : null,
     gift_note: text(r.gift_note),
-    description: kind === 'gift' ? null : text(r.description),
+    description: text(r.description),
     gift_reversed: typeof r.gift_reversed === 'boolean' ? r.gift_reversed : null,
   };
 }

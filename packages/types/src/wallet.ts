@@ -193,7 +193,8 @@ export interface WalletMovement {
   /**
    * The text stored with the movement (00820): the reference of a ride, the note the team wrote in an
    * adjustment, the code of a bonus. A person wrote some of them: show it with `movementNote`
-   * (@tricigo/utils), as plain text. Null for a gift, and until 00820 is applied.
+   * (@tricigo/utils), as plain text. Null for a gift between two people, which has `gift_note`, and
+   * until 00820 is applied.
    */
   description: string | null;
   /** The original peer gift was later reversed. */

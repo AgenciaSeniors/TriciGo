@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 import { getByText, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { setOnlineStatus } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -102,11 +103,22 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
   it('in a gift the note is the one shown, once, and never the stored text', async () => {
     const gift = { net_amount: 600, leg_amounts: [600], reference_category: 'wallet_transfer', gift_reversed: false };
     await open([
-      row('1', 'gift', 'texto del regalo', { ...gift, gift_note: 'Para el café' }), row('2', 'gift', 'texto del regalo', { ...gift, net_amount: -5, leg_amounts: [-5] }),
+      row('1', 'gift', 'texto del regalo', { ...gift, gift_note: 'Para el café' }), row('2', 'gift', null, { ...gift, net_amount: -5, leg_amounts: [-5] }),
     ], 'Para el café');
     expect(lines('Regalo recibido')).toEqual(['Regalo recibido', 'Para el café', 'Hoy']);
     expect(lines('Regalo enviado')).toEqual(['Regalo enviado', 'Hoy']);
     expect(screenText()).not.toContain('texto del regalo');
+  });
+
+  it('a gift from the team says its text in the history and when it is opened from its notice', async () => {
+    const team = row('1', 'gift', 'Gracias por tu paciencia', { net_amount: 300, leg_amounts: [300], reference_category: 'admin_action', txn_type: 'promo_credit' });
+    setSearchParams({ gift: '55555555-5555-4555-8555-555555555555', opened: '1' });
+    await open([team], 'Regalo recibido');
+    expect(lines('Regalo recibido')).toEqual(['Regalo recibido', 'Gracias por tu paciencia', 'Hoy']);
+    // The web build of the app does not open a gift from its notice.
+    if (os === 'web') return;
+    await waitFor(() => expect(screenText()).toContain('Te regalaron TriciCoin'));
+    expect(lines('Te regalaron TriciCoin').slice(0, 2)).toEqual(['Te regalaron TriciCoin', 'Gracias por tu paciencia']);
   });
 
   it('a ride that can be opened says its reference too', async () => {
@@ -138,6 +150,17 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
 });
 
 describe('the text stored with a movement can be read', { timeout: 30_000 }, () => {
+  it('with large text: the note has the whole row, and the amount goes under the title', async () => {
+    await open([row('1', 'adjustment', TEAM_NOTE)], TEAM_NOTE);
+    // jsdom has no layout: these are what makes it fit. React Native ignores the basis of the words when
+    // it breaks the row, so only their least width sends a wide amount under them.
+    const note = getComputedStyle(getByText(TEAM_NOTE));
+    const words = getByText('Ajuste').parentElement!;
+    expect(note.width).toBe('100%');
+    expect(getComputedStyle(words).minWidth).toBe('100px');
+    expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
+  });
+
   it.each(['light', 'dark'] as const)('4.5:1 or more on its card, and softer than the title (%s)', async (mode) => {
     setThemeMode(mode);
     await open([row('1', 'adjustment', TEAM_NOTE)], TEAM_NOTE);

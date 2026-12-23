@@ -23,9 +23,10 @@ is separate from reading a balance or a receipt.
 
 Under its title, a movement shows the text stored with it (00820): the
 reference of a ride, the note the team wrote in an adjustment or the code of a
-bonus. A gift shows the note of who sent it. A text that only repeats the
-title is not shown. The person reads a note of the team exactly as it was
-written, so it must not have anything internal. The rule is `movementNote`
+bonus. A gift shows the note of who sent it, also when it was the team. A text
+that only repeats the title is not shown. The person reads a note of the team
+exactly as it was written, so it must not have anything internal: the panel
+says so next to the field. The rule is `movementNote`
 (`packages/utils/src/ledger.ts`), for both apps, the web and the exported file.
 
 ## Receipts

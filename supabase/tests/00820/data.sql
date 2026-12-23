@@ -52,7 +52,8 @@ RETURNS void LANGUAGE sql AS $$
     FROM (VALUES (p_to, p_amount), (p_from, -p_amount)) x(a, m) WHERE a IS NOT NULL;
 $$;
 SELECT rehearsal.move('01', 'adjustment', 'admin_action', E'  Devolución del viaje del 12/12\n<b>https://evil.example</b> ', '{"secret": "metadata"}', 'ad000000-0000-4000-8000-000000000001', '01', NULL, 500);
-SELECT rehearsal.move('02', 'ride_payment', 'ride', 'Pago de viaje #e1000000', NULL, 'd1000000-0000-4000-8000-000000000001', '02', '01', 400);
+-- As complete_ride_and_pay writes it, created by the rider: the driver reads a text that is not his.
+SELECT rehearsal.move('02', 'ride_payment', 'ride', 'Pago de viaje #e1000000', NULL, 'a1000000-0000-4000-8000-000000000001', '02', '01', 400);
 SELECT rehearsal.move('03', 'promo_credit', 'referral', 'Bono de referido - codigo ROSA12', NULL, 'ad000000-0000-4000-8000-000000000001', '01', '08', 500);
 SELECT rehearsal.move('04', 'fx_revaluation', 'wallet_account', 'Ajuste por tipo de cambio (ancla USD)', '{"rate": 980}', '00000000-0000-0000-0000-000000000001', '01', '08', 12);
 -- A gift with a note, one whose transfer row is not there, and its reversal.
@@ -63,13 +64,23 @@ SELECT rehearsal.move('07', 'adjustment', 'wallet_transfer', 'Reversión de rega
 SELECT rehearsal.move('08', 'adjustment', NULL, '', NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 1);
 SELECT rehearsal.move('09', 'adjustment', NULL, '   ', NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 2);
 SELECT rehearsal.move('10', 'adjustment', 'admin_action', repeat('á', 900), NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 3);
+-- Ends of line and tabs around a text, only those, and spaces right where the text is cut.
+SELECT rehearsal.move('14', 'adjustment', 'admin_action', E'\r\n\tNota con saltos\r\n', NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 4);
+SELECT rehearsal.move('15', 'adjustment', 'admin_action', E'\n\t\r', NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 5);
+SELECT rehearsal.move('16', 'adjustment', 'admin_action', repeat(' ', 40) || repeat('b', 499) || '   y sigue', NULL, 'ad000000-0000-4000-8000-000000000001', '01', NULL, 6);
+-- A gift the team sends from the panel (admin_send_gift, 00415): no wallet_transfer reference, and its
+-- transfer row has no sender. And a transfer from before the gifts (transfer_wallet_p2p, 00211).
+SELECT rehearsal.move('17', 'promo_credit', 'admin_action', 'Gracias por tu paciencia', '{"kind": "gift", "admin": true}', 'ad000000-0000-4000-8000-000000000001', '01', '08', 300);
+SELECT rehearsal.move('18', 'transfer_out', 'wallet_transfer', 'Para la gasolina', NULL, 'a1000000-0000-4000-8000-000000000002', '01', '06', 80);
 -- Movements that are not of a personal wallet of R: S's own, D's hold, R's company wallet.
 SELECT rehearsal.move('11', 'adjustment', 'admin_action', 'Nota sobre Sara', NULL, 'ad000000-0000-4000-8000-000000000001', '06', NULL, 9);
 SELECT rehearsal.move('12', 'ride_hold', 'ride', 'Retención de Diego', NULL, 'd1000000-0000-4000-8000-000000000001', '05', NULL, 9);
 SELECT rehearsal.move('13', 'adjustment', 'admin_action', 'Nota de la empresa', NULL, 'ad000000-0000-4000-8000-000000000001', '0c', NULL, 9);
 INSERT INTO public.wallet_transfers (id, from_user_id, to_user_id, amount, note, transaction_id, kind) VALUES
   ('cf000000-0000-4000-8000-000000000005', 'a1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000002', 60, 'Para el café',
-   '70000000-0000-4000-8000-000000000005', 'gift');
+   '70000000-0000-4000-8000-000000000005', 'gift'),
+  ('cf000000-0000-4000-8000-000000000017', NULL, 'a1000000-0000-4000-8000-000000000001', 300, 'Gracias por tu paciencia',
+   '70000000-0000-4000-8000-000000000017', 'gift');
 
 -- Every reading that does not depend on the new field: each person, wallet, filter and page.
 CREATE TABLE rehearsal.calls (sub text, role text, args text);

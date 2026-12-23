@@ -31,6 +31,8 @@ fresh() {
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
   db -f "$DIR/../00778/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+  # As in production, a new function is born open to every role of the API: what a DROP and CREATE has to close again.
+  db -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role" >/dev/null || { echo "defaults failed"; exit 2; }
   apply "$BASE" >/dev/null || { echo "00778 failed"; exit 2; }
   db -f "$DIR/data.sql" >/dev/null || { echo "data failed"; exit 2; }
 }
@@ -96,6 +98,12 @@ if [ "$MIG" != none ]; then
     cmp -s "$MIG" "$tmp" && { echo "could not set up N3/N4"; exit 2; }
     stops "N3 $role allowed to run it stops the migration" "$role can run" "$before"
   done
+
+  # N6: without its REVOKE it stops: the function was born open to anon and the service role.
+  fresh
+  sed '/^REVOKE ALL ON FUNCTION public.get_my_wallet_movements/d' "$MIG" > "$tmp"
+  cmp -s "$MIG" "$tmp" && { echo "could not set up N6"; exit 2; }
+  stops "N6 without its REVOKE the migration stops" "anon can run" "$before"
 
   # N5: without 00778 there is nothing to start from.
   fresh

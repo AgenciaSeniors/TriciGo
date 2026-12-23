@@ -1,14 +1,15 @@
 -- 00820_wallet_movement_stored_text.sql
 --
 -- TG-122: the TriciCoin history shows, with each movement, the text stored with it: the reference
--- of the ride ('Pago de viaje #00694e2e'), the note the team wrote in an adjustment, the code of a
+-- of the ride ('Pago de viaje #1a2b3c4d'), the note the team wrote in an adjustment, the code of a
 -- bonus. Eduardo decided it on 2026-12-23 knowing that the person reads the note as the team wrote it.
 --
 -- get_my_wallet_movements (00778) left it out on purpose. It returns one more field, `description`:
 --   * the text of a movement of the caller's own personal wallet, the only rows the function has:
 --     the owner check, the filters, the pages and the refusals are the ones of 00778;
---   * NULL for a gift. Its text is the sender's note, and 00778 already returns it in gift_note, only
---     to the two people of that gift;
+--   * NULL for a gift from one person to another. Its text is the sender's note, and 00778 already
+--     returns it in gift_note, only to the two people of that gift. A gift that the team sends from the
+--     panel (admin_send_gift, 00415) has no gift_note there: its text comes here;
 --   * NULL when nothing is stored, and at most 500 characters (the limit of a gift's note, 00635).
 -- What 00778 leaves out stays out: names, people's ids, balances, metadata, idempotency keys.
 --
@@ -24,7 +25,7 @@ DO $patch$
 DECLARE
   c_fn      constant text := 'public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)';
   c_old_md5 constant text := '1886f2d4635693a74fc372d5a00aa01c';
-  c_new_md5 constant text := '14bde5ffaad4ea504ce0aa334963fb1a';
+  c_new_md5 constant text := 'b21dafd14c56ed1e83228426e86070b8';
   c_edits   constant text[] := ARRAY[
     'has_more boolean)',
     'has_more boolean, description text)',
@@ -36,8 +37,8 @@ DECLARE
          p.more',
     'g.reversed,
          p.more,
-         -- 00820: the stored text. A gift says its note in gift_note, only to its two people.
-         CASE WHEN p.k <> ''gift'' THEN NULLIF(btrim(left(btrim(p.words, E'' \t\r\n''), 500), E'' \t\r\n''), '''') END'
+         -- 00820: the stored text. A gift between two people says its note in gift_note, only to them.
+         CASE WHEN p.k <> ''gift'' OR p.ref IS DISTINCT FROM ''wallet_transfer'' THEN NULLIF(btrim(left(btrim(p.words, E'' \t\r\n''), 500), E'' \t\r\n''), '''') END'
   ];
   v_fn    regprocedure := to_regprocedure(c_fn);
   v_md5   text;
@@ -81,7 +82,7 @@ GRANT EXECUTE ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, ti
 COMMENT ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) IS
   '00778 and 00820 (TG-122): signed nonzero movements of one of the caller''s personal wallets, filtered '
   'and paged by (created_at, id), at most 1000 rows with has_more; or one received gift by transfer id. '
-  'Each with its stored text (a gift, with its note instead). No peer ids, names, balances or metadata.';
+  'Each with its stored text (a gift between two people, with its note instead). No peer ids, names, balances or metadata.';
 
 DO $check$
 DECLARE
@@ -93,7 +94,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), prosecdef, provolatile, array_to_string(proconfig, ',')
     INTO v_md5, v_def, v_vol, v_cfg FROM pg_proc WHERE oid = c_fn;
-  IF v_md5 IS DISTINCT FROM '14bde5ffaad4ea504ce0aa334963fb1a' THEN
+  IF v_md5 IS DISTINCT FROM 'b21dafd14c56ed1e83228426e86070b8' THEN
     RAISE EXCEPTION '00820 check: % has md5 %', c_fn, v_md5;
   END IF;
   IF NOT v_def OR v_vol <> 's' OR v_cfg IS DISTINCT FROM 'search_path=pg_catalog, pg_temp' THEN
@@ -113,3 +114,6 @@ BEGIN
   END IF;
 END
 $check$;
+
+-- PostgREST reads the new field at once.
+NOTIFY pgrst, 'reload schema';

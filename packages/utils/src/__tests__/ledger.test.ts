@@ -279,8 +279,8 @@ describe('movementNote', () => {
     movementNote({ kind, description, gift_note }, title);
 
   it('is the text stored with the movement, whatever the language of the title', () => {
-    expect(says('Pago de viaje', 'Pago de viaje #00694e2e', 'ride')).toBe('Pago de viaje #00694e2e');
-    expect(says('Ride payment', 'Pago de viaje #00694e2e', 'ride')).toBe('Pago de viaje #00694e2e');
+    expect(says('Pago de viaje', 'Pago de viaje #1a2b3c4d', 'ride')).toBe('Pago de viaje #1a2b3c4d');
+    expect(says('Ride payment', 'Pago de viaje #1a2b3c4d', 'ride')).toBe('Pago de viaje #1a2b3c4d');
     expect(says('Ajuste', 'Devolución del viaje del 12/12')).toBe('Devolución del viaje del 12/12');
     expect(says('Bono', 'Bono de referido - codigo ROSA12', 'bonus')).toBe('Bono de referido - codigo ROSA12');
     expect(says('Ajuste', '🎁')).toBe('🎁');
@@ -300,13 +300,16 @@ describe('movementNote', () => {
     }
     expect(says('Gift reversed', 'Reversión de regalo', 'gift_reversal')).toBeNull();
     expect(says('Cancellation penalty', 'Penalización por cancelación de viaje', 'penalty')).toBeNull();
+    expect(says('Transfer sent', 'Transferencia P2P', 'transfer')).toBeNull();
     // Another text of the same kinds is shown.
     expect(says('Exchange rate adjustment', 'Corrección de la tasa del 3/12', 'fx')).toBe('Corrección de la tasa del 3/12');
   });
 
-  it('is the note of a gift, never its stored text', () => {
+  it('is the note of a gift, and the stored text of a gift from the team', () => {
+    expect(says('Regalo recibido', null, 'gift', 'Para el café')).toBe('Para el café');
     expect(says('Regalo recibido', 'otro texto', 'gift', 'Para el café')).toBe('Para el café');
-    expect(says('Regalo recibido', 'otro texto', 'gift')).toBeNull();
+    expect(says('Regalo recibido', 'Gracias por tu paciencia', 'gift')).toBe('Gracias por tu paciencia');
+    expect(says('Regalo recibido', null, 'gift')).toBeNull();
     // What a person wrote for the other one stays, even if it is the title.
     expect(says('Regalo recibido', null, 'gift', 'Regalo')).toBe('Regalo');
   });
@@ -315,6 +318,12 @@ describe('movementNote', () => {
     expect(says('Ajuste', '  Devolución\n\tdel \u00a0viaje  ')).toBe('Devolución del viaje');
     expect(says('Ajuste', 'Pago \u202e000,1\u202c de \u2067más\u2069')).toBe('Pago 000,1 de más');
     expect(says('Ajuste', '<b>https://evil.example</b>')).toBe('<b>https://evil.example</b>');
-    for (const empty of [null, '', '   ', '\u202e']) expect(says('Ajuste', empty)).toBeNull();
+    expect(says('Ajuste', 'Devo\u200bluci\u00adón\ufeff')).toBe('Devolución');
+    // The characters that join an emoji stay in it, and a text made only of hidden ones is no text.
+    expect(says('Ajuste', 'Para la 👨\u200d👩\u200d👧')).toBe('Para la 👨\u200d👩\u200d👧');
+    for (const empty of [null, '', '   ', '\u202e', '\u200b', '\u200c\u200d', ' \ufe0f\u2060 ']) {
+      expect(says('Ajuste', empty), JSON.stringify(empty)).toBeNull();
+      expect(says('Regalo recibido', null, 'gift', empty), JSON.stringify(empty)).toBeNull();
+    }
   });
 });

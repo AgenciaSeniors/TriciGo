@@ -319,7 +319,8 @@ function WalletView({ userId }: { userId?: string }) {
   // Label from the shared classifier kind (fixes "Transferencia enviada" on a
   // received gift, and tips that leaked through as "Ajuste"). Icons come from
   // the shared walletTxnIcon(view) helper.
-  const driverTxLabel = (view: { kind: string; isCredit: boolean }): string => {
+  const driverTxLabel = (view: { kind: string; isCredit: boolean; giftReversal: boolean }): string => {
+    if (view.giftReversal) return t('common:wallet.txn_gift_reversal', { defaultValue: 'Regalo revertido' });
     switch (view.kind) {
       case 'recharge': return t('earnings.tx_recharge', { defaultValue: 'Recarga' });
       case 'ride':

@@ -33,7 +33,7 @@ BEGIN
   PERFORM rehearsal.ok('T1d the exchange rate and the reversal say theirs too',
     m -> '04' ->> 'description' = 'Ajuste por tipo de cambio (ancla USD)' AND m -> '07' ->> 'description' = 'Reversión de regalo', v::text);
   d := rehearsal.mv(c_d, '''ac000000-0000-4000-8000-000000000002''');
-  PERFORM rehearsal.ok('T1e the reference of a ride, for the driver',
+  PERFORM rehearsal.ok('T1e the reference of a ride that the rider paid, for the driver',
     jsonb_array_length(d) = 1 AND d -> 0 ->> 'description' = 'Pago de viaje #e1000000', d::text);
 
   -- T2: a gift never says it here: its note goes in gift_note, only to its two people.
@@ -45,10 +45,21 @@ BEGIN
   PERFORM rehearsal.ok('T2c the gift opened from its notice has its note and no description',
     jsonb_array_length(d) = 1 AND d -> 0 ->> 'gift_note' = 'Para el café' AND d -> 0 ? 'description' AND d -> 0 ->> 'description' IS NULL, d::text);
 
+  PERFORM rehearsal.ok('T2d a gift of the team says the note the team wrote',
+    m -> '17' ->> 'kind' = 'gift' AND m -> '17' ->> 'gift_note' IS NULL AND m -> '17' ->> 'description' = 'Gracias por tu paciencia', m ->> '17');
+  d := rehearsal.mv(c_r, 'p_gift_transfer_id => ''cf000000-0000-4000-8000-000000000017''');
+  PERFORM rehearsal.ok('T2e and when it is opened from its notice',
+    jsonb_array_length(d) = 1 AND d -> 0 ->> 'description' = 'Gracias por tu paciencia', d::text);
+  PERFORM rehearsal.ok('T2f an old transfer says what its sender wrote', m -> '18' ->> 'description' = 'Para la gasolina', m ->> '18');
+
   -- T3: nothing stored is null, never an empty text; a long text is cut at 500 characters.
   PERFORM rehearsal.ok('T3 nothing stored, or only spaces, is null',
     m -> '08' ? 'description' AND m -> '08' ->> 'description' IS NULL AND m -> '09' ->> 'description' IS NULL, (m ->> '08') || (m ->> '09'));
   PERFORM rehearsal.ok('T3b a long text is cut at 500 characters', m -> '10' ->> 'description' = repeat('á', 500), length(m -> '10' ->> 'description')::text);
+
+  PERFORM rehearsal.ok('T3c without the ends of line around it, and null when there is nothing else',
+    m -> '14' ->> 'description' = 'Nota con saltos' AND m -> '15' ? 'description' AND m -> '15' ->> 'description' IS NULL, (m ->> '14') || (m ->> '15'));
+  PERFORM rehearsal.ok('T3d the cut counts from its first letter and leaves no space at the end', m -> '16' ->> 'description' = repeat('b', 499), m ->> '16');
 
   -- T4: only the movements of a personal wallet of the caller, for the staff too.
   PERFORM rehearsal.ok('T4 no text of someone else, of the hold or of the company',
