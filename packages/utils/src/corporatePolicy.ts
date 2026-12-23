@@ -47,7 +47,8 @@ export function corporateAllowsRide(
  * is longer than 8000 characters. In that text the worst character a comment
  * can hold, a control character, takes 6 (\u0001), and a quote or a line
  * break takes 2. The other fields take under 600 even with the largest
- * number of rides a form can send. 6 × 1000 + 600 always fits.
+ * ride count. Including 200 contact characters (00796),
+ * 6 × (1000 + 200) + 600 = 7800, below the 8000 limit.
  */
 export const CORPORATE_REQUEST_COMMENT_MAX = 1000;
 
