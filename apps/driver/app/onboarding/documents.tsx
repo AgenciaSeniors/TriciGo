@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
@@ -37,6 +38,7 @@ function useSteps() {
 }
 
 export default function DocumentsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
@@ -372,8 +374,9 @@ export default function DocumentsScreen() {
           })
         : t('onboarding.docs_still_uploading');
 
+  // TG-99: the scroll runs to the bottom edge, and its content ends with the inset.
   return (
-    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right']} scroll bg="dark" statusBarStyle="light-content" padded style={{ paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <StatusStepper steps={STEPS} currentStep="documents" className="mb-6" />
 
