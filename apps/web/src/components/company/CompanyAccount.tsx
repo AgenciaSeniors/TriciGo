@@ -37,7 +37,8 @@ const STATUS: Record<string, { tone: BadgeTone; key: string }> = {
 const PENDING = { tone: 'amber', key: 'status_pending' } as const;
 /** What the server takes for a company (create-netopia-payment-intent). */
 const USD = { min: 100, max: 10_000 };
-const EMPLOYEES = 500;
+/** The people it shows first, and how many more each "Ver más" brings: as the other lists of the account. */
+const PEOPLE = 20;
 
 export function CompanyAccount({ account, userId, credited, recharged, canPay, recharge, onPolicies }: {
   account: CompanyWithRole;
@@ -186,13 +187,16 @@ function PolicyGroup({ account, isAdmin, onSaved }: { account: CompanyWithRole; 
         <PolicyForm account={account} onCancel={() => setEditing(false)} onSaved={(policies) => { onSaved(policies); setEditing(false); setSaved(true); }} />
       ) : (
         <List>
-          <Row
-            title={t('corporate_budget')}
-            detail={account.monthly_budget_trc > 0
-              ? `${pesos(left)} / ${pesos(account.monthly_budget_trc)} ${t('corporate_remaining')}`
-              : t('account.company_no_limit')}
-            meter={account.monthly_budget_trc > 0 ? left / account.monthly_budget_trc : undefined}
-          />
+          {/* What the company has to spend is for who manages it (TG-444); the rest is what somebody needs to know to ride. */}
+          {isAdmin && (
+            <Row
+              title={t('corporate_budget')}
+              detail={account.monthly_budget_trc > 0
+                ? `${pesos(left)} / ${pesos(account.monthly_budget_trc)} ${t('corporate_remaining')}`
+                : t('account.company_no_limit')}
+              meter={account.monthly_budget_trc > 0 ? left / account.monthly_budget_trc : undefined}
+            />
+          )}
           <Row title={t('corporate_per_ride')} detail={account.per_ride_cap_trc > 0 ? formatTRC(account.per_ride_cap_trc) : t('account.company_no_limit')} />
           <Row title={t('corporate_services')} detail={kinds.length > 0 ? kinds.map((kind) => t(`corporate.service_${kind}`)).join(', ') : t('account.company_all_services')} />
           <Row
@@ -307,10 +311,43 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
 function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; userId: string; isAdmin: boolean }) {
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
-  const people = useRead(account.id, (id) => corporateService.getEmployees(id, 0, EMPLOYEES));
+  // A read brings as many as the person already opened.
+  const size = useRef(PEOPLE);
+  const people = useRead(account.id, (id) => corporateService.readEmployees(id, size.current));
+  const [more, setMore] = useState<'idle' | 'busy' | 'failed'>('idle');
+  /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
+  const changes = useRef(0);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  /** Takes a person out of the list, puts them on top, or both: whoever was there counts once. */
+  const change = (person: CorporateEmployeeWithUser, top: CorporateEmployeeWithUser[]) => {
+    changes.current += 1;
+    people.change((now) => {
+      const others = now.rows.filter((e) => e.id !== person.id);
+      return { rows: [...top, ...others], total: now.total + top.length - (now.rows.length - others.length) };
+    });
+  };
+
+  const showMore = async () => {
+    setMore('busy');
+    try {
+      const next = size.current + PEOPLE;
+      let asked: number;
+      let list: Awaited<ReturnType<typeof corporateService.readEmployees>>;
+      do {
+        asked = changes.current;
+        list = await corporateService.readEmployees(account.id, next);
+      } while (asked !== changes.current);
+      size.current = next;
+      people.change(() => list);
+      setMore('idle');
+    } catch (err) {
+      console.error('More employees not read:', err);
+      setMore('failed');
+    }
+  };
 
   const remove = async (person: CorporateEmployeeWithUser, name: string) => {
     const ok = await confirm({
@@ -324,7 +361,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
     setRemoving(person.id);
     try {
       await corporateService.removeEmployee(account.id, person.user_id);
-      people.change((now) => now.filter((e) => e.id !== person.id));
+      change(person, []);
     } catch (err) {
       console.error('Employee not removed:', err);
       setError(err instanceof AppError ? err.message : t('corporate_employee_remove_error'));
@@ -333,18 +370,20 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
     }
   };
 
+  // An employee reads only their own row (RLS): a count of it would say that nobody else works there.
+  const title = isAdmin && people.data ? t('account.company_employees_count', { total: people.data.total }) : t('corporate_employees_section');
   return (
-    <Group title={t('corporate_employees_section')}>
+    <Group title={title}>
       {dialog}
       {people.failed ? (
         <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
       ) : !people.data ? (
         <WebSkeletonRows count={2} />
-      ) : people.data.length === 0 ? (
+      ) : people.data.rows.length === 0 ? (
         <CardMessage>{t('corporate_no_employees')}</CardMessage>
       ) : (
         <List>
-          {people.data.map((person) => {
+          {people.data.rows.map((person) => {
             const phone = formatPhoneForDisplay(person.users?.phone);
             const name = person.users?.full_name || phone || t('corporate_role_employee');
             const isBoss = person.role === 'admin';
@@ -365,15 +404,19 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
           })}
         </List>
       )}
+      {people.data && people.data.rows.length < people.data.total && (
+        <div className={styles.after}>
+          {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
+          <Button wide busy={more === 'busy'} onClick={() => { void showMore(); }}>{t('account.company_employees_more')}</Button>
+        </div>
+      )}
       {error && <FormMessage tone="error">{error}</FormMessage>}
       {isAdmin && people.data && (
         <div className={styles.after}>
           {adding
             ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
               setAdding(false);
-              // At once and by the number that was typed; the read brings the name.
-              people.change((now) => [...now.filter((e) => e.id !== person.id), person]);
-              void people.reload();
+              change(person, [person]);
             }} />
             : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
         </div>
@@ -394,8 +437,7 @@ function AddEmployee({ accountId, userId, onCancel, onAdded }: { accountId: stri
     setSending(true);
     setError(null);
     try {
-      const person = await corporateService.addEmployee(accountId, phone.trim(), role, userId);
-      onAdded({ ...person, users: { full_name: '', phone: phone.trim() } });
+      onAdded(await corporateService.addEmployee(accountId, phone.trim(), role, userId));
     } catch (err) {
       console.error('Employee not added:', err);
       const reason = err instanceof Error ? err.message : '';
