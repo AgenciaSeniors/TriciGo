@@ -10,7 +10,7 @@ import React, {
   type ReactElement,
   type Ref,
 } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
@@ -44,8 +44,10 @@ import { DROPOFF_PIN, demandRadius, toPosition } from './map/mapLayers';
 import { isDriven, measureRoute, routeKindFor } from './map/routeGeometry';
 import { useMapLoad } from './map/useMapLoad';
 import { useVehicleFrame, useVehicleTracker, type VehicleTracker } from './map/vehicleTracker';
-import { drawDriverMap, webCamera, webPadding, type DriverPicture } from './map/webMap';
+import { drawDriverMap, webCamera, type DriverPicture } from './map/webMap';
 
+/** What a page leaves on each side of its map (`px-4`, on the phone), until the map says how wide it is. */
+const PAGE_MARGIN = 14;
 /** A loaded style is usable even when slow or missing tiles prevent a full-render event. */
 const COVER_MAX_MS = { trip: 5000, other: 1200 };
 
@@ -219,6 +221,9 @@ function RideMapViewInner(
   const measuredSheetHeight = useTripSheetStore((s) => s.height);
   const status = rideStatus && activeTripId ? rideStatus : null;
   const place = status ? 'trip' : recenterBottom != null ? 'home' : 'page';
+  const { width: windowW } = useWindowDimensions();
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const width = measuredWidth ?? (place === 'page' ? windowW - 2 * PAGE_MARGIN : windowW);
   const tripSizes = { windowH: height, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom };
   const sheetHeight = sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1);
   const free: CameraPadding =
@@ -292,7 +297,7 @@ function RideMapViewInner(
 
   // ── Camera ──
   const camera = useRef<DriverCameraRef>(null);
-  const cameraProps: DriverCameraProps = { status, follow: followMode, vehicle, glideMs, lastVehicle, padding, height, points };
+  const cameraProps: DriverCameraProps = { status, follow: followMode, vehicle, glideMs, lastVehicle, padding, width, height, points };
   useImperativeHandle(ref, () => ({
     flyTo(lat, lng, zoom) {
       const target = usablePosition(lat, lng);
@@ -313,6 +318,7 @@ function RideMapViewInner(
     <View
       // In a page, the corners of the cards around it.
       style={{ height, borderRadius: place === 'page' ? 16 : 0, overflow: 'hidden', position: 'relative' }}
+      onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width || null)}
       accessibilityLabel={t('a11y.ride_map', { ns: 'common' })}
       accessibilityRole="image"
     >
@@ -470,13 +476,7 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
     if (map) drawDriverMap(map, { ...picture, vehicle: frame, drivenM: picture.route ? tracker.drivenM(picture.route) : 0 });
   });
   useEffect(() => {
-    if (!map || !stop) return;
-    if (stop.bounds) {
-      const { ne, sw } = stop.bounds;
-      map.fitBounds([sw, ne], { padding: stop.padding && webPadding(stop.padding), duration: 0 });
-    } else {
-      map.easeTo(webCamera(stop));
-    }
+    if (map && stop) map.easeTo(webCamera(stop));
   }, [map, stop]);
   const { status, padding } = camera;
   useImperativeHandle(ref, () => ({

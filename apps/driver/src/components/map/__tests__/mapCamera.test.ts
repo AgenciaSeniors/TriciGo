@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_MAP_PADDING, STEP_CHANGE_MS, boundsStop, followStop, tripViewFor } from '../mapCamera';
+import { PAGE_MAP_PADDING, STEP_CHANGE_MS, followStop, frameStop, tripViewFor } from '../mapCamera';
 import { nextVehicle } from '../vehicleOnRoute';
 
 const HERE = { latitude: 23.1352, longitude: -82.3597 };
@@ -46,14 +46,28 @@ describe('following the vehicle', () => {
 });
 
 describe('framing a trip nobody follows', () => {
-  it('holds every point and leaves out what is not a place', () => {
-    const stop = boundsStop([HERE, null, undefined, { latitude: Number.NaN, longitude: -82 }, { latitude: 23.14, longitude: -82.39 }], PAGE_MAP_PADDING);
-    expect(stop).toMatchObject({ bounds: { ne: [-82.3597, 23.14], sw: [-82.39, 23.1352] }, padding: PAGE_MAP_PADDING });
+  const CARD = { width: 328, height: 180 };
+
+  it('is north up, from above, around every point and without what is not a place', () => {
+    const stop = frameStop([HERE, null, undefined, { latitude: Number.NaN, longitude: -82 }, { latitude: 23.14, longitude: -82.39 }], PAGE_MAP_PADDING, CARD)!;
+    expect(stop).toMatchObject({ pitch: 0, heading: 0, padding: PAGE_MAP_PADDING });
+    expect(stop.centerCoordinate![0]).toBeCloseTo((-82.3597 - 82.39) / 2, 6);
+    expect(stop.centerCoordinate![1]).toBeCloseTo((23.1352 + 23.14) / 2, 5);
+    // 0.0303 degrees across what the marks leave of the card: 256 of its 328 points.
+    expect((0.0303 / 360) * 512 * 2 ** stop.zoomLevel!).toBeCloseTo(256, 3);
   });
 
-  it('is nothing to do with one point or none', () => {
-    expect(boundsStop([], PAGE_MAP_PADDING)).toBeNull();
-    expect(boundsStop([HERE, null], PAGE_MAP_PADDING)).toBeNull();
+  it('is on the only place there is, and nowhere without one', () => {
+    expect(frameStop([], PAGE_MAP_PADDING, CARD)).toBeNull();
+    const stop = frameStop([HERE, null], PAGE_MAP_PADDING, CARD)!;
+    expect(stop.centerCoordinate![0]).toBeCloseTo(HERE.longitude, 9);
+    expect(stop.centerCoordinate![1]).toBeCloseTo(HERE.latitude, 9);
+    expect(stop.zoomLevel).toBe(16);
+  });
+
+  it('with a sheet that covers almost everything it does not go up to space', () => {
+    const covered = frameStop([HERE, { latitude: 23.14, longitude: -82.39 }], { ...padding, paddingBottom: 760 }, { width: 360, height: 800 })!;
+    expect(covered.zoomLevel).toBeGreaterThan(11);
   });
 
   it('has room for the pin over the first point and half a disc on the sides', () => {

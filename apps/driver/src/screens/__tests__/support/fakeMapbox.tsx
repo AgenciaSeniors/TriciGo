@@ -8,6 +8,9 @@
 // - An `existing` layer that unmounts is deleted from the style.
 // - A new shape reaches the map some frames after a new layer style.
 // - A ShapeSource writes its whole shape as text (JSON) every time it renders, changed or not.
+// - A camera that is given a box (`bounds`) works it out with the size of the map. On Android the
+//   map does not know its size until it draws: a box in the first props of the camera, the only
+//   ones a finished ride gives it, comes to nothing and is not asked for again.
 // - A PointAnnotation is a picture of ONE native view, taken once: Android keeps the last view
 //   React Native gives it and iOS the first. A box with only a colour and a border lifts its
 //   text out, so there are two. `collapsable={false}` holds them together.
@@ -61,11 +64,41 @@ export interface FakeAnnotation {
   oneView: boolean;
 }
 
+interface Size { width: number; height: number }
+interface FakeView { center: [number, number]; zoom: number; padding: Record<string, number> }
+
 type MapProps = Record<string, unknown> & { styleURL?: string; localizeLabels?: { locale: string } };
 
 const layers = new Map<string, FakeLayer>();
 const shapes = new Map<string, { at: number; shape: FakeShape }[]>();
 const annotations = new Map<string, FakeAnnotation>();
+/** What the camera of the map on screen was told, and whether the map knew its size then. */
+let told: { stop: Style; sized: boolean }[] = [];
+let sized = false;
+
+/** Points from the left and the top of the whole world, on the flat map of Mapbox. */
+const onWorld = ([longitude, latitude]: [number, number], zoom: number): [number, number] => {
+  const world = 512 * 2 ** zoom;
+  const north = Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
+  return [((longitude + 180) / 360) * world, ((1 - north / Math.PI) / 2) * world];
+};
+
+function follows(view: FakeView, stop: Style, knowsSize: boolean, size: Size): FakeView {
+  const box = stop.bounds as { ne: [number, number]; sw: [number, number] } | undefined;
+  const padding = { ...view.padding, ...(stop.padding as object) };
+  if (stop.centerCoordinate || !box) {
+    return {
+      center: (stop.centerCoordinate as [number, number] | undefined) ?? view.center,
+      zoom: (stop.zoomLevel as number | undefined) ?? view.zoom,
+      padding,
+    };
+  }
+  if (!knowsSize) return view;
+  const [[left, bottom], [right, top]] = [onWorld(box.sw, 0), onWorld(box.ne, 0)];
+  const free = [size.width - padding.paddingLeft! - padding.paddingRight!, size.height - padding.paddingTop! - padding.paddingBottom!];
+  const zoom = Math.log2(Math.min(free[0]! / (right - left), free[1]! / (bottom - top)));
+  return { center: [(box.sw[0] + box.ne[0]) / 2, (box.sw[1] + box.ne[1]) / 2], zoom, padding };
+}
 
 export const fakeMap = {
   /** The app's own layers, from the bottom up. */
@@ -88,6 +121,7 @@ export const fakeMap = {
     layers.clear();
     shapes.clear();
     annotations.clear();
+    told = [];
     Object.assign(fakeMap, { stack: [], deletedFromStyle: [], images: {}, written: {}, props: null, starts: 0, cameras: [], orders: [] });
   },
   layer(id: string): FakeLayer {
@@ -116,6 +150,20 @@ export const fakeMap = {
     return found;
   },
   camera: (): Style => fakeMap.cameras.at(-1) ?? {},
+  /** Where the camera leaves a place, in points from the top left corner of a map of this size seen from above. */
+  onScreen(place: { latitude: number; longitude: number }, size: Size): { x: number; y: number } {
+    const nowhere: FakeView = { center: [0, 0], zoom: 0, padding: { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 } };
+    const first = (told[0]?.stop.defaultSettings as Style | undefined) ?? {};
+    const { center, zoom, padding } = told.reduce(
+      (view, order) => follows(view, order.stop, order.sized, size),
+      follows(nowhere, first, false, size),
+    );
+    const [[x, y], [middleX, middleY]] = [onWorld([place.longitude, place.latitude], zoom), onWorld(center, zoom)];
+    return {
+      x: x - middleX + (padding.paddingLeft! + size.width - padding.paddingRight!) / 2,
+      y: y - middleY + (padding.paddingTop! + size.height - padding.paddingBottom!) / 2,
+    };
+  },
 
   // What the phone tells the app.
   async tell(event: string, payload?: unknown) {
@@ -123,9 +171,12 @@ export const fakeMap = {
     if (!fakeMap.props) throw new Error(`There is no map to say ${event}`);
     await act(async () => handler?.(payload));
   },
-  styleLoads: () => fakeMap.tell('onDidFinishLoadingStyle'),
-  async loads() {
+  async styleLoads() {
+    sized = true;
     await fakeMap.tell('onDidFinishLoadingStyle');
+  },
+  async loads() {
+    await fakeMap.styleLoads();
     await fakeMap.tell('onDidFinishRenderingMapFully');
   },
   touch: () => fakeMap.tell('onTouchStart'),
@@ -136,7 +187,11 @@ const MapInstance = createContext({ alive: false });
 const SourceId = createContext<string | undefined>(undefined);
 
 function MapView({ children, ...props }: MapProps & { children?: ReactNode }) {
-  const [instance] = useState(() => ({ alive: true }));
+  const [instance] = useState(() => {
+    told = [];
+    sized = false;
+    return { alive: true };
+  });
   useLayoutEffect(() => {
     instance.alive = true;
     fakeMap.starts += 1;
@@ -152,6 +207,7 @@ function MapView({ children, ...props }: MapProps & { children?: ReactNode }) {
 // The real one is memo too: with the same props there is no new order.
 const Camera = memo(forwardRef<unknown, Style>(function Camera(props, ref) {
   fakeMap.cameras.push(props);
+  told.push({ stop: props, sized });
   useImperativeHandle(ref, () => new Proxy({}, {
     get: (_target, method: string) => (...args: unknown[]) => { fakeMap.orders.push({ method, args }); },
   }));

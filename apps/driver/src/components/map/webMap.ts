@@ -120,7 +120,7 @@ export function webCamera({ centerCoordinate, zoomLevel, pitch, heading, padding
   };
 }
 
-export const webPadding = (padding: NonNullable<CameraStop['padding']>) => ({
+const webPadding = (padding: NonNullable<CameraStop['padding']>) => ({
   top: padding.paddingTop,
   right: padding.paddingRight,
   bottom: padding.paddingBottom,

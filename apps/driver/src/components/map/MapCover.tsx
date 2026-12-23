@@ -67,6 +67,9 @@ export function MapCover({ theme, state, place, step, insets, located, picture, 
   const { land, label, labelStrong } = MAP_THEME[theme].base;
   const loading = state === 'loading';
   const page = place === 'page';
+  // In the card of a page there is no room for the drawing and the wheel: the wheel goes alone, in
+  // the middle, and the drawing comes with the reason when the map does not.
+  const waiting = page && loading;
   const title = {
     loading: t('map.preparing'),
     offline: t('map.no_signal'),
@@ -105,7 +108,7 @@ export function MapCover({ theme, state, place, step, insets, located, picture, 
         }}
       >
         {step ? <Text variant="h4" style={{ color: labelStrong }} accessibilityLiveRegion="polite">{step}</Text> : null}
-        {place !== 'home' && (
+        {place !== 'home' && !waiting && (
           <View
             testID="map-sketch"
             // Not seen until it has its size: it would jump to it.
@@ -119,6 +122,7 @@ export function MapCover({ theme, state, place, step, insets, located, picture, 
           style={{
             flexDirection: page ? 'row' : 'column',
             alignItems: 'center',
+            justifyContent: 'center',
             alignSelf: 'stretch',
             gap: page ? 12 : 4,
             paddingHorizontal: page ? 16 : 0,
@@ -131,8 +135,10 @@ export function MapCover({ theme, state, place, step, insets, located, picture, 
             style={{
               color: loading ? label : labelStrong,
               fontWeight: loading ? '400' : '700',
-              textAlign: page ? 'left' : 'center',
-              flex: page ? 1 : undefined,
+              textAlign: page && !waiting ? 'left' : 'center',
+              flex: page && !waiting ? 1 : undefined,
+              // Large letters go to a second line and leave the wheel whole.
+              flexShrink: 1,
             }}
           >
             {title}
