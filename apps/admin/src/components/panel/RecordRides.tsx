@@ -13,7 +13,7 @@ import { RecordSectionState } from './RecordSectionState';
 
 export function RecordPagination({ page, next, loading, onPage }: { page: number; next: boolean; loading: boolean; onPage: (page: number) => void }) {
   const { t } = useTranslation('admin');
-  return <nav className="mt-4 flex items-center gap-4" aria-label={t('records.pages')}>
+  return <nav className="mt-4 flex flex-wrap items-center gap-4" aria-label={t('records.pages')}>
     <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>{t('records.previous')}</button>
     <span>{t('records.page', { page: page + 1 })}</span>
     <button type="button" disabled={!next || loading} onClick={() => onPage(page + 1)}>{t('records.next')}</button>
@@ -36,7 +36,7 @@ function RideHistory({ id, driver, refreshKey }: { id: string; driver: boolean; 
     {state.loading || state.unavailable ? <RecordSectionState loading={state.loading} retry={state.retry} /> : !state.data?.length ?
       <p>{t(page === 0 ? 'records.no_rides' : 'records.history_end')}</p> :
       <ul className="divide-y divide-line">{state.data.map(ride => <li key={ride.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-        <Link className="min-w-0 break-words text-primary-700 hover:underline" href={`/rides/${ride.id}`}>
+        <Link className="min-w-0 break-words text-primary-700 hover:underline dark:text-primary-400" href={`/rides/${ride.id}`}>
           <span className="font-mono">#{ride.id.slice(0, 8)}</span>{' · '}{formatAdminDate(ride.created_at)}
           <span className="block">{ride.pickup_address} → {ride.dropoff_address}</span>
           <span className="block text-xs text-ink-muted">{rideTypeLabel(t, ride.service_type, ride.ride_mode)}</span>
