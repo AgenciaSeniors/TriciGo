@@ -14,8 +14,6 @@
   overflow: hidden;
   /* The land of the map, so nothing flashes white in the dark theme. */
   background: var(--map-land);
-  /* Mapbox sets Helvetica on everything inside its container. */
-  --map-font: var(--font-montserrat), system-ui, sans-serif;
 }
 
 .map-frame > .map-canvas {
@@ -94,7 +92,8 @@
 .map-frame .mapboxgl-scroll-zoom-blocker {
   box-sizing: border-box;
   padding: 0 24px;
-  font-family: var(--map-font);
+  /* Mapbox sets Helvetica on everything inside its container. */
+  font-family: var(--font-montserrat), system-ui, sans-serif;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -109,7 +108,7 @@
   border-radius: 12px;
   background: var(--bg-card);
   color: var(--text-primary);
-  font-family: var(--map-font);
+  font-family: var(--font-montserrat), system-ui, sans-serif;
   font-size: 0.8125rem;
   line-height: 1.4;
   box-shadow: 0 0 0 1px var(--border-light), 0 4px 16px rgba(0, 0, 0, 0.18);
@@ -191,7 +190,7 @@
   border-radius: 50%;
   background: var(--map-dropoff-fill);
   color: var(--on-primary);
-  font-family: var(--map-font);
+  font-family: var(--font-montserrat), system-ui, sans-serif;
   font-size: 14px;
   font-weight: 800;
   line-height: 1;
@@ -245,7 +244,7 @@
   border-radius: 50%;
   background: var(--map-pickup-disc);
   color: var(--map-pickup-dot);
-  font-family: var(--map-font);
+  font-family: var(--font-montserrat), system-ui, sans-serif;
   font-size: 15px;
   font-weight: 800;
   line-height: 1;
