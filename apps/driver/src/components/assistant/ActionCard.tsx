@@ -5,6 +5,7 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { assistantService, incidentService, supportService } from '@tricigo/api';
 import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType, TicketCategory } from '@tricigo/types';
+import { newUuid } from '@/lib/device';
 import { Choice, Line, SoftBox, usePalette } from './parts';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
@@ -56,6 +57,9 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const sending = useRef(false);
+  // Nobody knows whether one that failed arrived. The same words go again with the same id, and the
+  // server does not write them twice; other words are another message.
+  const last = useRef<{ sent: string; id: string } | null>(null);
   const category = ticketCategory(facts);
   const trip = facts.find((fact) => TRIP_FACT.test(fact.id));
 
@@ -63,12 +67,15 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
     if (sending.current) return;
     sending.current = true;
     setState('sending');
+    const sent = JSON.stringify([message.trim(), problem]);
+    if (last.current?.sent !== sent) last.current = { sent, id: newUuid() };
+    const { id } = last.current;
     try {
       if (action.type === 'ticket') {
-        const ticket = await supportService.createTicket({ user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() });
+        const ticket = await supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() });
         setTicketId(ticket.id);
       } else if (action.type === 'incident') {
-        await incidentService.createSafetyReport({ ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() });
+        await incidentService.createSafetyReport({ id, ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() });
       } else {
         const result = await assistantService.requestReview();
         if ('refused' in result) {

@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 
 import AssistantRoute from '../../../app/assistant';
@@ -299,10 +299,10 @@ describe('the cards', () => {
     // Two taps before the screen can draw the first one.
     await act(async () => { byId('assistant-card-confirm')!.click(); byId('assistant-card-confirm')!.click(); });
     await see('assistant-card-sent');
-    expect(written().map((request) => request.body)).toEqual([{ user_id: USER, ride_id: null, category: 'payment_issue', subject: 'Un cobro o mi saldo', description: 'Me quitaron 450 ayer' }]);
+    expect(written().map((request) => request.body)).toEqual([{ id: expect.any(String), user_id: USER, ride_id: null, category: 'payment_issue', subject: 'Un cobro o mi saldo', description: 'Me quitaron 450 ayer' }]);
     expect(rpc('rate_assistant_turn')).toContainEqual({ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' });
     await press(byId('assistant-see-ticket')!);
-    expect(router.push).toHaveBeenCalledWith('/profile/ticket-detail?ticketId=k-1');
+    expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${(written()[0]!.body as { id: string }).id}`);
   });
   it('Cancel writes nothing, takes the card away and is noted for the panel', async () => {
     await answered({ type: 'ticket' });
@@ -326,6 +326,40 @@ describe('the cards', () => {
     fail = false;
     await press(byId('assistant-card-confirm')!);
     await see('assistant-card-sent');
+  });
+  describe.each([
+    ['ticket', '/rest/v1/support_tickets', { type: 'ticket' } as AssistantAction],
+    ['report', '/rest/v1/incident_reports', { type: 'incident', rideId: RIDE } as AssistantAction],
+  ] as const)('a %s that arrived although its answer did not', (_name, table, action) => {
+    const stored = new Map<string, { description: string }>();
+    const lost = async () => {
+      stored.clear();
+      backend.onPath(table, (request) => {
+        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
+        const { id, ...row } = request.body as { id: string; description: string };
+        if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+        stored.set(id, row);
+        if (stored.size === 1) throw new TypeError('Network request failed');
+        return json({ id, ...row });
+      });
+      await answered(action);
+      if (action.type === 'incident') await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')][0]!);
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    };
+    it('is not sent twice by trying again', async () => {
+      await lost();
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect([...stored.values()].map((row) => row.description)).toEqual(['Me quitaron 450 y no sé por qué']);
+    });
+    it('goes again when the driver writes something else', async () => {
+      await lost();
+      await typeInto(getField(tr('assistant.card_message')), 'Fueron 450 el martes');
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect([...stored.values()].at(-1)!.description).toBe('Fueron 450 el martes');
+    });
   });
   it('a report names the trip and needs to know what happened', async () => {
     await answered({ type: 'incident', rideId: RIDE }, { facts: [{ id: 'V1', label: 'Viaje · 22 dic, 16:10', value: 'Terminado · 3,000 CUP' }] });

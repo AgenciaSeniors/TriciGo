@@ -4,6 +4,8 @@ import type { AssistantAnswer, AssistantCharacter, AssistantLocale, AssistantTur
 import { newUuid } from '@/lib/device';
 import { chooseCharacter, loadCharacter, refreshAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { isFinishedTripStatus } from '@/utils/rideActionOutcome';
 import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 /** The most a question can be; the function refuses a longer one. */
@@ -17,13 +19,14 @@ export function useAssistantCharacter(userId: string | undefined): [AssistantCha
   return [character, choose];
 }
 
-/** For the other screens: null until the server says that La Piquera is open. */
+/** For the other screens: null until the server says that La Piquera is open, and during a trip. */
 export function useAssistantEntry(): { character: AssistantCharacter | null } | null {
   const userId = useAuthStore((state) => state.user?.id);
   const [character] = useAssistantCharacter(userId);
   const open = useAssistantStore((state) => state.open && state.userId === userId);
+  const onTrip = useDriverRideStore((state) => !!state.activeTrip && !isFinishedTripStatus(state.activeTrip.status));
   useRefreshOnFocus(useCallback(() => { if (userId) void refreshAssistantOpen(userId); }, [userId]));
-  return open ? { character: character ?? null } : null;
+  return open && !onTrip ? { character: character ?? null } : null;
 }
 
 export interface Exchange {

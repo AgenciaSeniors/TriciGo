@@ -170,6 +170,18 @@ describe('while working', () => {
     await act(async () => { useDriverRideStore.setState({ incomingRequests: [] }); });
     await shown();
   });
+  it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
+    const trip = (status: string | null) => act(async () => { useDriverRideStore.setState({ activeTrip: status && { id: 'r-1', status } } as never); });
+    await trip('driver_en_route');
+    await renderScreen(Shown);
+    await waitFor(() => expect(useAssistantStore.getState().open).toBe(true));
+    expect(entry()).toBeNull();
+    await trip('arrived_at_destination');
+    expect(entry()).toBeNull();
+    // The one that ended stays in the store while its summary is on the screen.
+    await trip('completed');
+    await shown();
+  });
   it('another account on the phone does not inherit it', async () => {
     const first = await renderScreen(WalletScreen);
     await shown();

@@ -27,8 +27,12 @@ export const supportService = {
    * untyped, so nothing else stops a category outside the `TicketCategory`
    * union (or a malformed id) from being written verbatim and then rendering
    * as unknown in the admin filters and label map.
+   *
+   * With an `id` chosen by the caller, sending the same ticket again (its answer
+   * was lost) returns the one that was already there instead of opening another.
    */
   async createTicket(params: {
+    id?: string;
     user_id: string;
     ride_id?: string;
     category: TicketCategory;
@@ -40,6 +44,7 @@ export const supportService = {
     const { data, error } = await supabase
       .from('support_tickets')
       .insert({
+        ...(validParams.id ? { id: validParams.id } : null),
         user_id: validParams.user_id,
         ride_id: validParams.ride_id ?? null,
         category: validParams.category,
@@ -48,6 +53,11 @@ export const supportService = {
       })
       .select()
       .single();
+    if (error?.code === '23505' && validParams.id) {
+      const { data: sent, error: readError } = await supabase.from('support_tickets').select('*').eq('id', validParams.id).single();
+      if (readError) throw readError;
+      return sent as SupportTicket;
+    }
     if (error) throw error;
     return data as SupportTicket;
   },
