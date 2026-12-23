@@ -6,6 +6,7 @@ import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 type ConfigEntry = { key: string; value: string };
@@ -67,7 +68,7 @@ export default function AutomationPage() {
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,7 +107,6 @@ export default function AutomationPage() {
       setConfigs((prev) => ({ ...prev, [key]: value }));
       setSavedKey(key);
       showToast('success', t('automation.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {

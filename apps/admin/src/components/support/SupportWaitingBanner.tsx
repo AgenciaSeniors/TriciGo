@@ -71,12 +71,17 @@ export function SupportWaitingBanner() {
 
   // Any click on the panel unlocks the audio the browser keeps locked until then.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const unlock = () => {
       unlockChime();
-      setTimeout(() => setSoundOn(chimeReady()), 100);
+      clearTimeout(timer);
+      timer = setTimeout(() => setSoundOn(chimeReady()), 100);
     };
     window.addEventListener('pointerdown', unlock);
-    return () => window.removeEventListener('pointerdown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      clearTimeout(timer);
+    };
   }, []);
 
   const failNotice = loadFailed ? (
