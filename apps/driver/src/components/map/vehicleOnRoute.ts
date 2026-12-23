@@ -30,6 +30,10 @@ const MOVED_M = 4;
 /** A fix further than this, plus what a car covers in between, is not believed at once. */
 const JUMP_M = 25;
 const FASTEST_MPS = 40;
+/** After this long without a position nobody knows which way the vehicle came. */
+const SILENCE_MS = 10_000;
+/** What a car covers in town, to say how far along the route it may be after a silence. */
+const TOWN_MPS = 20;
 /** How long a fix that is not believed waits for another one to say otherwise. */
 export const DOUBT_MS = 3000;
 
@@ -73,17 +77,26 @@ function apart(a: number, b: number): number {
 
 const METRES_PER_DEGREE = 111_195;
 
+/** Metres the vehicle may have driven unseen before a fix. 0 while they arrive one after the other. */
+function unseenM(from: VehicleFix, to: VehicleFix): number {
+  const silentMs = to.at - from.at;
+  return silentMs > SILENCE_MS ? (silentMs / 1000) * TOWN_MPS : 0;
+}
+
 /**
  * Metres along the route of a position that is on it, or null. A route can go over the same
  * street twice (out to a stop and back), and the two passes are closer to each other than the
  * GPS is to the truth: of the places near the position wins the closest one, counting also the
- * way from `reachedM`, twice if it is backwards, and which way the vehicle faces.
+ * way from `reachedM`, twice if it is backwards, and which way the vehicle faces. After a
+ * silence the way ahead that it had time to drive (`unseen`) hardly counts: with ten minutes
+ * without GPS, what it had driven before kept it on the wrong arm of a U.
  */
 function locate(
   route: MeasuredRoute,
   position: GeoPoint & { heading?: number | null },
   reachedM: number,
   direction: 1 | -1 = 1,
+  unseen = 0,
 ): number | null {
   const kx = METRES_PER_DEGREE * Math.cos((position.latitude * Math.PI) / 180);
   const { points, atM } = route;
@@ -104,7 +117,8 @@ function locate(
     const aheadM = (alongM - reachedM) * direction;
     const heading = position.heading ?? null;
     const backwards = heading !== null && apart(heading, (Math.atan2(dx, dy) * 180) / Math.PI) > 120;
-    const cost = asideM + (aheadM < 0 ? -0.2 : 0.1) * aheadM + (backwards ? 10 : 0);
+    const wayM = aheadM < 0 ? -0.2 * aheadM : 0.1 * Math.max(0, aheadM - unseen) + 0.002 * Math.min(aheadM, unseen);
+    const cost = asideM + wayM + (backwards ? 10 : 0);
     if (cost < cheapest) {
       cheapest = cost;
       place = alongM;
@@ -122,7 +136,7 @@ function metresBehind(vehicle: Vehicle, alongM: number): number {
 function strangeness(vehicle: Vehicle, fix: VehicleFix): number | null {
   if (!reachable(vehicle.fix, fix)) return Infinity;
   if (!vehicle.route || !vehicle.onRoute) return null;
-  const alongM = locate(vehicle.route, fix, vehicle.drivenM, vehicle.direction);
+  const alongM = locate(vehicle.route, fix, vehicle.drivenM, vehicle.direction, unseenM(vehicle.fix, fix));
   if (alongM === null) return null;
   const behindM = metresBehind(vehicle, alongM);
   const facesBack =
@@ -145,7 +159,7 @@ function directionOver(route: MeasuredRoute, alongM: number, facing: number, bef
 /** `believed`: it was strange and is true all the same, so a fix behind the vehicle moves it back. */
 function place(prev: Vehicle | null, fix: VehicleFix, route: MeasuredRoute | null, believed = false): Vehicle {
   const same = prev !== null && prev.route === route ? prev : null;
-  const alongM = route ? locate(route, fix, same?.drivenM ?? 0, same?.direction) : null;
+  const alongM = route ? locate(route, fix, same?.drivenM ?? 0, same?.direction, same ? unseenM(same.fix, fix) : 0) : null;
   const moved = prev === null || haversineDistance(prev.movedAt, fix) >= MOVED_M;
   const known = { route, fix, movedAt: moved ? fix : prev.movedAt, doubt: null };
 
@@ -223,8 +237,6 @@ export interface VehicleFrame {
 
 /** A glide longer than this would race across the map: the app was in the background. */
 const GLIDE_MAX_M = 400;
-/** After this long without a position nobody knows which way the vehicle came. */
-const SILENCE_MS = 10_000;
 /** Then only this is a glide: a phone that waits at a light says nothing until it moves again. */
 const SILENT_GLIDE_M = 60;
 /** The share of a glide in which the heading catches up. */

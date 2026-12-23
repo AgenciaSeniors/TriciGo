@@ -119,6 +119,41 @@ describe('the vehicle on the map', () => {
     expect(frames).toBe(1);
   });
 
+  // Found by the cross-review of #2052: the two arms were 100 m apart in the test above, further than
+  // the width of a route, so what had been driven never had to give way.
+  it.each([
+    ['with the GPS on', false],
+    ['with the GPS lost', true],
+  ])('after a long silence is on the arm of a narrow U where the driver is, %s', (_name, lost) => {
+    const narrow = measureRoute([at(0), at(0, 1000), at(20, 1000), at(20)], 'navigation')!;
+    tracker.update(at(0, 100), 0, narrow);
+    if (lost) tracker.update(null, null, narrow);
+    pass(600_000);
+    tracker.update(at(20, 100), 180, narrow);
+    expect(tracker.drivenM(narrow)).toBeCloseTo(1920, 0);
+    expect(haversineDistance(tracker.frame()!.coordinate, at(20, 100))).toBeLessThan(1);
+    expect(said.at(-1)!.vehicle!.heading).toBeCloseTo(180, 0);
+    expect(said.at(-1)!.glideMs, 'the camera goes there too').toBe(0);
+  });
+
+  it('a short wait does not send it to the other arm: there was no time to go round', () => {
+    const narrow = measureRoute([at(0), at(0, 1000), at(20, 1000), at(20)], 'navigation')!;
+    tracker.update(at(0, 100), 0, narrow);
+    pass(15_000);
+    // The GPS wanders 11 m towards the other arm, 9 m from it.
+    tracker.update(at(11, 104), null, narrow);
+    expect(tracker.drivenM(narrow)).toBeLessThan(110);
+  });
+
+  it('a driver who waited at a light on a street the route takes twice is still on the way out', () => {
+    const back = measureRoute([at(0), at(1000), at(0)], 'navigation')!;
+    tracker.update(at(500), 90, back);
+    pass(120_000);
+    tracker.update(at(506), null, back);
+    pass(1000);
+    expect(tracker.drivenM(back)).toBeCloseTo(506, 0);
+  });
+
   it('a driver who waited at a light glides away from it', () => {
     tracker.update(at(100), 90, STREET);
     pass(90_000);
