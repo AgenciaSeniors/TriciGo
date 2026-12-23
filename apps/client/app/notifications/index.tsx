@@ -247,7 +247,11 @@ export default function NotificationsScreen() {
     const data = notif.data as Record<string, string> | null;
     // A support alert sent to an operator: open the ride in the panel. It carries a ride_id that
     // is not this person's ride, so it must not reach the ride screen below.
-    if (openSupportPanelLink(data)) return;
+    if (openSupportPanelLink(data)) {
+      // The browser opens over the app: this screen may never lose the focus, so it answers again on its own.
+      setTimeout(() => { opening.current = false; }, 1_000);
+      return;
+    }
     // Fleet changes are stored as `system`: only data.type tells them apart.
     const fleetRoute = fleetUpdateRoute(data);
     if (fleetRoute) {

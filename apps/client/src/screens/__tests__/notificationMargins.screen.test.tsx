@@ -9,6 +9,7 @@
 
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -206,6 +207,21 @@ describe('opening a notice', () => {
 
     await act(async () => slow.release(new Response(null, { status: 204 })));
     await waitFor(() => expect(getButton('Aviso nuevo: Detalle').getAttribute('aria-valuetext')).toBeNull());
+  });
+
+  it('answers again when the browser could not open the panel', async () => {
+    // A staff alert opens the panel in the browser: this screen never loses the focus.
+    const alert = { ...READ, id: '4', type: 'system', title: 'Pasajero pide ayuda', data: { event: 'support_help', url: `https://admin.tricigo.com/rides/${READ.data.ride_id}/assist` } };
+    answer = (req) => restRowsResponse(req, [UNREAD, alert]);
+    const open = vi.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Pasajero pide ayuda: Detalle'));
+    await press(row);
+    await press(row);
+    expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => { await new Promise((done) => setTimeout(done, 1_050)); });
+    await press(getButton('Aviso nuevo: Detalle'));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(`/ride/${UNREAD.data.ride_id}`);
   });
 
   it('opens another one after coming back', async () => {
