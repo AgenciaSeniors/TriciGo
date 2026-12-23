@@ -7,9 +7,9 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -484,9 +484,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
       const existing = waypoints.map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude }));
       const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition(
         rideId, result.latitude, result.longitude, existing,
+        ride ? { pickup: ride.pickup_location, dropoff: ride.dropoff_location } : undefined,
       );
       setPendingStop({ address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm, extraFareCup, extraDurationMin: extraMinFromKm(extraDistanceKm) });
-    } catch {
+    } catch (err) {
+      // TG-397: with this stop the ride is longer than the longest one we do.
+      if (isRideTooFarError(err)) {
+        alert(getErrorMessage(err, t));
+        return;
+      }
       // Fall back to adding without preview rather than blocking the feature —
       // but flag it so the modal says "estimate unavailable" instead of
       // rendering misleading "+$0 / +0.0 km" as if it were real data (the
@@ -500,10 +506,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
   };
 
   const confirmAddStop = async () => {
-    if (!pendingStop) return;
+    if (!pendingStop || !ride) return;
     setAddingStop(true);
     try {
-      await rideService.addWaypointToActiveRide(rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude);
+      await rideService.addWaypointToActiveRide(
+        rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
+        { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
+      );
       setPendingStop(null);
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
@@ -515,6 +524,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
       if (msg === 'MAX_WAYPOINTS_REACHED') {
         setMaxStopsReached(true);
         setPendingStop(null);
+      } else if (isRideTooFarError(err)) {
+        // TG-397: with the stops the ride has now, which can be more than the preview knew, it is
+        // too long. The stop chosen stays on screen.
+        alert(getErrorMessage(err, t));
+        refetchWaypoints();
       } else {
         // Any other failure (network, server rejection) was silently
         // swallowed — the modal just stopped spinning with no feedback.
