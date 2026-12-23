@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Toast from 'react-native-toast-message';
 import i18next from 'i18next';
 import { driverService, type DestinationArrivalEligibility } from '@tricigo/api';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { logger, usablePosition } from '@tricigo/utils';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -59,7 +60,16 @@ export function useDestinationArrival(): {
 
   const base = destinationConfirmationState(trip, wait, null, null);
   const rideId = trip?.id ?? null;
-  const requestId = base.kind !== 'none' && base.target === 'destination' ? base.requestId : null;
+  // Once the passenger said yes there is nothing left to ask the server (TG-403).
+  const requestId = (base.kind === 'waiting' || base.kind === 'rejected') && base.target === 'destination' ? base.requestId : null;
+
+  // The yes runs out by itself, with nothing else changing on screen: draw again when it does.
+  const yesUntilMs = base.kind === 'confirmed' ? base.validUntilMs : null;
+  useEffect(() => {
+    if (yesUntilMs === null) return;
+    const timer = setTimeout(() => setNowMs(Date.now()), Math.max(0, yesUntilMs - serverNowMs()));
+    return () => clearTimeout(timer);
+  }, [yesUntilMs]);
 
   const seqRef = useRef(0);
   const read = useCallback(async (forRide: string, forRequest: string) => {
