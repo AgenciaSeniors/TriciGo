@@ -1,5 +1,52 @@
 # TG-10 · Keep bookings working when guest contact reads change
 
+**Status (2026-12-23).** Both booking RPCs are fixed in migration
+[00805](../../../supabase/migrations/00805_booking_rpcs_read_only_readable_columns.sql),
+written and rehearsed, not applied. What is left is under [Pending](#pending).
+
+## What was built
+
+- Both RPCs insert the ride returning only its ID and read the answer once,
+  after the last write. The guest's name and phone always come back null.
+  Signatures, validation, errors, invoker execution, grants, search path and
+  the order of the writes did not change.
+- A ride that cannot be read back raises `ride_not_readable` and nothing is
+  created. Before, the RPC answered the ride as it was inserted, without the
+  stops' surcharge or the dispatch round.
+- The migration stops without changes when a function is missing, duplicated
+  or has a body it does not know. It can run twice.
+
+**Difference from the draft.** Step 2 asks for a reviewed explicit list of
+readable columns. The list is built from `pg_attribute` on every call instead,
+with a null for each column the caller has no `SELECT` on. With a list written
+by hand, a column added to `rides` later comes back null without any error, and
+the next column made private breaks every booking again. Both RPCs run as the
+caller, so the read cannot return more than the caller may read. Measured
+locally with 102 columns, it adds about 0.07 ms per booking.
+
+## Pending
+
+1. Review 00805 and apply it. It needs 00733 and 00773 in place, and no app
+   change: `createRide` already drops both contact fields from the answer.
+2. Run both RPCs through an isolated PostgREST with a build older than the
+   projection change (step 3 of the sequence). The rehearsal calls them as
+   `authenticated` under RLS, not over HTTP.
+3. Confirm the compatible builds, the contact RPCs, the Realtime publication
+   and the pickup-location policy (step 4). Only then, a migration that revokes
+   `SELECT` on `rides` from `authenticated` and grants it on every other column.
+4. Switch guest rides on: drop `rides_guest_booking_rollout` and set
+   `guest_rides_enabled`.
+
+## Run the rehearsal
+
+On a disposable Postgres ([how](../../../supabase/tests/README.md)), with or
+without PostGIS. Run so far on Postgres 16. CI uses 17 with PostGIS.
+
+```sh
+bash supabase/tests/00805/run.sh none # must fail: permission denied for table rides
+bash supabase/tests/00805/run.sh supabase/migrations/00805_booking_rpcs_read_only_readable_columns.sql
+```
+
 ## Decision to review
 
 Keep guest creation disabled. First make ordinary deliveries and passenger
@@ -135,7 +182,7 @@ done
 
 ## Plan review
 
-Pending independent review for access, schema, dispatch and money. The
-local runner is unavailable. This document changes no RPC, read permissions,
-feature state, deploy configuration or client. The launch and device checks
-remain open.
+Pending independent review of 00805 for access, schema, dispatch and money.
+00805 changes the two RPCs and nothing else: no read permission, feature
+state, deploy configuration or client. The launch and device checks remain
+open.
