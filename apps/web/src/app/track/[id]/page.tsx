@@ -518,9 +518,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
       if (msg === 'MAX_WAYPOINTS_REACHED') {
         setMaxStopsReached(true);
         setPendingStop(null);
-      } else if (isRideTooFarError(err)) {
-        alert(getErrorMessage(err, t));
-        setPendingStop(null);
       } else {
         // Any other failure (network, server rejection) was silently
         // swallowed — the modal just stopped spinning with no feedback.

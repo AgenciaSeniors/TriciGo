@@ -743,26 +743,6 @@ describe('rideService.addWaypointToActiveRide', () => {
       rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37),
     ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
   });
-
-  // 00797: the server counts the stops too; the screens read the same code as for a price.
-  it('says RIDE_TOO_FAR when the server refuses the stop for its distance', async () => {
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) }),
-        }),
-      }),
-      insert: vi.fn().mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          single: vi.fn().mockResolvedValue({
-            data: null, error: { code: 'P0001', message: 'Con las paradas, el viaje mide más de 50 km.', details: 'waypoint_too_far' },
-          }),
-        }),
-      }),
-    });
-    await expect(rideService.addWaypointToActiveRide('r-1', 'Varadero', 23.1557, -81.2442))
-      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
-  });
 });
 
 describe('rideService.estimateWaypointAddition, a stop too far (TG-397)', () => {
@@ -778,7 +758,7 @@ describe('rideService.estimateWaypointAddition, a stop too far (TG-397)', () => 
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
-  it('lets the server decide for a ride read without its coordinates (0,0)', async () => {
+  it('does not refuse a stop of a ride read without its coordinates (0,0)', async () => {
     const zero = { latitude: 0, longitude: 0 };
     await expect(rideService.estimateWaypointAddition('r-1', 23.1597, -82.2960, [], { pickup: zero, dropoff: ends.dropoff }))
       .resolves.toMatchObject({ extraFareCup: 300 });
@@ -3639,19 +3619,6 @@ describe('createRide — a fare above the tariff ceiling (00631)', () => {
     );
     expect((err as AppError).code).toBe('FARE_ABOVE_CEILING');
     expect((err as AppError).statusCode).toBe(400);
-  });
-
-  // 00797: create_ride_with_stops undoes the whole booking.
-  it('a booking refused for its stops says RIDE_TOO_FAR, not the words of the server', async () => {
-    mockRpc.mockResolvedValue({
-      data: null, error: { code: 'P0001', message: 'Con las paradas, el viaje mide más de 50 km.', details: 'waypoint_too_far' },
-    });
-    await expect(rideService.createRide({
-      ...BASE,
-      estimated_fare_cup: 2500,
-      waypoints: [{ sort_order: 1, latitude: 23.1557, longitude: -81.2442, address: 'Varadero' }],
-    })).rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
-    expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', expect.anything());
   });
 });
 

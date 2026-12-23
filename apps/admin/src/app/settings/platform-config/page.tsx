@@ -228,7 +228,6 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   fare_raise_max_pct: { type: 'number', helpKey: 'platform_config.fare_raise_max_pct_help' },
   fare_raise_min_interval_s: { type: 'number', helpKey: 'platform_config.fare_raise_min_interval_s_help' },
   zone_fare_floor_enforced: { type: 'select', helpKey: 'platform_config.zone_fare_floor_enforced_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
-  ride_stops_max_length_enforced: { type: 'select', helpKey: 'platform_config.ride_stops_max_length_enforced_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   support_alert_email: { type: 'text', helpKey: 'platform_config.support_alert_email_help' },
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 

@@ -737,9 +737,6 @@ export function RideActiveView() {
         Alert.alert('', t('ride.max_stops_active', { defaultValue: 'Máximo de paradas alcanzado' }));
         setPendingStop(null);
         setAddStopVisible(false);
-      } else if (isRideTooFarError(err)) {
-        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
-        setPendingStop(null);
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable

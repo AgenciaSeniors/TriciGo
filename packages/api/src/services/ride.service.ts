@@ -1500,8 +1500,6 @@ export const rideService = {
           { field: null, max: null, hint: error.hint ?? null },
         );
       }
-      // The stops make the ride longer than the longest one (00797).
-      if (error.details === 'waypoint_too_far') throw rideTooFarError('stops');
       // A company that will not pay this ride (00625): the server's message is
       // already a sentence for the rider.
       const corporateRejection = corporateServerRejection(error);
@@ -3366,7 +3364,7 @@ export const rideService = {
     existingWaypointsLatLng: Array<{ latitude: number; longitude: number }> = [],
     ends?: { pickup: GeoPoint; dropoff: GeoPoint },
   ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup?: number }> {
-    // A ride read without its coordinates has 0,0 there: nothing to measure, the server decides.
+    // A ride read without its coordinates has 0,0 there: nothing to measure.
     const from = usablePosition(ends?.pickup?.latitude, ends?.pickup?.longitude);
     const to = usablePosition(ends?.dropoff?.latitude, ends?.dropoff?.longitude);
     if (from && to && rideTooFarCause([from, ...existingWaypointsLatLng, { latitude, longitude }, to])) {
@@ -3469,8 +3467,6 @@ export const rideService = {
     if (error) {
       // 00655: the server caps a ride at 3 stops and closes them once the trip ends.
       if (error.details === 'waypoint_limit') throw new ValidationError('MAX_WAYPOINTS_REACHED');
-      // 00797: the server counts the stops in the longest ride too.
-      if (error.details === 'waypoint_too_far') throw rideTooFarError('stops');
       if (error.details === 'waypoint_locked' && error.message) {
         throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
       }

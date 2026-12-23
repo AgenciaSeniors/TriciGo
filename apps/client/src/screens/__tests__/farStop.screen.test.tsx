@@ -86,14 +86,3 @@ it('says why a far stop cannot be added, and leaves the search open for another 
   await press(getButton('Elegir la parada'));
   await waitFor(() => getButton('Confirmar parada'));
 });
-
-it('says the same when it is the server that refuses the stop (00797)', async () => {
-  backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST'
-    ? json({ code: 'P0001', message: 'Con las paradas, el viaje mide más de 50 km.', details: 'waypoint_too_far', hint: null }, { status: 400 })
-    : emptyRestResponse(req)));
-  await choose(NEARBY);
-  await press(await waitFor(() => getButton('Confirmar parada')));
-  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('El viaje es demasiado largo', TOO_FAR));
-  expect(stopInserts()).toHaveLength(1);
-  expect(screenText()).not.toContain('Confirmar parada');
-});

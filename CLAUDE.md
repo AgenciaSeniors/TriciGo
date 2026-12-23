@@ -5471,17 +5471,13 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
 
-### El máximo de 50 km cuenta las paradas (TG-397, 00797, 2026-12-23)
+### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
 
 Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
 
 - **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
 - **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje (`estimateWaypointAddition`, que necesita `ends`). Una pantalla nueva que agregue paradas le pasa `ends`.
-- **En el servidor (00797), con un interruptor que nace apagado:** `trg_ride_waypoints_max_length` (BEFORE INSERT en `ride_waypoints`, después de la verja de 00655) mide el viaje con la parada nueva. Con `platform_config.ride_stops_max_length_enforced` en `false` la guarda igual y, si pasa del máximo, deja una fila en `rpc_attempt_log` (`ride_stops_max_length`, `over_limit`, con el largo). En `true` la rechaza con DETAIL `waypoint_too_far`, y una reserva con esa parada se deshace entera. Tiene 100 m de margen para no rechazar nunca una que la app aceptó. No toca a los admins, al service role ni a los viajes que ya tienen sus paradas.
-- **La 00797 se puede aplicar cuando sea. Encenderla, cuando `app_opens` no tenga ninguna instalación del pasajero anterior a la 2.0.0 en 30 días** (la consulta está en la migración; el 23/12 daba 947). La 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: con el rechazo encendido reservaría sin la parada lejana y sin avisar. Publicar la 2.0.0 no alcanza, porque hay quien no actualiza. Los builds anteriores a la 1.8.0 no se anotan en `app_opens`: por eso la migración trae una segunda consulta. La app 2.0.0 y la web no dependen del interruptor.
-- **El viaje se bloquea antes de leer sus paradas** (`_ride_length_with_stop_m`, `FOR NO KEY UPDATE`), así dos paradas enviadas a la vez se miden una después de la otra. Es el orden de `accept_ride_v2`, `cancel_ride` y el cobro: el viaje primero. Una función nueva que escriba en `ride_waypoints` sigue ese orden.
-- Si cambia el máximo, cambian `RIDE_CONFIG.MAX_DISTANCE_M` y, en `tg_ride_waypoints_max_length`, el `50100` y el texto.
-- Ensayo: `supabase/tests/00797/run.sh`, con tres carreras de dos sesiones. **Estado:** sin aplicar en prod.
+- **El servidor no la aplica, a propósito.** La app 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: un rechazo la dejaría reservar sin la parada y sin avisar, también a quien vuelva con ella meses después de la 2.0.0. Y medir bien obliga a bloquear el viaje antes que la tarifa, al revés de lo que hace el recálculo al llegar a una parada o al quitarla. A cambio protege poco: el recargo por paradas ya se cobra, y a un viaje así lo puede completar soporte desde `/rides/[id]/assist` (el límite de 200 km no corre para el equipo).
 
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
