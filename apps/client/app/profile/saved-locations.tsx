@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, FlatList, Alert, Pressable, RefreshControl, Platform, ScrollView } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -71,13 +71,24 @@ export default function SavedLocationsScreen() {
 
   const isWeb = Platform.OS === 'web';
 
+  // Only the newest read writes the screen: one that ends later, with places or
+  // with a failure, is from before (TG-390). A pull counts once it answers: when
+  // it fails it says nothing, and a load still pending decides.
+  const startedReads = useRef(0);
+  const latestRead = useRef(0);
   const loadLocations = useCallback(() => {
     if (!user) { setLoading(false); return; }
+    const read = ++startedReads.current;
+    latestRead.current = read;
     setLoading(true);
     customerService.ensureProfile(user.id).then((cp) => {
+      if (read !== latestRead.current) return;
       setProfile(cp);
       setLocations(cp.saved_locations ?? []);
-    }).catch((err) => setError(readErrorKey(err))).finally(() => setLoading(false));
+      setError(null);
+    }).catch((err) => {
+      if (read === latestRead.current) setError(readErrorKey(err));
+    }).finally(() => { if (read === latestRead.current) setLoading(false); });
   }, [user]);
 
   useEffect(() => {
@@ -87,9 +98,14 @@ export default function SavedLocationsScreen() {
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     if (!user) { setRefreshing(false); return; }
+    const read = ++startedReads.current;
     customerService.ensureProfile(user.id).then((cp) => {
+      if (read < latestRead.current) return;
+      latestRead.current = read;
       setProfile(cp);
       setLocations(cp.saved_locations ?? []);
+      setError(null);
+      setLoading(false);
     }).catch(() => {}).finally(() => setRefreshing(false));
   }, [user]);
 

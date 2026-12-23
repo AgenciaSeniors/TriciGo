@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
@@ -37,15 +37,21 @@ export default function TrustedContactsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showAddSheet, setShowAddSheet] = useState(false);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const loadContacts = useCallback(async () => {
     if (!user) return;
+    const read = ++latestRead.current;
     try {
       const data = await trustedContactService.getContacts(user.id);
+      if (read !== latestRead.current) return;
       setContacts(data);
+      setError(null);
     } catch (err) {
-      setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [user]);
 
@@ -103,7 +109,7 @@ export default function TrustedContactsScreen() {
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
             className="mb-4"
           />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadContacts(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); loadContacts(); }} />
         </View>
       </Screen>
     );

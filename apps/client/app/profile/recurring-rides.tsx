@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -51,15 +51,21 @@ export default function RecurringRidesScreen() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingRide, setEditingRide] = useState<RecurringRide | null>(null);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchRides = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     try {
       const data = await recurringRideService.getRecurringRides(userId);
+      if (read !== latestRead.current) return;
       setRides(data);
+      setError(null);
     } catch (err) {
-      setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [userId]);
 
@@ -141,7 +147,7 @@ export default function RecurringRidesScreen() {
     return (
       <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
-        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchRides(); }} />
+        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); fetchRides(); }} />
       </Screen>
     );
   }

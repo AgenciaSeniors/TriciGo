@@ -113,16 +113,22 @@ export default function HelpScreen() {
   const [recentRides, setRecentRides] = useState<Ride[]>([]);
   const [rideId, setRideId] = useState<string | null>(null);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchTickets = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     setLoadingTickets(true);
     try {
       const data = await supportService.getUserTickets(userId);
+      if (read !== latestRead.current) return;
       setTickets(data);
+      setError(null);
     } catch (err) {
-      setError(readErrorKey(err));
+      if (read === latestRead.current) setError(readErrorKey(err));
     } finally {
-      setLoadingTickets(false);
+      if (read === latestRead.current) setLoadingTickets(false);
     }
   }, [userId]);
 
