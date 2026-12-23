@@ -34,7 +34,7 @@ const clickOutside = () => act(async () => { dialog()!.parentElement!.dispatchEv
 const UNSAVED = 'Lo que escribiste no se ha guardado';
 
 describe('adjusting a balance', () => {
-  const props = { open: true, userName: 'Yanelis Pérez', isDriver: true, onCancel: vi.fn(), onConfirm: vi.fn() };
+  const props = { open: true, loading: false, userName: 'Yanelis Pérez', isDriver: true, onCancel: vi.fn(), onConfirm: vi.fn() };
 
   it('sends what the preview shows, once', async () => {
     await renderScreen(AdjustWalletModal, props);
@@ -81,7 +81,7 @@ describe('a manual gift', () => {
   it('shows the amount it sends, already rounded, and to whom', async () => {
     backend.onPath('/rest/v1/rpc/find_user_by_gift_code', () => json([{ id: 'u-osmany', full_name: 'Osmany Ruiz' }]));
     const onConfirm = vi.fn();
-    await renderScreen(SendGiftModal, { open: true, onConfirm, onCancel: () => {} });
+    await renderScreen(SendGiftModal, { open: true, loading: false, onConfirm, onCancel: () => {} });
     await typeInto(getField('Código del usuario'), 'OSMANY22');
     await press(getButton('Buscar'));
     await flush();

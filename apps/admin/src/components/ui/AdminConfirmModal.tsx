@@ -31,8 +31,13 @@ export function AdminConfirmModal({
   // reward referral) confirm through this modal and aren't idempotent. The
   // confirm button locks after the first click until the modal is reopened.
   const [confirming, setConfirming] = useState(false);
+  // Many handlers close the question and then read the list again: that late end belongs to the
+  // question it was pressed in, and does not unlock the next one while its own action runs.
+  const opening = useRef(0);
   useEffect(() => {
-    if (open) setConfirming(false);
+    if (!open) return;
+    opening.current += 1;
+    setConfirming(false);
   }, [open]);
 
   return (
@@ -51,13 +56,14 @@ export function AdminConfirmModal({
             tone={variant === 'default' ? 'primary' : variant}
             onClick={async () => {
               if (confirming || confirmDisabled) return;
+              const pressedIn = opening.current;
               setConfirming(true);
               try {
                 // Handlers are usually async; lock while they run and unlock
                 // after they settle so a failed action can still be retried.
                 await Promise.resolve(onConfirm());
               } finally {
-                setConfirming(false);
+                if (opening.current === pressedIn) setConfirming(false);
               }
             }}
             disabled={confirming || confirmDisabled}

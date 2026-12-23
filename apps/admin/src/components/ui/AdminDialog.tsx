@@ -23,8 +23,12 @@ interface AdminDialogProps {
   /** DialogButtons: the way out first, the action last. */
   actions?: ReactNode;
   onClose: () => void;
-  /** Something is on its way: Escape, the backdrop and the × wait until it ends. */
-  busy?: boolean;
+  /**
+   * Something is on its way: Escape, the backdrop and the × wait until it ends. Required, so no
+   * window can forget it: one that could be left while it saved let the late answer wipe what
+   * someone was already typing in the next one (TG-15). A window that saves nothing says `false`.
+   */
+  busy: boolean;
   /**
    * Where the focus starts. A question starts on its way out, so Enter cannot confirm it by
    * accident; a form starts on its first field. Left out: the first control under the title.
@@ -41,7 +45,7 @@ interface AdminDialogProps {
  * live in dialogFocus.ts.
  */
 export function AdminDialog({
-  open, title, eyebrow, description, children, actions, onClose, busy = false,
+  open, title, eyebrow, description, children, actions, onClose, busy,
   initialFocus, closeButton = false, size = 'md',
 }: AdminDialogProps) {
   const { t } = useTranslation('admin');

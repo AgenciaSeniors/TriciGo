@@ -110,7 +110,7 @@ function Windows() {
   const close = () => setOpen('');
   return (
     <div className="flex flex-col items-start gap-3">
-      {[['confirm', 'Suspender conductor'], ['wallet', 'Ajustar saldo'], ['gift', 'Enviar regalo'], ['hand', 'Ventana dibujada a mano']].map(([id, label]) => (
+      {[['confirm', 'Suspender conductor'], ['wallet', 'Ajustar saldo'], ['gift', 'Enviar regalo']].map(([id, label]) => (
         <button key={id} type="button" className="min-h-11 rounded-lg border border-line px-4 text-sm" onClick={() => setOpen(id!)}>{label}</button>
       ))}
       <button type="button" className="min-h-11 rounded-lg border border-line px-4 text-sm" onClick={() => {
@@ -140,17 +140,8 @@ function Windows() {
         onConfirm={() => showToast('error', 'No se pudo suspender al conductor.')}
         onCancel={() => close()}
       />
-      <AdjustWalletModal open={open === 'wallet'} isDriver userName={LONG_NAME} onConfirm={close} onCancel={close} />
-      <SendGiftModal open={open === 'gift'} onConfirm={close} onCancel={close} />
-      {open === 'hand' && (
-        <div role="dialog" aria-modal="true" aria-label="Agregar lugar" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="flex max-w-full flex-wrap gap-2 rounded-2xl bg-surface-elevated p-4">
-            <input aria-label="Nombre del lugar" className="w-full rounded border border-line p-2" />
-            <button type="button" className="min-h-11 px-4" onClick={close}>Cancelar</button>
-            <button type="button" className="min-h-11 px-4">Guardar</button>
-          </div>
-        </div>
-      )}
+      <AdjustWalletModal open={open === 'wallet'} loading={false} isDriver userName={LONG_NAME} onConfirm={close} onCancel={close} />
+      <SendGiftModal open={open === 'gift'} loading={false} onConfirm={close} onCancel={close} />
     </div>
   );
 }

@@ -445,7 +445,8 @@ function AdminDriverDetailPage() {
         defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
       }));
       setWalletModalOpen(false);
-      await refreshDriver();
+      // Not waited for: the window can be opened again meanwhile.
+      refreshDriver().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {

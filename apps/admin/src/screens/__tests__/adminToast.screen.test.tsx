@@ -6,6 +6,7 @@
 // master c573fd1c, massSends.screen.test.tsx).
 // ============================================================
 
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advance, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { AdminToastProvider, useToast } from '@/components/ui/AdminToast';
@@ -67,6 +68,63 @@ describe('panel toasts', () => {
 
     await advance(5_000);
     expect(screenText()).not.toContain('Carga el bono a mano');
+  });
+
+  // The pointer and the focus used to share one mark: the pointer leaving a notice let it go away with
+  // the focus on its ×, and closing any notice let go of all of them (cross-review of #2061, R1).
+  describe('waits while someone is on it', () => {
+    const notice = (text: string) => [...notices().querySelectorAll<HTMLElement>('p')].find((p) => p.textContent === text)?.parentElement ?? null;
+    const close = (text: string) => notice(text)!.querySelector('button')!;
+    // React hears «enter» and «leave» through these two.
+    const pointer = (type: 'pointerover' | 'pointerout', el: HTMLElement) => act(async () => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body })); });
+    const focus = (el: HTMLElement) => act(async () => { el.focus(); });
+    const FOREVER = 60_000;
+
+    beforeEach(async () => {
+      await renderScreen(Screen);
+      await press(getButton('Guardar'));
+      await press(getButton('Avisar'));
+    });
+
+    it('the pointer that leaves does not free the notice whose × has the focus', async () => {
+      await pointer('pointerover', notice('Guardado')!);
+      await focus(close('Guardado'));
+      await pointer('pointerout', notice('Guardado')!);
+      await advance(FOREVER);
+      expect(document.activeElement).toBe(close('Guardado'));
+      await focus(getButton('Error'));
+      await advance(10_000);
+      expect(notices().textContent).toBe('');
+    });
+
+    it('nor does the focus that leaves free the one under the pointer', async () => {
+      await focus(close('Guardado'));
+      await pointer('pointerover', notice('Guardado')!);
+      await focus(getButton('Error'));
+      await advance(FOREVER);
+      expect(notice('Guardado')).not.toBeNull();
+      await pointer('pointerout', notice('Guardado')!);
+      await advance(10_000);
+      expect(notices().textContent).toBe('');
+    });
+
+    it('closing another notice does not free it', async () => {
+      await focus(close('Guardado'));
+      await pointer('pointerover', notice('Carga el bono a mano')!);
+      // A click that does not take the focus, as in Safari.
+      await act(async () => { close('Carga el bono a mano').click(); });
+      expect(notice('Carga el bono a mano')).toBeNull();
+      await advance(FOREVER);
+      expect(document.activeElement).toBe(close('Guardado'));
+    });
+
+    it('a notice closed with the pointer and the focus on it holds nothing any more', async () => {
+      await pointer('pointerover', notice('Guardado')!);
+      await focus(close('Guardado'));
+      await act(async () => { close('Guardado').click(); });
+      await advance(10_000);
+      expect(notices().textContent).toBe('');
+    });
   });
 
   it('no timer is left when the provider goes away with toasts on screen', async () => {
