@@ -51,6 +51,10 @@ function checkChoice(selected: 'self' | 'guest', required = false) {
   }
   const bg = style.backgroundColor;
   expect(contrast(over(style.borderTopColor, bg), bg)).toBeGreaterThanOrEqual(3);
+  // The shape says it without the border and without color.
+  const dot = (option: HTMLElement) => option.querySelector('[data-icon]')?.getAttribute('data-icon');
+  expect(dot(active)).toBe('Ionicons:radio-button-on');
+  if (!required) expect(dot(getButton(label(otherKey)))).toBe('Ionicons:radio-button-off');
 }
 
 describe.each(['light', 'dark'] as const)('guest choice cue in %s mode', mode => {
@@ -67,6 +71,23 @@ describe.each(['light', 'dark'] as const)('guest choice cue in %s mode', mode =>
     checkChoice('guest');
     await press(getButton(label('self')));
     checkChoice('self');
+  });
+
+  it('gives every control a full size touch area and names the fields once filled', async () => {
+    setThemeMode(mode);
+    await renderScreen(Form);
+    await press(getButton(label('guest')));
+    for (const key of ['name', 'phone']) {
+      const field = getField(label(key));
+      await typeInto(field, '50000100');
+      // Android reads "50000100" and then the text this points to (TG-315).
+      const linked = document.getElementById(field.getAttribute('aria-labelledby') ?? '');
+      expect(linked?.textContent).toBe(label(key));
+      expect(parseFloat(getComputedStyle(field).minHeight)).toBeGreaterThanOrEqual(44);
+    }
+    for (const key of ['self', 'guest']) {
+      expect(parseFloat(getComputedStyle(getButton(label(key))).minHeight)).toBeGreaterThanOrEqual(44);
+    }
   });
 
   it('marks the only available choice for a required guest', async () => {

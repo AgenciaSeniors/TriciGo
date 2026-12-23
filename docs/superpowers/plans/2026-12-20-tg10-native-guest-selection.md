@@ -33,7 +33,11 @@ drops that prop, so the test reflects it into a data attribute on the real
 pressable. This checks what React Native receives, not screen reader output.
 
 All eight cases failed before the change. The selected button now has a
-three-unit outline and eight units of padding, keeping the same total inset.
+filled radio dot, like the cancellation reasons, and a two-unit outline with
+nine units of padding, keeping the same total inset. The dot is empty on the
+other one, so the choice reads without the outline and without color. Both
+options and both fields are at least 44 units high, and a filled field still
+says its name on Android (TG-315).
 The test checks at least 3:1 contrast against the button fill and confirms
 that reselecting a guest keeps the typed name. All 40 cases in the three
 guest suites and the untranslated text scan passed offline.

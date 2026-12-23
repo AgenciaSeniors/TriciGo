@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import React, { useEffect, useId } from 'react';
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { Text } from '@tricigo/ui/Text';
@@ -34,33 +35,48 @@ export function GuestRideForm({ value, onChange, required = false }: {
   const isDark = useThemeStore((state) => state.resolvedScheme === 'dark');
   const selectedColor = isDark ? tokens.accent.orange : colors.link.onLight;
   const placeholderColor = isDark ? tokens.ink.secondary : tokens.ink.subtle;
-  const inputStyle = {
-    color: tokens.ink.primary, backgroundColor: tokens.bg.elev1,
-    borderColor: tokens.line, borderWidth: 1, borderRadius: 8, padding: 10,
+  const box = {
+    minHeight: 44, borderRadius: 8, borderWidth: 1, padding: 10,
+    borderColor: tokens.line, backgroundColor: tokens.bg.elev1,
   };
-  // Keep the total inset constant as the selection moves.
-  const selectedStyle = { ...inputStyle, borderColor: selectedColor, borderWidth: 3, padding: 8 };
+  // The dot of the chosen option tells it apart without color (TG-426). The
+  // border takes its extra width from the padding, so nothing moves on a change.
+  const option = (selected: boolean, label: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
+      style={{ ...box, flexDirection: 'row', alignItems: 'center', gap: 8, ...(selected && { borderColor: selectedColor, borderWidth: 2, padding: 9 }) }}>
+      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? selectedColor : tokens.ink.subtle} />
+      <Text color="secondary" style={[{ flexShrink: 1 }, selected && { color: selectedColor }]}>{label}</Text>
+    </Pressable>
+  );
+  const field = { style: { ...box, color: tokens.ink.primary }, placeholderTextColor: placeholderColor };
   return (
     <View style={{ paddingVertical: 10, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {!required && <Pressable accessibilityRole="button" accessibilityState={{ selected: !value }}
-          onPress={() => onChange(null)} style={value ? inputStyle : selectedStyle}>
-          <Text color="secondary" style={value ? undefined : { color: selectedColor }}>{t('guest_ride.self')}</Text>
-        </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: !!value }}
-          onPress={() => { if (!value) onChange({ name: '', phone: '' }); }} style={value ? selectedStyle : inputStyle}>
-          <Text color="secondary" style={value ? { color: selectedColor } : undefined}>{t('guest_ride.guest')}</Text>
-        </Pressable>
+        {!required && option(!value, t('guest_ride.self'), () => onChange(null))}
+        {option(!!value, t('guest_ride.guest'), () => { if (!value) onChange({ name: '', phone: '' }); })}
       </View>
       {value && <>
-        <TextInput style={inputStyle} accessibilityLabel={t('guest_ride.name')}
-          placeholderTextColor={placeholderColor} placeholder={t('guest_ride.name')}
+        <NamedField {...field} name={t('guest_ride.name')}
           value={value.name} onChangeText={(name) => onChange({ ...value, name })} />
-        <TextInput style={inputStyle} accessibilityLabel={t('guest_ride.phone')}
-          placeholderTextColor={placeholderColor} placeholder={t('guest_ride.phone')}
+        <NamedField {...field} name={t('guest_ride.phone')}
           keyboardType="phone-pad" value={value.phone} onChangeText={(phone) => onChange({ ...value, phone })} />
         <Text color="secondary">{t('guest_ride.payer')}</Text>
       </>}
+    </View>
+  );
+}
+
+/**
+ * A field whose placeholder is its name. Android reads the text of a filled
+ * field instead of its label, so the name is linked as hidden text (TG-315).
+ */
+function NamedField({ name, ...props }: TextInputProps & { name: string }) {
+  const nameId = useId();
+  return (
+    <View>
+      <Text nativeID={nameId} importantForAccessibility="no" accessibilityElementsHidden
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}>{name}</Text>
+      <TextInput accessibilityLabel={name} accessibilityLabelledBy={nameId} placeholder={name} {...props} />
     </View>
   );
 }
