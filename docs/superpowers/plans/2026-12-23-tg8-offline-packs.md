@@ -1,0 +1,123 @@
+# TG-8 · Offline map packs of the rider and driver apps
+
+Decision D22 (Eduardo, 2026-12-20): the map follows the phone's theme, both apps
+share the dark style (the driver leaves `navigation-night`), and only the active
+theme is downloaded until space and data are measured on a phone.
+
+This plan covers the packs. The maps themselves (`RideMapView`) belong to other
+branches of TG-8; what they need from here is in "Contract with the maps".
+
+## What was wrong
+
+Both `useDynamicOfflineMap.ts` were near copies with the decision mixed into the
+effect. Reproduced on the unmodified code (10 of the 16 cases of the drafts #1930
+and #1985 fail) or read in the installed library:
+
+| # | Failure | App |
+|---|---|---|
+| 1 | Dark theme, light pack: no map without signal | rider |
+| 2 | A theme change does nothing until the person moves 5 km | rider |
+| 3 | A region lookup that answers late starts a download offline, after unmount or for the old theme | both |
+| 4 | The old pack is deleted before the new one exists; if the download then fails there is no map at all | both |
+| 5 | A failed creation is not retried while the person stays still | driver |
+| 6 | `createPack` resolves when the download **starts**. No listener was passed, so a pack that failed at 10 % counted as good forever | both |
+| 7 | A pack left half done by a killed app is never finished | both |
+| 8 | The limit counted tiles (5,500). Mapbox counts tile packs (750 different ones per phone), so good packs were evicted after about 7 cells of Havana and downloaded again | both |
+| 9 | A failure leaves no trace in a release build | driver |
+
+## What the library promises (`@rnmapbox/maps` 10.3.0, Mapbox SDK 11.18.2)
+
+Read in `src/modules/offline/*.ts`, `RNMBXOfflineModule.kt` and
+`RNMBXOfflineModule.swift`. `offlineManagerFacts.test.ts` fails if an update of the
+library changes any of these.
+
+- `createPack` resolves when the load starts. A failure arrives later as an error
+  event with a free text message, or as nothing.
+- Events are dropped until `createPack` has resolved. If everything was already on
+  the phone, Android reports the end without progress and sends **no** event.
+- `state: 'complete'` only means `completed === required`, so an empty region
+  (0 of 0) says complete too.
+- The error of the style (iOS loads it apart from the tiles) can arrive after the
+  tiles are complete, and by then the JS listeners are gone.
+- `resume()` loads the same region again: only what is missing is downloaded.
+- Android answers `deletePack` the same way when it could not delete.
+- `getPacks()` blocks Android's UI thread while it reads: once per session, not per tick.
+
+What Mapbox documents: the SDK downloads whole tile packs (one per index tile and
+group of zooms: 6–10, 11–14, 15–16), the limit is 750 different tile packs over
+all regions, and a region that shares a tile pack with another does not pay for it
+again. Sources:
+[Android concepts](https://docs.mapbox.com/android/maps/guides/offline/concepts/),
+[iOS concepts](https://docs.mapbox.com/ios/maps/guides/offline/concepts/),
+[managing offline data](https://docs.mapbox.com/android/maps/guides/offline/manage-offline-data/).
+
+## Design
+
+- **`packages/utils/src/offlineRegion.ts`, pure.** `decideOfflineMapAction(situation)`
+  returns the next step: read the packs, look the area up, download, finish a half
+  pack, check, give up, delete, mark as used, or wait (and why). Also here: pack names,
+  what counts against the limit, the retry waits, and `drawableMapTheme`.
+- **`packages/utils/src/offlineMapSync.ts`, the runner.** One loop, one step at a time.
+  After every await it reads the theme, the connection, the position and the clock
+  again and decides from zero, and the step starts in the same tick as the decision.
+  So nothing can start offline, after unmount, or with an old answer. It takes the
+  SDK, the storage and the app's readings as arguments: no React, no React Native.
+- **Each app keeps** where the position and the theme come from, its poll interval and
+  the native `require`.
+
+Rules:
+
+1. A pack is `cell + style + revision`, and the name says it
+   (`cell_192_-687_dark-v11_r1`). Two themes are two packs, so the new one never
+   needs the old one deleted. Packs of earlier builds (`cell_192_-687`) are adopted
+   as revision 1 of the style in their own metadata.
+2. Deleting comes last: only when the pack the map needs here is complete, and only
+   (a) another revision of the same style in this cell, (b) this cell's pack in a style
+   no map draws any more (`navigation-night`), (c) other cells, least recently used
+   first, over the budget.
+3. The other theme's pack stays. Its tiles are the same ones (light-v11 and dark-v11
+   ask for the same tilesets), so deleting it frees almost nothing and automatic dark
+   mode would download it again every evening.
+4. Complete means the SDK's own store says so, with at least one resource, and no
+   error since.
+5. A failure waits 25 s, then twice as much each time, up to 30 min; an attempt that
+   got something further starts the wait over. No space or over the limit waits 30 min.
+   The person does not have to move.
+6. The budget is 220 tile packs. The limit is 750 and the SDK does not say whether a
+   style made of three tilesets counts as one or as three: 220 plus the pack being
+   downloaded fits both ways. Havana and its surroundings are 81.
+7. `OFFLINE_MAP_REVISION` goes up when a style changes under the same URL. Every phone
+   then renews its packs as it visits each cell, and the old one stays until then.
+8. The lookup asks for the centre of the cell, not for where the person is.
+9. Release logs say theme, reason, percent, MB, attempt and next wait. Never the cell,
+   the coordinates or the SDK's message (it can carry the URL with the token). Those
+   only appear in development builds.
+
+## Contract with the maps
+
+```tsx
+const { mapTheme, onStyleLoaded } = useDrawableMapTheme(wantedTheme);
+// styleURL={mapStyleFor(mapTheme)}, every colour from MAP_THEME[mapTheme],
+// and onStyleLoaded() inside onDidFinishLoadingStyle
+```
+
+With signal it returns `wantedTheme`. Without signal it returns the theme of a
+complete pack when the wanted one is not on the phone, and it keeps what the map
+already shows. The driver's packs follow the theme its map declares through this
+call. A test in each app fails when its map follows the theme without calling it.
+
+## Tests
+
+- `offlineRegion.test.ts`: every decision, the limit against a count tile by tile, waits.
+- `offlineMapSync.test.ts`: the runner on the library's **real** JS manager over a fake
+  of the native store (`tools/vitest/fake-mapbox-offline.ts`), with lost events, half
+  regions, a killed app, a full disk and deletes that do nothing.
+- `offlineMapRaces.test.ts`: theme, network, cell, unmount and SDK answers in every order.
+- One file per app: the 8 cases of #1930 and the 8 of #1985, plus what only the hook knows.
+- `docs/QA_OFFLINE_MAP.md`: the phone check for both apps, and how to measure space with
+  one and with two styles.
+
+## Left for Eduardo
+
+Wi-Fi only or any network, starting at zoom 11 instead of 10, and both themes once they
+are measured. The numbers are in `docs/QA_OFFLINE_MAP.md`.
