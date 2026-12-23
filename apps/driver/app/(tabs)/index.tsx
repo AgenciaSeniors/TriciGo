@@ -1580,8 +1580,11 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 4: Incoming ride modal overlay ── */}
       {firstRide && !activeTrip && (
-        <View style={styles.incomingOverlay} pointerEvents="box-none">
+        <View testID="offer-overlay" style={styles.incomingOverlay} pointerEvents="box-none">
           <View style={styles.incomingOverlayDim} />
+          {/* TG-109: the same room above and below keeps the card centred; when it needs it all, it
+              stops under the status bar. The tab bar is already below this screen. */}
+          <View pointerEvents="none" style={{ flex: 1, minHeight: insets.top }} />
           <View style={styles.incomingCardContainer}>
             <IncomingRideCard
               ride={firstRide}
@@ -1597,10 +1600,12 @@ function NativeDriverHomeScreen() {
                 renderItem={renderRequest}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                style={{ marginTop: 8, maxHeight: 160 }}
+                // On a short screen the other offers give way before the first one does.
+                style={{ marginTop: 8, maxHeight: 160, flexShrink: 1000 }}
               />
             )}
           </View>
+          <View pointerEvents="none" style={{ flex: 1 }} />
         </View>
       )}
     </View>
@@ -2075,7 +2080,6 @@ const styles = StyleSheet.create({
   incomingOverlay: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 100,
-    justifyContent: 'center',
     paddingHorizontal: 16,
   },
   incomingOverlayDim: {
@@ -2083,6 +2087,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.8)',
   },
   incomingCardContainer: {
+    flexShrink: 1,
     position: 'relative',
     zIndex: 101,
   },

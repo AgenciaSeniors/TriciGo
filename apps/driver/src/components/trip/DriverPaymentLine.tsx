@@ -12,7 +12,7 @@
  * history is light.
  */
 import React from 'react';
-import { View, Text as RNText } from 'react-native';
+import { View, Text as RNText, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, formatTRC } from '@tricigo/utils';
@@ -73,6 +73,15 @@ const TONES = {
   },
 } as const;
 
+/**
+ * Large text (TG-109). The big figure is already the largest text on the screen, so it stops
+ * growing where "~12,210 CUP" still fits on one line of the offer card (218 dp inside at 320 dp,
+ * 258 at 360): in two lines it pushed the rest off a small phone. A small figure keeps the width
+ * of "~2,600 CUP", so its name and amount stay whole and the next one takes the row below.
+ */
+const leadMaxScale = (windowWidth: number) => (windowWidth < 360 ? 1.1 : 1.3);
+const FIGURE_MIN_W = 78;
+
 /** Credit-only rides speak TriciCoin; anything with cash speaks CUP (1 TriciCoin = 1 CUP). */
 function inCredit(view: DriverPaymentView): boolean {
   return view.kind === 'tricicoin' || view.kind === 'corporate';
@@ -90,6 +99,7 @@ export function DriverPaymentLine({
   testID = part === 'notes' ? 'driver-payment-notes' : 'driver-payment-line',
 }: DriverPaymentLineProps) {
   const { t } = useTranslation('driver');
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const colors = TONES[tone];
   const view = driverPaymentView(ride, commissionRate);
   if (!view) return null;
@@ -173,7 +183,7 @@ export function DriverPaymentLine({
 
   const cell = (figure: Figure) => (
     // Pinned, each figure takes the width it needs: at 320 dp three equal thirds cut the names in two.
-    <View key={figure} style={pinned ? { flexShrink: 1 } : { flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>
+    <View key={figure} style={pinned ? { flexShrink: 1 } : { flex: 1, minWidth: fontScale > 1 ? FIGURE_MIN_W * Math.min(fontScale, 2) : 0 }} testID={`driver-payment-${figure}`}>
       <Text variant="caption" style={{ color: colors.label }}>
         {labels[figure]}
       </Text>
@@ -233,16 +243,19 @@ export function DriverPaymentLine({
           >
             {labels[leadFigure].toUpperCase()}
           </RNText>
-          <RNText style={{
-            ...midnightEmber.text.hero,
-            ...(size === 'compact' ? { fontSize: 24, lineHeight: 28 } : null),
-            color: colors.lead,
-          }}>
+          <RNText
+            maxFontSizeMultiplier={leadMaxScale(windowWidth)}
+            style={{
+              ...midnightEmber.text.hero,
+              ...(size === 'compact' ? { fontSize: 24, lineHeight: 28 } : null),
+              color: colors.lead,
+            }}
+          >
             {shown(leadFigure)}
           </RNText>
         </View>
       )}
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {rest.map(cell)}
       </View>
       {noteLines.map((line) => (
