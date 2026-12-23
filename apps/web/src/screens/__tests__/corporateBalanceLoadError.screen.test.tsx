@@ -168,7 +168,7 @@ describe('/profile/corporate: the company balance', { timeout: 30_000 }, () => {
     const credited = new Promise<void>((resolve) => { credit = resolve; });
     backend.onPath('/rest/v1/rpc/get_recharge_result', async () => { await credited; return json('credited'); });
     backend.onPath('/rest/v1/payment_intents', (req) =>
-      restRowsResponse(req, [{ id: INTENT, status: 'completed', corporate_account_id: COMPANY.id }]));
+      restRowsResponse(req, [{ id: INTENT, user_id: RIDER.id, status: 'completed', corporate_account_id: COMPANY.id }]));
     window.history.replaceState({}, '', `/profile/corporate?intent=${INTENT}`);
     nav.params = new URLSearchParams(window.location.search);
 
@@ -289,7 +289,7 @@ describe('/profile/corporate: balance reads that overlap', { timeout: 30_000 }, 
     own = async (n) => { if (n === 1) { await first.wait; return late(); } return json({ available: 15000, held: 0 }); };
     backend.onPath('/rest/v1/rpc/get_recharge_result', async () => { await credit.wait; return json('credited'); });
     backend.onPath('/rest/v1/payment_intents', (req) =>
-      restRowsResponse(req, [{ id: INTENT, status: 'completed', corporate_account_id: COMPANY.id }]));
+      restRowsResponse(req, [{ id: INTENT, user_id: RIDER.id, status: 'completed', corporate_account_id: COMPANY.id }]));
     window.history.replaceState({}, '', `/profile/corporate?intent=${INTENT}`);
     nav.params = new URLSearchParams(window.location.search);
     await renderScreen(CorporatePage);
