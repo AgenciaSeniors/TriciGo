@@ -7,6 +7,8 @@
  * two big orange buttons that meant the same.
  */
 
+import { colors, midnightEmber } from '@tricigo/theme';
+
 /** The step's button at full weight, or stepped back (outlined) while another action leads. */
 export type StepEmphasis = 'primary' | 'secondary';
 
@@ -60,11 +62,16 @@ export function stepEmphasis({ finishBannerShown, status, withinArrivalRadius }:
   return finishBannerShown || (status === 'in_progress' && !withinArrivalRadius) ? 'secondary' : 'primary';
 }
 
+/** The one phase color deep enough for a white label (5.6:1); on the others white is 2.3 to 4.1:1. */
+const WHITE_LABEL_ON: string = midnightEmber.accent[700];
+
 export interface StepButtonLook {
   variant: 'primary' | 'outline';
   forceDark: boolean;
   /** The phase's color as the background, at full weight only; an outlined button has none. */
   style?: { backgroundColor: string; minHeight: number } | { minHeight: number };
+  /** What reads on that background at 4.5:1 or more; an outlined button keeps its own. */
+  labelColor?: string;
 }
 
 /**
@@ -75,5 +82,6 @@ export function stepButtonLook(emphasis: StepEmphasis, phaseColor?: string): Ste
   if (emphasis === 'secondary') {
     return { variant: 'outline', forceDark: true, ...(phaseColor ? { style: { minHeight: 56 } } : {}) };
   }
-  return { variant: 'primary', forceDark: false, ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}) };
+  const labelColor = phaseColor === WHITE_LABEL_ON ? colors.brand.white : colors.brand.black;
+  return { variant: 'primary', forceDark: false, labelColor, ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}) };
 }
