@@ -8,7 +8,8 @@ came out in the font of each phone.
 
 ## Reproduction
 
-Build master and this branch, serve both, and open 25 pages in Chromium in
+Build master and the two branches of the change together (`claude/web-inter`
+and `claude/web-inter-own-families`), serve both, and open 25 pages in Chromium in
 Spanish, English and Portuguese at 320, 360, 768 and 1440 px, with the browser
 text at 16 and at 32 px (600 views for each build). In each one compare, text
 by text: the lines it takes, whether it leaves its box or is cut by it, whether
