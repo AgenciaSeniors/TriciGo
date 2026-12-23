@@ -20,6 +20,10 @@ export interface PeriodStats {
   totalEarnings: number;
   totalCommission: number;
   totalTips: number;
+  /** What TriciGo paid for the passengers' discounts (TG-36). */
+  totalSubsidy: number;
+  /** Some subsidy could not be read: it is not in the net, and the breakdown says so. */
+  subsidyUnread: boolean;
   netEarnings: number;
   completedCount: number;
   avgPerTrip: number;

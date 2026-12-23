@@ -203,6 +203,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   if (periodStats.totalTips > 0) {
     breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
   }
+  if (periodStats.totalSubsidy > 0 || periodStats.subsidyUnread) {
+    breakdown.push({
+      label: t('trip.promo_subsidy'),
+      amount: periodStats.subsidyUnread ? t('earnings.amount_unread') : `+${formatCUP(periodStats.totalSubsidy)}`,
+    });
+  }
 
   const tripsCountLabel =
     periodStats.completedCount === 1

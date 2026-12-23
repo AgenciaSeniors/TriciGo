@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { tripNetEarnings, homeEarnings } from '../tripNetEarnings';
 
-type Trip = Ride & { commission_amount?: number | null };
+type Trip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
 
 function trip(fields: Partial<Trip>): Trip {
   return { final_fare_cup: null, estimated_fare_cup: 0, tip_amount: 0, ...fields } as Trip;
@@ -12,6 +12,13 @@ describe('tripNetEarnings (one trip in "Viajes" and the earnings screen)', () =>
   it('adds the whole tip to the fare net of the snapshotted commission', () => {
     // add_tip credits the full amount to the driver's tricicoin and never rewrites final_fare_cup.
     expect(tripNetEarnings(trip({ final_fare_cup: 2000, commission_amount: 300, tip_amount: 150 }), 0.15)).toBe(1850);
+  });
+
+  // TG-36: fare 2,000 less a promotion of 500; TriciGo pays the driver the 425 the promotion took.
+  it('adds what TriciGo paid for the discount, and leaves out one that could not be read', () => {
+    const promo = { final_fare_cup: 1500, commission_amount: 225 };
+    expect(tripNetEarnings(trip({ ...promo, promo_subsidy_cup: 425 }), 0.15)).toBe(1700);
+    expect(tripNetEarnings(trip({ ...promo, promo_subsidy_cup: null }), 0.15)).toBe(1275);
   });
 
   it('treats a missing tip as 0', () => {

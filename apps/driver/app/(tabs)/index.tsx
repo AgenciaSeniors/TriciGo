@@ -450,7 +450,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -463,7 +463,7 @@ function NativeDriverHomeScreen() {
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
         const { amount, trips, gross } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          (await driverService.withPromoSubsidy(data ?? [])).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -527,7 +527,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -537,7 +537,7 @@ function NativeDriverHomeScreen() {
           return;
         }
         const { amount, trips } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          (await driverService.withPromoSubsidy(data ?? [])).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),

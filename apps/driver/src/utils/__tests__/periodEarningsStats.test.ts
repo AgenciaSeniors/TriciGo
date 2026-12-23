@@ -3,7 +3,7 @@ import type { Ride } from '@tricigo/types';
 import { periodEarningsStats } from '../periodEarningsStats';
 import { tripNetEarnings } from '../tripNetEarnings';
 
-type Trip = Ride & { commission_amount?: number | null };
+type Trip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
 
 /** Only the fields the stats read; the rest of a Ride does not matter here. */
 function trip(fields: Partial<Trip>): Trip {
@@ -47,11 +47,20 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     });
   });
 
+  it('counts what TriciGo paid for the discounts, and says when one could not be read', () => {
+    const promo = trip({ final_fare_cup: 1500, commission_amount: 225, promo_subsidy_cup: 425 });
+    expect(periodEarningsStats([promo], 0.15)).toMatchObject({ netEarnings: 1700, totalSubsidy: 425, subsidyUnread: false });
+    expect(periodEarningsStats([promo, { ...promo, promo_subsidy_cup: null }], 0.15))
+      .toMatchObject({ netEarnings: 2975, totalSubsidy: 425, subsidyUnread: true });
+  });
+
   it('is all zeros with no trips', () => {
     expect(periodEarningsStats([], 0.15)).toEqual({
       totalEarnings: 0,
       totalCommission: 0,
       totalTips: 0,
+      totalSubsidy: 0,
+      subsidyUnread: false,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,

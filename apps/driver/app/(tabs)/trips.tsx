@@ -42,6 +42,7 @@ import {
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
+import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
 import { tripHistoryStatus, isPaidTrip, tripHistoryQueryStatuses, type TripHistoryStatus } from '@/utils/tripHistoryStatus';
 import type { Ride } from '@tricigo/types';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -316,7 +317,7 @@ function NativeTripsScreen() {
   const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
-  const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null } }) => {
+  const renderItem = useCallback(({ item }: { item: Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null } }) => {
     // A disputed trip was paid when it completed: it shows its earnings like a
     // completed one, with its own pill.
     const isCompleted = isPaidTrip(item);
@@ -465,6 +466,11 @@ function NativeTripsScreen() {
                     {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{formatCUP(item.tip_amount ?? 0)}
                   </Text>
                 )}
+                {(item.promo_subsidy_cup === null || (item.promo_subsidy_cup ?? 0) > 0) && (
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
+                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${formatCUP(item.promo_subsidy_cup)}`}
+                  </Text>
+                )}
               </>
             ) : (
               <>
@@ -507,7 +513,7 @@ function NativeTripsScreen() {
                 style={{ marginRight: 4 }}
               />
               <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600' }}>
-                {item.payment_method === 'cash' ? t('common.cash', { defaultValue: 'Efectivo' }) : t('trip.tricicoin')}
+                {paymentMethodLabel(t, item.payment_method)}
               </Text>
             </View>
           </View>
