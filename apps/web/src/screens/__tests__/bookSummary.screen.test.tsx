@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { fareLinesOnScreen } from '@tricigo/screen-test/fare-backend';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const h = vi.hoisted(() => ({
@@ -141,10 +142,12 @@ describe('web /book, the fare summary', () => {
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
 
     await press(getButton('Aplicar'));
-    await waitFor(() => expect(screenText()).toContain(web('book.discount_row')));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
-    expect(card).toContain(`${web('book.fare_row')}2,000 CUP`);
-    expect(card).toContain(`${web('book.discount_row')}-500 CUP`);
+    expect(fareLinesOnScreen()).toEqual([
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (BIENVENIDA)`, '-500 CUP'],
+    ]);
     expect(card).toContain('1,500 CUP');
     expect(card).toContain('~$3.00 USD');
     expect(screenText()).not.toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
