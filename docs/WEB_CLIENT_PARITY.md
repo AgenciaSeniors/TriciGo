@@ -8,6 +8,25 @@ hooks in `apps/client/src/hooks/`).
 
 Legend: `[x]` done · `[ ]` pending · `[~]` partial/in-progress
 
+## TG-18: the twelve points (2026-12-23)
+
+Checked in the code and in Chromium with a simulated backend. "Both" means the web calls the same `@tricigo/api` service as the rider app.
+
+| # | Point | State | Where on the web |
+|---|---|---|---|
+| 1 | Block and report the driver | Both: from the chat menu and the ride detail | `DriverSafetyActions` (`blockService`, `incidentService`); the list is `/profile/blocked-users` |
+| 2 | Web push | Plan only | [Plan](superpowers/plans/2026-12-20-tg18-web-push.md) |
+| 3 | Share a delivery | Both: one share or copy per tap, and it says so when the browser blocks both | `DeliveryShareButton`, `useShareAction`, `lib/rideShare.ts` |
+| 4 | Notification preferences | Both | `/profile/settings` (`notificationService`) |
+| 5 | Gift QR | Both; browsers without `BarcodeDetector` use the local decoder | `/wallet/gift/scan` |
+| 6 | Trip insurance | Left out of 2.0.0 | none |
+| 7 | Stop sharing a ride | Both: the link stops opening | `TripShareStatus`, `useTripShare` (`rideService.revokeShareToken`) |
+| 8 | "Reportar un problema" in the Safety Center | Both: the ticket opens with its category and, during a ride, that ride | `/profile/safety`, `lib/supportReport.ts` |
+| 9 | The route driven, in the ride detail | Both; the planned route when there is no trail | `/rides/[id]` (`buildRideDetailRoute`) |
+| 10 | Search in Help | Both, without accents | `/profile/help` |
+| 11 | Fleet | Plan only | [Plan](superpowers/plans/2026-12-19-tg18-web-fleet.md) |
+| 12 | How many drivers have the request, and consent to e-mail news | Both: the count follows `getRideOfferStats`, never shows zero, and help is offered from 45 seconds when nobody is looking at it | `useRideOfferStats`, `RideStatusCard`, `MarketingConsentPrompt` |
+
 ---
 
 ## Fase 0 — Cross-cutting
@@ -474,6 +493,8 @@ Nuevo `components/HomeDashboard.tsx` montado **debajo del formulario de `/book`*
 Cosméticos diferidos (no portados): clima, chip "N conductores activos", blog inline.
 
 ### Web Push — DESCARTADO (decisión de producto, 2026-06-01)
+> Reabierto el 2026-12-20 por la decisión D27 de TG-18: hay un [plan](superpowers/plans/2026-12-20-tg18-web-push.md), sin código todavía. Lo de abajo es la decisión de junio.
+
 Se evaluó (service worker + VAPID + tabla `web_push_subscriptions` + extender el EF `send-push` para fan-out web) pero **no se implementa**. Razones:
 - La **app móvil ya tiene push nativo** (Expo → FCM/APNs vía `send-push`); esto sólo emparejaría la web.
 - **Alcance parcial en web**: en iOS sólo funciona como PWA instalada (16.4+); aporta poco frente al costo de infra + claves/secrets + deploy.

@@ -22,7 +22,7 @@ The web route imports access, money and dispatch services. Only the presentation
 
 | Palette | Before | After |
 | --- | --- | --- |
-| Light | ![Name field with only a thin border](tg414-before-light.png) | ![Name field with a distinct outer ring](tg414-after-light.png) |
-| Dark | ![Name field with only a thin cyan border](tg414-before-dark.png) | ![Name field with a cyan outer ring](tg414-after-dark.png) |
+| Light | ![Name field with only a thin border](../../qa/tg10-web-booking/tg414-before-light.png) | ![Name field with a distinct outer ring](../../qa/tg10-web-booking/tg414-after-light.png) |
+| Dark | ![Name field with only a thin cyan border](../../qa/tg10-web-booking/tg414-before-dark.png) | ![Name field with a cyan outer ring](../../qa/tg10-web-booking/tg414-after-dark.png) |
 
 Run from `apps/web` with `../../node_modules/.bin/vitest run --maxWorkers=1 --no-cache guestRideChoice bookRideRequested rideHelpKeyboard webTheme theme.screen disabledButtonContrast textContrast untranslatedText`. A native high-contrast check on the full page and its surrounding layout is still pending.
