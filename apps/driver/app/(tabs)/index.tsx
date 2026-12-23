@@ -1552,6 +1552,7 @@ function NativeDriverHomeScreen() {
       <HomeBottomSheet
         onSheetCover={onHomeSheetCover}
         maxSheetPx={homeScreenH == null ? null : sheetMaxForFreeStrip({ containerHeight: homeScreenH, top: homeTopCover, wanted: homeScreenH * 0.85 })}
+        containerPx={homeScreenH}
         tripFeedback={<>
           {offerFailure && offerFailure.driverId === profile?.id && (
             <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />

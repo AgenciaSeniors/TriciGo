@@ -125,10 +125,24 @@ describe('the home sheet says where it rests (TG8-02)', () => {
 
   it('caps its tallest rest where it is told (TG8-02)', async () => {
     home.snapPoints.length = 0;
-    await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={300} />);
-    expect(home.snapPoints.at(-1)).toEqual(['45%', '65%', 300]);
+    await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={300} containerPx={600} />);
+    expect(home.snapPoints.at(-1)).toEqual([270, 300]);
     // The content-sized rest too: a long content rose over the header (useAnimatedDetents).
     expect(home.contentRestMax).toBe(300);
+  });
+
+  // TG8-C3-05: every stop, not only the last; one height once; the rest keeps its index.
+  it('caps every stop on a 360 pt window (296 above the tabs, 84 pt header)', async () => {
+    home.snapPoints.length = 0;
+    await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={168} containerPx={296} />);
+    expect(home.snapPoints.at(-1)).toEqual([133.2, 168]);
+    expect(home.contentRestMax).toBe(168);
+  });
+
+  it('a cap under the resting stop leaves master’s ladder', async () => {
+    home.snapPoints.length = 0;
+    await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={100} containerPx={296} />);
+    expect(home.snapPoints.at(-1)).toEqual(['45%', '65%', '85%']);
   });
 });
 

@@ -48,6 +48,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { homeSheetStops } from '@/utils/homeSheetStops';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -83,6 +84,8 @@ export interface HomeBottomSheetProps {
    * keeps the logo's strip under the header. Omitted: 85 % as always.
    */
   maxSheetPx?: number | null;
+  /** The sheet's container (the tab screen), to read its percent stops in points (TG8-C3-05). */
+  containerPx?: number | null;
   // ── State ──
   isOnline: boolean;
   isOnBreak: boolean;
@@ -234,9 +237,17 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const { maxSheetPx } = props;
   // TG8-02: the tallest rest never reaches the logo's strip under the header. One min():
   // the library takes a number as points and a string as a percent of its container.
-  const cap = typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? maxSheetPx : undefined;
-  const ladder: (string | number)[] = cap === undefined ? baseLadder : [baseLadder[0], baseLadder[1], cap];
-  const initialIndex = props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE;
+  // TG8-C3-05: every stop goes through it (homeSheetStops); a cap under the resting stop
+  // leaves master's ladder, so the sheet still shows its content.
+  const fit = homeSheetStops(
+    baseLadder,
+    props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE,
+    props.containerPx,
+    typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? maxSheetPx : undefined,
+  );
+  const cap = fit.capped && typeof maxSheetPx === 'number' ? maxSheetPx : undefined;
+  const ladder = fit.stops;
+  const initialIndex = fit.initialIndex;
   const { onSheetCover } = props;
   // TG-8: the desktop sidebar sits on the right and covers nothing at the map's bottom;
   // the web panel reports its own height; the native sheet its real top (SheetTopReporter).

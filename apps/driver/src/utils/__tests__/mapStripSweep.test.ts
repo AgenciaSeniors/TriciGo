@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_ORNAMENT_HEIGHT, homeMapCovers, placeMapOrnaments, sheetMaxForFreeStrip } from '@tricigo/utils';
 import { tripSheetMapTopInset, tripSheetSnapPoints, tripSheetTopInset, STEP_FOOTER_H } from '../tripSheet';
+import { homeSheetStops } from '../homeSheetStops';
 
 const HEIGHTS = [480, 568, 640, 720, 800, 932];
 const SCALES = [1, 1.3, 2];
@@ -41,5 +42,35 @@ describe('driver maps keep the logo strip', () => {
     // The floating header with its text grown (the sheet's stop uses its fixed 60 pt).
     const header = Math.max(topInset, top + 8 + Math.round(44 * scale) + 8);
     clear(h, header, highest + 4);
+  });
+});
+
+// TG8-C3-05 (cross-review tg8-map-attribution-c3): every stop of the home sheet, online and
+// offline, through the same cap; where the cap would sink under the resting stop the
+// ladder is master's. 360 pt (a split window) included; 64 pt tab bar under the screen.
+describe('driver home sheet: every stop keeps the strip, or the ladder is master’s', () => {
+  const ladders = [
+    { name: 'online', stops: ['18%', '45%', '85%'], initial: 1 },
+    { name: 'offline', stops: ['45%', '65%', '85%'], initial: 0 },
+  ];
+  const homeRows = [360, ...HEIGHTS].flatMap((h) => SCALES.flatMap((scale) => SAFE.flatMap(([top]) =>
+    ladders.map((l) => ({ h, scale, top, ladder: l.name, stops: l.stops, initial: l.initial })))));
+  it.each(homeRows)('$ladder, $h pt, text ×$scale, safe top $top', ({ h, scale, top, stops, initial }) => {
+    const container = h - 64;
+    const header = top + 8 + Math.round(44 * scale) + 8;
+    for (const cover of [header, header + Math.round(40 * scale)]) {
+      const cap = sheetMaxForFreeStrip({ containerHeight: container, top: cover, wanted: container * 0.85 });
+      const fit = homeSheetStops(stops, initial, container, cap);
+      const px = fit.stops.map((p) => (typeof p === 'number' ? p : (container * parseFloat(p)) / 100));
+      expect(new Set(px).size).toBe(px.length);
+      expect(fit.initialIndex).toBeGreaterThanOrEqual(0);
+      // The resting height is master's in both cases.
+      expect(px[fit.initialIndex]).toBeCloseTo((container * parseFloat(stops[initial]!)) / 100, 1);
+      if (fit.capped) {
+        for (const p of px) clear(container, cover, p);
+      } else {
+        expect(fit.stops).toEqual(stops);
+      }
+    }
   });
 });
