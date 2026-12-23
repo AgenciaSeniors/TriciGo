@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { API_URL, costMicroUsd, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, messageSize, MODELS, MODELS_URL, ProviderError, readiness, requestSize, RESERVE_MICRO_USD, scaleway, weight, type ChatMessage } from './provider.ts';
+import { API_URL, costMicroUsd, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, MODELS_URL, ProviderError, readiness, requestSize, RESERVE_MICRO_USD, scaleway, weight } from './provider.ts';
 
 const KEY = 'test-key-that-must-not-leak';
 const TOOLS = [{ type: 'function', function: { name: 'responder' } }];
@@ -104,12 +104,6 @@ describe('the cost', () => {
     expect(size).toBeLessThan(sent.length);
     expect(size).toBeGreaterThan(sent.length - 120);        // the model, the temperature and the like
     expect([weight('¿Qué pasó…?'), weight('🛺'), weight('你好')]).toEqual([11, 12, 12]);
-  });
-  it('one more message adds just what it weighs', () => {
-    const before: ChatMessage[] = [{ role: 'system', content: 'Eres "Pancho"' }, { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'mi_saldo', arguments: '{}' }] }];
-    for (const message of [{ role: 'tool', toolCallId: 'c1', content: '{"datos":["17 🛺"]}\n' }, { role: 'user', content: '¿Y ahora?' }, before[1]!] as ChatMessage[]) {
-      expect(requestSize([...before, message], TOOLS)).toBe(requestSize(before, TOOLS) + messageSize(message));
-    }
   });
 });
 

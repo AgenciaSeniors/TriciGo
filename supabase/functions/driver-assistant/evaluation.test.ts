@@ -22,8 +22,10 @@ const perfect = vi.fn(async ({ messages }: CompletionRequest) => {
   return { content: '', toolCalls: calls, inputTokens: 3000, outputTokens: 100 };
 });
 
-describe('the evaluation runner', () => {
-  const sheet = () => cli(['prepare', 'mistral-small-3.2-24b-instruct-2506', 'yani', 'faq-1', 'build-1']).out;
+// It starts Node, which takes seconds on a busy machine.
+describe('the evaluation runner', { timeout: 30_000 }, () => {
+  let made: unknown;
+  const sheet = () => structuredClone(made ??= cli(['prepare', 'mistral-small-3.2-24b-instruct-2506', 'yani', 'faq-1', 'build-1']).out);
 
   it('fills a worksheet that the offline score accepts', async () => {
     const filled = await runSheet(sheet(), { faqs: FAQS, maxUsd: 1, complete: perfect });

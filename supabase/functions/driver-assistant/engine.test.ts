@@ -226,6 +226,28 @@ describe('what the model can and cannot do', () => {
     expect(result.answer!.source?.id).toBe(`guia/${b.id}`);
   });
 
+  it('what a sentence says is below is always below, however many there are', async () => {
+    const at = '2026-12-22T22:10:00Z';
+    const account = {
+      mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ type: 'commission', amountTriciCoin: -217, at }] },
+      mis_viajes_y_ofertas: { online: true, requestsLast24h: 40, blockers: [], rides: [{ id: 'r1', status: 'completed', at }, { id: 'r2', status: 'canceled', at }] },
+      mi_reputacion: { stars: 4.7, reviews: 9 }, mi_aprobacion: { status: 'pending_verification', missing: ['selfie'] },
+    };
+    const reads = { toolCalls: (Object.keys(account) as AccountTool[]).map((tool) => call(tool)) };
+    const { requests } = await run([reads, answer()], account);
+    const lines = requests[1]!.messages.filter((message) => message.role === 'tool').flatMap((message) => JSON.parse(message.content).frases as string[]);
+    const below = lines.filter((line) => /abajo/i.test(line)).map((line) => line.split(' ')[0]);
+    expect(below).toHaveLength(4);
+    const { result } = await run([reads, answer({ frases: ['C1', ...below], datos: ['conectado'] })], account);
+    expect(result.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'M1', 'V1', 'estrellas', 'faltan']);
+    const { result: report } = await run([reads, answer({ frases: ['C1', ...below], accion: 'problema_viaje', viaje: 'V2' })], account);
+    expect(report.answer).toMatchObject({ action: { type: 'incident', rideId: 'r2' } });
+    expect(report.answer!.facts.map((fact) => fact.id)).toEqual(['V2', 'saldo', 'M1', 'V1', 'estrellas', 'faltan']);
+    // With room for more, everything the sentence talks about, in its order.
+    const { result: alone } = await run([reads, answer({ frases: ['C1', below[0]], datos: ['estrellas'] })], account);
+    expect(alone.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'comision_minima', 'falta', 'M1']);
+  });
+
   it('sends the account to the model only when it asks, without ids of trips', async () => {
     const account = { mis_viajes_y_ofertas: { rides: [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', status: 'completed' }], blockers: [] } };
     const without = await run([answer()], account, { question: '¿Cómo funciona la comisión?' });
@@ -308,8 +330,14 @@ describe('the mood is decided by the facts', () => {
   });
   it('knows a robbery from a complaint about a charge', async () => {
     const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
-    for (const question of ['Me robaron el triciclo', 'I was robbed', 'Me roubaram na rua', 'Hubo un accidente y me cobraron la comisión']) expect(await said(question), question).toContain(phrase('a_salvo'));
-    for (const question of ['Me robaron 450 de mi saldo', 'I was robbed of my commission', 'Me roubaram o saldo', 'Me robaron en la recarga']) expect(await said(question), question).toBe(phrase('explica'));
+    for (const question of ['Me robaron el triciclo', 'I was robbed', 'Me roubaram na rua', 'Hubo un accidente y me cobraron la comisión', 'Me quieren robar el triciclo', 'me estan robando',
+      'dos tipos armados', 'Me pegaron', 'Me chocó un carro', '¡Auxilio!', 'socorro', 'He has a knife', 'Tentaram me sequestrar']) expect(await said(question), question).toContain(phrase('a_salvo'));
+    for (const question of ['Me robaron 450 de mi saldo', 'I was robbed of my commission', 'Me roubaram o saldo', 'Me robaron en la recarga', 'Me quieren robar con la comisión', 'Me choca que tarden tanto',
+      '¿Cómo se arma la solicitud?']) expect(await said(question), question).toBe(phrase('explica'));
+  });
+  it('and when the model is the one that sees it, the guide and the face are the same', async () => {
+    const { result } = await run([answer({ frases: ['animo', 'entiendo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
+    expect(result.answer).toMatchObject({ text: phrase('sos'), mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
   });
   it('nor is told that the assistant is out of order', async () => {
     for (const failure of [new ProviderError('timeout'), new ProviderError('http', 401), new Error('boom')]) {
@@ -408,6 +436,12 @@ describe('limits', () => {
     expect(requests[0]!.messages[0]!.content).toContain('tema_0.1');
     expect(requests[0]!.messages[0]!.content).not.toContain('tema_199.1');
     expect(requests[0]!.messages.at(-1)!.content).toBe(full(letter).question);
+  });
+  it.each(LOCALES)('and all there is to read fits, with a correction, in %s', async (locale) => {
+    const longest = [...GUIDES].sort((a, b) => b.text[locale].length - a.text[locale].length).slice(0, 2).map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
+    const { result, requests } = await run([{ toolCalls: [...everything, ...longest] }, chatter, answer()], account as Record<AccountTool, unknown>, { ...full(), locale });
+    expect(result.outcome).toBe('ok');
+    expect(Math.max(...requests.map((request) => requestSize(request.messages, TOOLS)))).toBeLessThanOrEqual(MAX_INPUT_CHARS);
   });
   it('a call that was cut in the middle goes back as JSON', async () => {
     const cut = (name: string) => ({ id: name, name, arguments: '{"frases": ["comisi' });

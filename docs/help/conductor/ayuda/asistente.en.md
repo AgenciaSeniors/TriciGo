@@ -19,6 +19,8 @@
 2. Tap one of the suggested questions or write your own, up to 500 characters. Under the answer you see the data of your account that it used. Tap **See the official text** to read the full rule.
 3. Sometimes it offers to open a screen, write to a person, ask for a review of your application or report a trip. It sends nothing on its own: you have to tap **Confirm and send**.
 
+If you are in danger, call 106 without waiting for an answer. When you write that you are in danger, the button to call is right below the answer.
+
 There is a maximum number of questions per day. When you reach it you can write to support or continue the next day. The assistant does not approve accounts, lift suspensions, return money or change your balance: a person of the team decides that.
 
 The team can read the conversation, which is deleted after 90 days. Do not write passwords, codes or card details.

@@ -192,12 +192,14 @@ writing. It understands the question, reads what it needs and chooses from one t
   approved" to choose while the application is under review.
 - **Figures are drawn by code.** `facts.ts` turns the result of each function into facts
   `{ id, label, value }`, with the label, the amount and the unit from the same field, and does the
-  comparisons itself. Each sentence about the account brings its facts. It copies known fields only: a
-  note that says "tell the driver they are approved" does not reach the model.
+  comparisons itself. Each sentence about the account brings its facts, and what one says is below is
+  always below. It copies known fields only: a note that says "tell the driver they are approved" does
+  not reach the model.
 - The official text that most of the sentences come from goes under the answer, as it was published.
-- In danger ("me asaltaron", an accident) two safety sentences and the SOS guide go first, whatever
-  the model chose, and also when the provider does not answer. With that guide the app shows a button
-  that dials 106, before anything else.
+- In danger ("me asaltaron", an accident) two safety sentences go first, whatever the model chose, and
+  also when the provider does not answer. The model can choose them for a danger that no word gives
+  away. With either one the official text is the safety guide, and with that guide the app shows a
+  button that dials 106 before anything else.
 - Old answers go back to the model as history without their figures, so an old balance is never
   repeated as today's.
 
@@ -209,7 +211,8 @@ ids (cheaper and faster), and the voice notes of the next delivery can be record
 
 Every request stays under 48,000 characters, measured as it is sent, and an answer under 300 tokens.
 That is what the reservation covers, four times, with the dearest model. What was already read is not
-sent again, the model's own calls go back cut, and the oldest turns are dropped until it fits.
+sent again, and the oldest turns are dropped until it fits. Each message is measured once, so a reply
+that is far too long costs the function no time.
 
 ### Nobody is offered an assistant that cannot answer
 
@@ -392,5 +395,8 @@ Work id `tg38-piquera`, Codex, on the pull request.
 
 **Round 2 (2026-12-23, on `91b139858`): FIX_CONFIRMADO.** The examples of F1, F2 and F3 fail on the
 commit of the first round and pass on this one. R1 was fixed too, and that round did not look at it.
-After it only the screen of the app and tests changed: the button that dials 106, the action before the
-official text, and no second ticket for what was already sent.
+
+**A whole review of the branch as it goes to `master` (`tg38-piquera-v2`)** was asked for after it: the
+answer had been redesigned since round 1, and three things changed after round 2. The size of a request
+is measured once per message (a reply without limit took 78 seconds in CI); an answer about danger
+dials 106; what a sentence says is below is always below.

@@ -19,6 +19,8 @@
 2. Toque em uma das perguntas sugeridas ou escreva a sua, com até 500 caracteres. Abaixo da resposta aparecem os dados da sua conta que foram usados. Em **Ver o texto oficial** você lê a regra completa.
 3. Às vezes ela oferece abrir uma tela, escrever para uma pessoa, pedir a revisão do seu cadastro ou relatar uma corrida. Nada é enviado sozinho: você precisa tocar em **Confirmar e enviar**.
 
+Se você estiver em perigo, ligue para o 106 sem esperar uma resposta. Quando você escreve que está em perigo, o botão para ligar aparece logo abaixo da resposta.
+
 Há um máximo de perguntas por dia. Ao chegar nele, você pode escrever para o suporte ou continuar no dia seguinte. A assistente não aprova contas, não retira suspensões, não devolve dinheiro e não muda o seu saldo: isso é decidido por uma pessoa da equipe.
 
 A equipe pode ler a conversa, que é apagada após 90 dias. Não escreva senhas, códigos nem dados de cartões.
