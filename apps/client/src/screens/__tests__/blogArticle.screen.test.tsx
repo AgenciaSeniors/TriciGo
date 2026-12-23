@@ -1,0 +1,70 @@
+import { act } from 'react';
+import { Linking } from 'react-native';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { flush, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { router } from '@tricigo/screen-test/expo-router';
+import BlogScreen from '../../../app/profile/blog';
+
+// Marketing writes the posts by hand, in plain text with Markdown signs or in HTML, and the app showed the
+// signs and the tags. Both of these say the same.
+const MARKDOWN = `Moverte por tu ciudad nunca fue tan **fácil**.
+
+## Pasos
+1. Escribe a dónde vas.
+2. Elige el vehículo.
+
+> Llega *tranquilo*.
+
+- [Guía](https://tricigo.com/blog/guia)
+- [Billetera](/(tabs)/wallet)
+- [Malo](javascript:alert)
+
+![Un triciclo](https://tricigo.com/images/t.png)`;
+const HTML = `<p>Moverte por tu ciudad nunca fue tan <strong>f&aacute;cil</strong>.</p>
+<h2>Pasos</h2><ol><li>Escribe a dónde vas.</li><li>Elige el vehículo.</li></ol>
+<blockquote><p>Llega <em>tranquilo</em>.</p></blockquote>
+<ul><li><a href="https://tricigo.com/blog/guia">Guía</a></li><li><a href="/(tabs)/wallet">Billetera</a></li><li><a href="javascript:alert(1)">Malo</a></li></ul>
+<img src="https://tricigo.com/images/t.png" alt="Un triciclo"><script>alert(1)</script>`;
+
+const open = vi.fn(async () => true);
+beforeEach(() => { open.mockClear(); vi.spyOn(Linking, 'openURL').mockImplementation(open as never); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+async function read(body: string) {
+  installFakeSupabase().onPath('/rest/v1/blog_posts', () => json([{
+    id: 'p', is_published: true, published_at: '2026-12-11T14:00:00Z', title_es: 'Tu primer viaje', excerpt_es: 'Resumen', body_es: body,
+    title_en: '', excerpt_en: '', body_en: '',
+  }]));
+  await renderScreen(BlogScreen);
+  await flush();
+  await press(getByText('Tu primer viaje'));
+}
+const link = (name: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="link"], a')).find((el) => el.textContent === name);
+
+it.each([['Markdown', MARKDOWN], ['HTML', HTML]])('an article in %s reads with its format and without a sign of it', async (_kind, body) => {
+  await read(body);
+  const text = document.body.textContent!;
+  for (const said of ['Moverte por tu ciudad nunca fue tan fácil.', 'Pasos', 'Escribe a dónde vas.', '2.', 'Llega tranquilo.', 'Guía', 'Malo']) expect(text).toContain(said);
+  expect(text).not.toMatch(/\*\*|##|\]\(|<|&aacute;|alert|^>/);
+
+  const headings = Array.from(document.querySelectorAll('[role="heading"], h1, h2'), (el) => el.textContent);
+  expect(headings).toEqual(expect.arrayContaining(['Tu primer viaje', 'Pasos']));
+  expect(getComputedStyle(getByText('fácil')).fontWeight).toBe('700');
+  expect(getComputedStyle(getByText('tranquilo')).fontStyle).toBe('italic');
+  expect(document.querySelector('[aria-label="Un triciclo"]')).not.toBeNull();
+  // Nothing that scales with the text has a height of its own.
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('[role="link"], [role="heading"]'))) expect(el.style.height).toBe('');
+});
+
+it.each([['Markdown', MARKDOWN], ['HTML', HTML]])('%s: a link opens where it is allowed to, and the rest is text', async (_kind, body) => {
+  await read(body);
+  expect(link('Malo')).toBeUndefined();
+  await press(link('Guía')!);
+  expect(open.mock.calls).toEqual([['https://tricigo.com/blog/guia']]);
+  await press(link('Billetera')!);
+  await act(async () => {});
+  // One of ours opens inside the app, with the article closed.
+  expect(router.push).toHaveBeenCalledWith('/(tabs)/wallet');
+  expect(open).toHaveBeenCalledTimes(1);
+});

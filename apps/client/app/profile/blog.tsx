@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { ArticleBody } from '@tricigo/ui/ArticleBody';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
 import { blogService } from '@tricigo/api';
@@ -161,8 +162,8 @@ export default function BlogScreen() {
         onClose={() => setSelectedPost(null)}
       >
         {selectedPost && (
-          <ScrollView className="px-4 pb-6" style={{ maxHeight: 500 }}>
-            <Text variant="h3" className="mb-2">
+          <ScrollView className="pb-6" style={{ maxHeight: 500 }}>
+            <Text variant="h3" accessibilityRole="header" className="mb-2">
               {getTitle(selectedPost)}
             </Text>
             {selectedPost.published_at && (
@@ -170,9 +171,10 @@ export default function BlogScreen() {
                 {formatTimestamp(selectedPost.published_at, 'absolute')}
               </Text>
             )}
-            <Text variant="body" color="primary" className="leading-6">
-              {getBody(selectedPost)}
-            </Text>
+            <ArticleBody
+              body={getBody(selectedPost)}
+              onAppRoute={(path) => { setSelectedPost(null); router.push(path as never); }}
+            />
           </ScrollView>
         )}
       </BottomSheet>

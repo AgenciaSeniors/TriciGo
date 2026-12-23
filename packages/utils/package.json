@@ -30,6 +30,8 @@
     "./geo": "./src/geo.ts",
     "./haptics": "./src/haptics.ts",
     "./htmlSafety": "./src/htmlSafety.ts",
+    "./articleBody": "./src/articleBody.ts",
+    "./textBlocks": "./src/textBlocks.ts",
     "./supportPanelLink": "./src/supportPanelLink.ts",
     "./supportTicketPush": "./src/supportTicketPush.ts",
     "./supportTicketForm": "./src/supportTicketForm.ts",
