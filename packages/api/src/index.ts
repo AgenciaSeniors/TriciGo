@@ -118,6 +118,7 @@ export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
+export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';
 export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
