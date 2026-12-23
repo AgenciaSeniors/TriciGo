@@ -120,6 +120,8 @@
   --warning-border: rgba(180, 120, 0, 0.35);
   --warning-text: #7a4f00;
   --max-width: 1200px;
+  /* From the edge of the screen to the content: header, pages and footer. */
+  --page-gutter: min(5vw, 1.5rem);
 
   /* Spacing scale */
   --space-xs: 0.25rem;
@@ -392,6 +394,9 @@ body {
 .input-base:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-alpha-10);
+  /* Forced colours drop the shadow and paint this one (TG-414). */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
 }
 
 .input-base::placeholder {
@@ -520,6 +525,7 @@ body {
   display: none;
   flex-direction: column;
   min-height: 0;
+  padding-inline: var(--page-gutter) !important;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -536,12 +542,30 @@ body {
 }
 
 /* The logo and the controls share a row while they fit; with enlarged text
-   the controls go to the next row instead of off the screen (TG-212). */
+   the controls go to the next row instead of off the screen (TG-212). They
+   start and end where the pages and the footer do: the column written in
+   web-header.tsx is narrower, by 24 px and by 84 px from 1440 px up. */
 .header-bar {
   flex-shrink: 0;
   flex-wrap: wrap;
   row-gap: 0.5rem;
   width: 100%;
+  max-width: calc(var(--max-width) + 2 * var(--page-gutter)) !important;
+  padding-inline: var(--page-gutter) !important;
+}
+
+.header-bar > a {
+  min-height: 44px;
+}
+
+/* Room for a finger without a taller header. The three lines end at the gutter,
+   like the content under them. */
+.nav-mobile-toggle > button[aria-expanded] {
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: -12px;
+  padding: 0 !important;
+  font-family: inherit;
 }
 
 .nav-login {
@@ -611,14 +635,6 @@ body {
 
 /* The logo, sign-in, theme and menu controls must fit a 360px phone in one row. */
 @media (max-width: 480px) {
-  .header-bar {
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
-  }
-  .nav-mobile-menu {
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
-  }
   .nav-mobile-toggle {
     gap: 0.25rem;
   }
@@ -631,6 +647,102 @@ body {
 @media (max-width: 359px) {
   .nav-mobile-toggle .nav-login ~ .theme-toggle {
     display: none !important;
+  }
+}
+
+/* Where the page is in the site (components/ui/Breadcrumbs.tsx) */
+.breadcrumbs {
+  margin-bottom: 1.25rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.breadcrumbs ol {
+  list-style: none;
+}
+
+/* Running text, so a long title starts next to its path. The bar stays at the end of a line and
+   a screen reader does not read it. */
+.breadcrumbs li {
+  display: inline;
+}
+
+.breadcrumbs li:not(:last-child)::after {
+  content: '\00a0/ ';
+  content: '\00a0/ ' / '';
+  white-space: pre-wrap;
+}
+
+/* 44px for a finger: on an inline element it does not make the row taller. */
+.breadcrumbs a {
+  padding-block: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.breadcrumbs a:hover {
+  color: var(--primary-text);
+  text-decoration: underline;
+}
+
+/* A text link that stands alone in its row, with the 44px a finger needs */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary-text);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* A list of links: the contents of a legal page, the routes, municipalities and guides of
+   /transporte. On a touch screen each one has the 44px a finger needs. */
+.link-list {
+  --row-padding: 0.15rem;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+@media (pointer: coarse) {
+  .link-list {
+    --row-padding: max(0.15rem, (44px - 1.5em) / 2);
+  }
+}
+
+.link-list a {
+  display: inline-block;
+  padding-block: var(--row-padding);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+nav > .link-list a:not(:hover) {
+  text-decoration: none;
+}
+
+.link-list--inline {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.9rem;
+  padding-left: 0;
+  list-style: none;
+}
+
+/* A place without a page of its own keeps the height of the links around it. */
+.link-list--inline > li:not(:has(a)) {
+  padding-block: var(--row-padding);
+}
+
+/* A price stays on one line while its table has room for it. With enlarged text on a phone it may
+   go under «Desde» (components/PublicFares.tsx). */
+.public-fares {
+  container: public-fares / inline-size;
+}
+
+@container public-fares (width >= 17rem) {
+  .public-fares [data-fare] {
+    white-space: nowrap;
   }
 }
 
@@ -777,6 +889,20 @@ body {
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
+}
+/* In a card they take the width of their name, so a third button fits beside them. */
+.bento-tile .btn-store {
+  min-width: 0;
+  padding-inline: 1.25rem;
+}
+/* On a phone the two stores share the row; with enlarged text, one under the other. */
+@media (max-width: 480px) {
+  .hero__store-buttons > a,
+  .download-cta__buttons > a {
+    flex: 1 1 8.5rem;
+    min-width: 0;
+    padding-inline: 0.5rem;
+  }
 }
 
 /* Steps grid (How it works) */
@@ -1026,11 +1152,15 @@ body {
   .hero__store-buttons {
     justify-content: center;
   }
+  /* In a tile they follow the text, which is on the left. */
+  .bento-tile .hero__store-buttons {
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 768px) {
   .section {
-    padding: 3.5rem min(1.25rem, 5vw);
+    padding: 3.5rem var(--page-gutter);
   }
 
   /* Keep full heading words together when the text outgrows a phone. */
@@ -1051,11 +1181,6 @@ body {
   .download-cta {
     flex-direction: column;
     text-align: center;
-  }
-
-  .download-cta__buttons {
-    flex-direction: column;
-    align-items: center;
   }
 }
 
@@ -1229,7 +1354,7 @@ a.bento-tile:hover {
 /* Eyebrow pill (section header) */
 .bento-eyebrow {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1367,6 +1492,10 @@ a.bento-tile:hover {
   line-height: 1.65;
   font-size: var(--text-md);
 }
+.faq-item > p a {
+  color: var(--primary-text);
+  font-weight: 600;
+}
 
 /* ══════════════════════════════════════════════════
    App Pages — Responsive (booking, rides, wallet, profile)
@@ -1406,11 +1535,8 @@ a.bento-tile:hover {
 }
 
 .booking-fare-details {
-  display: flex;
-  gap: 1rem;
   font-size: 0.8rem;
   color: var(--text-secondary);
-  flex-wrap: wrap;
 }
 
 .booking-payment-methods {
@@ -2237,6 +2363,9 @@ a.bento-tile:hover {
 /* Nav link hover animation */
 .nav-link-animated {
   position: relative;
+  /* 44px for a finger; the margin keeps the height of the header. */
+  padding-block: 13px;
+  margin-block: -13px;
   text-decoration: none;
   color: var(--text-secondary);
   font-weight: 500;
@@ -2246,7 +2375,7 @@ a.bento-tile:hover {
 .nav-link-animated::after {
   content: '';
   position: absolute;
-  bottom: -4px;
+  bottom: 9px;
   left: 0;
   width: 100%;
   height: 2px;
@@ -2275,9 +2404,17 @@ a.bento-tile:hover {
 .footer-enhanced {
   border-top: 1px solid var(--border-light);
   background: var(--bg-light);
-  padding: var(--space-3xl) var(--space-lg) var(--space-xl);
+  padding: var(--space-3xl) var(--page-gutter) var(--space-xl);
   container-type: inline-size;
   container-name: site-footer;
+}
+
+/* The end of the page can come out from under the cookie notice: without this,
+   nobody could read the last lines of the footer before answering it. */
+.footer-enhanced::after {
+  content: '';
+  display: block;
+  height: var(--covered-bottom);
 }
 
 .footer-grid {
@@ -2382,13 +2519,15 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
-/* Leave room for the focus outline and its offset when tabbing near an edge. */
-.footer-grid .footer-link {
-  scroll-margin-block: 6px;
-}
-
 .footer-link:hover {
   color: var(--primary-text);
+}
+
+.footer-link[aria-current='page'] {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: underline 2px var(--primary);
+  text-underline-offset: 0.3em;
 }
 
 /* ── Footer contact icon (support e-mail; no social accounts, TG-135) ── */
@@ -2407,8 +2546,8 @@ a.bento-tile:hover {
 }
 
 .footer-social-icon {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2450,6 +2589,17 @@ a.bento-tile:hover {
   font-size: inherit;
 }
 
+/* On a touch screen the links of a text take a finger without moving the lines. */
+@media (pointer: coarse) {
+  .footer-link {
+    padding-block: 0.8rem;
+  }
+
+  .footer-copy .footer-link {
+    padding-block: 15px;
+  }
+}
+
 /* The two names and divider take 8.75rem in Montserrat (TG-314). */
 .footer-stores {
   display: inline-block;
@@ -2460,7 +2610,7 @@ a.bento-tile:hover {
   .footer-stores {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.25rem;
   }
 
@@ -2473,32 +2623,37 @@ a.bento-tile:hover {
   .footer-grid {
     grid-template-columns: 1fr;
     gap: var(--space-xl);
-    text-align: center;
   }
 
-  .footer-brand-desc {
-    max-width: 100%;
-    margin: 0 auto;
-  }
-
-  /* Everything in the footer is centered on a phone, like the columns above
-     (TG-135, V40): the contact icon and the NETOPIA row were left-aligned. */
-  .footer-social {
-    justify-content: center;
-  }
-
+  /* Everything starts at the margin of the page: centered, the two columns of
+     links below looked uneven. */
   .footer-compliance {
     flex-direction: column;
-    justify-content: center;
-    text-align: center;
+    align-items: flex-start;
   }
 
-  .footer-compliance-links {
+  .footer-copy {
+    text-align: left;
+  }
+
+  /* Two links per row, with room for a finger: a shorter list than one per row
+     of 26 px, where it was easy to open the one next to it. auto-fill keeps the
+     same columns in a group of three links and in one of eight. */
+  .footer-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+    column-gap: var(--space-md);
+  }
+
+  .footer-links .footer-link,
+  .footer-compliance-links .footer-link {
+    display: flex;
     align-items: center;
+    min-height: 44px;
   }
 
   .footer-enhanced {
-    padding: var(--space-2xl) var(--space-md) var(--space-lg);
+    padding: var(--space-2xl) var(--page-gutter) var(--space-lg);
   }
 }
 
@@ -2512,11 +2667,6 @@ a.bento-tile:hover {
     min-width: 95px;
     padding: 0.5rem !important;
     font-size: 0.8rem !important;
-  }
-
-  .booking-fare-details {
-    flex-direction: column;
-    gap: 0.35rem;
   }
 
   .booking-payment-methods {
@@ -2558,12 +2708,47 @@ a.bento-tile:hover {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
-/* ── Smooth scroll ── */
+/* ── What stays on screen over the page ──
+   The header (components/SiteTop.tsx) and the cookie notice cover whatever the
+   browser brings to the edge of the window: an anchor's target, or the control
+   that gets the focus with Tab or Shift+Tab. lib/coveredEdges.ts measures both
+   and writes their height here, so no page corrects it on its own. */
+:root {
+  /* The header in one row, until it is measured. */
+  --covered-top: calc(45px + 1.5rem);
+  --covered-bottom: 0px;
+  /* The focus outline and its offset (4px), and some air. */
+  --covered-gap: 8px;
+}
+
 html {
-  scroll-behavior: smooth;
-  /* Offset anchor jumps (e.g. /#conductores) so the sticky header
-     doesn't cover the target section's heading. */
-  scroll-padding-top: 80px;
+  scroll-padding-top: calc(var(--covered-top) + var(--covered-gap));
+  scroll-padding-bottom: calc(var(--covered-bottom) + var(--covered-gap));
+}
+
+/* No animated jumps for whoever asked for less motion (TG-421). */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+.site-top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  /* The offline warning keeps its height, and the open phone menu scrolls in
+     what is left of the screen. */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+/* The header's own controls are always in view. To the browser they are under
+   the padding above, and focusing one of them scrolled the page half a screen. */
+.site-top :is(a, button) {
+  scroll-margin-top: calc(-1 * (var(--covered-top) + var(--covered-gap)));
 }
 
 /* ── Selection color ── */
