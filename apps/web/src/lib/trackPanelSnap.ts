@@ -29,13 +29,34 @@ export function draggedPanelPct(startPct: number, dragUpPx: number, screenPx: nu
   return Math.min(maxPct, Math.max(PANEL_SNAP_PCT.peek, pct));
 }
 
-/** Where the panel rests once released at `pct`. */
-export function nearestPanelSnap(pct: number): PanelSnap {
-  return ORDER.reduce((best, snap) =>
-    Math.abs(PANEL_SNAP_PCT[snap] - pct) < Math.abs(PANEL_SNAP_PCT[best] - pct) ? snap : best);
+export interface PanelStop {
+  snap: PanelSnap;
+  pct: number;
 }
 
-/** A tap on the handle (or Enter on a keyboard): one step up, and from the top back to the middle. */
-export function nextPanelSnap(snap: PanelSnap): PanelSnap {
-  return snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half';
+/**
+ * The stops the panel can really reach under `maxPct` (panelMaxPct), low to high. A stop
+ * capped to the same height as a higher one is dropped: the higher name wins, so the top
+ * of a drag and of the taps is always "full" (TG8-05).
+ */
+export function panelStops(maxPct: number = PANEL_SNAP_PCT.full): PanelStop[] {
+  const capped = ORDER.map((snap) => ({ snap, pct: Math.min(PANEL_SNAP_PCT[snap], maxPct) }));
+  return capped.filter((s, i) => !capped.slice(i + 1).some((h) => h.pct === s.pct));
+}
+
+/** Where the panel rests once released at `pct`: the nearest stop it can reach under `maxPct`. */
+export function nearestPanelSnap(pct: number, maxPct: number = PANEL_SNAP_PCT.full): PanelSnap {
+  return panelStops(maxPct).reduce((best, s) => (Math.abs(s.pct - pct) < Math.abs(best.pct - pct) ? s : best)).snap;
+}
+
+/**
+ * A tap on the handle (or Enter on a keyboard): one stop up the list panelStops gives,
+ * and from the top back to the one below it. A stop that is not in the list (capped onto
+ * a higher one) counts as the stop at its height.
+ */
+export function nextPanelSnap(snap: PanelSnap, maxPct: number = PANEL_SNAP_PCT.full): PanelSnap {
+  const stops = panelStops(maxPct);
+  const at = stops.findIndex((s) => s.snap === nearestPanelSnap(Math.min(PANEL_SNAP_PCT[snap], maxPct), maxPct));
+  const next = at + 1 < stops.length ? stops[at + 1] : stops[Math.max(0, at - 1)];
+  return next!.snap;
 }

@@ -19,6 +19,11 @@ function siteTopPx(): number {
   return Number.isFinite(v) ? v : 64;
 }
 
+/** The highest the panel may go now: under the header and the logo's strip. */
+function maxPct(): number {
+  return panelMaxPct(window.innerHeight, siteTopPx());
+}
+
 export function TrackPanel({ children }: { children: ReactNode }) {
   const { t } = useTranslation('web');
   const [snap, setSnap] = useState<PanelSnap>('half');
@@ -39,7 +44,7 @@ export function TrackPanel({ children }: { children: ReactNode }) {
     if (!d.moved && Math.abs(up) < TAP_SLOP_PX) return;
     d.moved = true;
     // The drag stops where track.css stops the panel: under the header and the logo's strip.
-    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight, panelMaxPct(window.innerHeight, siteTopPx()));
+    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight, maxPct());
     setDragPct(d.pct);
   };
   const endDrag = () => {
@@ -47,7 +52,8 @@ export function TrackPanel({ children }: { children: ReactNode }) {
     drag.current = null;
     if (!d?.moved) return;
     skipClick.current = true;
-    setSnap(nearestPanelSnap(d.pct));
+    // The stops it can really reach (capped), the same list the taps follow (TG8-05).
+    setSnap(nearestPanelSnap(d.pct, maxPct()));
     setDragPct(null);
   };
 
@@ -71,7 +77,7 @@ export function TrackPanel({ children }: { children: ReactNode }) {
             skipClick.current = false;
             return;
           }
-          setSnap(nextPanelSnap);
+          setSnap((s) => nextPanelSnap(s, maxPct()));
         }}
       >
         <span aria-hidden="true" />

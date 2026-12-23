@@ -17,7 +17,8 @@ function pointer(el: Element, type: string, clientY: number) {
 }
 
 describe('the ride panel drag', () => {
-  it.each([[740, 68], [844, 104]])('stops under the header on a %d px screen with a %d px header', async (screen, header) => {
+  // TG8-05 round 2: 500/104, 568/120 and 390/68 cap the top stop below 90 %; the drag lands on it.
+  it.each([[740, 68], [844, 104], [500, 104], [568, 120], [390, 68], [300, 104]])('stops under the header on a %d px screen with a %d px header', async (screen, header) => {
     vi.stubGlobal('innerHeight', screen);
     document.documentElement.style.setProperty(SITE_TOP_VAR, `${header}px`);
     await renderScreen(() => <TrackPanel><p>ride</p></TrackPanel>);
@@ -30,5 +31,12 @@ describe('the ride panel drag', () => {
     expect(Number(panel.style.getPropertyValue('--track-panel-pct'))).toBeCloseTo(panelMaxPct(screen, header), 5);
     await act(async () => { pointer(handle, 'pointerup', -4000); });
     expect(panel.getAttribute('data-snap')).toBe('full');
+    // The tap reaches the same stop: half, then the top, then back.
+    await act(async () => { (handle as HTMLElement).click(); });
+    const afterTap = panel.getAttribute('data-snap');
+    await act(async () => { (handle as HTMLElement).click(); });
+    expect([afterTap, panel.getAttribute('data-snap')]).toContain('full');
+    // The top stop never goes above the strip under the header.
+    expect(screen * Math.min(90, Number(panel.style.getPropertyValue('--track-panel-pct'))) / 100).toBeLessThanOrEqual(screen - header - 44 + 1e-6);
   });
 });
