@@ -17,11 +17,14 @@ interface Toast {
 }
 
 interface ToastContextType {
-  /** `durationMs` defaults to the time it takes to read it, 5 s at least; pass more for a message someone has to act on. */
-  showToast: (type: ToastType, message: string, durationMs?: number) => void;
+  /**
+   * `durationMs` defaults to the time it takes to read it, 5 s at least; pass more for a message
+   * someone has to act on. Returns what takes it away, for a notice that stops being true.
+   */
+  showToast: (type: ToastType, message: string, durationMs?: number) => () => void;
 }
 
-const ToastContext = createContext<ToastContextType>({ showToast: () => {} });
+const ToastContext = createContext<ToastContextType>({ showToast: () => () => {} });
 
 export function useToast() {
   return useContext(ToastContext);
@@ -101,7 +104,8 @@ export function AdminToastProvider({ children }: { children: ReactNode }) {
     // The same notice again (a second click, a poll that keeps failing) replaces the first: it is
     // read out once more and does not pile up.
     setToasts((prev) => [...prev.filter((other) => other.type !== type || other.message !== message), toast]);
-  }, []);
+    return () => close(toast.id);
+  }, [close]);
 
   const context = useMemo(() => ({ showToast }), [showToast]);
   const stack = (list: Toast[]) => list.map((toast) => <ToastBox key={toast.id} toast={toast} held={held} onClose={close} />);

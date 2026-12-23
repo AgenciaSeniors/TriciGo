@@ -9,6 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { WalletTransfer } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
@@ -44,6 +45,7 @@ export default function GiftsPage() {
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [freezeModal, setFreezeModal] = useState<{ open: boolean; userId: string; reason: string }>({ open: false, userId: '', reason: '' });
+  const [freezing, setFreezing] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
     action: () => void | Promise<void>;
@@ -89,15 +91,21 @@ export default function GiftsPage() {
     setFreezeModal({ open: true, userId: g.from_user_id, reason: '' });
   };
 
+  const closeFreeze = () => setFreezeModal((p) => ({ ...p, open: false }));
+
   const handleConfirmFreeze = async () => {
-    if (freezeModal.reason.trim().length < 3) return;
+    if (freezing || freezeModal.reason.trim().length < 3) return;
+    setFreezing(true);
     try {
       await adminService.freezeWallet(freezeModal.userId, freezeModal.reason.trim());
       showToast('success', t('gifts.freeze_success', { defaultValue: 'Billetera congelada' }));
       setFreezeModal({ open: false, userId: '', reason: '' });
       refresh();
     } catch (err) {
+      // The window stays with the reason, to try again.
       showToast('error', getErrorMessage(err));
+    } finally {
+      setFreezing(false);
     }
   };
 
@@ -326,49 +334,32 @@ export default function GiftsPage() {
         onCancel={() => setConfirmModal((prev) => ({ ...prev, open: false }))}
       />
 
-      {freezeModal.open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
-          onClick={() => setFreezeModal((p) => ({ ...p, open: false }))}
-        >
-          <div className="admin-card my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h3 className="font-display text-[18px] font-semibold text-ink">
-              {t('gifts.freeze_title', { defaultValue: 'Congelar billetera' })}
-            </h3>
-            <p className="mt-0.5 text-[12.5px] text-ink-muted">
-              {t('gifts.freeze_help', { defaultValue: 'El emisor no podrá enviar regalos ni gastar su saldo hasta descongelar.' })}
-            </p>
-            <label className="mt-4 flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('gifts.freeze_reason', { defaultValue: 'Motivo (obligatorio)' })}
-              </span>
-              <textarea
-                value={freezeModal.reason}
-                onChange={(e) => setFreezeModal((p) => ({ ...p, reason: e.target.value }))}
-                rows={3}
-                className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none resize-none"
-              />
-            </label>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setFreezeModal((p) => ({ ...p, open: false }))}
-                className="rounded-lg border border-line bg-surface px-4 py-2 text-[13px] font-medium text-ink hover:bg-surface-sunken"
-              >
-                {t('gifts.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                type="button"
-                disabled={freezeModal.reason.trim().length < 3}
-                onClick={handleConfirmFreeze}
-                className="rounded-lg bg-red-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                {t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <AdminDialog
+        open={freezeModal.open}
+        title={t('gifts.freeze_title', { defaultValue: 'Congelar billetera' })}
+        description={t('gifts.freeze_help', { defaultValue: 'El emisor no podrá enviar regalos ni gastar su saldo hasta descongelar.' })}
+        onClose={closeFreeze}
+        busy={freezing}
+        actions={
+          <>
+            <DialogButton onClick={closeFreeze} disabled={freezing}>{t('gifts.cancel', { defaultValue: 'Cancelar' })}</DialogButton>
+            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || freezeModal.reason.trim().length < 3}>
+              {freezing ? t('common.processing') : t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
+            </DialogButton>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-ink">{t('gifts.freeze_reason', { defaultValue: 'Motivo (obligatorio)' })}</span>
+          <textarea
+            value={freezeModal.reason}
+            onChange={(e) => setFreezeModal((p) => ({ ...p, reason: e.target.value }))}
+            rows={3}
+            disabled={freezing}
+            className="resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:opacity-60 sm:text-sm"
+          />
+        </label>
+      </AdminDialog>
     </div>
   );
 }
