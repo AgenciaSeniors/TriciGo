@@ -233,7 +233,7 @@ export default function GiftsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('gifts.page_eyebrow', { defaultValue: 'Billeteras · regalos' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('gifts.title', { defaultValue: 'Regalos' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -332,7 +332,7 @@ export default function GiftsPage() {
           onClick={() => setFreezeModal((p) => ({ ...p, open: false }))}
         >
           <div className="admin-card my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h3 className="font-display text-[18px] font-semibold text-ink">
+            <h3 className="font-display text-title-lg font-semibold text-ink">
               {t('gifts.freeze_title', { defaultValue: 'Congelar billetera' })}
             </h3>
             <p className="mt-0.5 text-[12.5px] text-ink-muted">

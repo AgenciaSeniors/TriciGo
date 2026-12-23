@@ -204,7 +204,7 @@ export default function FraudAlertsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('fraud.page_eyebrow', { defaultValue: 'Operación · antifraude' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('fraud.title', { defaultValue: 'Alertas de fraude' })}
           </h1>
           {unresolvedCount !== null && (
@@ -273,7 +273,7 @@ export default function FraudAlertsPage() {
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
                   {t('fraud.section_eyebrow', { defaultValue: 'Antifraude' })}
                 </p>
-                <h3 id="fraud-resolve-title" className="font-display text-[17px] font-semibold text-ink">
+                <h3 id="fraud-resolve-title" className="font-display text-title-md font-semibold text-ink">
                   {t('fraud.resolve_title', { defaultValue: 'Resolver alerta' })}
                 </h3>
               </div>

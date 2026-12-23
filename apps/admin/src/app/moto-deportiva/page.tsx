@@ -315,7 +315,7 @@ export default function MotoDeportivaPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('moto_deportiva.eyebrow', { defaultValue: 'Sistema · servicios' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('moto_deportiva.title', { defaultValue: 'Moto Deportiva' })}
         </h1>
       </div>
@@ -393,7 +393,7 @@ export default function MotoDeportivaPage() {
 
       {overview && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-display text-[18px] font-semibold text-ink">{t('moto_deportiva.pilots', { defaultValue: 'Pilotos' })}</h2>
+          <h2 className="font-display text-title-lg font-semibold text-ink">{t('moto_deportiva.pilots', { defaultValue: 'Pilotos' })}</h2>
           <DataTable
             columns={pilotColumns}
             rows={overview.pilots}
@@ -423,7 +423,7 @@ export default function MotoDeportivaPage() {
       {subscribers && (
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-[18px] font-semibold text-ink">
+            <h2 className="font-display text-title-lg font-semibold text-ink">
               {t('moto_deportiva.subscribers', { defaultValue: 'Suscritos al aviso ({{count}})', count: subscribers.length })}
             </h2>
             <label className="relative">
@@ -448,7 +448,7 @@ export default function MotoDeportivaPage() {
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-[18px] font-semibold text-ink">{t('moto_deportiva.metrics', { defaultValue: 'Métricas' })}</h2>
+          <h2 className="font-display text-title-lg font-semibold text-ink">{t('moto_deportiva.metrics', { defaultValue: 'Métricas' })}</h2>
           <div className="inline-flex gap-1" role="group" aria-label={t('moto_deportiva.period', { defaultValue: 'Período' })}>
             {PERIODS.map((d) => (
               <button
@@ -470,7 +470,7 @@ export default function MotoDeportivaPage() {
             {tiles.map((tile) => (
               <div key={tile.label} className="admin-card flex flex-col gap-0.5 p-4">
                 <p className="text-[12px] text-ink-muted">{tile.label}</p>
-                <p className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink">{tile.value}</p>
+                <p className="font-display text-page font-semibold tracking-[-0.02em] text-ink">{tile.value}</p>
                 {tile.sub && <p className="text-[12px] text-ink-muted">{tile.sub}</p>}
                 {tile.note && <p className="text-[11.5px] text-ink-subtle">{tile.note}</p>}
               </div>

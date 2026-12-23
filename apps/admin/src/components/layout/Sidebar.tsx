@@ -132,7 +132,7 @@ export function Sidebar() {
             </span>
             {!isCollapsed && (
               <span className="flex min-w-0 flex-col">
-                <span className="truncate font-display text-[0.9375rem] font-semibold tracking-tight text-ink">
+                <span className="truncate font-display text-title font-semibold tracking-tight text-ink">
                   TriciGo<span className="text-primary-500">.</span>
                 </span>
                 <span className="text-[0.625rem] font-medium uppercase tracking-[0.08em] text-ink-subtle">
@@ -162,7 +162,7 @@ export function Sidebar() {
                     <span className="font-mono text-[0.625rem] font-medium text-ink-subtle" aria-hidden="true">
                       {group.tag}
                     </span>
-                    <h3 className="text-[0.625rem] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+                    <h3 className="text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-muted">
                       {t(group.titleKey)}
                     </h3>
                     <span className="flex-1 border-t border-dashed border-line" aria-hidden="true" />

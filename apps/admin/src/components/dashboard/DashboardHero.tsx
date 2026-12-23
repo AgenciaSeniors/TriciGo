@@ -53,13 +53,13 @@ export function DashboardHero({ name }: Props) {
   const capitalized = firstName ? firstName[0]!.toUpperCase() + firstName.slice(1) : '';
 
   return (
-    <div className="admin-aurora relative overflow-hidden rounded-2xl border border-line bg-surface-elevated px-5 py-6 md:px-7 md:py-8">
+    <div className="admin-aurora relative overflow-hidden rounded-2xl border border-line bg-surface-elevated px-[20px] py-6 md:px-7 md:py-8">
       <div className="relative flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="flex flex-col gap-1">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-ink-subtle">
             {now ? formatDateLong(now) : '—'}
           </span>
-          <h1 className="font-display text-[28px] font-semibold leading-[1.08] tracking-[-0.025em] text-ink md:text-[36px]">
+          <h1 className="break-words font-display text-page-md font-semibold leading-[1.08] tracking-[-0.025em] text-ink md:text-page-xl">
             {greeting(hour)}
             {capitalized && <span className="text-ink-muted">, {capitalized}</span>}
             <span className="text-primary-500">.</span>
