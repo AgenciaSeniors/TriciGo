@@ -67,6 +67,17 @@ function sessionChangedError(): AppError {
  */
 export const CORPORATE_REQUEST_KEY_CONFLICT = 'CORPORATE_REQUEST_KEY_CONFLICT';
 
+/** Only for the administrative review of a pending application. */
+interface CorporateRequestDetails {
+  contact_name: string | null;
+  sector: 'tourism' | 'gastronomy' | 'health' | 'education' | 'tech' | 'logistics' | 'other' | null;
+  employees_count_range: '1-10' | '11-50' | '51-200' | '200+' | null;
+  estimated_rides_per_month: number | null;
+  preferred_payment: CorporatePreferredPayment | null;
+  requires_invoice: boolean | null;
+  comments: string | null;
+}
+
 /** What get_corporate_client_request_receipt (00793) answers for an id. */
 export interface CorporateRequestReceipt {
   account_id: string;
@@ -710,19 +721,28 @@ export const corporateService = {
 
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
 
+  /** Private details for pending corporate clients only (00796). */
+  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_corporate_request_details', {
+      p_account_id: accountId,
+    });
+    if (error) throw error;
+    return data as CorporateRequestDetails | null;
+  },
+
   /**
    * Public-facing request submission for a regular (non-fleet) corporate
    * client. Creates a corporate_account in status='pending' so admins can
    * review it from /admin/businesses, with the operating hours and the form
    * data (sector, employees_count, estimated rides, preferred payment,
-   * invoice, comments) as a JSON blob in suspended_reason.
+   * invoice, contact and comments) in a private row (00796).
    *
    * 00791: one server call, submit_corporate_client_request, registers the
    * account (00601) and stores those details in the same transaction. Done as
    * two calls, a failed details write left the account behind and a retry
    * registered a second company (TG-234). There is no second path: whatever
    * the error (PostgREST missing the function included, and whatever its
-   * message says), it is thrown as is and nothing else is written. 00791 is
+   * message says), it is thrown as is and nothing else is written. 00796 is
    * applied before any client ships this.
    *
    * created_by is the user who started filling the form. The request is sent
@@ -733,6 +753,7 @@ export const corporateService = {
   async submitClientRequest(params: {
     name: string;
     contact_phone: string;
+    contact_name?: string;
     contact_email?: string;
     tax_id?: string;
     created_by: string;
@@ -751,6 +772,14 @@ export const corporateService = {
     if (!isCorporateRequestId(params.request_id)) {
       throw new ValidationError('Revisa los datos de la solicitud y vuelve a enviarla.', { field: 'request_id' });
     }
+    const contactName = params.contact_name?.trim();
+    if (contactName && contactName.length > 200) {
+      throw new ValidationError('Revisa el nombre del responsable.', { field: 'contact_name' });
+    }
+    const rides = params.estimated_rides_per_month;
+    if (rides != null && (!Number.isInteger(rides) || rides < 0 || rides > 2147483647)) {
+      throw new ValidationError('Revisa la cantidad de viajes.', { field: 'estimated_rides_per_month' });
+    }
     if (params.comments && corporateRequestCommentTooLong(params.comments)) {
       throw new ValidationError(
         `El comentario puede tener hasta ${CORPORATE_REQUEST_COMMENT_MAX} caracteres.`,
@@ -765,12 +794,14 @@ export const corporateService = {
     }
 
     const requestNotes = {
+      // Keep the original six-key payload for blank contacts on a retry.
+      ...(contactName ? { contact_name: contactName } : {}),
       sector: params.sector ?? null,
       employees_count_range: params.employees_count_range ?? null,
       estimated_rides_per_month: params.estimated_rides_per_month ?? null,
       preferred_payment: preferredPaymentOrNull(params.preferred_payment),
       requires_invoice: params.requires_invoice ?? false,
-      comments: params.comments ?? null,
+      comments: params.comments?.trim() || null,
     };
 
     // Only the keyed function (00793). A missing function or an ambiguous
