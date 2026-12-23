@@ -4,6 +4,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 
 interface ArrivalCardProps {
   driverName: string;
@@ -137,7 +138,8 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   card: {
-    backgroundColor: '#16A34A',
+    // White reads on it at 7.7:1; on the old green it was 3.3:1, and 1.9:1 for the last line.
+    backgroundColor: colors.success.dark,
     borderRadius: 20,
     padding: 24,
     alignItems: 'center',
@@ -154,7 +156,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   subtitle: {
-    color: 'rgba(255,255,255,0.8)',
+    color: colors.brand.white,
     fontSize: 14,
     marginBottom: 20,
     textAlign: 'center',
@@ -188,7 +190,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   vehicleText: {
-    color: 'rgba(255,255,255,0.8)',
+    color: colors.brand.white,
     fontSize: 13,
     marginBottom: 4,
   },
@@ -206,8 +208,8 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
   },
   dismissHint: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 11,
+    color: colors.brand.white,
+    fontSize: 12,
     marginTop: 12,
   },
 });

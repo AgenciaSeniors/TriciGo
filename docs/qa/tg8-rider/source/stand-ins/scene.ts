@@ -10,8 +10,9 @@ export interface Scene {
   rest: GeoPoint[] | null;
   /** Minutes to the next point. */
   eta: number;
+  km: number;
 }
-export const scene: { now: Scene } = { now: { driver: null, trip: [], approach: null, rest: null, eta: 0 } };
+export const scene: { now: Scene } = { now: { driver: null, trip: [], approach: null, rest: null, eta: 0, km: 0 } };
 
 const line = (points: GeoPoint[] | null) => points?.map((p) => ({ latitude: p.latitude, longitude: p.longitude })) ?? null;
 
@@ -56,5 +57,5 @@ export const useDriverToPickupRoute = (_at: unknown, _to: unknown, status: strin
 };
 
 // @/services/mapbox.service
-export const getRouteETA = async () => ({ durationMinutes: scene.now.eta, distanceKm: 0.6 });
+export const getRouteETA = async () => ({ durationMinutes: scene.now.eta, distanceKm: scene.now.km });
 export const getMultiLegETA = getRouteETA;

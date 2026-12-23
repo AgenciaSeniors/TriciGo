@@ -146,6 +146,18 @@ describe.each<MapThemeName>(['light', 'dark'])('the map in %s', (scheme) => {
     expect(height('pickup-disc')).toBeLessThan(height('pickup-dot'));
   });
 
+  it('the pickup takes its room among the names: "La Habana" came out from both sides of it', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    await finishStyle();
+    // Mapbox keeps symbols apart and nothing else, and the disc is two circles.
+    const room = paintOf('pickup-room')!;
+    expect(room).toMatchObject({ iconAllowOverlap: true });
+    expect(room.iconIgnorePlacement).toBeUndefined();
+    expect((room.iconSize as number) * 44).toBeCloseTo(MAP_PICKUP_SIZE.disc, 5);
+    expect(room.iconOpacity as number).toBeLessThanOrEqual(0.01);
+    expect(height('pickup-room')).toBeLessThan(height('pickup-disc'));
+  });
+
   it('the destination is the orange drop, standing on its point', async () => {
     await renderMap(enRoute);
     await finishStyle();

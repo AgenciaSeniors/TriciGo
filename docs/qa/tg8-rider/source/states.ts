@@ -3,7 +3,14 @@ import type { GeoPoint } from '@tricigo/utils';
 import type { Scene } from './stand-ins/scene';
 import routes from './route.json';
 
-export type State = 'pick' | 'search' | 'accepted' | 'way' | 'arrived' | 'trip' | 'destination' | 'detail';
+export type State = 'ask' | 'pick' | 'search' | 'accepted' | 'way' | 'arrived' | 'trip' | 'destination' | 'detail';
+
+/** The prices of the sheet: the shape of the server's rows, with numbers of its own. */
+export const SERVICES = [
+  ['triciclo_basico', 'Triciclo', 300, 330, 1250, 4], ['moto_standard', 'Moto', 250, 270, 900, 1], ['auto_standard', 'Auto', 500, 480, 1900, 4],
+].map(([slug, name_es, base_fare_cup, per_km_rate_cup, min_fare_cup, max_passengers], i) => ({
+  id: `22222222-2222-4222-8222-22222222222${i}`, slug, name_es, is_active: true, base_fare_cup, per_km_rate_cup, per_minute_rate_cup: 12, min_fare_cup, max_passengers,
+}));
 
 const point = ([longitude, latitude]: number[]): GeoPoint => ({ latitude: latitude!, longitude: longitude! });
 const TRIP = routes.trip.map(point);
@@ -12,6 +19,9 @@ const PICKUP = TRIP[0]!;
 const DROPOFF = TRIP.at(-1)!;
 export const SELF: [number, number] = [PICKUP.longitude, PICKUP.latitude];
 export const STOPS: unknown[] = [];
+
+/** What the driver's phone sent during the trip. */
+export const TRAIL = TRIP.map((p, i) => ({ id: `e${i}`, ...p, recorded_at: new Date(Date.parse('2026-12-23T15:05:00Z') + i * 15_000).toISOString() }));
 
 /** The vehicles around the pickup, as the server answers them. */
 export const NEARBY = routes.nearby.map(([longitude, latitude, heading, vehicle_type], i) => ({
@@ -44,6 +54,7 @@ function along(line: GeoPoint[], share: number) {
 }
 
 const STATUS: Record<State, string> = {
+  ask: 'searching',
   pick: 'searching', search: 'searching', accepted: 'accepted', way: 'driver_en_route', arrived: 'arrived_at_pickup',
   trip: 'in_progress', destination: 'arrived_at_destination', detail: 'completed',
 };
@@ -67,12 +78,12 @@ export function rideOf(state: State) {
 }
 
 export function sceneOf(state: State): Scene {
-  const base = { trip: TRIP, approach: null, rest: null, eta: 0 };
+  const base = { trip: TRIP, approach: null, rest: null, eta: 0, km: 0 };
   switch (state) {
-    case 'accepted': { const { driver, rest } = along(APPROACH, 0.05); return { ...base, driver, approach: rest, eta: 4 }; }
-    case 'way': { const { driver, rest } = along(APPROACH, 0.5); return { ...base, driver, approach: rest, eta: 2 }; }
+    case 'accepted': { const { driver, rest } = along(APPROACH, 0.05); return { ...base, driver, approach: rest, eta: 4, km: 1 }; }
+    case 'way': { const { driver, rest } = along(APPROACH, 0.5); return { ...base, driver, approach: rest, eta: 2, km: 0.5 }; }
     case 'arrived': return { ...base, driver: along(APPROACH, 0.99).driver };
-    case 'trip': { const { driver, rest } = along(TRIP, 0.42); return { ...base, driver, rest, eta: 9 }; }
+    case 'trip': { const { driver, rest } = along(TRIP, 0.42); return { ...base, driver, rest, eta: 8, km: 2.1 }; }
     case 'destination': return { ...base, driver: along(TRIP, 0.995).driver };
     default: return { ...base, driver: null };
   }

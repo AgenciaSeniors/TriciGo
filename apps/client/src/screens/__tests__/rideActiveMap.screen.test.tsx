@@ -17,7 +17,7 @@ import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import { rideService } from '@tricigo/api';
 import { MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
-import { contrast, parseColour } from './colour';
+import { contrast, over, parseColour } from './colour';
 
 const driver = vi.hoisted(() => ({ current: null as unknown }));
 const map = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
@@ -103,6 +103,31 @@ describe('the SOS button', () => {
     await waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull(), 3000);
     const banner = document.querySelector<HTMLElement>('[role="alert"]')!;
     expect(Number(css(sos()).zIndex)).toBeGreaterThan(Number(css(banner).zIndex));
+  });
+});
+
+describe('"¡Tu conductor ha llegado!"', () => {
+  const title = () => Array.from(document.querySelectorAll<HTMLElement>('*'))
+    .find((el) => el.children.length === 0 && el.textContent === tr('ride.driver_here_title', { ns: 'rider' }))!;
+
+  it('is whole: it was drawn inside the panel, which cut all of it but its last line', async () => {
+    await open({ status: 'arrived_at_pickup' });
+    const card = title().parentElement!.parentElement!;
+    expect(css(card)).toMatchObject({ position: 'absolute', bottom: '0px' });
+    for (let el = card.parentElement; el; el = el.parentElement) expect(css(el).overflowY).not.toMatch(/auto|scroll|hidden/);
+  });
+
+  it('every letter of it can be read', async () => {
+    await open({ status: 'arrived_at_pickup' });
+    const box = title().parentElement!;
+    const paper = css(box).backgroundColor;
+    const letters = Array.from(box.querySelectorAll<HTMLElement>('*'))
+      // The avatar brings its own colours.
+      .filter((el) => el.children.length === 0 && el.textContent && el.textContent !== 'QM');
+    expect(letters.length).toBeGreaterThanOrEqual(4);
+    for (const el of letters) {
+      expect({ text: el.textContent, readable: contrast(over(css(el).color, paper), paper) >= 4.5 }).toEqual({ text: el.textContent, readable: true });
+    }
   });
 });
 

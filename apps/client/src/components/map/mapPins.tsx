@@ -31,6 +31,9 @@ export const MAP_PIN_IMAGES: Record<string, number> = {
   'self-dark-bearing': require('../../../assets/markers/self-dark-bearing.png'),
 };
 
+/** Any square drawing would do: it is not seen (`Room`). */
+const ROOM_IMAGE = { name: 'self-light', width: 44 } as const;
+
 export interface MapStop {
   /** The number the rider gave it; it does not change when an earlier stop is done. */
   number: number;
@@ -119,6 +122,7 @@ function PickupLayers({ tokens, reducedMotion, at, offset, searching }: PinProps
   return (
     <MapboxGL.ShapeSource id="pickup" shape={shape}>
       {searching && !reducedMotion && <PickupRipple color={disc} />}
+      <Room id="pickup" size={MAP_PICKUP_SIZE.disc} />
       <MapboxGL.CircleLayer
         id="pickup-disc"
         belowLayerID={FLOOR.pins}
@@ -138,6 +142,19 @@ function PickupLayers({ tokens, reducedMotion, at, offset, searching }: PinProps
       />
     </MapboxGL.ShapeSource>
   );
+}
+
+/**
+ * The room a pin drawn with circles takes among the names and the vehicles around. Mapbox only keeps
+ * symbols apart, so "La Habana" came out from both sides of the pickup. An icon of its size, too
+ * faint to be seen under the disc, makes the rest step back.
+ */
+function Room({ id, size }: { id: string; size: number }) {
+  const MapboxGL = getMapboxGL();
+  const style = useMemo(() => ({
+    iconImage: ROOM_IMAGE.name, iconSize: size / ROOM_IMAGE.width, iconOpacity: 0.01, iconAllowOverlap: true,
+  }), [size]);
+  return <MapboxGL.SymbolLayer id={`${id}-room`} sourceID={id} belowLayerID={FLOOR.pins} style={style} />;
 }
 
 const RIPPLE_MS = 2_200;
@@ -184,6 +201,7 @@ function StopLayers({ tokens, reducedMotion, stop, offset }: PinProps & { stop: 
   const { transition, translate } = useAside(offset, reducedMotion);
   return (
     <MapboxGL.ShapeSource id={id} shape={shape}>
+      <Room id={id} size={2 * (STOP.radius + STOP.rim)} />
       <MapboxGL.CircleLayer
         id={`${id}-disc`}
         belowLayerID={FLOOR.pins}

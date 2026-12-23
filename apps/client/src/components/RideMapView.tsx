@@ -559,8 +559,9 @@ function RideMapViewInner({
                 }}
               />
             )}
-            {/* The rider on their own map. Draws nothing when location permission is denied. */}
-            <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled {...selfPuck(theme)} />
+            {/* The rider on their own map. Draws nothing when location permission is denied. Inside the
+                vehicle the vehicle is where they are: two GPS never agree, and the dot danced over it. */}
+            {!travelling && <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled {...selfPuck(theme)} />}
             <TripLayers
               tokens={tokens}
               track={view.track}

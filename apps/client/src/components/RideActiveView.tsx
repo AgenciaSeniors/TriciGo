@@ -35,6 +35,7 @@ import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToP
 import { useETA } from '@/hooks/useETA';
 import { useTripProgress } from '@/hooks/useTripProgress';
 import { TripProgressBar } from '@tricigo/ui/TripProgressBar';
+import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { ArrivalBanner } from '@/components/ArrivalBanner';
 import { ArrivalRequestCard } from '@/components/ArrivalRequestCard';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
@@ -763,6 +764,7 @@ export function RideActiveView() {
 
   // Phase 6: Arrival card dismissed state
   const [arrivalCardDismissed, setArrivalCardDismissed] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   // Reset arrival card when status changes away from arrived
   useEffect(() => {
@@ -1434,24 +1436,6 @@ export function RideActiveView() {
         </View>
       </View>
 
-      {/* Enhanced arrival animation (Phase 6) */}
-      {activeRide.status === 'arrived_at_pickup' && !arrivalCardDismissed && (
-        <>
-          <ConfettiOverlay />
-          <ArrivalCard
-            driverName={rideWithDriver?.driver_name ?? ''}
-            driverAvatarUrl={rideWithDriver?.driver_avatar_url}
-            vehiclePlate={rideWithDriver?.vehicle_plate}
-            vehicleDescription={
-              [rideWithDriver?.vehicle_color, rideWithDriver?.vehicle_make, rideWithDriver?.vehicle_model]
-                .filter(Boolean)
-                .join(' ')
-            }
-            onDismiss={() => setArrivalCardDismissed(true)}
-          />
-        </>
-      )}
-
       </View>
 
       {/* Status message — child 1, the sticky header. Opaque, so what scrolls
@@ -1926,6 +1910,25 @@ export function RideActiveView() {
       </ScrollView>
       {/* End of BUG-230 ScrollView. BottomSheets below render as overlays
            outside the scroll container. */}
+
+      {/* Enhanced arrival animation (Phase 6). Out of the panel: inside it, the ScrollView cut
+           the card and only its last line could be seen (TG-8). */}
+      {activeRide.status === 'arrived_at_pickup' && !arrivalCardDismissed && (
+        <>
+          {!reducedMotion && <ConfettiOverlay />}
+          <ArrivalCard
+            driverName={rideWithDriver?.driver_name ?? ''}
+            driverAvatarUrl={rideWithDriver?.driver_avatar_url}
+            vehiclePlate={rideWithDriver?.vehicle_plate}
+            vehicleDescription={
+              [rideWithDriver?.vehicle_color, rideWithDriver?.vehicle_make, rideWithDriver?.vehicle_model]
+                .filter(Boolean)
+                .join(' ')
+            }
+            onDismiss={() => setArrivalCardDismissed(true)}
+          />
+        </>
+      )}
 
       {/* Add-stop sheet — a SINGLE BottomSheet that swaps between the search
           step and the confirm step off `pendingStop`. Keeping one Modal

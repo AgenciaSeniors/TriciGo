@@ -180,6 +180,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('the rider\'s own dot', () => {
+  it('goes away inside the vehicle: two GPS that never agree drew it over the vehicle, now here and now there', async () => {
+    await renderMap({ ...base, ...approaching(0.3).props });
+    await finishStyle();
+    expect(mapStandIn.puck).not.toBeNull();
+    await setProps(travelling(0.1).props);
+    expect(mapStandIn.puck).toBeNull();
+    await setProps({ rideStatus: 'arrived_at_destination', driverLocation: HOTEL_NACIONAL });
+    expect(mapStandIn.puck).toBeNull();
+  });
+});
+
 describe('a ride from the first state to the last', () => {
   it.each([0, BANNER])('the rider always sees the vehicle and where it is going (%i points of banner)', async (banner) => {
     // The last position is on the phone, so the map opens with it before Mapbox has a style.

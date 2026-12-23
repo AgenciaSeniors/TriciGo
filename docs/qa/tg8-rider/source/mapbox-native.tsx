@@ -208,6 +208,13 @@ function Overlay({ coordinate, anchor, children }: Props) {
     return () => { marker.current?.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, at.x, at.y]);
+  // React Native draws no shadow under a view without a background; the browser frames it.
+  useEffect(() => {
+    for (const el of host.querySelectorAll<HTMLElement>('*')) {
+      const { boxShadow, backgroundColor } = getComputedStyle(el);
+      if (boxShadow !== 'none' && backgroundColor === 'rgba(0, 0, 0, 0)') el.style.boxShadow = 'none';
+    }
+  });
   useLayoutEffect(() => { marker.current?.setLngLat(coordinate); }, [coordinate[0], coordinate[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(children, host);
 }

@@ -266,6 +266,7 @@ const parts: Record<string, unknown> = {
   },
   LocationPuck: (props: Record<string, unknown>) => {
     mapStandIn.puck = props;
+    useLayoutEffect(() => () => { mapStandIn.puck = null; }, []);
     return null;
   },
   PointAnnotation,

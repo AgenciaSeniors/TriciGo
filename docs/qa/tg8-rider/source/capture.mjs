@@ -57,15 +57,14 @@ async function worker() {
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${state} ${theme}]`, m.text().slice(0, 300)); });
     page.on('pageerror', (e) => console.log(`[${state} ${theme}] page error`, String(e.stack ?? e).slice(0, 600)));
     // The map is the only thing the sheet asks the network for.
-    await page.route((url) => !/^(localhost|(api|events)\.mapbox\.com)$/.test(url.hostname), (r) => r.abort());
+    await page.route((url) => !/^(localhost|api\.mapbox\.com)$/.test(url.hostname), (r) => r.fulfill({ status: 204 }));
     if (process.env.OFFLINE_STYLE) {
       await page.route('https://api.mapbox.com/styles/**', (r) => r.fulfill({ contentType: 'application/json', body: readFileSync(process.env.OFFLINE_STYLE, 'utf8') }));
-      await page.route('https://events.mapbox.com/**', (r) => r.fulfill({ status: 204 }));
     }
     await page.goto(`${base}/?state=${state}&theme=${theme}`);
     try {
       await page.waitForSelector('html[data-ready="yes"]', { state: 'attached', timeout: Number(process.env.WAIT ?? 40_000) });
-    } catch { failed += 1; console.log(`[${state} ${theme}] did not settle`); }
+    } catch { failed += 1; console.log(`[${state} ${theme}] did not settle`, JSON.stringify(await page.evaluate(() => window.__why?.()))); }
     await page.screenshot({ path: join(out, `${state}-${theme}.png`) });
     await page.close();
   }

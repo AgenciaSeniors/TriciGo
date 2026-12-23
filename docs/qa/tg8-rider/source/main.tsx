@@ -10,7 +10,7 @@ import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { liveMaps } from './mapbox-native';
 import { scene } from './stand-ins/scene';
-import { NEARBY, rideOf, sceneOf, STOPS, SELF, type State } from './states';
+import { NEARBY, SERVICES, TRAIL, rideOf, sceneOf, STOPS, SELF, type State } from './states';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
@@ -41,6 +41,12 @@ async function start() {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(STOPS));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? SERVICES.filter((s) => s.slug === slug) : SERVICES);
+  });
+  backend.onPath('/rest/v1/ride_location_events', () => json(TRAIL));
   backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () => json(NEARBY));
   (rideService as never as Record<string, unknown>).subscribeToWaypoints = () => ({ unsubscribe: () => undefined });
   useAuthStore.getState().setUser(rider as never);
@@ -52,6 +58,15 @@ async function start() {
     screen = createElement(ConfirmLocationScreen, { mode: 'pickup', initialLocation: ride.pickup_location, onConfirm: () => undefined, onClose: () => undefined } as never);
   } else if (state === 'detail') {
     screen = createElement(RideDetailScreen);
+  } else if (state === 'ask') {
+    await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+    await AsyncStorage.setItem(`@tricigo/last_service:${rider.id}`, 'triciclo_basico');
+    const { draft } = useRideStore.getState();
+    useRideStore.setState({
+      flowStep: 'selecting',
+      draft: { ...draft, pickup: { address: ride.pickup_address, location: ride.pickup_location }, dropoff: { address: ride.dropoff_address, location: ride.dropoff_location } },
+    } as never);
+    screen = createElement(HomeScreen);
   } else if (state === 'search') {
     await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
     useRideStore.setState({ activeRide: { ...ride, created_at: new Date().toISOString() }, flowStep: 'searching' } as never);
@@ -70,9 +85,10 @@ function Page({ children }: { children?: ReactNode }) {
   const [shown] = useState(children);
   useEffect(() => {
     // The capture waits for this: the maps have drawn every tile and nothing moves.
+    (window as never as { __why: unknown }).__why = () => [...liveMaps].map((m) => ({ tiles: m.areTilesLoaded(), loaded: m.loaded(), moving: m.isMoving(), style: m.isStyleLoaded() }));
     const timer = setInterval(() => {
       const maps = [...liveMaps];
-      if (maps.length === 0 || !maps.every((m) => m.loaded() && m.areTilesLoaded() && !m.isMoving())) return;
+      if (maps.length === 0 || !maps.every((m) => m.areTilesLoaded() && !m.isMoving())) return;
       clearInterval(timer);
       setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 1500);
     }, 200);

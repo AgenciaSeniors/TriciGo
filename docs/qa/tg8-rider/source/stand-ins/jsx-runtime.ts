@@ -13,9 +13,11 @@ const styled = (factory: Factory): Factory => (type, props, key) => {
   if (typeof props?.className !== 'string' || !NATIVE.has(type)) return factory(type, props, key);
   const { className, style, ...rest } = props as Record<string, unknown> & { className: string };
   const classes = { $$css: true, [className]: className };
+  // On the phone `style` wins over every class: flattened, react-native-web prints it inline.
+  const inline = (s: unknown) => ({ ...(RNW.StyleSheet.flatten(s as never) as object) });
   const both = typeof style === 'function'
-    ? (state: unknown) => [classes, (style as (s: unknown) => unknown)(state)]
-    : [classes, style];
+    ? (state: unknown) => [classes, inline((style as (s: unknown) => unknown)(state))]
+    : [classes, inline(style)];
   return factory(type, { ...rest, style: both }, key);
 };
 

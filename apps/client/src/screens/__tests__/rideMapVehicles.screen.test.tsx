@@ -118,6 +118,13 @@ describe.each([0, 45, 60])('with the map tilted %i degrees', (pitch) => {
   });
 });
 
+it('vehicles around that have no room do not pile up, and the ride\'s own is always drawn', async () => {
+  await renderMap({ nearbyVehicles: [{ driver_profile_id: 'a', ...CAPITOLIO, vehicle_type: 'moto', heading: 0 }], driverLocation: CAPITOLIO, vehicleType: 'moto' });
+  await settle();
+  expect(styleOf('nearby-icons')).toMatchObject({ iconAllowOverlap: false });
+  expect(styleOf('driver-marker-icon')).toMatchObject({ iconAllowOverlap: true });
+});
+
 describe('the drawing behind each vehicle', () => {
   it('is the PNG its length was measured on', () => {
     const files = Object.fromEntries(Object.keys(ARTWORK).map((image) => {
