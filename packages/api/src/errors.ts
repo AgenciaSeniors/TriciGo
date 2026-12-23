@@ -66,6 +66,15 @@ export function isPostgrestTransportError(error: { code?: string; message?: stri
 }
 
 /**
+ * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
+ * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
+ */
+export function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
+  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
+  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
+}
+
+/**
  * TG-357: getLocalFareEstimate refused a trip longer than the longest ride TriciGo prices
  * (RIDE_CONFIG.MAX_DISTANCE_M). Trying again cannot change it; getErrorMessage says what to change.
  */

@@ -11,6 +11,7 @@ import type {
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { validate, submitReviewSchema } from '../schemas';
+import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
 
 export const reviewService = {
   /**
@@ -87,9 +88,10 @@ export const reviewService = {
 
     // Layer 2 + 3: retry loop with duplicate-key recovery
     let lastErr: unknown = null;
+    let unavailable = false;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const { data, error } = await supabase
+        const { data, error, status } = await supabase
           .from('reviews')
           .insert({
             ride_id: validParams.ride_id,
@@ -149,8 +151,10 @@ export const reviewService = {
           }
         }
         lastErr = error;
+        unavailable = isServerUnavailable(error, status);
       } catch (err) {
         lastErr = err;
+        unavailable = false;
         // Network exception during INSERT. Before next retry, check if the
         // review now exists — the failed call may have actually succeeded.
         const recovered = await findExistingReview();
@@ -175,6 +179,9 @@ export const reviewService = {
     const errStr = (() => {
       try { return JSON.stringify(lastErr); } catch { return String(lastErr); }
     })();
+    // Nothing answered: the offline queue keeps it and sends it later (TG-334).
+    if (isPostgrestTransportError(lastErr as { code?: string; message?: string })) throw new NetworkError();
+    if (unavailable) throw new AppError(errStr, 'SERVER_UNAVAILABLE', 503);
     throw new Error(`submitReview failed after 3 attempts: ${errStr}`);
   },
 

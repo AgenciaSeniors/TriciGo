@@ -13,7 +13,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { driverService, supportService, useSupportPhones } from '@tricigo/api';
+import { driverService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -119,7 +119,7 @@ export default function DriverHelpScreen() {
     if (!userId || !subject.trim()) return;
     setSubmitting(true);
     try {
-      await supportService.createTicket({
+      const delivery = await sendTicketOrQueue({
         user_id: userId,
         ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
@@ -127,7 +127,8 @@ export default function DriverHelpScreen() {
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
+      if (delivery === 'sent') Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
+      else Alert.alert(t('offline_banner.ticket_queued'), t('offline_banner.queued_note'));
       fetchTickets();
     } catch (err) {
       console.warn('[Help] Failed to create ticket:', err);

@@ -48,6 +48,7 @@
     "./Text": "./src/Text.tsx",
     "./TintedCard": "./src/TintedCard.tsx",
     "./ticketBubble": "./src/ticketBubble.ts",
+    "./UnsentNotice": "./src/UnsentNotice.tsx",
     "./Skeleton": "./src/Skeleton.tsx",
     "./AnimatedCard": "./src/AnimatedCard.tsx",
     "./hooks/useResponsive": "./src/hooks/useResponsive.ts",

@@ -3,18 +3,29 @@
 // Registers key mutation handlers for offline queueing.
 // ============================================================
 
-import { registerOfflineMutation } from './offlineQueue';
+import { executeOrQueue, registerOfflineMutation } from './offlineQueue';
 import { rideService } from '../services/ride.service';
 import { driverService } from '../services/driver.service';
 import { reviewService } from '../services/review.service';
 import { incidentService } from '../services/incident.service';
 import { supportService } from '../services/support.service';
+import { newCorporateRequestId as newUuid } from '../services/corporate-request-key';
+
+type ReviewParams = Parameters<typeof reviewService.submitReview>[0];
+type TicketParams = Parameters<typeof supportService.createTicket>[0];
+/** 'sent': the server has it. 'queued': it is on this phone and goes out when there is a connection. */
+export type Delivery = 'sent' | 'queued';
+
+let registered = false;
 
 /**
  * Register all critical mutation handlers for offline support.
  * Call this once during app initialization (after initOfflineQueue).
  */
 export function registerAllOfflineMutations() {
+  if (registered) return;
+  registered = true;
+
   registerOfflineMutation('ride.cancel', async (...args: unknown[]) => {
     const [rideId, userId, reason] = args as [string, string?, string?];
     await rideService.cancelRide(rideId, userId, reason);
@@ -30,8 +41,12 @@ export function registerAllOfflineMutations() {
   });
 
   registerOfflineMutation('review.submit', async (...args: unknown[]) => {
-    const [params] = args as [Parameters<typeof reviewService.submitReview>[0]];
+    const [params] = args as [ReviewParams];
     await reviewService.submitReview(params);
+  }, {
+    owner: (...args) => (args[0] as ReviewParams | undefined)?.reviewer_id,
+    // One rating per ride: rating it again before it goes out replaces the first one.
+    key: (...args) => (args[0] as ReviewParams | undefined)?.ride_id,
   });
 
   registerOfflineMutation('incident.sos', async (...args: unknown[]) => {
@@ -40,7 +55,32 @@ export function registerAllOfflineMutations() {
   });
 
   registerOfflineMutation('support.createTicket', async (...args: unknown[]) => {
-    const [params] = args as [Parameters<typeof supportService.createTicket>[0]];
+    const [params] = args as [TicketParams];
     await supportService.createTicket(params);
+  }, {
+    owner: (...args) => (args[0] as TicketParams | undefined)?.user_id,
   });
+}
+
+async function sendOrQueue(action: string, params: unknown): Promise<Delivery> {
+  registerAllOfflineMutations();
+  return (await executeOrQueue(action, params)).executed ? 'sent' : 'queued';
+}
+
+/**
+ * Send a rating now, or keep it on the phone and send it later (TG-334).
+ * Throws when the server rejected it or the phone could not keep it.
+ */
+export function sendReviewOrQueue(params: ReviewParams): Promise<Delivery> {
+  return sendOrQueue('review.submit', params);
+}
+
+/**
+ * Open a support ticket now, or keep it on the phone and open it later (TG-334).
+ * The id is chosen here, before the first request: if that one was saved and its
+ * answer got lost, the repeated one finds the ticket instead of opening another.
+ * Throws when the server rejected it or the phone could not keep it.
+ */
+export function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<Delivery> {
+  return sendOrQueue('support.createTicket', { ...params, id: newUuid() });
 }

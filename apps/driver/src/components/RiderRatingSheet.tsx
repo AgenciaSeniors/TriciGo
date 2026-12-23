@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
+import { reviewService, sendReviewOrQueue, useFeatureFlag, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { noteRatingForStoreReview } from '@/lib/storeReview';
 
@@ -78,7 +78,7 @@ export function RiderRatingSheet({
     if (!selectedRating) return;
     setSubmitting(true);
     try {
-      await reviewService.submitReview({
+      const delivery = await sendReviewOrQueue({
         ride_id: rideId,
         reviewer_id: reviewerId,
         reviewee_id: riderId,
@@ -87,6 +87,9 @@ export function RiderRatingSheet({
         tags: selectedTags.length > 0 ? selectedTags : undefined,
       });
       setSubmitted(true);
+      if (delivery === 'queued') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
+      }
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
 
@@ -103,6 +106,7 @@ export function RiderRatingSheet({
       });
     } catch (err) {
       console.error('Error submitting rider review:', err);
+      Toast.show({ type: 'error', text1: t('errors.review_submit_failed', { ns: 'common' }) });
       setSubmitting(false);
     }
   };

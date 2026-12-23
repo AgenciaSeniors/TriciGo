@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
   registerAllOfflineMutations,
+  setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
 import { useNotificationSetup } from '@/hooks/useNotifications';
@@ -63,6 +64,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
+  // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).
+  useEffect(() => { setOfflineQueueAccount(user?.id ?? null); }, [user?.id]);
 
   useEffect(() => {
     (async () => {

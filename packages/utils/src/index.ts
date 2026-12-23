@@ -174,7 +174,6 @@ export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
 export { OVERLAY_PROMPT_COOLDOWN_MS, isXiaomiFamily, isPromptDue, nextOverlayStep } from './overlayPermission';
 export type { OverlayStepInput, OverlayStep } from './overlayPermission';
-export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';

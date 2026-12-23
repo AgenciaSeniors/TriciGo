@@ -7,7 +7,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { reviewService } from '@tricigo/api/services/review';
+import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
 import { logger, triggerHaptic } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 
@@ -39,7 +39,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
     if (!rating || submitting) return;
     setSubmitting(true);
     try {
-      await reviewService.submitReview({
+      const delivery = await sendReviewOrQueue({
         ride_id: rideId,
         reviewer_id: reviewerId,
         reviewee_id: driverUserId,
@@ -51,7 +51,9 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
       const pending = await AsyncStorage.getItem(PENDING_REVIEW_KEY).catch(() => null);
       if (pending === rideId) await AsyncStorage.removeItem(PENDING_REVIEW_KEY).catch(() => {});
       triggerHaptic('success');
-      Toast.show({ type: 'success', text1: t('ride.review_thanks') });
+      Toast.show(delivery === 'sent'
+        ? { type: 'success', text1: t('ride.review_thanks') }
+        : { type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
       onRated();
     } catch (err) {
       logger.error('Error submitting review from ride detail', { error: String(err) });

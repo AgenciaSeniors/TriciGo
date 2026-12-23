@@ -36,7 +36,6 @@ import Toast from 'react-native-toast-message';
 import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
-import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { registerForPushNotifications } from '@/services/push.service';
 import { useRideInit } from '@/hooks/useRide';
 import { useReportAppOpen } from '@/hooks/useReportAppOpen';
@@ -129,9 +128,6 @@ function RootNavigator() {
   // Dynamic offline maps: download the current grid cell on demand,
   // nationwide, under Mapbox's per-device tile budget.
   useDynamicOfflineMap();
-
-  // Process offline queue when connectivity is restored
-  useOfflineSync();
 
   // Register for push notifications on mount. Deliberately WITHOUT
   // promptIfNeeded: this runs before there is a session of any kind, so

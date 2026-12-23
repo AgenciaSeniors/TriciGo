@@ -111,10 +111,14 @@ export {
   getPendingCount,
   getPendingMutations,
   getProcessingStatus,
+  getFailedMutations,
+  retryFailedMutation,
+  discardFailedMutation,
+  setOfflineQueueAccount,
   onQueueChange,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';

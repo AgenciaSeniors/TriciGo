@@ -1,0 +1,347 @@
+// ============================================================
+// TG-334 — what the offline queue promises about a rating or a support ticket:
+// it goes out once, for the account that wrote it, and a final failure is told.
+//
+// The queue, the two services and supabase-js are the real ones; only the
+// network is fake. #1826 reproduced the two bugs these cases start from: the
+// third rejection looked like a success to whoever listens, and a dropped
+// connection, which supabase-js reports as a plain object, used up the attempts.
+// ============================================================
+
+import { createClient } from '@supabase/supabase-js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ANA = '11111111-1111-4111-8111-111111111111';
+const BETO = '22222222-2222-4222-8222-222222222222';
+const DRIVER = '33333333-3333-4333-8333-333333333333';
+const RIDE = '44444444-4444-4444-8444-444444444444';
+const TICK = 30_000;
+const TICKET = { user_id: ANA, category: 'other' as const, subject: 'Olvidé un paraguas' };
+const RATING = { ride_id: RIDE, reviewer_id: ANA, reviewee_id: DRIVER, rating: 5 as const };
+
+/** What each request to the fake server does. */
+let answer: (request: { method: string; table: string; body: Record<string, unknown> }) => Response;
+let tickets: Record<string, unknown>[];
+let reviews: Record<string, unknown>[];
+/** Who GoTrue has a session for, read by the queue before it sends an account's work. */
+let session: string | null;
+let requests: { method: string; table: string }[];
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const noNetwork = () => { throw new TypeError('Network request failed'); };
+
+/** Saves rows like the two tables do: the primary key, and one rating per ride and person. */
+const save: typeof answer = ({ method, table, body }) => {
+  const rows = table === 'support_tickets' ? tickets : reviews;
+  if (method !== 'POST') return json(rows.at(-1) ?? null, rows.length ? 200 : 406);
+  const repeated = rows.some((r) => (table === 'support_tickets' ? r.id === body.id : r.ride_id === body.ride_id));
+  if (repeated) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
+  const row = { id: `made-by-the-server-${rows.length}`, ...body };
+  rows.push(row);
+  return json(row, 201);
+};
+const reject = () => json({ code: 'P0001', message: 'Ese viaje no es tuyo.' }, 400);
+
+vi.mock('../../client', () => ({ getSupabaseClient: () => client }));
+const client = createClient('https://offline.invalid', 'fixture', {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  global: {
+    fetch: async (url, init) => {
+      const request = {
+        method: init?.method ?? 'GET',
+        table: new URL(String(url)).pathname.split('/').pop()!,
+        body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {},
+      };
+      requests.push({ method: request.method, table: request.table });
+      return answer(request);
+    },
+  },
+});
+vi.spyOn(client.auth, 'getSession').mockImplementation(async () =>
+  ({ data: { session: session ? { user: { id: session } } : null }, error: null }) as never);
+
+function phone() {
+  const data = new Map<string, string>();
+  return {
+    full: false,
+    getItem: async (key: string) => data.get(key) ?? null,
+    async setItem(key: string, value: string) {
+      if (this.full) throw new Error('database or disk is full');
+      data.set(key, value);
+    },
+    removeItem: async (key: string) => { data.delete(key); },
+  };
+}
+
+/** A new start of the app over what the phone has stored. */
+async function start(storage = phone(), account: string | null = ANA) {
+  vi.resetModules();
+  const queue = await import('../offlineQueue');
+  const mutations = await import('../offlineMutations');
+  await queue.initOfflineQueue(storage);
+  mutations.registerAllOfflineMutations();
+  queue.setOfflineQueueAccount(account);
+  return { ...queue, ...mutations };
+}
+
+const posts = (table: string) => requests.filter((r) => r.method === 'POST' && r.table === table).length;
+
+// The first load of the real services is slow on a busy machine; it is not part of any case.
+beforeAll(async () => { await import('../offlineMutations'); }, 60_000);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  answer = save;
+  tickets = [];
+  reviews = [];
+  requests = [];
+  session = ANA;
+});
+
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
+
+/** Every request in the review service waits up to 1.5 s between its own attempts. */
+async function settle<T>(work: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(2_000);
+  return work;
+}
+
+describe('a connection that drops', () => {
+  it('keeps the ticket through a long outage and opens it once', async () => {
+    const app = await start();
+    answer = noNetwork;
+    expect(await app.sendTicketOrQueue(TICKET)).toBe('queued');
+
+    // The phone still says it is connected, so the queue tries on every tick.
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect(posts('support_tickets')).toBeGreaterThan(3);
+    expect(app.getPendingMutations()).toMatchObject([{ action: 'support.createTicket', retries: 0 }]);
+    expect(app.getFailedMutations()).toEqual([]);
+
+    answer = save;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(tickets).toMatchObject([{ user_id: ANA, subject: TICKET.subject }]);
+    expect(app.getPendingCount()).toBe(0);
+  });
+
+  it.each([
+    ['PostgREST without its database', () => json({ code: 'PGRST002', message: 'Could not query the database' }, 503)],
+    ['a gateway without an answer', () => new Response('<html>Bad gateway</html>', { status: 502 })],
+  ])('does not count %s as a rejection', async (_name, down) => {
+    for (const send of ['sendTicketOrQueue', 'sendReviewOrQueue'] as const) {
+      const app = await start();
+      answer = down;
+      const params = (send === 'sendTicketOrQueue' ? TICKET : RATING) as never;
+      expect(await settle(app[send](params))).toBe('queued');
+      await vi.advanceTimersByTimeAsync(10 * TICK);
+      expect(app.getPendingCount()).toBe(1);
+      expect(app.getFailedMutations()).toEqual([]);
+      app.setOnlineStatus(false);
+    }
+  });
+
+  it('keeps a rating too, and it reaches the server after a restart', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    answer = noNetwork;
+    expect(await settle(app.sendReviewOrQueue(RATING))).toBe('queued');
+
+    answer = save;
+    await start(storage);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reviews).toMatchObject([{ ride_id: RIDE, reviewer_id: ANA, rating: 5 }]);
+  });
+});
+
+describe('an answer that is lost', () => {
+  it('opens one ticket when the first request was saved and only its answer got lost', async () => {
+    const app = await start();
+    answer = (request) => { save(request); return noNetwork(); };
+    expect(await app.sendTicketOrQueue(TICKET)).toBe('queued');
+    expect(tickets).toHaveLength(1);
+
+    answer = save;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(posts('support_tickets')).toBe(2);
+    expect(tickets).toHaveLength(1);
+    expect(app.getPendingCount()).toBe(0);
+    expect(app.getFailedMutations()).toEqual([]);
+  });
+
+  it('keeps one rating per ride: the last one the person chose', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendReviewOrQueue(RATING);
+    await app.sendReviewOrQueue({ ...RATING, rating: 2 });
+    expect(app.getPendingCount()).toBe(1);
+
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reviews).toMatchObject([{ ride_id: RIDE, rating: 2 }]);
+  });
+});
+
+describe('a final failure', () => {
+  /** What a banner is told from the third attempt on. */
+  async function lastEvents(lastAnswer: typeof answer) {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    answer = reject;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(2 * TICK);
+    expect(posts('support_tickets')).toBe(2);
+    answer = lastAnswer;
+    const events: { waiting: number; failed: number }[] = [];
+    app.onQueueChange((waiting, _status, failed) => events.push({ waiting: waiting.length, failed: failed.length }));
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(posts('support_tickets')).toBe(3);
+    requests = [];
+    return { app, last: events.at(-1) };
+  }
+
+  it('is not the same news as a success', async () => {
+    expect((await lastEvents(save)).last).toEqual({ waiting: 0, failed: 0 });
+    expect((await lastEvents(reject)).last).toEqual({ waiting: 0, failed: 1 });
+  });
+
+  it('stays after a restart, and is not sent again by itself', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    answer = reject;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(app.getFailedMutations()).toHaveLength(1);
+
+    answer = save;
+    const restarted = await start(storage);
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect(restarted.getFailedMutations()).toMatchObject([{ action: 'support.createTicket' }]);
+    expect(restarted.getPendingCount()).toBe(0);
+    expect(tickets).toEqual([]);
+
+    await restarted.retryFailedMutation(restarted.getFailedMutations()[0]!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toMatchObject([{ subject: TICKET.subject }]);
+    expect(restarted.getFailedMutations()).toEqual([]);
+  });
+
+  it('comes back at once when the person tries again and it is rejected again', async () => {
+    const { app } = await lastEvents(reject);
+    await app.retryFailedMutation(app.getFailedMutations()[0]!.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts('support_tickets')).toBe(1);
+    expect(app.getFailedMutations()).toHaveLength(1);
+
+    await app.discardFailedMutation(app.getFailedMutations()[0]!.id);
+    expect(app.getFailedMutations()).toEqual([]);
+  });
+
+  it('does not hold back the work behind it', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    await app.sendReviewOrQueue(RATING);
+    answer = (request) => (request.table === 'support_tickets' ? reject() : save(request));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reviews).toHaveLength(1);
+    expect(app.getPendingMutations()).toMatchObject([{ action: 'support.createTicket', retries: 1 }]);
+  });
+});
+
+describe('two accounts on one phone', () => {
+  it('sends and shows each one only its own work', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    expect(app.getPendingCount()).toBe(1);
+
+    app.setOfflineQueueAccount(null);
+    expect(app.getPendingCount()).toBe(0);
+    session = BETO;
+    app.setOfflineQueueAccount(BETO);
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect(app.getPendingCount()).toBe(0);
+    expect(requests).toEqual([]);
+
+    session = ANA;
+    app.setOfflineQueueAccount(ANA);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toMatchObject([{ user_id: ANA }]);
+  });
+
+  it('waits for the session of the account the app shows', async () => {
+    // The app can show the profile it saved while the session is not there: the
+    // server would reject the ticket as anonymous and use up its attempts.
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    session = null;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect(requests).toEqual([]);
+    expect(app.getPendingMutations()).toMatchObject([{ retries: 0 }]);
+
+    session = ANA;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(tickets).toHaveLength(1);
+  });
+
+  it('forgets the work of a deleted account and keeps the other one\'s', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    await app.sendTicketOrQueue({ ...TICKET, user_id: BETO });
+
+    const { authService } = await import('../../services/auth.service');
+    vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => ({ data: {}, error: null }) } as never);
+    vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
+    await authService.deleteAccount();
+    expect(app.getPendingCount()).toBe(0);
+    app.setOfflineQueueAccount(BETO);
+    expect(app.getPendingCount()).toBe(1);
+  });
+});
+
+it('does not wait a month when the phone clock was a month ahead at the rejection', async () => {
+  const app = await start();
+  app.setOnlineStatus(false);
+  await app.sendTicketOrQueue(TICKET);
+  const now = Date.now();
+  vi.setSystemTime(now + 30 * 24 * 60 * 60 * 1000);
+  answer = reject;
+  app.setOnlineStatus(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(app.getPendingMutations()).toMatchObject([{ retries: 1 }]);
+
+  vi.setSystemTime(now);
+  answer = save;
+  await vi.advanceTimersByTimeAsync(TICK);
+  expect(tickets).toHaveLength(1);
+});
+
+it('says it could not keep the work when the phone cannot store it', async () => {
+  const storage = phone();
+  const app = await start(storage);
+  storage.full = true;
+  app.setOnlineStatus(false);
+  await expect(app.sendTicketOrQueue(TICKET)).rejects.toMatchObject({ code: 'OFFLINE_QUEUE_STORAGE_FAILED' });
+  expect(app.getPendingCount()).toBe(0);
+});
+
+it('tells the person right away when the server rejects it with a connection', async () => {
+  const app = await start();
+  answer = reject;
+  await expect(app.sendTicketOrQueue(TICKET)).rejects.toMatchObject({ code: 'P0001' });
+  expect(app.getPendingCount()).toBe(0);
+});

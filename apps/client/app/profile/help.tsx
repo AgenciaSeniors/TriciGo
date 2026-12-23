@@ -16,7 +16,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
-import { rideService, supportService, useSupportPhones } from '@tricigo/api';
+import { rideService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
 import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -192,7 +192,7 @@ export default function HelpScreen() {
     }
     setSubmitting(true);
     try {
-      await supportService.createTicket({
+      const delivery = await sendTicketOrQueue({
         user_id: userId,
         ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
@@ -200,7 +200,9 @@ export default function HelpScreen() {
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      Toast.show({ type: 'success', text1: t('profile.help_ticket_created') });
+      Toast.show(delivery === 'sent'
+        ? { type: 'success', text1: t('profile.help_ticket_created') }
+        : { type: 'info', text1: t('offline_banner.ticket_queued'), text2: t('offline_banner.queued_note') });
       triggerHaptic('success');
       fetchTickets();
     } catch (err) {

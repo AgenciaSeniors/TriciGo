@@ -16,6 +16,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
+import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
 import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
@@ -353,7 +354,7 @@ export function RideCompleteView() {
     const submittedTags = selectedTags.filter((tag) => visibleTagOptions.includes(tag));
     setSubmitting(true);
     try {
-      await reviewService.submitReview({
+      const delivery = await sendReviewOrQueue({
         ride_id: activeRide.id,
         reviewer_id: userId,
         reviewee_id: rideWithDriver.driver_user_id,
@@ -363,6 +364,9 @@ export function RideCompleteView() {
       });
       setHasSubmitted(true);
       setSubmitted(true);
+      if (delivery === 'queued') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
+      }
       triggerHaptic('success');
       trackEvent('ride_rated', { ride_id: activeRide.id, rating: selectedRating });
 

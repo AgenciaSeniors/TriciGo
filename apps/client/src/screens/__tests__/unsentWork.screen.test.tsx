@@ -1,0 +1,155 @@
+// ============================================================
+// A support ticket or a rating written without internet (TG-334).
+//
+// Both used to be lost: the screen said it failed, and the queue that exists to
+// keep them had no caller. They are now kept on the phone and sent once, and the
+// person is told when the server rejects one for good, also with nothing pending.
+//
+// The real providers, screens, queue and services, over a fake backend whose
+// requests fail like a dead network.
+// ============================================================
+
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Toast from 'react-native-toast-message';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+
+vi.mock('posthog-react-native', () => ({ PostHogProvider: () => null, usePostHog: () => null }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'es' }] }));
+vi.mock('@/hooks/useAuth', () => ({ useAuthInit: vi.fn() }));
+vi.mock('@/hooks/useNotifications', () => ({ useNotificationSetup: vi.fn() }));
+vi.mock('@/hooks/useDeepLinkHandler', () => ({ useDeepLinkHandler: vi.fn() }));
+
+import { AppProviders } from '@/providers/app-providers';
+import { RateDriverCard } from '@/components/RateDriverCard';
+import HelpScreen from '../../../app/profile/help';
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
+  role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null,
+} as const;
+const OTHER_RIDER = { ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as const;
+const RIDE_ID = '44444444-4444-4444-8444-444444444444';
+const DRIVER_ID = '66666666-6666-4666-8666-666666666666';
+const QUEUE = '@tricigo/offline-queue';
+
+let backend: FakeSupabase;
+
+const posts = (table: string) => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith(`/rest/v1/${table}`));
+
+/** The server is back, and NetInfo says so. The last handler registered is checked first. */
+async function reconnect() {
+  backend.onPath('/rest/v1/', (req) => (req.method === 'POST' ? json({ ...(req.body as object) }, { status: 201 }) : emptyRestResponse(req)));
+  backend.requests.length = 0;
+  await act(async () => { setOnlineStatus(true); });
+}
+
+function goOffline() {
+  backend.onPath('/', () => { throw new TypeError('Network request failed'); });
+}
+
+/** Start the app over what a previous run left on the phone. */
+async function restartWith(entries: unknown[]) {
+  await AsyncStorage.setItem(QUEUE, JSON.stringify(entries));
+  await act(async () => { await initOfflineQueue(AsyncStorage); });
+}
+
+const failedTicket = {
+  id: 'kept-1', action: 'support.createTicket', timestamp: Date.now(), retries: 3, failedAt: Date.now(),
+  params: [{ id: 'c7320000-0000-4000-8000-000000000001', user_id: RIDER.id, category: 'other', subject: 'Olvidé un paraguas' }],
+};
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  setOnlineStatus(true);
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+  await restartWith([]);
+});
+
+describe('a rider without internet', () => {
+  it('keeps the ticket, says so, and opens it once when the connection is back', async () => {
+    await renderScreen(() => <AppProviders><HelpScreen /></AppProviders>);
+    await press(getButton(tr('profile.help_create_ticket')));
+    await typeInto(getField(tr('profile.help_subject_placeholder')), 'Olvidé un paraguas');
+    goOffline();
+    await press(getButton(tr('profile.help_submit_ticket')));
+
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({
+      type: 'info', text1: 'Ticket guardado', text2: 'Se enviará cuando vuelva la conexión',
+    }));
+    expect(getPendingCount()).toBe(1);
+
+    await reconnect();
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+    expect(posts('support_tickets')).toHaveLength(1);
+    expect(posts('support_tickets')[0]!.body).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/), user_id: RIDER.id, subject: 'Olvidé un paraguas',
+    });
+  });
+
+  it('keeps the rating given from the ride detail', async () => {
+    const onRated = vi.fn();
+    await renderScreen(() => (
+      <AppProviders>
+        <RateDriverCard rideId={RIDE_ID} reviewerId={RIDER.id} driverUserId={DRIVER_ID} onRated={onRated} />
+      </AppProviders>
+    ));
+    await press(document.querySelectorAll<HTMLElement>('[role="radio"]')[4]!);
+    goOffline();
+    await press(getButton(tr('ride.submit_review', { ns: 'rider' })));
+
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith({
+      type: 'info', text1: 'Calificación guardada', text2: 'Se enviará cuando vuelva la conexión',
+    }));
+    expect(onRated).toHaveBeenCalledTimes(1);
+
+    await reconnect();
+    await waitFor(() => expect(posts('reviews')).toHaveLength(1));
+    expect(posts('reviews')[0]!.body).toMatchObject({ ride_id: RIDE_ID, reviewer_id: RIDER.id, rating: 5 });
+  });
+});
+
+describe('a ticket the server rejected for good', () => {
+  const NOTICE = 'No pudimos enviar tu ticket de soporte';
+
+  it('is told with a connection and nothing pending, and can be sent again', async () => {
+    await restartWith([failedTicket]);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    expect(screenText()).toContain(NOTICE);
+    // What the person wrote is not repeated on every screen.
+    expect(screenText()).not.toContain('Olvidé un paraguas');
+    expect(posts('support_tickets')).toHaveLength(0);
+
+    await reconnect();
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(screenText()).not.toContain(NOTICE));
+    expect(posts('support_tickets')).toHaveLength(1);
+  });
+
+  it('is not shown to another account of the same phone', async () => {
+    await restartWith([failedTicket]);
+    useAuthStore.getState().setUser(OTHER_RIDER as never);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    expect(screenText()).not.toContain(NOTICE);
+
+    await act(async () => { useAuthStore.getState().setUser(RIDER as never); });
+    expect(screenText()).toContain(NOTICE);
+  });
+
+  it('leaves the phone when the person discards it', async () => {
+    await restartWith([failedTicket]);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    await press(getButton(tr('offline_banner.discard')));
+    expect(screenText()).not.toContain(NOTICE);
+    expect(await AsyncStorage.getItem(QUEUE)).toBe('[]');
+    expect(posts('support_tickets')).toHaveLength(0);
+  });
+});

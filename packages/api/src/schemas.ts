@@ -268,6 +268,7 @@ type _TicketCategoryParity = AssertNever<
 >;
 
 export const createTicketSchema = z.object({
+  id: uuidSchema.optional(),
   user_id: uuidSchema,
   ride_id: uuidSchema.optional(),
   category: z.enum(TICKET_CATEGORIES),

@@ -6,6 +6,7 @@
 import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
+import { forgetOfflineQueueAccount } from '../lib/offlineQueue';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -477,6 +478,8 @@ export const authService = {
       }
       throw error;
     }
+    // What this person wrote and never went out leaves the phone with the account.
+    await forgetOfflineQueueAccount();
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
   },
