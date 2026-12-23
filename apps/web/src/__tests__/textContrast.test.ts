@@ -1052,6 +1052,7 @@ const NO_TEXT_FILLS: Record<string, string> = {
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
+  '.meter > span': 'the thin bar of a budget, an empty span',
 };
 
 /**

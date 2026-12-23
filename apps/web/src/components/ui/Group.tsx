@@ -90,6 +90,10 @@ interface RowProps {
   /** Its Badge, under the text: a long name and enlarged text leave no room beside it. */
   state?: ReactNode;
   icon?: IconName;
+  /** The red of danger, for a call to an emergency service and nothing else. */
+  danger?: boolean;
+  /** How full a thin bar under the text is, from 0 to 1. The text already says it: a reader skips the bar. */
+  meter?: number;
   /** A page of the site, or an address outside it (https:, mailto:, tel:). */
   href?: string;
   /** Opens another tab. Only for an address outside the site. */
@@ -104,15 +108,20 @@ interface RowProps {
 }
 
 /** One row of a List. The whole row is the link, at least 56px tall. */
-export function Row({ title, detail, state, icon, href, newTab, photo, end, onPress, pressed }: RowProps) {
+export function Row({ title, detail, state, icon, danger, meter, href, newTab, photo, end, onPress, pressed }: RowProps) {
   const body = (
     <>
       {photo
         ? <img src={photo} alt="" className={styles.rowPhoto} />
-        : icon && <span className={styles.rowIcon}><Icon name={icon} /></span>}
+        : icon && <span className={danger ? `${styles.rowIcon} ${styles.dangerIcon}` : styles.rowIcon}><Icon name={icon} /></span>}
       <span className={styles.rowText}>
         <span className={styles.rowTitle}>{title}</span>
         {detail && <span className={styles.rowDetail}>{detail}</span>}
+        {meter !== undefined && (
+          <span aria-hidden="true" className={styles.meter}>
+            <span style={{ width: `${Math.max(0, Math.min(1, meter)) * 100}%` }} />
+          </span>
+        )}
         {state && <span className={styles.rowState}>{state}</span>}
       </span>
     </>

@@ -42,13 +42,14 @@ export default function SafetyPage() {
 
   return (
     <AccountPage title={t('web.safety')}>
+      {/* First: whoever opens this page in trouble has nothing to read before the call. */}
+      <Group title={t('web:account.emergency_calls')}>
+        <List>
+          {EMERGENCY_NUMBERS.map(({ labelKey, href }) => <Row key={href} icon="phoneCall" danger title={t(labelKey)} href={href} />)}
+        </List>
+      </Group>
       <Group title={t('web.sos_button')}>
-        <div className={styles.stack}>
-          <Card padded><p className={styles.text}>{t('web.sos_description')}</p></Card>
-          <List>
-            {EMERGENCY_NUMBERS.map(({ labelKey, href }) => <Row key={href} icon="phoneCall" title={t(labelKey)} href={href} />)}
-          </List>
-        </div>
+        <Card padded><p className={styles.text}>{t('web.sos_description')}</p></Card>
       </Group>
       <ContactsGroup userId={userId} />
       <ShareGroup rides={rides} ride={ride} onChoose={setChosenRide} />

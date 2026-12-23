@@ -248,6 +248,12 @@
   color: var(--primary-text);
 }
 
+/* White on the red of the destructive buttons: 4.83:1 in both themes. */
+.dangerIcon {
+  background: var(--error-button-bg);
+  color: #fff;
+}
+
 .rowText {
   flex: 1 1 auto;
   min-width: 0;
@@ -266,6 +272,23 @@
   color: var(--text-secondary);
   font-size: 0.8125rem;
   line-height: 1.45;
+}
+
+/* How much is left of an amount. */
+.meter {
+  display: block;
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--primary-alpha-10);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--primary);
 }
 
 /* The one amount a card is about. */

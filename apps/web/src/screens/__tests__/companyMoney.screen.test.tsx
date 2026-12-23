@@ -41,6 +41,7 @@ vi.mock('jspdf', () => ({
 }));
 
 import CorporatePage from '@/app/profile/corporate/page';
+import styles from '@/components/ui/ui.module.css';
 
 const ANA = { id: '11111111-1111-4111-8111-111111111111', phone: '+5355550101' };
 const LUIS = '22222222-2222-4222-8222-222222222222';
@@ -286,4 +287,24 @@ it('a company that was suspended says so, and offers support instead of a new re
   expect(screenText()).toContain(COMPANY.name);
   expect(document.getElementById('company-request-submit')).toBeNull();
   expect(document.querySelector('main a[href="/support"]')).not.toBeNull();
+});
+
+it.each([
+  { budget: 50_000, spent: 18_450, text: '31,550 / 50,000', bar: '63.1%' },
+  // Over the budget: nothing left, never a bar that goes backwards.
+  { budget: 5_000, spent: 6_000, text: '0 / 5,000', bar: '0%' },
+  { budget: 0, spent: 900, text: null, bar: null },
+])('the bar of the budget is what is left: $text', async ({ budget, spent, text, bar }) => {
+  const account = { ...COMPANY, monthly_budget_trc: budget, current_month_spent: spent };
+  backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ id: 'e-1', role, corporate_account_id: COMPANY.id, corporate_accounts: account }]));
+  await open();
+  const meter = document.querySelector<HTMLElement>(`.${styles.meter}`);
+  expect(meter ? (meter.firstElementChild as HTMLElement).style.width : null).toBe(bar);
+  if (!meter) {
+    expect(screenText()).toContain(web('account.company_no_limit'));
+    return;
+  }
+  // The amount is in the text; a reader skips the drawing of it.
+  expect(meter.getAttribute('aria-hidden')).toBe('true');
+  expect(meter.parentElement!.textContent).toContain(text!);
 });

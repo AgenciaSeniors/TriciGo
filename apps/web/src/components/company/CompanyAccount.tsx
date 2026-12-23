@@ -181,6 +181,7 @@ function PolicyGroup({ account, isAdmin, onSaved }: { account: CompanyWithRole; 
             detail={account.monthly_budget_trc > 0
               ? `${pesos(left)} / ${pesos(account.monthly_budget_trc)} ${t('corporate_remaining')}`
               : t('account.company_no_limit')}
+            meter={account.monthly_budget_trc > 0 ? left / account.monthly_budget_trc : undefined}
           />
           <Row title={t('corporate_per_ride')} detail={account.per_ride_cap_trc > 0 ? formatTRC(account.per_ride_cap_trc) : t('account.company_no_limit')} />
           <Row title={t('corporate_services')} detail={kinds.length > 0 ? kinds.map((kind) => t(`corporate.service_${kind}`)).join(', ') : t('account.company_all_services')} />

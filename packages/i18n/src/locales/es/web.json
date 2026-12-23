@@ -941,6 +941,7 @@
     "menu_blocked_users": "Usuarios bloqueados"
   },
   "account": {
+    "emergency_calls": "Emergencias",
     "crop_photo": "Tu foto. Muévela con las flechas.",
     "crop_use": "Usar esta foto",
     "photo_saving": "Subiendo…",

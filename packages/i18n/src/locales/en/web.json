@@ -941,6 +941,7 @@
     "menu_blocked_users": "Blocked users"
   },
   "account": {
+    "emergency_calls": "Emergencies",
     "crop_photo": "Your photo. Move it with the arrow keys.",
     "crop_use": "Use this photo",
     "photo_saving": "Uploading…",
