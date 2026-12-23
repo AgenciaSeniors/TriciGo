@@ -1,12 +1,12 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { WalletMigrationBanner } from '@tricigo/ui/WalletMigrationBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Button } from '@tricigo/ui/Button';
+import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
@@ -14,14 +14,11 @@ import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
-  appendNewById,
   formatTriciCoin,
-  formatTriciCoinNumber,
   formatTriciCoinUsd,
   formatCupApprox,
   formatCUP,
   formatUSD,
-  TRICICOIN_NAME,
   trcToUsd,
   isUsableUsdCupRate,
   useWalletExchangeRate,
@@ -34,12 +31,10 @@ import {
   computeRechargeChargeUsd,
   RECHARGE_LIMITS,
   translateNetopiaError,
-  signedLedgerAmountForAccount,
-  classifyWalletTxn,
   walletTxnIcon,
   walletUsdBreakdown,
 } from '@tricigo/utils';
-import type { LedgerTransaction, LedgerEntryType } from '@tricigo/types';
+import type { MonthRideValue, WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { useWalletRideLinks, walletRideId, walletRideFare, type WalletRide } from '@tricigo/utils/walletRideLinks';
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
@@ -58,7 +53,16 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { defaultRechargeAmountUsd, rechargeAmountIssue } from '@/lib/rechargeAmount';
-import { getTransactionLabel, transactionTitle } from '@/lib/transactionTitle';
+import { movementTitle } from '@/lib/transactionTitle';
+import {
+  HISTORY_MAX_PAGES,
+  historyErrorCode,
+  movementIconView,
+  readHistory,
+  sameCursor,
+  withNextPage,
+  type LoadedHistory,
+} from '@/lib/walletHistory';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -81,38 +85,39 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/client/wallet';
 const RECHARGE_PRESETS_USD = [20, 50, 100, 200] as const;
 
 /**
- * BUG-280 — wallet filter set realigned with actual customer-side
- * LedgerEntryType values:
- *   - 'commission' removed (driver-only, never matches customer rows)
- *   - 'adjustment' added (covers admin corrections + cancellation penalties
- *     that previously showed only under "Todos" with no chip)
- *   - 'promo_credit' added as 'bonus' (covers referral + promo bonuses)
- *
- *   ride_payment also matches ride_hold/ride_hold_release/redemption — the
- *   filter logic in `filteredTransactions` widens accordingly.
- *
- *   P2P transfer filters ('transfer_in'/'transfer_out') were removed when
- *   the peer-to-peer transfer feature was retired (closed-loop ride
- *   credit). Legacy transfer ledger rows still render under "Todos" with
- *   their TYPE_LABELS label, but they no longer get a dedicated chip.
+ * The chips of the history, in screen order. The server filters (00778), so a chip shows every
+ * movement of its kind and not only the ones already loaded (TG-122).
  */
-type TxnFilter =
-  | 'all'
-  | 'recharge'
-  | 'ride_payment'
-  | 'bonus'
-  | 'adjustment';
+const FILTERS: { key: WalletMovementFilter; labelKey: string; label: string }[] = [
+  { key: 'all', labelKey: 'wallet.filter_all', label: 'Todos' },
+  { key: 'recharges', labelKey: 'wallet.filter_recharge', label: 'Recargas' },
+  { key: 'rides', labelKey: 'wallet.filter_rides', label: 'Viajes' },
+  { key: 'gifts', labelKey: 'wallet.filter_gifts', label: 'Regalos' },
+  { key: 'bonuses', labelKey: 'wallet.filter_bonus', label: 'Bonos' },
+  { key: 'adjustments', labelKey: 'wallet.filter_adjustment', label: 'Ajustes' },
+];
 
 // TriciCoin images
 const tricoinLogo = require('../../assets/coins/tricoin-logo.png');
 const tricoinSmall = require('../../assets/coins/tricoin-small.png');
 const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
-type TransactionWithAmount = LedgerTransaction & {
-  ledger_entries: { account_id: string; amount: number }[];
-};
+const NO_MOVEMENTS: WalletMovement[] = [];
 
-const PAGE_SIZE = 20;
+// "Recargar" and "Regalar".
+const QUICK_ACTION = {
+  width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 18, paddingHorizontal: 12, minHeight: 96,
+} as const;
+const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
+
+// The words of a movement and its amount: side by side while both fit, and the amount under the words
+// when they do not (large text left the words one letter wide).
+const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
+const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100 } as const;
+const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
+
+/** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
+const creditColor = (isDark: boolean) => (isDark ? '#4ADE80' : '#15803D');
 
 /** A wallet nothing is known about yet. */
 const NO_BALANCE = {
@@ -135,12 +140,11 @@ function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000
 
 // Web wallet: full-featured wallet UI for Expo web
 function ridePaymentLabel(
-  tx: LedgerTransaction,
-  signedAmount: number,
+  movement: WalletMovement,
   ride: WalletRide | undefined,
   t: (key: string, options?: Record<string, unknown>) => string,
 ) {
-  const fare = walletRideFare(tx, signedAmount, ride);
+  const fare = walletRideFare(movement, movement.net_amount, ride);
   if (!fare) return null;
   return fare.partial
     ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
@@ -172,11 +176,16 @@ function WebWalletScreen() {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [balanceRead, setBalanceRead] = useState(false);
   const noGiftBalance = balanceRead && balance.available <= 0;
-  const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
-  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, transactions, walletService.getTransactionRides);
+  // What is loaded for the chip that is chosen; null until it is read.
+  const [history, setHistory] = useState<LoadedHistory | null>(null);
+  const movements = history?.items ?? NO_MOVEMENTS;
+  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, movements, walletService.getTransactionRides);
   const [movementsFailed, setMovementsFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<TxnFilter>('all');
+  const [activeFilter, setActiveFilter] = useState<WalletMovementFilter>('all');
+  const [filtersOff, setFiltersOff] = useState(false);
+  /** The newest read of the history: an answer of another one says nothing. */
+  const historySeqRef = useRef(0);
 
   // Wallet v2 phase 2: dismissal state for the migration banner.
   // AsyncStorage falls back to localStorage on web automatically.
@@ -192,11 +201,7 @@ function WebWalletScreen() {
     AsyncStorage.setItem(WEB_MIGRATION_BANNER_KEY, '1').catch(() => { /* best-effort */ });
   }, []);
 
-  // Pagination
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const PAGE_SIZE = 20;
 
   // Recharge state
   const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
@@ -212,9 +217,44 @@ function WebWalletScreen() {
   // ensureAccount is idempotent on the server side, balance/account
   // queries don't depend on it, and the exchange rate is fully
   // independent — they all batch into a single round-trip wave.
-  // Only getTransactions blocks on account.id resolution from
+  // Only the history blocks on account.id resolution from
   // getAccount, so we wait for the wave before issuing it.
-  const fetchData = useCallback(async (resetTxns = true) => {
+  const filterRef = useRef<WalletMovementFilter>('all');
+  const loadHistory = useCallback(async (account: string): Promise<void> => {
+    const seq = ++historySeqRef.current;
+    const filter = filterRef.current;
+    const current = () => seq === historySeqRef.current;
+    setLoadingMore(false);
+    try {
+      const page = await readHistory(account, filter, null, 1, current);
+      if (!current()) return;
+      setHistory(page);
+      setFiltersOff(page.degraded);
+      setMovementsFailed(false);
+    } catch (err) {
+      if (!current()) return;
+      // The server cannot filter (00778 not there): back to "Todos".
+      if (filter !== 'all' && historyErrorCode(err) === 'WALLET_FILTER_UNAVAILABLE') {
+        filterRef.current = 'all';
+        setActiveFilter('all');
+        await loadHistory(account);
+        return;
+      }
+      setMovementsFailed(true);
+      logger.error('Wallet history error', { error: String(err) });
+    }
+  }, []);
+
+  const selectFilter = useCallback((filter: WalletMovementFilter) => {
+    if (filter === filterRef.current) return;
+    filterRef.current = filter;
+    setActiveFilter(filter);
+    setHistory(null);
+    setMovementsFailed(false);
+    if (accountId) void loadHistory(accountId);
+  }, [accountId, loadHistory]);
+
+  const fetchData = useCallback(async () => {
     if (!userId) return;
     refreshUsdRate();
     try {
@@ -227,13 +267,7 @@ function WebWalletScreen() {
       setBalanceRead(true);
       setAccountId(account?.id ?? null);
 
-      if (account?.id && resetTxns) {
-        const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
-        setMovementsFailed(false);
-        setTransactions(txns as TransactionWithAmount[]);
-        setPage(0);
-        setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
-      }
+      if (account?.id) await loadHistory(account.id);
 
       // Wallet v2 PR 4: load user receipts so we can render the
       // "Descargar comprobante" button on matching recharge txns.
@@ -248,10 +282,10 @@ function WebWalletScreen() {
         logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
       }
     } catch (err) {
-      if (resetTxns) setMovementsFailed(true);
+      setMovementsFailed(true);
       logger.error('Wallet fetch error', { error: String(err) });
     }
-  }, [userId, refreshUsdRate]);
+  }, [userId, refreshUsdRate, loadHistory]);
 
   // Wallet v2 PR 4: open the receipt PDF via a fresh signed URL.
   const openReceipt = useCallback(async (storagePath: string, receiptNo: string) => {
@@ -352,57 +386,24 @@ function WebWalletScreen() {
     };
   }, []);
 
-  // Load more transactions
+  // Load more movements
   const loadMore = useCallback(async () => {
-    if (!accountId || loadingMore || !hasMore) return;
+    if (!accountId || loadingMore || !history?.next) return;
+    const seq = historySeqRef.current;
+    const current = () => seq === historySeqRef.current;
     setLoadingMore(true);
     try {
-      const nextPage = page + 1;
-      // A page index: the service turns it into the row range. Passing
-      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
-      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
-      const typed = txns as TransactionWithAmount[];
-      setTransactions((prev) => [...prev, ...typed]);
-      setPage(nextPage);
-      setHasMore(typed.length >= PAGE_SIZE);
+      const page = await readHistory(accountId, filterRef.current, history.next, 1, current);
+      if (current()) setHistory(withNextPage(history, page));
     } catch (err) {
+      if (!current()) return;
+      // The server changed the reader between two pages: from the start.
+      if (historyErrorCode(err) === 'WALLET_HISTORY_RESTART') { void loadHistory(accountId); return; }
       logger.error('Error loading more transactions', { error: String(err) });
     } finally {
-      setLoadingMore(false);
+      if (current()) setLoadingMore(false);
     }
-  }, [accountId, page, loadingMore, hasMore]);
-
-  // Filtered transactions — same widening rules as native (BUG-280).
-  const filteredTransactions = useMemo(() => {
-    if (activeFilter === 'all') return transactions;
-    return transactions.filter((tx) => {
-      if (activeFilter === 'ride_payment') {
-        return tx.type === 'ride_payment'
-          || tx.type === 'ride_hold'
-          || tx.type === 'ride_hold_release'
-          || tx.type === 'redemption';
-      }
-      if (activeFilter === 'bonus') {
-        return tx.type === 'promo_credit';
-      }
-      if (activeFilter === 'adjustment') {
-        // "Ajustes" also covers USD-anchor revaluations (type 'fx_revaluation',
-        // rendered as "Ajuste por tipo de cambio"). Without this the chip is
-        // empty for nearly every user — almost nobody has a raw 'adjustment'
-        // row, while fx revaluation rows accrue to everyone automatically.
-        return tx.type === 'adjustment' || tx.type === 'fx_revaluation';
-      }
-      return tx.type === activeFilter;
-    });
-  }, [transactions, activeFilter]);
-
-  const filterOptions: { key: TxnFilter; label: string }[] = [
-    { key: 'all', label: t('wallet.filter_all', { defaultValue: 'Todos' }) },
-    { key: 'recharge', label: t('wallet.filter_recharge', { defaultValue: 'Recargas' }) },
-    { key: 'ride_payment', label: t('wallet.filter_rides', { defaultValue: 'Viajes' }) },
-    { key: 'bonus', label: t('wallet.filter_bonus', { defaultValue: 'Bonos' }) },
-    { key: 'adjustment', label: t('wallet.filter_adjustment', { defaultValue: 'Ajustes' }) },
-  ];
+  }, [accountId, history, loadingMore, loadHistory]);
 
   // Stripe recharge for web (Expo web uses redirect flow — native uses payment sheet below)
   const submitRecharge = useCallback(async () => {
@@ -463,12 +464,12 @@ function WebWalletScreen() {
           <Text variant="h4" className="mb-2">
             {t('wallet.history', { defaultValue: 'Historial' })}
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
+          {!filtersOff && <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
             <View className="flex-row gap-2">
-              {filterOptions.map((opt) => (
+              {FILTERS.map(({ key, labelKey, label }) => ({ key, label: t(labelKey, { defaultValue: label }) })).map((opt) => (
                 <Pressable
                   key={opt.key}
-                  onPress={() => setActiveFilter(opt.key)}
+                  onPress={() => selectFilter(opt.key)}
                   hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                   className={`px-4 py-2 rounded-full border ${
                     activeFilter === opt.key
@@ -489,23 +490,23 @@ function WebWalletScreen() {
                 </Pressable>
               ))}
             </View>
-          </ScrollView>
+          </ScrollView>}
 
           {/* ─── Transaction List ─── */}
-          {loading ? (
+          {loading || (!history && !movementsFailed) ? (
             <View>
               <SkeletonListItem />
               <SkeletonListItem />
               <SkeletonListItem />
             </View>
-          ) : movementsFailed && transactions.length === 0 ? (
+          ) : movementsFailed && movements.length === 0 ? (
             <EmptyState
               icon="cloud-offline-outline"
               title={t('wallet.movements_load_failed')}
               description={t('wallet.movements_load_failed_desc')}
               action={{ label: t('retry'), onPress: () => { void fetchData(); } }}
             />
-          ) : filteredTransactions.length === 0 ? (
+          ) : movements.length === 0 && !history?.next ? (
             activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
@@ -513,7 +514,7 @@ function WebWalletScreen() {
                 description={t('wallet.no_results_desc', { defaultValue: 'No hay transacciones que coincidan con este filtro.' })}
                 action={{
                   label: t('wallet.show_all', { defaultValue: 'Mostrar todos' }),
-                  onPress: () => setActiveFilter('all'),
+                  onPress: () => selectFilter('all'),
                 }}
               />
             ) : (
@@ -529,32 +530,25 @@ function WebWalletScreen() {
             )
           ) : (
             <View className="mb-6">
-              {filteredTransactions.map((tx) => {
-                // Net effect on THIS account. A ledger transaction can touch
-                // multiple accounts (a gift debits the sender + credits the
-                // recipient) — and admins see both entries via is_admin() RLS
-                // bypass. Reading [0] blindly + formatTriciCoin's Math.max(0,…)
-                // clamp made every debit render "0 TC". Sum this account's
-                // entries (driver parity, PR #447).
-                const view = classifyWalletTxn(tx, accountId);
-                const { signedAmount, isCredit } = view;
+              {movements.map((movement) => {
+                // The net of the transaction on this wallet, never 0 (00778).
+                const amount = movement.net_amount;
+                const isCredit = amount > 0;
                 // Wallet v2 phase 2: USD-equivalent caption per txn using
                 // the wallet's stamped migration_rate (provides a stable
                 // bridge from historical CUP-pegged amounts to the new
                 // unit-of-account without rewriting historical data).
                 const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
+                const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
-                const receipt = tx.type === 'recharge' && tx.reference_type === 'payment_intent' && tx.reference_id
-                  ? receiptByPiId.get(tx.reference_id)
-                  : null;
+                const receipt = movement.payment_intent_id ? receiptByPiId.get(movement.payment_intent_id) : null;
                 const canDownload = !!receipt?.pdf_storage_path;
-                const ride = linkedRides?.get(walletRideId(tx) ?? '');
-                const paymentLabel = ridePaymentLabel(tx, signedAmount, ride, t);
-                const description = paymentLabel ?? tx.description;
+                const ride = linkedRides?.get(walletRideId(movement) ?? '');
+                const paymentLabel = ridePaymentLabel(movement, ride, t);
+                const description = paymentLabel ?? movement.gift_note;
                 const Row = ride ? Pressable : View;
                 return (
-                  <View key={tx.id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
                     <Row
                       className="flex-row items-center"
                       {...(ride && {
@@ -570,12 +564,12 @@ function WebWalletScreen() {
                       />
                       <View className="flex-1">
                         <Text variant="bodySmall" numberOfLines={1}>
-                          {getTransactionLabel(view, t)}
+                          {movementTitle(movement, t)}
                         </Text>
                         {description ? (
-                          <Text variant="caption" color="tertiary" numberOfLines={paymentLabel ? undefined : 1}>{description}</Text>
+                          <Text variant="caption" color="tertiary" >{description}</Text>
                         ) : null}
-                        <Text variant="caption" color="tertiary">{getRelativeDay(tx.created_at, t('today'), t('yesterday'))}</Text>
+                        <Text variant="caption" color="tertiary">{getRelativeDay(movement.created_at, t('today'), t('yesterday'))}</Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
                         <Text
@@ -583,15 +577,15 @@ function WebWalletScreen() {
                           className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
-                          {view.isZero ? '' : isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(signedAmount))}
+                          {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
                         </Text>
                         {balance.availableUsdCents != null && (
-                          view.kind === 'fx' ? (
+                          movement.kind === 'fx' ? (
                             // FX rows preserve USD value by design — never show a USD gain/loss.
                             <Text variant="caption" color="tertiary">
                               {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                             </Text>
-                          ) : usdEq !== null && (
+                          ) : usdEq >= 0.005 && (
                             <Text variant="caption" color="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
                               ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                             </Text>
@@ -620,9 +614,10 @@ function WebWalletScreen() {
                   </View>
                 );
               })}
-              {hasMore && (
+              {history?.next && (
                 <Pressable
                   onPress={loadMore}
+                  accessibilityRole="button"
                   className="py-3 items-center"
                   disabled={loadingMore}
                 >
@@ -690,6 +685,7 @@ function NativeWalletScreen() {
   // style fills the bar reliably and keeps it aligned with the balance card.
   const { width: windowWidth } = useWindowDimensions();
   const quickActionHalf = (windowWidth - 32) / 2;
+  const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -737,23 +733,23 @@ function NativeWalletScreen() {
     unbackedCup: number | null;
   }>(NO_BALANCE);
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
-  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, transactions, walletService.getTransactionRides);
+  // What is loaded of the history for the chip that is chosen; null until it is read.
+  const [history, setHistory] = useState<LoadedHistory | null>(null);
+  const movements = history?.items ?? NO_MOVEMENTS;
+  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, movements, walletService.getTransactionRides);
+  /** "Este mes": the completed rides of the month, or null when it was not read (TG-122, D43). */
+  const [month, setMonth] = useState<MonthRideValue | null>(null);
   const [loading, setLoading] = useState(true);
   // TG-150: what could be read. A read that failed is not a balance of 0 nor an
   // empty history: the balance is the last one read on this phone (`cached`) or
   // "—" (`unknown`), and the history says it could not be loaded.
   const [balanceKind, setBalanceKind] = useState<'unknown' | 'cached' | 'live'>('unknown');
   const noGiftBalance = balanceKind !== 'unknown' && balance.available <= 0;
-  const [movementsRead, setMovementsRead] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<TxnFilter>('all');
-  // Pagination (mirror of WebWalletScreen / driver wallet) — without it the
-  // native history capped at the first 20 rows; older movements were
-  // unreachable on the phone.
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  const [activeFilter, setActiveFilter] = useState<WalletMovementFilter>('all');
+  /** The server cannot filter (00778 not there): there are no chips to offer. */
+  const [filtersOff, setFiltersOff] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Wallet v2 phase 2: dismissal state for the migration banner.
@@ -828,33 +824,48 @@ function NativeWalletScreen() {
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
 
-  // Pages of movements on screen, read when a refresh keeps them (below).
-  const pageRef = useRef(0);
-  useEffect(() => { pageRef.current = page; }, [page]);
+  // What was loaded for each chip: going back to one shows it at once, and a refresh that keeps
+  // the pages on screen reads as many again.
+  const historiesRef = useRef<Partial<Record<WalletMovementFilter, LoadedHistory>>>({});
+  const filterRef = useRef<WalletMovementFilter>('all');
+  const accountIdRef = useRef<string | null>(null);
+  const showHistory = useCallback((loaded: LoadedHistory) => {
+    historiesRef.current[filterRef.current] = loaded;
+    setHistory(loaded);
+  }, []);
+  /** The newest "next page" asked for: an older one no longer moves the spinner. */
+  const moreSeqRef = useRef(0);
   // Results are written in the order the fetches started: an older one that
   // answers after a newer one (a refresh on focus next to a pull-to-refresh)
   // is dropped, but if the newer one fails the older one still counts.
   const fetchSeqRef = useRef(0);
-  const appliedSeqRef = useRef({ balance: 0, movements: 0, historyOutcome: 0, receipts: 0 });
+  const appliedSeqRef = useRef({ balance: 0, movements: 0, historyOutcome: 0, receipts: 0, month: 0 });
+  /** The newest fetch whose balance could not be read. */
+  const failedBalanceRef = useRef(0);
   const queryGenerationRef = useRef(0);
   /** Times the connection came back while this screen was up. */
   const reconnectionsRef = useRef(0);
-  const fetchDataRef = useRef<(options?: { keepLoadedPages?: boolean }) => Promise<void>>(async () => {});
+  const selectFilterRef = useRef<(filter: WalletMovementFilter) => void>(() => {});
+  const fetchDataRef = useRef<(options?: { keepLoadedPages?: boolean; historyOnly?: boolean }) => Promise<void>>(async () => {});
   useEffect(() => {
     queryGenerationRef.current++;
     // Another account starts from nothing: not the previous one's balance or
     // movements, not even as the last ones known.
-    appliedSeqRef.current = { balance: 0, movements: 0, historyOutcome: 0, receipts: 0 };
+    appliedSeqRef.current = { balance: 0, movements: 0, historyOutcome: 0, receipts: 0, month: 0 };
+    failedBalanceRef.current = 0;
     prevBalanceRef.current = 0;
     setBalanceKind('unknown');
     setBalance(NO_BALANCE);
     setAccountId(null);
-    setTransactions([]);
-    pageRef.current = 0;
-    setPage(0);
+    accountIdRef.current = null;
+    historiesRef.current = {};
+    filterRef.current = 'all';
+    setActiveFilter('all');
+    setHistory(null);
+    setMonth(null);
+    moreSeqRef.current++;
     setLoadingMore(false);
     setReceiptByPiId(new Map());
-    setMovementsRead(false);
     setLoadFailed(false);
     return () => { queryGenerationRef.current++; };
   }, [userId]);
@@ -873,13 +884,15 @@ function NativeWalletScreen() {
 
   // Fetch wallet data.
   // ensureAccount, balance, account, exchange rate have no dependencies
-  // on each other — batch them into one wave. Only getTransactions
+  // on each other — batch them into one wave. Only the history
   // blocks on account.id, so it runs after.
   // `keepLoadedPages` re-reads every page of movements already on screen
-  // instead of cutting the list back to the first one.
-  const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
+  // instead of cutting the list back to the first one. `historyOnly` (a chip)
+  // reads just the history, when the account is known.
+  const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean; historyOnly?: boolean }) => {
     if (!userId) return;
-    refreshUsdRate();
+    const known = options?.historyOnly ? accountIdRef.current : null;
+    if (!known) refreshUsdRate();
     const generation = queryGenerationRef.current;
     const reconnections = reconnectionsRef.current;
     const stored = beginBalanceRead(userId);
@@ -888,46 +901,60 @@ function NativeWalletScreen() {
     // cannot clear a newer failure. Pagination and receipts do not decide
     // whether the full history is up to date.
     let pages = 0;
-    const coversLoadedPages = () => !options?.keepLoadedPages || pages >= pageRef.current + 1;
+    let filter = filterRef.current;
+    const loadedPages = () => Math.min(historiesRef.current[filter]?.pages ?? 1, HISTORY_MAX_PAGES);
+    const coversLoadedPages = () => !options?.keepLoadedPages || pages >= loadedPages();
+    // A chip chosen meanwhile has its own read: this one says nothing of it.
+    const current = () => generation === queryGenerationRef.current && filter === filterRef.current;
     const takes = (part: keyof typeof appliedSeqRef.current) => {
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current[part]) return false;
       appliedSeqRef.current[part] = seq;
       return true;
     };
+    // It decides nothing else: without it "Este mes" is not shown.
+    if (!known) {
+      void walletService.getMonthRideValue()
+        .then((value) => { if (takes('month')) setMonth(value); })
+        .catch((err) => logger.warn('Rides of the month not read', { error: String(err) }));
+    }
     try {
-      const [, balanceData, account] = await Promise.all([
-        walletService.ensureAccount(userId),
-        walletService.getBalance(userId),
-        walletService.getAccount(userId),
-      ]);
-      if (takes('balance')) {
-        setBalance(balanceData);
-        // The figure counts up from one balance to the next; the first one is
-        // just shown, without passing through 0.
-        if (prevBalanceRef.current === 0) setDisplayBalance(balanceData.available);
-        setBalanceKind('live');
-        void stored.save(balanceData);
-        setAccountId(account?.id ?? null);
+      let account = known;
+      if (!account) {
+        const [, balanceData, row] = await Promise.all([
+          walletService.ensureAccount(userId),
+          walletService.getBalance(userId),
+          walletService.getAccount(userId),
+        ]);
+        account = row?.id ?? null;
+        if (takes('balance')) {
+          setBalance(balanceData);
+          // The figure counts up from one balance to the next; the first one is
+          // just shown, without passing through 0.
+          if (prevBalanceRef.current === 0) setDisplayBalance(balanceData.available);
+          // An answer from before a read that failed is the last one known, not the one of now.
+          setBalanceKind(seq < failedBalanceRef.current ? 'cached' : 'live');
+          void stored.save(balanceData);
+          setAccountId(account);
+          accountIdRef.current = account;
+        }
       }
 
-      if (account?.id) {
-        pages = options?.keepLoadedPages ? pageRef.current + 1 : 1;
-        const limit = pages * PAGE_SIZE;
-        const txns = await walletService.getTransactions(account.id, 0, limit);
+      if (account) {
+        filter = filterRef.current;
+        pages = options?.keepLoadedPages ? loadedPages() : 1;
+        const loaded = await readHistory(account, filter, null, pages, current);
         // Pagination may have completed since this quiet read started. An
         // incomplete replacement must not consume the applied sequence either.
-        if (coversLoadedPages() && takes('movements')) {
-          setMovementsRead(true);
+        if (current() && coversLoadedPages() && takes('movements')) {
           if (takes('historyOutcome')) setLoadFailed(false);
-          setTransactions(txns as TransactionWithAmount[]);
-          pageRef.current = pages - 1;
-          setPage(pages - 1);
-          setHasMore((txns as TransactionWithAmount[]).length >= limit);
+          showHistory({ items: loaded.items, next: loaded.next, pages: loaded.pages });
+          setFiltersOff(loaded.degraded);
         }
       } else if (takes('historyOutcome')) {
         // A balance alone cannot confirm an empty list.
         setLoadFailed(true);
       }
+      if (known) return;
 
       // Wallet v2 PR 4: load user receipts for the download button.
       try {
@@ -944,17 +971,38 @@ function NativeWalletScreen() {
     } catch (err) {
       logger.error('Error fetching wallet', { error: String(err) });
       if (generation !== queryGenerationRef.current) return;
+      const balanceFailed = !known && !pages;
+      if (balanceFailed) failedBalanceRef.current = Math.max(failedBalanceRef.current, seq);
+      // The server cannot filter: back to "Todos", without chips.
+      if (current() && filter !== 'all' && historyErrorCode(err) === 'WALLET_FILTER_UNAVAILABLE') {
+        setFiltersOff(true);
+        return selectFilterRef.current('all');
+      }
       // The connection came back while this read was waiting: ask again now. Only
       // another reconnection would make the new one ask again.
       if (reconnections !== reconnectionsRef.current) return fetchDataRef.current(options);
-      if ((!pages || coversLoadedPages()) && takes('historyOutcome')) setLoadFailed(true);
+      if (current() && (!pages || coversLoadedPages()) && takes('historyOutcome')) setLoadFailed(true);
       // Only the movements failed, or a newer read already answered.
-      if (appliedSeqRef.current.balance >= seq) return;
+      if (!balanceFailed || appliedSeqRef.current.balance >= seq) return;
       setBalanceKind((cur) => (cur === 'live' ? 'cached' : cur));
       await showLastBalance();
     }
-  }, [userId, showLastBalance, refreshUsdRate]);
+  }, [userId, showLastBalance, showHistory, refreshUsdRate]);
   fetchDataRef.current = fetchData;
+
+  // A chip: what was loaded for it shows at once, and it is read again. One never read shows that it
+  // is being read, or that it cannot be when the phone is known to be offline.
+  const selectFilter = useCallback((filter: WalletMovementFilter) => {
+    if (filter === filterRef.current) return;
+    filterRef.current = filter;
+    setActiveFilter(filter);
+    setHistory(historiesRef.current[filter] ?? null);
+    setLoadFailed(!getOnlineStatus());
+    moreSeqRef.current++;
+    setLoadingMore(false);
+    void fetchDataRef.current({ keepLoadedPages: true, historyOnly: true });
+  }, []);
+  selectFilterRef.current = selectFilter;
 
   useEffect(() => {
     if (!userId) {
@@ -1014,40 +1062,56 @@ function NativeWalletScreen() {
     setRefreshing(false);
   }, [fetchData]);
 
-  // Load the next page on reaching the list end (infinite scroll). The filter
-  // chips still filter the already-loaded set client-side, same as web/driver.
+  // Load the next page on reaching the list end (infinite scroll).
   const loadMore = useCallback(async () => {
     // Not before the first page: an empty list asks for the next one at once, and
     // its empty answer, being newer, left the first page out (TG-150).
-    if (!accountId || !movementsRead || loadingMore || !hasMore) return;
+    const from = historiesRef.current[filterRef.current];
+    if (!accountId || !from?.next || loadingMore) return;
+    const filter = filterRef.current;
     const generation = queryGenerationRef.current;
     const seq = ++fetchSeqRef.current;
+    const mine = ++moreSeqRef.current;
+    const current = () => generation === queryGenerationRef.current && filter === filterRef.current;
     setLoadingMore(true);
     try {
-      const nextPage = page + 1;
-      // A page index: the service turns it into the row range. Passing
-      // nextPage * PAGE_SIZE asked for rows 400-419 and loaded nothing.
-      const txns = await walletService.getTransactions(accountId, nextPage, PAGE_SIZE);
+      const page = await readHistory(accountId, filter, from.next, 1, current);
       // Pagination and replacements share the successful-response order. A
       // pending focus read of fewer pages cannot remove this completed page.
-      if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
+      if (!current() || seq <= appliedSeqRef.current.movements) return;
       // It goes in only right after the page before it: a pull-to-refresh that landed meanwhile
       // cut the list back to the first one, and the pages in between would be missing.
-      if (pageRef.current !== nextPage - 1) return;
+      const loaded = historiesRef.current[filter];
+      if (!loaded || !sameCursor(loaded.next, from.next)) return;
       appliedSeqRef.current.movements = seq;
-      const typed = txns as TransactionWithAmount[];
-      // A movement that lands on top between two pages shifts the next one: keep the
-      // first copy (hasMore below counts the page as it came).
-      setTransactions((prev) => appendNewById(prev, typed));
-      pageRef.current = nextPage;
-      setPage(nextPage);
-      setHasMore(typed.length >= PAGE_SIZE);
+      showHistory(withNextPage(loaded, page));
     } catch (err) {
+      // The server changed the reader between two pages: from the start.
+      if (current() && historyErrorCode(err) === 'WALLET_HISTORY_RESTART') {
+        void fetchDataRef.current({ historyOnly: true });
+        return;
+      }
       logger.error('Error loading more transactions', { error: String(err) });
     } finally {
-      if (generation === queryGenerationRef.current) setLoadingMore(false);
+      if (mine === moreSeqRef.current) setLoadingMore(false);
     }
-  }, [accountId, movementsRead, page, loadingMore, hasMore]);
+  }, [accountId, loadingMore, showHistory]);
+
+  // A gift opened from its notification (?gift=<transfer id>&opened=<tap>). The history moves on (the
+  // daily exchange rate adjustment adds rows), and the gift of a driver goes to the driver's wallet,
+  // which is not this one. It stays until the person leaves the tab.
+  const { gift: giftId, opened: giftTap } = useLocalSearchParams<{ gift?: string; opened?: string }>();
+  const [openedGift, setOpenedGift] = useState<WalletMovement | null>(null);
+  useEffect(() => {
+    setOpenedGift(null);
+    if (!userId || !giftId) return;
+    let canceled = false;
+    walletService.getGiftMovement(giftId)
+      .then((movement) => { if (!canceled) setOpenedGift(movement); })
+      .catch((err) => logger.warn('The gift could not be read', { error: String(err) }));
+    return () => { canceled = true; };
+  }, [userId, giftId, giftTap]);
+  useFocusEffect(useCallback(() => () => setOpenedGift(null), []));
 
   // Recharge handlers
   const handleRecharge = () => {
@@ -1242,99 +1306,33 @@ function NativeWalletScreen() {
   }, [userId, rechargeAmount, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
 
-  // BUG-280 — Monthly spending insights, fixed.
-  //
-  // Old calculation summed every debit as "totalSpent" and counted every
-  // debit type as a ride. That produced confusing numbers like
-  // "70,000 TC gastado / 0 viajes" when the only debits were admin
-  // adjustments and ride_holds (which get released when the trip is
-  // canceled, so they aren't real spending).
-  //
-  // New rules:
-  //   - totalSpent counts ONLY settled ride payments (`ride_payment` and
-  //     `redemption` debits). `ride_hold` is excluded — it's transient
-  //     and gets released. `adjustment` debits are excluded — those are
-  //     admin corrections, not user spending.
-  //   - ridesCount and totalSpent share the same set of transactions, so
-  //     the "Promedio" stays consistent (totalSpent / ridesCount).
-  //   - The card hides itself when there are no rides this month so we
-  //     never show "70k spent / 0 trips".
-  const monthlyInsights = useMemo(() => {
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
-
-    const ridePaymentTypes = new Set<string>(['ride_payment', 'redemption']);
-
-    const monthRideDebits = transactions.filter((tx) => {
-      const txDate = new Date(tx.created_at);
-      if (txDate.getMonth() !== currentMonth || txDate.getFullYear() !== currentYear) return false;
-      if (!ridePaymentTypes.has(tx.type)) return false;
-      const amount = signedLedgerAmountForAccount(tx.ledger_entries, accountId);
-      return amount < 0;
-    });
-
-    const totalSpent = monthRideDebits.reduce((sum, tx) => {
-      const amount = signedLedgerAmountForAccount(tx.ledger_entries, accountId);
-      return sum + Math.abs(amount);
-    }, 0);
-    const ridesCount = monthRideDebits.length;
-    const avgRide = ridesCount > 0 ? Math.round(totalSpent / ridesCount) : 0;
-
-    return { totalSpent, ridesCount, avgRide };
-  }, [transactions, accountId]);
-
-  const filteredTransactions = useMemo(() => {
-    if (activeFilter === 'all') return transactions;
-    return transactions.filter((tx) => {
-      // BUG-280 — widen ride_payment filter to catch the equivalent settled-
-      // payment types so "Viajes" doesn't hide redemptions / hold releases.
-      if (activeFilter === 'ride_payment') {
-        return tx.type === 'ride_payment'
-          || tx.type === 'ride_hold'
-          || tx.type === 'ride_hold_release'
-          || tx.type === 'redemption';
-      }
-      // 'bonus' chip captures promo + referral credits.
-      if (activeFilter === 'bonus') {
-        return tx.type === 'promo_credit';
-      }
-      // "Ajustes" also covers USD-anchor revaluations ('fx_revaluation',
-      // shown as "Ajuste por tipo de cambio") alongside admin adjustments —
-      // otherwise the chip is empty for nearly every user.
-      if (activeFilter === 'adjustment') {
-        return tx.type === 'adjustment' || tx.type === 'fx_revaluation';
-      }
-      return tx.type === activeFilter;
-    });
-  }, [transactions, activeFilter]);
-
-  const filterOptions: { key: TxnFilter; label: string }[] = [
-    { key: 'all', label: t('wallet.filter_all', { defaultValue: 'Todos' }) },
-    { key: 'recharge', label: t('wallet.filter_recharge', { defaultValue: 'Recargas' }) },
-    { key: 'ride_payment', label: t('wallet.filter_rides', { defaultValue: 'Viajes' }) },
-    { key: 'bonus', label: t('wallet.filter_bonus', { defaultValue: 'Bonos' }) },
-    { key: 'adjustment', label: t('wallet.filter_adjustment', { defaultValue: 'Ajustes' }) },
+  // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
+  // spent: a shared or company ride counts whole. A ride with no stored fare leaves the total unknown.
+  const monthRides = month?.ride_count ?? 0;
+  const monthValue = month?.total_fare_cup ?? null;
+  const monthLines = [
+    { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthRides) },
+    ...(monthValue != null && monthRides > 0 ? [
+      { label: t('wallet.month_value', { defaultValue: 'Valor de los viajes' }), value: formatCUP(monthValue) },
+      { label: t('wallet.month_average', { defaultValue: 'Promedio por viaje' }), value: formatCUP(monthValue / monthRides) },
+    ] : []),
   ];
 
-  const renderTransaction = ({ item, index }: { item: TransactionWithAmount; index: number }) => {
-    // Net effect on THIS account (driver parity, PR #447). Reading [0] blindly
-    // + formatTriciCoin's Math.max(0,…) clamp rendered every debit as "0 TC".
-    const view = classifyWalletTxn(item, accountId);
-    const { signedAmount, isCredit } = view;
+  const renderMovement = ({ item, index }: { item: WalletMovement; index: number }) => {
+    // The net of the transaction on this wallet, never 0 (00778).
+    const amount = item.net_amount;
+    const isCredit = amount > 0;
     // Wallet v2 phase 2: USD-equivalent caption per txn (uses the
     // wallet's stamped migration_rate as a stable bridge from
     // historical CUP-pegged amounts to the new unit-of-account).
     const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-    const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
-    // Wallet v2 PR 4: only Stripe recharges (reference_type='payment_intent') get receipts.
-    const receipt = item.type === 'recharge' && item.reference_type === 'payment_intent' && item.reference_id
-      ? receiptByPiId.get(item.reference_id)
-      : null;
+    const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
+    // Wallet v2 PR 4: only a recharge by card has a receipt.
+    const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
-    const txColor = isCredit ? (isDark ? '#4ADE80' : '#16A34A') : (isDark ? '#F87171' : '#DC2626');
+    const txColor = isCredit ? creditColor(isDark) : (isDark ? '#F87171' : '#DC2626');
     const ride = linkedRides?.get(walletRideId(item) ?? '');
-    const paymentLabel = ridePaymentLabel(item, signedAmount, ride, t);
+    const paymentLabel = ridePaymentLabel(item, ride, t);
     const Row = ride ? Pressable : View;
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
@@ -1367,35 +1365,41 @@ function NativeWalletScreen() {
                 marginRight: 12,
               }}
             >
-              <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
+              <Ionicons name={walletTxnIcon(movementIconView(item)) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text
-                numberOfLines={paymentLabel ? undefined : 1}
-                style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
-              >
-                {paymentLabel ?? transactionTitle(item, getTransactionLabel(view, t))}
-              </Text>
-              <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
-              </Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-                {view.isZero ? '' : isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(signedAmount))}
-              </Text>
-              {balance.availableUsdCents != null && (
-                view.kind === 'fx' ? (
-                  // FX rows preserve USD value by design — never show a USD gain/loss.
-                  <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
-                    {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
+            <View style={ROW_BODY}>
+              <View style={ROW_WORDS}>
+                <Text
+                  style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
+                >
+                  {paymentLabel ?? movementTitle(item, t)}
+                </Text>
+                {item.gift_note && (
+                  <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                    {item.gift_note}
                   </Text>
-                ) : usdEq !== null && (
-                  <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
-                    ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
-                  </Text>
-                )
-              )}
+                )}
+                <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                  {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
+                </Text>
+              </View>
+              <View style={ROW_AMOUNT}>
+                <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
+                  {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
+                </Text>
+                {balance.availableUsdCents != null && (
+                  item.kind === 'fx' ? (
+                    // FX rows preserve USD value by design — never show a USD gain/loss.
+                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
+                      {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
+                    </Text>
+                  ) : usdEq >= 0.005 && (
+                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
+                      ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
+                    </Text>
+                  )
+                )}
+              </View>
             </View>
             {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
           </Row>
@@ -1484,7 +1488,8 @@ function NativeWalletScreen() {
     : null;
   const heroSubtitle = heroUsdMode
     ? (isUsableUsdCupRate(heroRate) ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate) : null)
-    : usd && `≈ ${formatUSD(usd.equivalentUsd)}${
+    // "≈ $0.00" says nothing (D34).
+    : usd && usd.equivalentUsd >= 0.005 && `≈ ${formatUSD(usd.equivalentUsd)}${
       usd.allProtected
         ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
         : usd.protectedUsd != null
@@ -1495,6 +1500,39 @@ function NativeWalletScreen() {
   const heroHeldText = heroUsdMode
     ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
     : formatTriciCoin(balance.held);
+
+  // One line per figure: in thirds of the screen "Valor de los viajes" took three lines
+  // and its amount had to shrink.
+  const monthCard = monthRides > 0 && (
+    <View
+      style={{
+        backgroundColor: tokens.bg.elev1,
+        borderRadius: 16,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        marginBottom: 24,
+        ...CARD_SHADOW,
+      }}
+    >
+      <Text variant="captionMono" style={{ color: tokens.ink.subtle, marginBottom: 6 }}>
+        {t('wallet.this_month', { defaultValue: 'Este mes' })}
+      </Text>
+      {monthLines.map((line) => (
+        <View
+          key={line.label}
+          testID="month-line"
+          accessible
+          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, paddingVertical: 5 }}
+        >
+          <Text style={{ color: tokens.ink.secondary, fontSize: 14 }}>{line.label}</Text>
+          <Text style={{ color: tokens.ink.primary, fontSize: 15, fontWeight: '700', ...TABULAR }}>{line.value}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  // With nothing of the history to show, its notice goes first: under this card, "Reintentar" was below
+  // the tab bar of a 360 x 800 phone. A chip that fails is already on screen, and nothing moves.
+  const monthBelowNotice = loadFailed && movements.length === 0 && activeFilter === 'all';
 
   return (
     <Screen bg="cuban" padded edges={screenEdges}>
@@ -1526,7 +1564,7 @@ function NativeWalletScreen() {
         </View>
 
         <FlatList
-          data={filteredTransactions}
+          data={movements}
           // The balance card, actions, month stats and filters scroll with the
           // history: as a fixed block above the list they left the history a
           // strip at the bottom of a small phone (QA R8-02).
@@ -1596,7 +1634,7 @@ function NativeWalletScreen() {
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
                           />
-                          <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warm, ...TABULAR }}>
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: isDark ? tokens.accent.warm : colors.warning.dark, ...TABULAR }}>
                             {heroSubtitle}
                           </Text>
                         </View>
@@ -1641,7 +1679,7 @@ function NativeWalletScreen() {
                   overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
                   TriciCoin can be sent to another active TriciGo user but stays
                   spend-only (rides), never cashed out. */}
-              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: 24, ...QUICK_ACTIONS_SHADOW }}>
+              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: noGiftBalance ? 8 : 24, ...QUICK_ACTIONS_SHADOW }}>
                 <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
                   <Pressable
                     onPress={handleRecharge}
@@ -1655,18 +1693,10 @@ function NativeWalletScreen() {
                         colors={[colors.brand.orange, tokens.accent.warm]}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
+                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
                       >
                         <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
                           {t('wallet.recharge')}
                         </Text>
                       </LinearGradient>
@@ -1679,96 +1709,40 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
+                    style={{ width: quickActionHalf }}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
-                    {({ pressed }) => (
+                    {({ pressed }) => noGiftBalance ? (
+                      // Its own flat colour: see-through, the bar's shadow was a grey box over it.
+                      <View style={{ ...QUICK_ACTION, backgroundColor: disabledColors.fill }}>
+                        <Ionicons name="gift" size={28} color={disabledColors.label} />
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: disabledColors.label }}>
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    ) : (
                       <LinearGradient
                         colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
+                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
                       >
                         <Ionicons name="gift" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
                           {t('wallet.gift', { defaultValue: 'Regalar' })}
                         </Text>
                       </LinearGradient>
                     )}
                   </Pressable>
                 </View>
-                {noGiftBalance && (
-                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
-                    {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
-                  </Text>
-                )}
               </View>
-
-              {/* BUG-280 — "Este mes" now hides when there are no rides this month
-                  (previously showed "70,000 TC gastado / 0 viajes" because admin
-                  adjustments and ride_holds counted as spending). Always-on stats
-                  cards are visually noisy when there's nothing to show. */}
-              {monthlyInsights.ridesCount > 0 && (
-                <View className="mb-6">
-                  <Text
-                    variant="captionMono"
-                    style={{ color: tokens.ink.subtle, marginBottom: 8 }}
-                  >
-                    {t('wallet.this_month', { defaultValue: 'Este mes' })}
-                  </Text>
-                  <View className="flex-row gap-3">
-                    {[
-                      { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: formatTriciCoinNumber(monthlyInsights.totalSpent), unit: TRICICOIN_NAME },
-                      { label: t('wallet.rides_count', { defaultValue: 'Viajes' }), value: String(monthlyInsights.ridesCount), unit: null },
-                      { label: t('wallet.avg_ride', { defaultValue: 'Promedio' }), value: formatTriciCoinNumber(monthlyInsights.avgRide), unit: TRICICOIN_NAME },
-                    ].map((stat) => (
-                      <View
-                        key={stat.label}
-                        style={{
-                          flex: 1,
-                          backgroundColor: tokens.bg.elev1,
-                          borderRadius: 16,
-                          padding: 16,
-                          ...CARD_SHADOW,
-                        }}
-                      >
-                        <Text
-                          variant="captionMono"
-                          style={{ color: tokens.ink.secondary, marginBottom: 6 }}
-                        >
-                          {stat.label}
-                        </Text>
-                        <Text
-                          variant="numberMono"
-                          style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 17 }}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                        >
-                          {stat.value}
-                        </Text>
-                        {/* Its own line: next to the number a third of the screen
-                            broke it into "TriciCoi" and "n" (TG-150). */}
-                        {stat.unit && (
-                          <Text
-                            style={{ color: tokens.accent.orange, fontWeight: '600', fontSize: 12 }}
-                            numberOfLines={1}
-                          >
-                            {stat.unit}
-                          </Text>
-                        )}
-                      </View>
-                    ))}
-                  </View>
-                </View>
+              {noGiftBalance && (
+                <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginBottom: 24 }}>
+                  {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+                </Text>
               )}
+
+              {!monthBelowNotice && monthCard}
 
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
                 <Text style={{ color: tokens.ink.primary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 }}>
@@ -1777,23 +1751,67 @@ function NativeWalletScreen() {
                 <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
               </View>
 
+              {openedGift && (
+                <View
+                  accessible
+                  style={{
+                    flexDirection: 'row',
+                    backgroundColor: tokens.bg.elev1,
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    borderColor: tokens.accent.orange,
+                    padding: 14,
+                    marginBottom: 12,
+                  }}
+                >
+                  <View style={ROW_BODY}>
+                    <View style={ROW_WORDS}>
+                      <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
+                        {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
+                      </Text>
+                      {openedGift.gift_note && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGift.gift_note}</Text>
+                      )}
+                      {openedGift.gift_reversed && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                          {t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}
+                        </Text>
+                      )}
+                      {openedGift.account_id !== accountId && openedGift.account_type === 'tricicoin' && (
+                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                          {t('wallet.gift_opened_driver', { defaultValue: 'Este regalo está en tu saldo de conductor: lo ves en la app TriciGo Conductor.' })}
+                        </Text>
+                      )}
+                      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                        {getRelativeDay(openedGift.created_at, t('today'), t('yesterday'))}
+                      </Text>
+                    </View>
+                    <View style={ROW_AMOUNT}>
+                      <Text style={{ color: creditColor(isDark), fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
+                        +{formatTriciCoin(openedGift.net_amount)}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+
               {/* Filter chips — clean implementation that doesn't fight the
                   parent layout. Wrapping the ScrollView in a fixed-height
                   container is enough to prevent the FlatList sibling from
                   stretching it; no `items-start` / `self-start` / maxHeight
                   hacks needed. Each chip gets a fixed minHeight so the row
                   looks uniform regardless of which one is active. */}
-              <View style={{ height: 40, marginBottom: 12 }}>
+              {!filtersOff && <View style={{ height: 40, marginBottom: 12 }}>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ paddingRight: 16, alignItems: 'center' }}
                 >
                   <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                    {filterOptions.map((opt) => (
+                    {FILTERS.map(({ key, labelKey, label }) => ({ key, label: t(labelKey, { defaultValue: label }) })).map((opt) => (
                       <Pressable
                         key={opt.key}
-                        onPress={() => { triggerSelection(); setActiveFilter(opt.key); }}
+                        onPress={() => { triggerSelection(); selectFilter(opt.key); }}
                         // HIG fix — extend the tap area on all 4 sides so the
                         // 36pt-tall chip becomes a 48pt+ effective target.
                         hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
@@ -1837,14 +1855,14 @@ function NativeWalletScreen() {
                     ))}
                   </View>
                 </ScrollView>
-              </View>
+              </View>}
             </View>
           }
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
-          keyExtractor={(item) => item.id}
-          renderItem={renderTransaction}
+          keyExtractor={(item) => item.transaction_id}
+          renderItem={renderMovement}
           onEndReached={loadMore}
           onEndReachedThreshold={0.3}
           ListFooterComponent={
@@ -1857,22 +1875,48 @@ function NativeWalletScreen() {
           }
           ListEmptyComponent={
             // Only a genuinely empty history explains where cash rides appear.
-            activeFilter !== 'all' ? (
+            loadFailed ? (
+              <>
+                <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 14, padding: 14, marginBottom: 24, ...CARD_SHADOW }}>
+                  <View style={{ flexDirection: 'row', columnGap: 10, marginBottom: 12 }}>
+                    <Ionicons name="cloud-offline-outline" size={22} color={colors.brand.orange} />
+                    <View style={{ flex: 1 }} accessibilityLiveRegion="polite">
+                      <Text style={{ color: tokens.ink.primary, fontSize: 15, fontWeight: '700' }}>
+                        {t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}
+                      </Text>
+                      <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                        {t('wallet.movements_load_failed_desc', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
+                      </Text>
+                    </View>
+                  </View>
+                  <Button title={t('retry', { defaultValue: 'Reintentar' })} fullWidth onPress={() => { void onRefresh(); }} />
+                </View>
+                {monthBelowNotice && monthCard}
+              </>
+            ) : !history ? (
+              <View>
+                {[0, 1, 2].map((i) => (
+                  <View key={i} style={{ height: 72, borderRadius: 14, backgroundColor: tokens.bg.elev1, marginBottom: 8, opacity: 1 - i * 0.2 }} />
+                ))}
+              </View>
+            ) : history.next ? (
+              // Nothing to show yet, and more to read: that is not an empty history.
+              <Button
+                title={t('wallet.load_more', { defaultValue: 'Cargar más' })}
+                variant="outline"
+                fullWidth
+                loading={loadingMore}
+                onPress={() => { void loadMore(); }}
+              />
+            ) : activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
                 title={t('wallet.no_results_title', { defaultValue: 'Sin resultados' })}
                 description={t('wallet.no_results_desc', { defaultValue: 'No hay transacciones que coincidan con este filtro.' })}
                 action={{
                   label: t('wallet.show_all', { defaultValue: 'Mostrar todos' }),
-                  onPress: () => setActiveFilter('all'),
+                  onPress: () => selectFilter('all'),
                 }}
-              />
-            ) : loadFailed ? (
-              <EmptyState
-                icon="cloud-offline-outline"
-                title={t('wallet.movements_load_failed', { defaultValue: 'No pudimos cargar tus movimientos' })}
-                description={t('wallet.movements_load_failed_desc', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
-                action={{ label: t('retry', { defaultValue: 'Reintentar' }), onPress: () => { void onRefresh(); } }}
               />
             ) : (
               <EmptyState

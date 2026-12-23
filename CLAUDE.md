@@ -3314,6 +3314,17 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 - **Nada de `confirm()` ni `prompt()` del navegador:** se usa `AdminConfirmModal`. Un rechazo que pide motivo deja el botón apagado mientras el campo está vacío o solo tiene espacios, y manda el texto sin los espacios de las puntas.
 - **El menú se dibuja en un portal** en `<body>`, con `position: fixed`. Dentro de una tabla (`DataTable` tiene `overflow-hidden` y `overflow-x-auto`) un menú absoluto quedaba recortado: en `/pois` se veían 5 de los 36 px de «Desactivar» y el clic no llegaba (revisión `pr1465-tg140`). Abre hacia arriba si no entra abajo, se cierra al hacer scroll y con Escape o Tab, y devuelve el foco al botón. Un menú nuevo dentro de una tabla o una tarjeta con overflow usa este mismo componente.
 
+### Piezas comunes del panel: ventanas, tablas, avisos y letra grande (TG-15, 2026-12-23)
+
+- **Una ventana nueva usa `AdminDialog`** (o `AdminConfirmModal` para una pregunta): atrapa el foco y lo devuelve al botón que la abrió, se cierra con Escape, y no pierde lo escrito por un toque afuera ni por un solo Escape. Esa regla está una sola vez, en `tryToLeave` (`dialogFocus.ts`), para todas las ventanas: cuenta si se escribió algo y si ya se avisó, nunca dónde está el foco, y una tecla mantenida (`event.repeat`) es una sola pulsación. No hay otra clase de ventana: `panelWindows.test.ts` falla si una página dibuja una a mano o si un `AdminDialog` no dice cuándo está guardando (`busy`, obligatorio).
+- **Mientras guarda, una ventana no se cierra, y una respuesta tardía no toca la siguiente.** Al terminar se cierra y la lista se vuelve a leer sin esperarla (`void load()`): si el guardado espera esa lectura, la ventana que se abre después queda bloqueada. En Lugares, Escape cerraba el formulario mientras guardaba, y la respuesta borraba el del lugar que se había abierto después.
+- **Una lista vacía dice por qué:** nada todavía (`empty`), nada con este filtro (`filtered` y `onClearFilters` de `DataTable`), más allá del final, o no se pudo leer (`error` y `onRetry`). Nunca «Sin resultados» cuando falló la lectura.
+- **Los avisos van por encima de las ventanas,** cada uno con su ×, y esperan mientras el puntero o el foco está encima. Son dos marcas aparte: que el puntero salga no suelta el aviso cuyo × tiene el foco.
+- **Los márgenes, los avatares y los íconos de las piezas comunes van en px; el texto, en rem.** Con la letra al 200 %, un margen en rem le quita a un teléfono el ancho que necesitan las palabras.
+- **`break-words`, no `[overflow-wrap:anywhere]`, en lo que contiene chips.** `anywhere` deja que un hermano largo achique el chip hasta una letra por renglón («Abier / to»), también con la letra normal.
+- **`src/browser/` corre las piezas comunes en un Chromium real** (proyecto `browser` de vitest, parte de `pnpm --filter @tricigo/admin test`): con letra de 100 a 200 %, de 320 a 1366 px, comprueba que nada se corta, nada se tapa y ninguna palabra se parte, y recorre el teclado. Una pieza común nueva se suma a `fixture.tsx`. jsdom no ve nada de eso. Las tipografías del panel vienen de Google y ahí no cargan, así que se ve la del sistema: Inter en la nube y otra mucho más ancha en CI (DejaVu Sans da los mismos fallos). Un texto que entra justo aquí puede partirse allá: hay que probar con las dos.
+- **Devolver el foco va en la limpieza de un `useEffect`, no de un `useLayoutEffect`:** si el elemento sigue en la página, React le devuelve el foco a quien lo tenía y pisa el cambio.
+
 ### Velocidad del panel admin: idas y vueltas, no base de datos (medido 2026-10-12)
 
 El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, PostgREST más la base respondieron en 5 ms la mitad de las veces y en 68 ms el 95 % (`x_envoy_upstream_service_time` en `edge_logs`). Lo que tardaba eran las idas y vueltas encadenadas a Supabase, que está en us-west-2: cada una cuesta unos 0,1 s desde Cuba y entre 0,2 y 0,7 s desde Brasil. Reglas desde el arreglo:
@@ -5535,6 +5546,14 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Builds anteriores** siguen cotizando por la ruta completa y cobrando el desvío dos veces hasta que se actualicen. Lo arregla el build nuevo de la app y el deploy de la web; el servidor no cambió.
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
+
+### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
+
+Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
+
+- **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
+- **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje, dos veces: en la vista previa (`estimateWaypointAddition`) y justo antes de guardarla (`addWaypointToActiveRide`), con las paradas que el viaje tiene en ese momento. La lista de la pantalla no alcanza: carga por su cuenta y puede llegar después de la vista previa. Si las paradas no se pueden leer, no se guarda nada; si la parada no entra, sigue en pantalla para cambiarla.
+- **El servidor no la aplica, a propósito.** La app 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: un rechazo la dejaría reservar sin la parada y sin avisar, también a quien vuelva con ella meses después de la 2.0.0. Y medir bien obliga a bloquear el viaje antes que la tarifa, al revés de lo que hace el recálculo al llegar a una parada o al quitarla. A cambio protege poco: el recargo por paradas ya se cobra, y a un viaje así lo puede completar soporte desde `/rides/[id]/assist` (el límite de 200 km no corre para el equipo).
 
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
