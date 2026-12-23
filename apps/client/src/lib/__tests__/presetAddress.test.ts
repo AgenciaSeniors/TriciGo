@@ -5,7 +5,7 @@ import { presetAddress } from '../presetAddress';
 describe('presetAddress', () => {
   it('keeps the place name before its street (TG-87)', () => {
     const parque = HAVANA_PRESETS.find((p) => p.label === 'Parque Central')!;
-    expect(presetAddress(parque)).toBe('Parque Central, Paseo del Prado, Habana');
+    expect(presetAddress(parque)).toBe('Parque Central, Paseo del Prado esq. San Rafael, La Habana Vieja');
   });
 
   it('does not repeat a name the address already starts with', () => {
