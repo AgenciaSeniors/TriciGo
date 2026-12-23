@@ -121,8 +121,11 @@ export function measureLegAlongRoute(
     const fromRoadM = haversineDistance(projection.projectedPoint, target);
     const toTargetM = haversineDistance(driver, target);
     if (toTargetM < fromRoadM) {
-      stillToDo = toTargetM / fromRoadM;
-      astray = 1 - Math.min(1, (fromRoadM - toTargetM) / offRoadM);
+      // Outside the window but on another pass of the route (a GPS jump undone), he has not left the road.
+      const offAnyPassM = haversineDistance(driver, projectPointOnPolylineWithin(driver, line).projectedPoint);
+      const left = Math.min(1, offAnyPassM / offRoadM);
+      stillToDo = 1 - left * (1 - toTargetM / fromRoadM);
+      astray = 1 - left * Math.min(1, (fromRoadM - toTargetM) / offRoadM);
     }
   }
   const pastRouteM = estimateRoadDistance(endToTargetM);

@@ -165,6 +165,14 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
       for (const { distanceM, straightM } of read) expect(distanceM).toBeGreaterThanOrEqual(Math.floor(straightM));
       expect(read.at(-1)!.distanceM).toBe(0);
     });
+    it('on another pass of the route than the one he is measured on, he has not left the road', () => {
+      // Out 200 m and back by the same street to the pin; a GPS jump put him 60 m ahead, and he is back.
+      const out = [point(0, 0), point(200, 0), point(0, 0)].map((q) => [q.latitude, q.longitude] as [number, number]);
+      for (let x = 60; x <= 120; x += every) {
+        const m = measureLegAlongRoute(point(x, 0), out, 60, { fromM: 120, toM: 200 }, point(0, 0))!;
+        expect(m.distanceM).toBeGreaterThanOrEqual(280);
+      }
+    });
     it('with a stop still to make, the way goes back to the road first', () => {
       const read = walk({ x: -40, y: 0 }, { x: 0, y: 195 }, false);
       for (let i = 1; i < read.length; i++) expect(read[i]!.distanceM).toBeGreaterThan(read[i - 1]!.distanceM);
