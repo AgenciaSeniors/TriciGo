@@ -118,6 +118,13 @@ Rules:
 9. `OFFLINE_MAP_REVISION` goes up when a style changes under the same URL. Every phone
    then renews its packs as it visits each cell, and the old one stays until then.
 10. The lookup asks for the centre of the cell, not for where the person is.
+    A new area is looked up and downloaded when the person has been in it for 15 minutes
+    (Eduardo, 2026-12-23), not when they come into it. The minutes are kept on the phone.
+    The time the app was closed or asleep counts only when the GPS gives a new position in
+    the same cell: until then the last one can be from another place. Less than an hour in
+    another cell does not start the count over, so the edge of two cells is not a trap, and
+    the way back of a trip does not add up with the way there. A pack already started is
+    finished without waiting.
 11. Release logs say theme, reason, percent, MB, attempt and next wait. Never the cell,
    the coordinates or the SDK's message (it can carry the URL with the token). Those
    only appear in development builds. What the library writes on its own is held back too.
@@ -153,6 +160,6 @@ screen (`apps/driver/src/lib/mapOnScreen.ts`), so they are right with the map of
 
 ## Left for Eduardo
 
-Wi-Fi only or any network, starting at zoom 11 instead of 10, waiting a few minutes in a
-new area before downloading it (a trip across the island downloads 83), and both themes
-once they are measured. The numbers are in `docs/QA_OFFLINE_MAP.md`.
+Starting at zoom 11 instead of 10, and both themes, once they are measured. The numbers are
+in `docs/QA_OFFLINE_MAP.md`. Decided on 2026-12-23: any network until the first map is
+measured, and 15 minutes in a new area.
