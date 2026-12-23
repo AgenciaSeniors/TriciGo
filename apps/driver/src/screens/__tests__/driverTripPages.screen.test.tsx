@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -302,25 +303,63 @@ it.each([
   expect(queryAllButtons(/Origen 41\b/)).toHaveLength(0);
 });
 
-it('restarts at the first page after a failed append and retries the same boundary', async () => {
+// TG-390: a failed "Cargar más" replaced the trips on screen with the error, in the server's words.
+const schemaCache = () => json({ code: 'PGRST002', message: 'Could not query the database for the schema cache' }, { status: 503 });
+
+it('keeps the trips after a failed append, and retries that same page', async () => {
   backend.onPath(path, () => json(page()));
   await renderScreen(TripsScreen);
   await waitFor(() => getButton(label('load_more')));
-  backend.onPath(path, unavailable);
+  backend.onPath(path, schemaCache);
   await press(getButton(label('load_more')));
   checkRead(paid, 20);
-  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  const retry = await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  expect(getButton(/Origen 1\b/)).toBeTruthy();
+  expect(getButton(/Origen 20\b/)).toBeTruthy();
+  expect(getButton(label('export_csv'))).toBeTruthy();
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(screenText()).toContain(tr('ui.error_state.description'));
+  expect(screenText()).not.toContain('schema cache');
+  // One button for the next page, not two.
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
 
   servePages(Array.from({ length: 21 }, (_, i) => trip(i + 1)));
-  await press(getButton(tr('common.retry', { ns: 'driver' })));
-  checkRead(paid);
-  expect(screenText()).not.toContain(label('error_title'));
+  const before = offsets().length;
+  await press(retry);
+  expect(offsets().slice(before)).toEqual(['20']);
   expect(getButton(/Origen 20\b/)).toBeTruthy();
-  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
-  await press(getButton(label('load_more')));
-  checkRead(paid, 20);
   expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
   expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('a reload after a failed append offers the next page again', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, schemaCache);
+  await press(getButton(label('load_more')));
+  await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  backend.onPath(path, () => json(page()));
+  await press(getButton('Pull to refresh'));
+  checkRead(paid);
+  await waitFor(() => getButton(label('load_more')));
+  expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+});
+
+it('a failed first page says it in the app language, never in the words of the server', async () => {
+  backend.onPath(path, schemaCache);
+  await renderScreen(TripsScreen);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  expect(screenText()).not.toContain('schema cache');
+  try {
+    for (const language of ['es', 'en', 'pt']) {
+      await act(async () => { await i18n.changeLanguage(language); });
+      expect(screenText()).toContain(String(i18n.t('common:ui.error_state.description')));
+    }
+  } finally {
+    await act(async () => { await i18n.changeLanguage('es'); });
+  }
 });
 
 it('starts one append for two immediate taps and continues on the next page', async () => {
