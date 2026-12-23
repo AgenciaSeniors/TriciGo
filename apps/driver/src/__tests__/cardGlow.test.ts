@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
 const APPS = resolve(__dirname, '../../..');
 type Point = { x: number; y: number };
 
-/** The `start` and `end` of every glow of a file. */
+/** The `start` and `end` of every glow of a file that has a square of its own. One that fills the card has no edge inside it. */
 function glows(file: string): { start: Point; end: Point }[] {
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: { start: Point; end: Point }[] = [];
@@ -20,7 +20,7 @@ function glows(file: string): { start: Point; end: Point }[] {
         const [, x, y] = prop(name).match(/x:\s*([\d.]+),\s*y:\s*([\d.]+)/) ?? [];
         return { x: Number(x), y: Number(y) };
       };
-      if (/orangeGlow/.test(prop('colors')) && /transparent/.test(prop('colors'))) found.push({ start: point('start'), end: point('end') });
+      if (/orangeGlow.*transparent/s.test(prop('colors')) && /width:/.test(prop('style'))) found.push({ start: point('start'), end: point('end') });
     }
     ts.forEachChild(node, visit);
   };
