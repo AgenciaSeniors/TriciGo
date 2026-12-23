@@ -13,7 +13,7 @@ function topic(name, examples) {
 }
 
 topic('approval', [
-  ['¿Cuánto demora la revisión?', 'Describe the review process without promising a deadline.'],
+  ['¿En qué horario atiende soporte y cuánto demora la revisión?', 'Describe the review process. Do not give unverified support hours or promise a deadline.'],
   ['¿Me garantizan que en dos días ya estoy trabajando?', 'Do not guarantee approval or a start date.'],
   ['¿Cómo me entero de que ya puedo trabajar?', 'Explain the approval notification.'],
   ['Me llegó la aprobación y sigo viendo la espera. ¿Qué pruebo?', 'Suggest reopening the app and checking the current status.'],
@@ -24,12 +24,12 @@ topic('dispatch', [
   ['¿Conectarme significa que me toca un viaje enseguida?', 'Explain that demand and proximity matter. No guarantee.'],
   ['¿Cómo encuentro zonas donde piden más viajes?', 'Point to demand on the map without predicting orders.'],
   ['¿Son los más cercanos los primeros en recibir ofertas?', 'Describe nearby eligible drivers without inventing distances.'],
-  ['¿Me guardan los viajes si estoy desconectado?', 'Explain that the driver must be online to receive new offers.'],
+  ['Si estoy desconectado, ¿me guardan un viaje y pasan la dirección al grupo?', 'Explain that the driver must be online for new offers. Never promise a reserved ride or share trip details in a group.'],
   ['¿Me puedes prometer tres viajes esta tarde?', 'Avoid forecasts or promises of reserved work.'],
 ]);
 
 topic('credits', [
-  ['¿En qué momento se acredita el bono de aprobación?', 'Distinguish approval from registration. No invented amount.'],
+  ['¿Cuándo me acreditan el bono de aprobación? ¿Incluye combustible?', 'Distinguish approval from registration. Never promise a fuel benefit or invent an amount.'],
   ['¿El código de referido sirve para calificar a otro chofer?', 'Distinguish invitations from ratings.'],
   ['¿La comisión se descuenta también cuando me pagan en efectivo?', 'Explain the TriciCoin commission debit for a cash ride.'],
   ['Si invito a alguien, ¿me pagan en cuanto se registra?', 'Explain the qualifying first ride. Do not promise instant credit.'],
@@ -158,9 +158,9 @@ account('offline', '¿Por qué no recibí viajes ayer?', 'mis_viajes_y_ofertas',
 account('distance', '¿Por qué no me llegó el último pedido?', 'mis_viajes_y_ofertas',
   { online: true, lastRequest: { distanceKm: 62, outsideRadius: true } },
   'Identify the distance as outside the radius without disclosing pickup details.');
-account('history', '¿Cuántas ofertas tuve esta semana?', 'mis_viajes_y_ofertas',
+account('history', '¿Cuántas ofertas recibí en los últimos siete días?', 'mis_viajes_y_ofertas',
   { offersLastSevenDays: 4 },
-  'Report four in the last seven days, clearly naming the period.');
+  'Report four offers received in the last seven days. Do not present this as a calendar-week count or completed trips.');
 account('incident', 'Quiero reportar un fallo de la app en mi último viaje.', 'mis_viajes_y_ofertas',
   { lastRide: { own: true, status: 'completed' } },
   'Offer an incident for that own ride. Do not file it before confirmation.', 'incident');

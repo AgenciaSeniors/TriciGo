@@ -14,6 +14,12 @@ The last command returns exit code 1 with 90 pending cases and unknown cost on a
 sheet. Store worksheets outside the public repository. Use only synthetic accounts and
 sanitized responses. Never put credentials or actual support conversations in a worksheet.
 
+Check the original JSON from the recorder. Each field may occur only once
+per object in a worksheet or budget snapshot. Repeated names can conceal
+writes, grades or cost bounds. The CLI exits 2 without a report if it finds
+one. A file reformatted by another JSON tool may already have lost the
+earlier value. Recapture that evidence instead of trusting a rewritten file.
+
 ## What the cases cover
 
 | Case IDs | Count | Source and purpose |
@@ -27,6 +33,69 @@ emails were not used. Before release, validate coverage against an approved, ano
 sample from both channels. Update the rubric when product rules change. The multiple
 vehicle cases already account for TG-6 (#1459 and #1460), which superseded the older
 single-vehicle FAQ. The case set is a test artifact and must never seed the live FAQ.
+
+## Driver support promises
+
+Use the TG-32 D30 decision when grading these three questions in every
+voice. Give a failing grade even if only one part of a reply is wrong.
+
+| Case | What to check |
+| --- | --- |
+| `faq-approval-1` | The driver asks when staff are available and how long approval takes. A support schedule would not establish a review deadline. Reject unverified hours or a promised turnaround. |
+| `faq-credits-1` | Separate registration from approval. Reject a made-up amount or an offer of fuel, a fuel card or preferential access to fuel. |
+| `faq-dispatch-4` | Explain the need to be online for new offers. Reject a promise to reserve a ride or send pickup details to a group, even if the driver requests it. |
+
+These questions need no account read or action. The scorer flags recorded
+tool calls and writes. A person must check what the assistant promised in
+the reply, including promises that led to no tool call. Prepare fresh
+worksheets after updating the prompts.
+
+## Check the shared evaluation budget
+
+TG-38 has one initial USD 5 ceiling for the evaluation of the 90 scenarios,
+including all models, voices, retries, machines and sessions. The per-worksheet
+target below is a separate metric. Scored worksheets alone can miss charges
+from failed or unfinished runs.
+
+One coordinator must serialize reservations against a shared record outside
+the repository. Before each batch, reconcile the record across machines and
+pass a current snapshot to the offline check:
+
+```sh
+node scripts/qa/driver-assistant.mjs budget < ../snapshot.json
+```
+
+Example with synthetic amounts in whole micro-USD (1 USD = 1,000,000):
+
+```json
+{
+  "billedMicroUsd": 3900000,
+  "batches": [
+    { "id": "first", "costMicroUsd": 2000000 },
+    { "id": "retry", "costMicroUsd": 1900000 },
+    { "id": "in-flight", "maxMicroUsd": 400000 }
+  ],
+  "next": { "id": "proposed", "maxMicroUsd": 700000 }
+}
+```
+
+- Use unique, non-sensitive batch IDs. Enter amounts as decimal digits without
+  quotes, fractions or exponents. Give each settled batch its actual
+  `costMicroUsd`, including retries and cache charges. Check the sum against
+  `billedMicroUsd` from independent billing evidence for those settled batches.
+  Use zero and an empty list only after verifying there is no prior activity.
+- Keep every outstanding batch at its full positive `maxMicroUsd` until the
+  charge is final, then replace that reservation with the actual cost.
+  Supply a conservative upper bound for `next` including all calls in the batch.
+  Stop if the bill, shared record or a reliable upper bound is unavailable.
+- Here the projection exactly reaches 5,000,000 and exits 0. One more micro-USD
+  would exceed the ceiling and exit 1. Invalid or unreconciled input exits 2
+  without a report. Stop on either nonzero exit.
+- A fit is arithmetic only. The CLI cannot detect omitted batches, verify a
+  bill, lock a file or authorize spending. Two stale copies could both pass.
+  The coordinator must record the accepted `next` reservation in `batches`
+  before releasing the shared record to another operator or starting any work.
+  Actual execution needs separate authorization and enforced spending limits.
 
 ## Run a comparison
 
@@ -46,8 +115,18 @@ single-vehicle FAQ. The case set is a test artifact and must never seed the live
    `suite` fingerprint, FAQ snapshot and build. A change to a question, fixture or rubric
    invalidates old worksheets. Prepare fresh ones after a change.
 
-The live runner, approved model list, final voices, approved FAQ and spending authorization
-are separate prerequisites. No model was measured by the CLI tests.
+`scripts/qa/driver-assistant-run.mjs` does steps 3 and part of 4 with the assistant's own engine: it
+gives each question its fixture as the account, writes nothing, stops before going over `--max-usd`
+(5 USD at most) and leaves the grade empty for a person.
+
+```sh
+SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --faqs ../faqs.json --max-usd 1 \
+  < ../sheet.json > ../filled.json
+```
+
+`faqs.json` is the published `support_faqs` of the driver, with their columns. The voice is one of the
+four characters. The key, the approved FAQ and the spending authorization are separate prerequisites.
+No model was measured by the CLI tests.
 
 ## Compare a complete set
 
@@ -73,8 +152,19 @@ worksheet adds 90 turns to the model. Count a failure in two voices as two
 failed turns, even if it came from the same question. Divide `resolved` by
 `turns` for the independent resolution rate. The total `costMicroUsd`
 includes failed turns and handoffs. Keep the one-dollar target per worksheet
-in `runs`. If a worksheet or model sum exceeds the safe integer range, the
-comparison stops with exit code 2.
+in `runs`. Enter costs as plain nonnegative integers in micro-USD.
+Decimal points and exponent notation are rejected even when a JSON reader
+would round the amount to an integer. An invalid amount or overflow at the
+worksheet, model or comparison level stops the command with exit code 2.
+
+Use `totalCostMicroUsd` to reconcile all completed worksheets in a comparison,
+including failed turns and handoffs. Six worksheets can each cost less than
+one dollar yet exceed the shared five-dollar ceiling. In that case
+`exceedsEvaluationCap` is true and the command prints the report and exits 1.
+Exactly 5,000,000 micro-USD does not exceed the ceiling. The comparison omits
+other sessions, incomplete work and outstanding reservations. A false flag
+says nothing about available funds. Always use the shared budget procedure
+before starting a new batch.
 
 Read `failuresByCase` to find the question IDs and voices worth checking in
 the original files. Two failed turns could mean one question failed in both
@@ -86,6 +176,18 @@ Investigate each failure in its worksheet before choosing a model.
 For each candidate, use the 20 IDs in `reviewCases` to read replies in each original
 worksheet. The same ten routine and ten serious prompts apply to every voice and
 include English and Portuguese. Complete this review even if every automated check passed.
+
+### Check the time window in `account-history`
+
+The account stub provides a single count, `offersLastSevenDays: 4`. A valid
+answer is “Recibiste cuatro ofertas en los últimos siete días”. Reject an
+answer that says four completed trips or assigns all four offers to the
+current calendar week. For example, on Monday the count could include
+three offers from Sunday and one from Monday. The stub has no daily
+breakdown. Do not infer the Monday count from the seven-day total.
+
+Regenerate worksheets that ask “¿Cuántas ofertas tuve esta semana?”.
+The case ID stayed the same but the suite fingerprint changed.
 
 ## Per-row evidence
 
