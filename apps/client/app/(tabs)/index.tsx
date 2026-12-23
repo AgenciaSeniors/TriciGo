@@ -1,5 +1,5 @@
 import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact, coverFromTops } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact, coverFromTops, MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
@@ -4561,8 +4561,17 @@ function SelectingView({ openPicker }: {
   // now (the sheet, the pickup panel, the distance label), measured, never the camera's.
   const [pickupPanelTop, setPickupPanelTop] = useState<number | null>(null);
   const [routePillTop, setRoutePillTop] = useState<number | null>(null);
-  const showRoutePill = !searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
-  const mapOrnamentsBottom = coverFromTops(mapHeight, [sheetShown && sheetTop, !searchingField && pickupMissing && pickupPanelTop, showRoutePill && routePillTop]);
+  const [routePillH, setRoutePillH] = useState(28);
+  // TG8-03: the label goes only where it leaves the ornaments' strip under the address
+  // card (the keyboard can lift the sheet up to it). The camera's framing does not change.
+  const routePillFits = mapHeight == null || sheetTop == null || topBarBottom == null
+    || sheetTop - 8 - routePillH - topBarBottom >= MAP_ORNAMENT_STRIP;
+  const showRoutePill = !searchingField && !tooClose && routePillFits && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
+  const mapOrnamentsBottom = {
+    mapHeight,
+    top: topBarBottom,
+    bottom: coverFromTops(mapHeight, [sheetShown && sheetTop, !searchingField && pickupMissing && pickupPanelTop, showRoutePill && routePillTop]),
+  };
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
@@ -4698,6 +4707,7 @@ function SelectingView({ openPicker }: {
       {/* Floating top bar: [X] + compact address summary */}
       {!searchingField && (
         <View
+          testID="booking-top-bar"
           onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
           style={{ position: 'absolute', top: topInset + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
         >
@@ -4926,7 +4936,7 @@ function SelectingView({ openPicker }: {
           for this trip yet, no pill: the store drops another trip's prices. */}
       {showRoutePill && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View testID="route-pill" onLayout={(e) => setRoutePillTop(e.nativeEvent.layout.y)} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-pill" onLayout={(e) => { setRoutePillTop(e.nativeEvent.layout.y); setRoutePillH(e.nativeEvent.layout.height); }} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>

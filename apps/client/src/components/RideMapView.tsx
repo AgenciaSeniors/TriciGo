@@ -3,7 +3,7 @@ import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pres
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale, mapboxOrnaments } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale, mapboxOrnaments, type MapOrnamentCovers } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -128,9 +128,10 @@ interface RideMapViewProps {
    * panel, a label above them), measured by the screen (coverFromTops). The Mapbox
    * logo and the "i" sit one margin above it. Apart from `fitPadding` on purpose:
    * the camera may hold its framing while what covers the map changes. Omitted:
-   * `bottomOverlay`.
+   * `bottomOverlay`. Pass the measured covers (`{ mapHeight, top, bottom }`) to keep
+   * them under what covers the map's top too (placeMapOrnaments).
    */
-  ornamentsBottom?: number;
+  ornamentsBottom?: number | MapOrnamentCovers;
 }
 
 /** The padding the fit had before TG-106, kept for every other screen. */

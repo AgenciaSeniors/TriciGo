@@ -202,4 +202,36 @@ describe('booking map: the logo and the "i" sit above what covers the map (TG-8)
     expect(mapbox.cameras.length).toBeGreaterThanOrEqual(camerasBefore);
     expect(JSON.stringify(mapbox.cameras.at(-1))).toBe(lastCamera);
   }, 30000);
+
+  it.each([[640, 296], [720, 300], [800, 300]])('under the address card on a %d pt screen with a %d pt keyboard (TG8-03)', async (mapH, keyboard) => {
+    setLocationPermission('granted');
+    await chooseHotelNacional();
+    await waitFor(() => { if (!sheet()) throw new Error('no sheet'); });
+    await layout(root(), 0, mapH);
+    const topBar = document.querySelector('[data-testid="booking-top-bar"]')!;
+    // The address card: 24 pt inset + 8, 56 pt tall (bottom at 88).
+    await layout(topBar, 32, 56);
+    await layout(sheet(), mapH - 300, 300);
+    const pill = await waitFor(() => {
+      const el = document.querySelector('[data-testid="route-pill"]');
+      if (!el) throw new Error('no distance label');
+      return el;
+    });
+    await layout(pill, mapH - 300 - 8 - 28, 28);
+    // The keyboard lifts the sheet to 24 pt from the card: no room for the label.
+    await layout(sheet(), 88 + 24, mapH - 88 - 24);
+    expect(document.querySelector('[data-testid="route-pill"]')).toBeNull();
+    const s = strip();
+    expect(s.bottom).toBeGreaterThanOrEqual(0);
+    expect(mapH - s.top).toBeGreaterThanOrEqual(88);
+    // The keyboard closes: the label comes back and the ornaments go over the sheet again.
+    await layout(sheet(), mapH - 300, 300);
+    const back = await waitFor(() => {
+      const el = document.querySelector('[data-testid="route-pill"]');
+      if (!el) throw new Error('no distance label');
+      return el;
+    });
+    await layout(back, mapH - 300 - 8 - 28, 28);
+    expect(strip().bottom).toBe(300 + 8 + 28 + MAP_ORNAMENT_MARGIN);
+  }, 30000);
 });
