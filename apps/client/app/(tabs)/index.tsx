@@ -111,7 +111,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, bookingSheetMaxHeight, deliverySheetMaxHeight, keyboardSheetLayout } from '@/lib/mapPadding';
+import { SHEET_USABLE_ROW, bookingMapPadding, deliverySheetMaxHeight, masterBookingSheetMax, sheetRoom } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -4547,28 +4547,47 @@ function SelectingView({ openPicker }: {
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not on screen (searching an address) the last framing stays.
   const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
-  // A delivery's form is long: its sheet may grow, as long as the band for the
-  // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
-  // TG8-03: on the keyboard the sheet leaves the logo's strip under the address card;
-  // when that leaves too short a sheet, the card steps aside until the keyboard closes.
-  const keyboardLayout = sheetShown && sheetBottom > 0 && mapHeight != null
-    ? keyboardSheetLayout({ mapHeight, raised: sheetBottom, topInset: insets.top, topBarBottom })
+  // TG-8 cycle 3, one order for the sheet (sheetRoom): its measured fixed content plus
+  // one usable row first; then the logo's strip under the address card (on the keyboard
+  // the card may step aside for it); when both do not fit, master's height.
+  // The sheet's height is kept without its bottom padding, which changes when the keyboard
+  // opens (the safe area goes): the need follows the padding the sheet has now.
+  const sheetPadBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
+  const [sheetH, setSheetH] = useState<number | null>(null);
+  const [sheetListH, setSheetListH] = useState<number | null>(null);
+  const sheetNeed = sheetH != null && sheetListH != null ? sheetH - sheetListH + sheetPadBottom + SHEET_LIST_FADE + SHEET_USABLE_ROW : null;
+  const sheetLayout = sheetShown && mapHeight != null
+    ? sheetRoom({
+      mapHeight,
+      raised: sheetBottom,
+      topInset: insets.top,
+      topBarBottom,
+      masterMax: masterBookingSheetMax({
+        mapHeight,
+        raised: sheetBottom,
+        topInset: insets.top,
+        android: Platform.OS === 'android',
+        deliveryMax: isDelivery && topBarBottom != null ? deliverySheetMaxHeight(mapHeight, topBarBottom) : null,
+      }),
+      need: sheetNeed,
+      canHideCard: sheetBottom > 0,
+    })
     : null;
-  const topBarHidden = keyboardLayout?.hideTopBar ?? false;
+  const topBarHidden = sheetLayout?.hideTopBar ?? false;
   const mapTopCover = topBarHidden ? insets.top : topBarBottom;
-  const sheetMaxHeight: number | `${number}%` =
-    keyboardLayout
-      ? keyboardLayout.maxHeight
-      : isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
-      ? deliverySheetMaxHeight(mapHeight, topBarBottom)
-      : mapHeight != null && topBarBottom != null && !topBarHidden
-      ? bookingSheetMaxHeight(mapHeight, topBarBottom)
-      : '50%';
+  const sheetMaxHeight: number | `${number}%` = sheetLayout ? sheetLayout.maxHeight : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
   // TG-8: the Mapbox logo and the "i" sit above whatever is drawn over the map's bottom
   // now (the sheet, the pickup panel, the distance label), measured, never the camera's.
   const [pickupPanelTop, setPickupPanelTop] = useState<number | null>(null);
+  // The pickup panel takes the same order; on master it had no limit.
+  const [pickupPanelH, setPickupPanelH] = useState<number | null>(null);
+  const [pickupListH, setPickupListH] = useState<number | null>(null);
+  const pickupRoom = mapHeight != null && pickupPanelH != null && pickupListH != null
+    ? sheetRoom({ mapHeight, raised: 0, topInset: insets.top, topBarBottom, masterMax: Infinity, need: pickupPanelH - pickupListH + SHEET_USABLE_ROW, canHideCard: false })
+    : null;
+  const pickupMaxHeight = pickupRoom && Number.isFinite(pickupRoom.maxHeight) ? pickupRoom.maxHeight : undefined;
   const [routePillTop, setRoutePillTop] = useState<number | null>(null);
   const [routePillH, setRoutePillH] = useState(28);
   // TG8-03: the label goes only where it leaves the ornaments' strip under the address
@@ -4954,27 +4973,30 @@ function SelectingView({ openPicker }: {
 
       {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
       {!searchingField && pickupMissing && (
-        <View testID="pickup-panel" onLayout={(e) => setPickupPanelTop(e.nativeEvent.layout.y)} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
-          <Text variant="h4" accessibilityRole="header">
-            {choosePickupText}
-          </Text>
-          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
-            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
-          </Text>
-          <Button
-            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
-            size="lg"
-            fullWidth
-            onPress={() => setSearchingField('pickup')}
-          />
-          <Button
-            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
-            style={{ marginTop: 8 }}
-          />
+        <View testID="pickup-panel" onLayout={(e) => { setPickupPanelTop(e.nativeEvent.layout.y); setPickupPanelH(e.nativeEvent.layout.height); }} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16, maxHeight: pickupMaxHeight }}>
+          {/* Capped to keep the logo's strip, it scrolls instead of cutting a button. */}
+          <ScrollView testID="pickup-panel-list" onLayout={(e) => setPickupListH(e.nativeEvent.layout.height)} style={{ flexShrink: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <Text variant="h4" accessibilityRole="header">
+              {choosePickupText}
+            </Text>
+            <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+              {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+            </Text>
+            <Button
+              title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+              size="lg"
+              fullWidth
+              onPress={() => setSearchingField('pickup')}
+            />
+            <Button
+              title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+              variant="outline"
+              size="lg"
+              fullWidth
+              onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+              style={{ marginTop: 8 }}
+            />
+          </ScrollView>
         </View>
       )}
 
@@ -4984,8 +5006,8 @@ function SelectingView({ openPicker }: {
         <View
           ref={sheetRef}
           testID="booking-sheet"
-          onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
-          style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
+          onLayout={(e) => { setSheetTop(e.nativeEvent.layout.y); setSheetH(e.nativeEvent.layout.height - sheetPadBottom); }}
+          style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: sheetPadBottom, maxHeight: sheetMaxHeight }}
         >
           {/* Android says how tall the keyboard is as it opens, and the number pad ends up lower:
               the gap shows the sheet's colour, not a strip of the map. */}
@@ -4994,7 +5016,7 @@ function SelectingView({ openPicker }: {
           )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView ref={sheetListRef} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          <ScrollView ref={sheetListRef} testID="booking-sheet-list" onLayout={(e) => setSheetListH(e.nativeEvent.layout.height)} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View

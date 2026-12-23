@@ -235,3 +235,57 @@ describe('booking map: the logo and the "i" sit above what covers the map (TG-8)
     expect(strip().bottom).toBe(300 + 8 + 28 + MAP_ORNAMENT_MARGIN);
   }, 30000);
 });
+
+// TG-8 cycle 3 (cross-review tg8-map-attribution-c3): room for the content first, then
+// the strip; when both do not fit, master's sheet.
+describe('booking map: the sheets keep room for their content (TG8-C3-01, C3-03)', () => {
+  const maxHeightOf = (el: Element) => getComputedStyle(el as HTMLElement).maxHeight;
+
+  it('C3-03: the pickup panel under a card to 240 on a 480 pt screen is capped to the strip and scrolls', async () => {
+    setLocationPermission('denied');
+    await openDestinationSearch();
+    await pickPlace('¿A dónde vas?', 'Hotel Nacional');
+    const panel = await waitFor(() => {
+      const el = document.querySelector('[data-testid="pickup-panel"]');
+      if (!el) throw new Error('no pickup panel');
+      return el;
+    });
+    await layout(panel.parentElement!, 0, 480);
+    await layout(document.querySelector('[data-testid="booking-top-bar"]')!, 32, 208);
+    // Large text: the panel is 267 pt, its list 231 (paddings 20 + 16).
+    await layout(panel, 213, 267);
+    await layout(document.querySelector('[data-testid="pickup-panel-list"]')!, 233, 231);
+    expect(maxHeightOf(panel)).toBe(`${480 - 240 - 44}px`);
+    // Both actions are inside the list that scrolls.
+    const list = document.querySelector('[data-testid="pickup-panel-list"]')!;
+    expect(list.textContent).toContain('Buscar la recogida');
+    expect(list.textContent).toContain('Elegir en el mapa');
+    // At its cap the ornaments sit in the strip, under the card and over the panel.
+    await layout(panel, 480 - 196, 196);
+    const s = strip();
+    expect(s.bottom).toBe(196 + MAP_ORNAMENT_MARGIN);
+    expect(480 - s.top).toBeGreaterThanOrEqual(240);
+  }, 30000);
+
+  it('C3-01: three stops push the card to 414 on a 480 pt screen; the sheet keeps master’s half', async () => {
+    setLocationPermission('granted');
+    await chooseHotelNacional();
+    await waitFor(() => { if (!sheet()) throw new Error('no sheet'); });
+    await layout(root(), 0, 480);
+    await layout(document.querySelector('[data-testid="booking-top-bar"]')!, 32, 382);
+    await layout(sheet(), 240, 240);
+    await layout(document.querySelector('[data-testid="booking-sheet-list"]')!, 264, 120);
+    expect(maxHeightOf(sheet())).toBe('240px');
+  }, 30000);
+
+  it('a card to 120 on an 800 pt screen: the sheet is capped under the strip', async () => {
+    setLocationPermission('granted');
+    await chooseHotelNacional();
+    await waitFor(() => { if (!sheet()) throw new Error('no sheet'); });
+    await layout(root(), 0, MAP_H);
+    await layout(document.querySelector('[data-testid="booking-top-bar"]')!, 32, 88);
+    await layout(sheet(), 400, 400);
+    await layout(document.querySelector('[data-testid="booking-sheet-list"]')!, 424, 280);
+    expect(maxHeightOf(sheet())).toBe('400px');
+  }, 30000);
+});

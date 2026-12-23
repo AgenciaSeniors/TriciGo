@@ -107,6 +107,7 @@ function boxOf(el: HTMLElement): Box {
   if (el === sheet()?.parentElement) return { top: 0, bottom: phone };
   if (el.getAttribute('data-testid') === 'booking-top-bar') return { top: STATUS_BAR + 8, bottom: topBarBottom };
   if (!sheet()?.contains(el)) return nowhere;
+  if (el === sheet()) return sheetBox();
   if (fields.has(el)) return fieldBox(el);
   const list = sheetList();
   if (el === list) return listBox();
@@ -156,6 +157,9 @@ async function openSheet() {
   await renderScreen(HomeScreen);
   await waitFor(() => getByText(text('ride.promo_code')), WAIT_MS);
   await act(async () => { tellSize(sheet().parentElement!); });
+  await measured();
+  // TG-8 cycle 3: the screen measures the sheet's fixed content (sheet minus its list).
+  await act(async () => { tellSize(sheet()); tellSize(sheetList()); });
   await measured();
   (sheetList() as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
 }
@@ -295,7 +299,9 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
 
   // TG8-03: the Mapbox logo's strip stays between the address card and the sheet; when
   // that leaves too short a sheet, the card steps aside until the keyboard closes.
-  it.each([[PHONE, 88, true], [640, 120, true], [640, 168, false]] as const)(
+  // TG-8 cycle 3: "too short" is the measured fixed content (32 + 64 + 8) plus the fade
+  // and one row: 180 pt. A card to 100 leaves 196 on a 640 pt phone, one to 120 only 176.
+  it.each([[PHONE, 88, true], [640, 100, true], [640, 120, false], [640, 168, false]] as const)(
     'on a %i point phone with the card to %i pt the logo keeps its strip (card kept: %s)', async (height, cardBottom, kept) => {
       phone = height;
       closedHeight = phone / 2;
