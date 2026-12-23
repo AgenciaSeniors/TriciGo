@@ -31,11 +31,14 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
+import { contrast, toHex } from '../../__tests__/contrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -1192,6 +1195,21 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await sleep(50);
     expect((await openPromoField()).value).toBe('');
     expect(checks()).toBe(1);
+  });
+
+  // Eduardo, 23/12: the discount is written in the theme's text colour and bold, not in green (2.28:1 in light).
+  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('the discount line is in the ink of the theme and bold in %s', async (scheme, palette) => {
+    const before = themeStore.getState().mode;
+    try {
+      setThemeMode(scheme);
+      await showHomePromos('HOLA20');
+      const line = getComputedStyle(await waitFor(() => getByText('Código HOLA20: −125 CUP')));
+      expect(toHex(line.color)).toBe(palette.ink.primary.toLowerCase());
+      expect(contrast(toHex(line.color), palette.bg.elev1)).toBeGreaterThanOrEqual(4.5);
+      expect(line.fontWeight).toBe('700');
+    } finally {
+      setThemeMode(before);
+    }
   });
 
   // TG-90: the hour has its own price, so the discount of the price before it does not follow.

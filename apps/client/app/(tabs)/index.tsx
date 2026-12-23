@@ -5495,7 +5495,7 @@ function SelectingView({ openPicker, homePromoCode }: {
             <Text
               testID="fare-promo-line"
               variant="caption"
-              style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600', textAlign: 'center' }}
+              style={{ color: tokens.ink.primary, marginTop: 4, fontWeight: '700', textAlign: 'center' }}
               accessibilityLiveRegion="polite"
             >
               {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
