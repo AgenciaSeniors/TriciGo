@@ -37,6 +37,12 @@ window.fetch = async (input, init) => {
   return json(url.endsWith('/get_nearest_cross_streets') ? [{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana', province: 'La Habana' }] : []);
 };
 
+if (state === 'arrived') {
+  // The card of the arrival leaves by itself after five seconds: here it waits for its picture.
+  const later = window.setTimeout.bind(window);
+  window.setTimeout = ((run: () => void, ms?: number) => (ms === 5000 ? 0 : later(run, ms))) as typeof window.setTimeout;
+}
+
 const style = document.createElement('style');
 style.textContent = tailwind;
 
