@@ -17,6 +17,7 @@ export const router = {
   back: vi.fn(),
   dismiss: vi.fn(),
   dismissAll: vi.fn(),
+  dismissTo: vi.fn(),
   setParams: vi.fn(),
   canGoBack: vi.fn(() => true),
 };

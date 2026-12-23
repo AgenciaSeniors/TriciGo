@@ -54,6 +54,8 @@ import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MapRoundButton } from '@/components/MapRoundButton';
+import { AssistantPill } from '@/components/assistant/AssistantEntry';
+import { useAssistantEntry } from '@/hooks/useAssistant';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -661,6 +663,7 @@ function NativeDriverHomeScreen() {
   // Drives the top banner; re-checks on foreground so it clears itself when the
   // driver comes back from system Settings.
   const notificationsBlocked = useNotificationsBlocked();
+  const assistant = useAssistantEntry();
 
   const { acceptRide } = useDriverRideActions();
 
@@ -1522,6 +1525,10 @@ function NativeDriverHomeScreen() {
           </View>
         </View>
       )}
+
+      {/* La Piquera (TG-38): never over an offer; with a trip this whole branch is not drawn. The
+          height is the recenter button's, on the other side. */}
+      {assistant && !firstRide && <AssistantPill character={assistant.character} bottom={SCREEN_HEIGHT * 0.45 + 16} />}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet

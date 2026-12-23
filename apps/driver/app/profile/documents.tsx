@@ -22,6 +22,8 @@ import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { isVehicleDocument, getErrorMessage, cubaTimeZone, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
@@ -53,6 +55,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
+  const assistant = useAssistantEntry();
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -375,6 +378,10 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                 </View>
               );
             })}
+
+            {assistant && documents.some((doc) => !doc.is_verified && !!doc.rejection_reason) ? (
+              <AssistantCard title={t('assistant.entry_documents')} character={assistant.character} />
+            ) : null}
 
             {selfieChecks.length > 0 && (
               <View className="mt-6">

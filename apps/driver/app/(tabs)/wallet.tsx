@@ -44,6 +44,8 @@ import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, u
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
@@ -63,6 +65,7 @@ export default function WalletScreen() {
 
 function WalletView({ userId }: { userId?: string }) {
   const { t, i18n } = useTranslation('driver');
+  const assistant = useAssistantEntry();
   const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
@@ -754,6 +757,8 @@ function WalletView({ userId }: { userId?: string }) {
                   </View>
                 </View>
               </Animated.View>
+
+              {assistant ? <AssistantCard title={t('assistant.entry_wallet')} character={assistant.character} style={{ marginBottom: 20 }} /> : null}
 
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>

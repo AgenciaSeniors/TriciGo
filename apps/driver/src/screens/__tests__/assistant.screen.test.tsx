@@ -1,0 +1,385 @@
+// ============================================================
+// La Piquera (TG-38): the four in the street, what the chosen one says of the driver's own account
+// without asking the model anything, a question and its answer, and the cards. A card writes only
+// when the driver taps Confirm, and once.
+// ============================================================
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import * as RN from 'react-native';
+import { AccessibilityInfo, Linking } from 'react-native';
+import { router } from 'expo-router';
+import { i18n } from '@tricigo/i18n';
+import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr as text } from '@tricigo/screen-test/i18n';
+
+import AssistantRoute from '../../../app/assistant';
+import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
+import { useAssistantStore } from '@/stores/assistant.store';
+import { useAuthStore } from '@/stores/auth.store';
+
+const tr = (key: string, options: Record<string, unknown> = {}) => text(key, { ns: 'driver', ...options });
+const USER = '11111111-1111-4111-8111-111111111111';
+const RIDE = '22222222-2222-4222-8222-222222222222';
+const APPROVED: AssistantApproval = {
+  status: 'approved', reason: null, submittedAt: null, vehicle: { type: 'moto', review: 'approved', reason: null }, missing: [], inReview: [],
+  rejected: {}, lastRequestHoursAgo: null, canRequestReview: false,
+};
+const mine = (changes: object = {}) => ({
+  available: true, reason: null, limit: 20, remaining: 12, firstName: 'Eduardo', approval: APPROVED, conversation: null,
+  balance: { balanceTriciCoin: 17, commissionPercent: 15, commissionTriciCoin: 117, sufficient: false, frozen: false },
+  trips: { online: true, requestsLast24h: 3, rides: [], blockers: ['balance'] }, reputation: { pauseMinutesLeft: 0 }, ...changes,
+});
+const ANSWER: AssistantAnswer = {
+  text: 'Todavía no: te falta un poco de saldo.', mood: 'normal', facts: [{ id: 'falta', label: 'Te falta', value: '100 TriciCoin' }],
+  source: { id: 'faq/saldo', title: '¿Para qué es mi saldo?', text: 'Paga la comisión de cada viaje, que es del 15 %.' }, action: null,
+};
+const reply = (answer: Partial<AssistantAnswer> = {}, turnId = 't-1') =>
+  json({ status: 'ok', turnId, conversationId: 'c-1', remaining: 11, answer: { ...ANSWER, ...answer } });
+
+let backend: FakeSupabase;
+let facts: object;
+const rpc = (name: string) => backend.requests.filter((request) => request.path.startsWith(`/rest/v1/rpc/${name}`)).map((request) => request.body);
+const written = () => backend.requests.filter((request) => request.method === 'POST' && /^\/rest\/v1\/(support_tickets|incident_reports|rpc\/request_driver_review)/.test(request.path));
+const questions = () => backend.calls('driver-assistant').map((request) => request.body as Record<string, string>);
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
+
+/** With somebody already chosen on this phone, which is how it opens every day. */
+async function open({ character = 'pancho', registering = false }: { character?: AssistantCharacter | null; registering?: boolean } = {}) {
+  useAssistantStore.setState({ userId: null, character: undefined, open: false });
+  if (character) await AsyncStorage.setItem(`@tricigo/assistant_character:${USER}`, character);
+  const screen = await renderScreen(registering ? RegistrationAssistantRoute : AssistantRoute);
+  if (character) await see('assistant-greeting');
+  return screen;
+}
+async function ask(text: string) {
+  await typeInto(getField(/^Tu pregunta para/), text);
+  await press(byId('assistant-send')!);
+}
+
+beforeEach(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  AccessibilityInfo.announceForAccessibility = vi.fn();
+  vi.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+  useAssistantStore.setState({ userId: null, character: undefined, open: false });
+  facts = mine();
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/rpc/get_my_assistant', () => json(facts));
+  backend.onPath('/rest/v1/rpc/rate_assistant_turn', () => json(true));
+  backend.onPath('/rest/v1/support_tickets', (request) => json({ id: 'k-1', ...(request.body as object) }));
+  backend.onPath('/rest/v1/incident_reports', (request) => json({ id: 'i-1', ...(request.body as object) }));
+  backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ success: true, ticketId: 'k-2' }));
+  backend.onFunction('driver-assistant', () => reply());
+  useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
+});
+
+describe('the street', () => {
+  it('opens the first time; the one the driver taps comes, and is remembered on the phone', async () => {
+    await open({ character: null });
+    await see('assistant-talk');
+    expect(screenText()).toContain(tr('assistant.automatic_note'));
+    await press(byId('assistant-face-rafa')!);
+    expect(byId('assistant-face-rafa')!.getAttribute('aria-checked')).toBe('true');
+    expect(screenText()).toContain('Camagüey');
+    await press(getButton(tr('assistant.talk_to', { name: 'Rafa' })));
+    expect((await see('assistant-greeting')).textContent).toMatch(/^Hola, Eduardo\. Tu saldo no alcanza/);
+    expect(await AsyncStorage.getItem(`@tricigo/assistant_character:${USER}`)).toBe('rafa');
+  });
+  it('is one tap away from the conversation, and changing brings the other one', async () => {
+    facts = mine({ balance: null });
+    await open({ character: 'pancho' });
+    expect(byId('assistant-greeting')!.textContent).toMatch(/^¿Qué bolá, Eduardo\?/);
+    await press(byId('assistant-change')!);
+    await press(byId('assistant-street-yani')!);
+    await press(getButton(tr('assistant.talk_to', { name: 'Yani' })));
+    expect((await see('assistant-greeting')).textContent).toMatch(/^¡Eduardo! Qué bueno verte\./);
+  });
+});
+
+describe('the greeting', () => {
+  it('says the one thing that matters, offers what solves it, and costs nothing', async () => {
+    await open();
+    expect(byId('assistant-greeting')!.textContent).toBe('Hola, Eduardo. Tu saldo no alcanza para la comisión de ningún viaje. Te faltan 100 TriciCoin.');
+    await press(getButton(tr('assistant.go_recharge')));
+    expect(router.push).toHaveBeenCalledWith('/wallet/recharge');
+    expect(questions()).toEqual([]);
+    expect(rpc('get_my_assistant')).toEqual([{ p_with_facts: true }]);
+  });
+  it('names the document and the reason that the team wrote, and goes to where it is fixed', async () => {
+    facts = mine({ approval: { ...APPROVED, status: 'under_review', rejected: { national_id: 'La foto salió borrosa' } } });
+    await open({ registering: true });
+    expect(byId('assistant-greeting')!.textContent).toBe('Hola, Eduardo. Hay que subir otra vez: Carné de identidad.');
+    expect(screenText()).toContain('Motivo: La foto salió borrosa');
+    await press(getButton(tr('assistant.go_documents')));
+    expect(router.replace).toHaveBeenCalledWith('/onboarding/documents');
+  });
+  it('sends whoever has not finished the registration back to it', async () => {
+    facts = mine({ approval: { ...APPROVED, status: 'pending_verification', missing: ['selfie', 'vehicle_photo'] } });
+    await open({ registering: true });
+    expect(byId('assistant-greeting')!.textContent).toContain('Todavía no has subido: Selfie de verificación, Foto del vehículo.');
+    await press(getButton(tr('assistant.go_registration')));
+    expect(router.back).toHaveBeenCalled();
+  });
+  it('without a network says so, and the question can still be written', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => { throw new TypeError('Network request failed'); });
+    await open();
+    expect(screenText()).toContain(tr('assistant.unreachable'));
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => json(facts));
+    await press(byId('assistant-reload')!);
+    await waitFor(() => expect(screenText()).toContain('Te faltan 100 TriciCoin'));
+  });
+});
+
+describe('a question', () => {
+  it('goes with its character, language and id; the answer brings its figures and its official text', async () => {
+    let answer!: (response: Response) => void;
+    backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open({ character: 'mariela' });
+    await press(byId('assistant-ask-how_recharge')!);
+    expect((await see('assistant-waiting')).textContent).toBe('Dame un momento, que lo busco.');
+    expect(byId('assistant-pose-think')).not.toBeNull();
+    expect(isDisabled(byId('assistant-send')!)).toBe(true);
+    expect(questions()).toEqual([{ character: 'mariela', locale: 'es', text: '¿Cómo recargo mi saldo?', conversation_id: null, client_message_id: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    answer(reply());
+    expect((await see('assistant-answer')).textContent).toBe(ANSWER.text);
+    expect(byId('assistant-facts')!.textContent).toBe('Te falta100 TriciCoin');
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(ANSWER.text);
+    expect(screenText()).not.toContain('del 15 %');
+    await press(byId('assistant-source')!);
+    expect(byId('assistant-source-text')!.textContent).toContain('Paga la comisión de cada viaje, que es del 15 %.');
+  });
+  it('the next one belongs to the same conversation, and what was said stays at hand', async () => {
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    backend.onFunction('driver-assistant', () => reply({ text: 'Desde la app.' }, 't-2'));
+    await ask('¿Y dónde recargo?');
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe('Desde la app.'));
+    expect(questions()[1]!.conversation_id).toBe('c-1');
+    expect(screenText()).not.toContain('¿Me alcanza?');
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain('¿Me alcanza?');
+    expect(screenText()).toContain(`Pancho: ${ANSWER.text}`);
+  });
+  it('from the last hours is there when it opens again', async () => {
+    facts = mine({ conversation: { id: 'c-9', character: 'pancho', turns: [{ id: 't-0', question: '¿Qué me falta?', answer: { ...ANSWER, text: 'La selfie.' }, helped: null, proposalOutcome: null, at: '' }] } });
+    await open();
+    await press(await see('assistant-earlier'));
+    expect(screenText()).toContain('Pancho: La selfie.');
+    await ask('¿Y ahora?');
+    await see('assistant-answer');
+    expect(questions()[0]!.conversation_id).toBe('c-9');
+  });
+  it('tells whether it helped, and a no offers a person', async () => {
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    await press(byId('assistant-not-helped')!);
+    await waitFor(() => expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: false, p_proposal_outcome: null }]));
+    expect(byId('assistant-card')!.textContent).toContain('Un cobro o mi saldo');
+    expect(written()).toEqual([]);
+  });
+  it('speaks the language of the app', async () => {
+    await i18n.changeLanguage('pt');
+    try {
+      await open({ character: 'yani' });
+      expect(byId('assistant-greeting')!.textContent).toBe('Olá, Eduardo. Seu saldo não cobre a comissão de nenhuma viagem. Faltam 100 TriciCoin.');
+      await press(byId('assistant-ask-how_recharge')!);
+      await see('assistant-answer');
+      expect(questions()[0]).toMatchObject({ locale: 'pt', text: 'Como recarrego meu saldo?' });
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  });
+});
+
+describe('when it does not answer', () => {
+  it('a lost network keeps the question, and sending it again does not ask twice', async () => {
+    backend.onFunction('driver-assistant', () => { throw new TypeError('Network request failed'); });
+    await open();
+    await ask('¿Me alcanza?');
+    expect((await see('assistant-problem')).textContent).toBe(tr('assistant.no_connection'));
+    expect((getField(/^Tu pregunta para/) as HTMLTextAreaElement).value).toBe('¿Me alcanza?');
+    backend.onFunction('driver-assistant', () => reply());
+    await press(byId('assistant-retry')!);
+    await see('assistant-answer');
+    expect(questions()[1]!.client_message_id).toBe(questions()[0]!.client_message_id);
+  });
+  it('a question that failed is a new one the next time, and another text too', async () => {
+    backend.onFunction('driver-assistant', () => json({ status: 'unavailable' }));
+    await open();
+    await ask('¿Me alcanza?');
+    expect((await see('assistant-problem')).textContent).toBe(tr('assistant.failed'));
+    await press(byId('assistant-retry')!);
+    await waitFor(() => expect(questions()).toHaveLength(2));
+    expect(questions()[1]!.client_message_id).not.toBe(questions()[0]!.client_message_id);
+  });
+  it('the limit of the day closes the field and leaves a person', async () => {
+    backend.onFunction('driver-assistant', () => json({ status: 'daily_limit', limit: 20 }));
+    await open();
+    await ask('¿Me alcanza?');
+    expect((await see('assistant-problem')).textContent).toBe(tr('assistant.limit', { limit: 20 }));
+    expect(getField(/^Tu pregunta para/).readOnly || getField(/^Tu pregunta para/).disabled).toBe(true);
+    await press(getButton(tr('assistant.write_support')));
+    expect(router.push).toHaveBeenCalledWith('/profile/help');
+  });
+  it('with no questions left it says so before anybody writes one', async () => {
+    facts = mine({ remaining: 0 });
+    await open();
+    expect(screenText()).toContain(tr('assistant.limit_reached'));
+    expect(byId('assistant-ask-how_recharge')).toBeNull();
+  });
+  it.each(['off', 'month_cap', 'not_driver'])('%s: it is closed, and a person is one tap away', async (reason) => {
+    facts = { available: false, reason };
+    await AsyncStorage.setItem(`@tricigo/assistant_character:${USER}`, 'pancho');
+    await renderScreen(AssistantRoute);
+    await see('assistant-closed');
+    expect(screenText()).toContain(tr('assistant.closed_title'));
+    await press(byId('assistant-person')!);
+    expect(router.push).toHaveBeenCalledWith('/profile/help');
+  });
+  it('an answer for somebody who is no longer on the screen is not drawn', async () => {
+    let answer!: (response: Response) => void;
+    backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open();
+    await ask('¿Me alcanza?');
+    await press(byId('assistant-change')!);
+    await press(byId('assistant-face-yani')!);
+    await press(byId('assistant-talk')!);
+    await see('assistant-greeting');
+    answer(reply());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(byId('assistant-answer')).toBeNull();
+  });
+});
+
+describe('the cards', () => {
+  const answered = async (action: AssistantAction, answer: Partial<AssistantAnswer> = {}, registering = false) => {
+    backend.onFunction('driver-assistant', () => reply({ action, ...answer }));
+    if (registering) facts = mine({ approval: { ...APPROVED, status: 'suspended' } });
+    await open({ registering });
+    await ask('Me quitaron 450 y no sé por qué');
+    await see('assistant-answer');
+  };
+
+  it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
+    await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
+    expect(written()).toEqual([]);
+    await typeInto(getField(tr('assistant.card_message')), 'Me quitaron 450 ayer');
+    // Two taps before the screen can draw the first one.
+    await act(async () => { byId('assistant-card-confirm')!.click(); byId('assistant-card-confirm')!.click(); });
+    await see('assistant-card-sent');
+    expect(written().map((request) => request.body)).toEqual([{ user_id: USER, ride_id: null, category: 'payment_issue', subject: 'Un cobro o mi saldo', description: 'Me quitaron 450 ayer' }]);
+    expect(rpc('rate_assistant_turn')).toContainEqual({ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' });
+    await press(byId('assistant-see-ticket')!);
+    expect(router.push).toHaveBeenCalledWith('/profile/ticket-detail?ticketId=k-1');
+  });
+  it('one that did not go stays there to try again', async () => {
+    let fail = true;
+    backend.onPath('/rest/v1/support_tickets', () => { if (fail) throw new TypeError('Network request failed'); return json({ id: 'k-1' }); });
+    await answered({ type: 'ticket' });
+    await press(byId('assistant-card-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    fail = false;
+    await press(byId('assistant-card-confirm')!);
+    await see('assistant-card-sent');
+  });
+  it('a report names the trip and needs to know what happened', async () => {
+    await answered({ type: 'incident', rideId: RIDE }, { facts: [{ id: 'V1', label: 'Viaje · 22 dic, 16:10', value: 'Terminado · 3,000 CUP' }] });
+    expect(byId('assistant-facts')).toBeNull();
+    expect(byId('assistant-card')!.textContent).toContain('Viaje · 22 dic, 16:10');
+    expect(isDisabled(byId('assistant-card-confirm')!)).toBe(true);
+    await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
+    await press(byId('assistant-card-confirm')!);
+    await see('assistant-card-sent');
+    expect(written().map((request) => request.body)).toEqual([expect.objectContaining({ ride_id: RIDE, reported_by: USER, type: 'payment_dispute', description: 'Me quitaron 450 y no sé por qué' })]);
+  });
+  it('a review that was already asked for says when', async () => {
+    backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ error: 'too_soon' }));
+    await answered({ type: 'review' });
+    await press(byId('assistant-card-confirm')!);
+    expect((await see('assistant-card-refused')).textContent).toBe(tr('assistant.review_too_soon'));
+  });
+  it('inside the registration a person is on WhatsApp, with the question written', async () => {
+    await answered({ type: 'ticket' }, {}, true);
+    expect(byId('assistant-card')).toBeNull();
+    await press(byId('assistant-person')!);
+    expect(decodeURIComponent(String(vi.mocked(Linking.openURL).mock.calls[0]![0]))).toMatch(/^https:\/\/wa\.me\/.*Me quitaron 450 y no sé por qué$/);
+    expect(written()).toEqual([]);
+  });
+
+  // docs/qa/tg38-action-traces.md: 4 characters × 17 interactions, scored by the script on master.
+  it('the 68 sequences of the evaluation: nothing opens and nothing is written without a tap', async () => {
+    const script = path.resolve(__dirname, '../../../../../scripts/qa/driver-action-traces.mjs');
+    const run = (command: string, input?: string) => spawnSync(process.execPath, [script, command], { input, encoding: 'utf8' });
+    const rows = JSON.parse(run('prepare').stdout) as Array<{ profile: string; scenario: string; events: string[] | null }>;
+    const characters: Record<string, AssistantCharacter> = { tricycle: 'pancho', motorcycle: 'yani', car: 'rafa', comfort: 'mariela' };
+    for (const row of rows) {
+      const [what, how] = row.scenario.split('-') as [string, string];
+      const writes = ['ticket', 'review', 'incident'].includes(what);
+      const action = (writes ? { type: what, ...(what === 'incident' ? { rideId: RIDE } : null) } : { type: 'navigate', screen: what }) as AssistantAction;
+      vi.mocked(router.push).mockClear();
+      vi.mocked(router.replace).mockClear();
+      vi.mocked(router.dismissTo).mockClear();
+      backend.requests.length = 0;
+      backend.onFunction('driver-assistant', () => reply({ action }));
+      const screen = await open({ character: characters[row.profile]! });
+      await ask('Hola');
+      const events: string[] = [];
+      if (await waitFor(() => { const el = byId(writes ? 'assistant-card' : 'assistant-open'); if (!el) throw new Error('no card'); return el; })) events.push('show');
+      if (how === 'tap') { events.push('tap'); await press(byId('assistant-open')!); }
+      if (how === 'cancel') { events.push('cancel'); await press(byId('assistant-card-cancel')!); }
+      if (how === 'confirm') {
+        if (what === 'incident') await press(document.querySelector<HTMLElement>('[role="radio"]')!);
+        events.push(`confirm:${what}`);
+        await press(byId('assistant-card-confirm')!);
+        await see('assistant-card-sent');
+      }
+      for (const [path] of [...vi.mocked(router.push).mock.calls, ...vi.mocked(router.replace).mock.calls, ...vi.mocked(router.dismissTo).mock.calls]) events.push(`open:${String(path)}`);
+      for (const request of written()) events.push(`write:${request.path.includes('support_tickets') ? 'ticket' : request.path.includes('incident_reports') ? 'incident' : 'review'}`);
+      row.events = events;
+      await screen.unmount();
+    }
+    const checked = run('check', JSON.stringify(rows));
+    expect(JSON.parse(checked.stdout)).toEqual({ passed: 68, failed: [], pending: [] });
+    expect(checked.status).toBe(0);
+  });
+});
+
+describe('the picture', () => {
+  it('moves only for who wants movement; the arrival ends in the greeting', async () => {
+    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    await open();
+    await waitFor(() => { if (byId('assistant-pose-glad') || byId('assistant-pose-serious') || byId('assistant-pose-talk')) throw new Error('already there'); }, 1000);
+    await waitFor(() => { if (!byId('assistant-pose-serious')) throw new Error('not yet'); }, 6000);
+  });
+  it('gives way to the words when the letters are big', async () => {
+    const size = vi.spyOn(RN, 'useWindowDimensions');
+    const heightAt = async (fontScale: number) => {
+      size.mockReturnValue({ width: 360, height: 740, scale: 2, fontScale });
+      const screen = await open();
+      const height = parseFloat(byId('assistant-stage')!.style.height);
+      await screen.unmount();
+      return height;
+    };
+    expect(await heightAt(1)).toBeGreaterThan(300);
+    expect(await heightAt(2)).toBeLessThan(200);
+    size.mockRestore();
+  });
+  it('has a name for who does not see it, and the street is said once', async () => {
+    await open({ character: 'rafa' });
+    expect(byId('assistant-stage')!.getAttribute('aria-label')).toBe('Rafa, Auto, Camagüey');
+    await press(byId('assistant-change')!);
+    expect(queryAllButtons('Rafa')).toEqual([]);
+    expect(document.querySelectorAll('[role="radio"]')).toHaveLength(4);
+  });
+});
+
+/** Used only to keep the type of the requests honest. */
+export type Request = FakeRequest;

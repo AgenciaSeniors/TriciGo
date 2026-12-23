@@ -8,12 +8,14 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
+import { assistantService, authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLogout } from '@/hooks/useLogout';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { hasSubmittedApplication, missingOnboardingStep } from '@/utils/onboardingProgress';
@@ -77,6 +79,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // BUG-299: shared logout hook — same logic now used by SwitchAccountFooter
   // in personal-info / vehicle-info / documents / review.
   const doLogout = useLogout();
+  const assistant = useAssistantEntry();
+  const assistantCard = assistant ? <AssistantCard dark registering title={t('assistant.entry_register')} character={assistant.character} /> : null;
 
   const left = useRef(false);
   const stopWatching = useRef<(() => void) | null>(null);
@@ -127,20 +131,14 @@ function ApplicationStatus({ userId }: { userId?: string }) {
           return;
         }
         setDriverStatus(profile.status);
-        setRejectionReason(null);
+        if (profile.status !== 'rejected') setRejectionReason(null);
         setSuspensionReason(profile.status === 'suspended'
           ? (profile as { suspended_reason?: string }).suspended_reason ?? null : null);
         if (profile.status === 'rejected') {
-          const { getSupabaseClient } = await import('@tricigo/api');
-          if (!current()) return;
-          const { data: actions } = await getSupabaseClient()
-            .from('admin_actions')
-            .select('reason')
-            .eq('target_id', profile.id)
-            .eq('action', 'reject_driver')
-            .order('created_at', { ascending: false })
-            .limit(1);
-          if (current()) setRejectionReason(actions?.[0]?.reason ?? null);
+          // The team's reason, from the driver's own application (00801). It read admin_actions, which
+          // a driver cannot read, so it never showed. If this read fails, the one on screen stays.
+          const application = await assistantService.getMyApproval();
+          if (current()) setRejectionReason(application?.reason ?? null);
         }
       } catch {
         // Keep the previous application on screen until a successful read.
@@ -223,6 +221,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
                "contact support" but had no button to do so, and no way
                to resubmit. Both paths now live here. */}
           <View className="w-full mt-8 gap-3">
+            {assistantCard}
             <Button
               title={t('onboarding.resubmit_docs', { defaultValue: 'Volver a subir documentos' })}
               size="lg"
@@ -274,7 +273,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
               </Text>
             </View>
           )}
-          <View className="w-full mt-8">
+          <View className="w-full mt-8 gap-3">
+            {assistantCard}
             <Button
               title={t('onboarding.contact_support', { defaultValue: 'Contactar soporte' })}
               size="lg"
@@ -320,6 +320,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
              contact support, couldn't log out to try a different email,
              nothing. */}
         <View className="w-full mt-10 gap-3">
+          {assistantCard}
           {whatsappGroupUrl && (
             <Button
               title={t('onboarding.whatsapp_group_join', { defaultValue: 'Unirme al grupo de WhatsApp' })}

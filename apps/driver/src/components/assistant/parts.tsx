@@ -1,0 +1,93 @@
+// The small pieces that every state of La Piquera shares.
+import React from 'react';
+import { Image, Pressable, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Text } from '@tricigo/ui/Text';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import type { AssistantCharacter } from '@tricigo/types';
+import { usePageScheme } from '@/hooks/usePageScheme';
+import { LOOKS } from './looks';
+
+/** Almost black on the brand orange: 5.9:1. White is 3.3:1. */
+export const ON_ORANGE = '#1A1414';
+export const ORANGE = '#FF4D00';
+
+export function usePalette() {
+  return usePageScheme() === 'dark' ? cubanDark : cubanLight;
+}
+
+export function CharacterFace({ character, size, round }: { character: AssistantCharacter; size: number; round?: boolean }) {
+  return <Image source={LOOKS[character].pictures.face} fadeDuration={0} style={{ width: size, height: size, borderRadius: size * (round ? 0.5 : 0.3) }} accessible={false} />;
+}
+
+/** A full-width button: orange for the one thing to do, a line around it for the rest. */
+export function Choice({ title, onPress, primary, arrow, icon, disabled, selected, testID }: {
+  title: string;
+  onPress: () => void;
+  primary?: boolean;
+  /** Goes somewhere, or asks something. */
+  arrow?: boolean;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+  selected?: boolean;
+  testID?: string;
+}) {
+  const palette = usePalette();
+  const color = disabled ? palette.ink.secondary : primary ? ON_ORANGE : palette.ink.primary;
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!disabled, ...(selected === undefined ? null : { selected }) }}
+      android_ripple={{ color: 'rgba(128,96,64,0.18)' }}
+      style={{ borderRadius: 14, overflow: 'hidden' }}
+    >
+      {({ pressed }) => (
+        <View
+          style={{
+            minHeight: primary ? 54 : 50, borderRadius: 14, borderWidth: 1.5, paddingHorizontal: 14, paddingVertical: 10,
+            flexDirection: 'row', alignItems: 'center', justifyContent: arrow ? 'space-between' : 'center',
+            backgroundColor: disabled && primary ? palette.bg.elev2 : primary ? ORANGE : selected ? palette.bg.elev2 : 'transparent',
+            borderColor: disabled && primary ? palette.bg.elev2 : primary ? ORANGE : selected ? palette.ink.primary : palette.line,
+            opacity: pressed ? 0.85 : 1,
+          }}
+        >
+          {icon ? <View style={{ marginRight: 10 }}>{icon}</View> : null}
+          <Text variant="body" style={{ color, fontWeight: '600', lineHeight: 21, flexShrink: 1, textAlign: arrow ? 'left' : 'center' }}>{title}</Text>
+          {arrow ? <Ionicons name="chevron-forward" size={18} color={color} style={{ marginLeft: 8 }} /> : null}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export function RoundButton({ icon, label, onPress, onStage }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; onStage?: boolean }) {
+  const palette = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}>
+      <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: onStage ? palette.bg.paper : palette.bg.elev2 }}>
+        <Ionicons name={icon} size={22} color={palette.ink.primary} />
+      </View>
+    </Pressable>
+  );
+}
+
+/** A soft box for what the app says itself: figures, a ticket, the official text. */
+export function SoftBox({ children, testID }: { children: React.ReactNode; testID?: string }) {
+  const palette = usePalette();
+  return <View testID={testID} style={{ borderRadius: 18, backgroundColor: palette.bg.elev2, padding: 14, gap: 8 }}>{children}</View>;
+}
+
+/** Label and value: side by side, or one under the other when they do not fit. */
+export function Line({ label, value }: { label: string; value: string }) {
+  const palette = usePalette();
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
+      <Text variant="bodySmall" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 21, flexShrink: 1 }}>{label}</Text>
+      <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 }}>{value}</Text>
+    </View>
+  );
+}

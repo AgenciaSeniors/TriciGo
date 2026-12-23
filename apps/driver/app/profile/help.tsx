@@ -18,6 +18,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantStreetCard } from '@/components/assistant/AssistantEntry';
+import { HelpFaqs } from '@/components/HelpFaqs';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
@@ -25,8 +28,6 @@ import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhone
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
-
-const FAQ_KEYS = ['faq_q1', 'faq_q2', 'faq_q3'] as const;
 
 const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
   { value: 'ride_issue', key: 'profile.help_category_ride_issue' },
@@ -55,7 +56,7 @@ export default function DriverHelpScreen() {
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const assistant = useAssistantEntry();
 
   // Tickets state
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -182,33 +183,8 @@ export default function DriverHelpScreen() {
           renderItem={renderTicket}
           ListHeaderComponent={
             <View>
-              {/* FAQ Section */}
-              {FAQ_KEYS.map((key, idx) => {
-                const answerKey = key.replace('_q', '_a') as `faq_a${1 | 2 | 3}`;
-                const isExpanded = expandedIdx === idx;
-                return (
-                  <Card theme="light" key={key} variant="filled" padding="md" className="mb-3 bg-white">
-                    <Pressable
-                      onPress={() => setExpandedIdx(isExpanded ? null : idx)}
-                      className="flex-row items-center justify-between"
-                    >
-                      <Text variant="body" color="primary" className="flex-1 mr-2">
-                        {t(`profile.${key}`)}
-                      </Text>
-                      <Ionicons
-                        name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={20}
-                        color={midnightEmber.screen.text.tertiary}
-                      />
-                    </Pressable>
-                    {isExpanded && (
-                      <Text variant="bodySmall" color="primary" className="mt-2 opacity-60">
-                        {t(`profile.${answerKey}`)}
-                      </Text>
-                    )}
-                  </Card>
-                );
-              })}
+              {assistant ? <AssistantStreetCard style={{ marginBottom: 20 }} /> : null}
+              <HelpFaqs />
 
               {/* Contact info */}
               <Card theme="light" variant="filled" padding="md" className="mt-1 mb-6 bg-white">

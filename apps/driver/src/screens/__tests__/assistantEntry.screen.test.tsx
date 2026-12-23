@@ -1,0 +1,215 @@
+// ============================================================
+// The ways to La Piquera (TG-38), Help's questions (TG-32) and the reason of a rejection.
+// Nothing offers the assistant until the server says that it is open; inside the registration it
+// opens there, where the router keeps whoever is not approved.
+// ============================================================
+import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { router } from 'expo-router';
+import * as Router from 'expo-router';
+import { getSupabaseClient } from '@tricigo/api';
+import { i18n } from '@tricigo/i18n';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr as text } from '@tricigo/screen-test/i18n';
+import { useAssistantStore } from '@/stores/assistant.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { useLocationStore } from '@/stores/location.store';
+import { useDriverRideStore } from '@/stores/ride.store';
+import HomeScreen from '../../../app/(tabs)/index';
+import WalletScreen from '../../../app/(tabs)/wallet';
+import HelpScreen from '../../../app/profile/help';
+import DocumentsScreen from '../../../app/profile/documents';
+import PendingScreen from '../../../app/onboarding/pending';
+import OnboardingLayout from '../../../app/onboarding/_layout';
+
+// As the other tests of the home: the native map, the overlay, the voice and the system's tasks.
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
+vi.mock('@/components/IncomingRideCard', () => ({ IncomingRideCard: () => null }));
+vi.mock('../../../modules/driver-overlay', () => ({
+  isDriverOverlayAvailable: false,
+  default: { hideBubble: vi.fn(), canDrawOverlays: () => false, showBubble: vi.fn() },
+}));
+vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+vi.mock('expo-task-manager', () => ({ defineTask: vi.fn(), isTaskRegisteredAsync: vi.fn(async () => false) }));
+
+const tr = (key: string, options: Record<string, unknown> = {}) => text(key, { ns: 'driver', ...options });
+const USER = '11111111-1111-4111-8111-111111111111';
+const PROFILE = '22222222-2222-4222-8222-222222222222';
+const FAQS = [
+  { topic: 'saldo', question_es: '¿Para qué es mi saldo?', answer_es: 'Paga la comisión de cada viaje.', question_en: 'What is my balance for?', answer_en: 'It pays the commission of each trip.' },
+  { topic: 'viajes', question_es: '¿Cómo me llegan los viajes?', answer_es: 'Conéctate y espera cerca de la gente.', question_en: 'How do trips reach me?', answer_en: 'Go online and wait near people.' },
+];
+
+let backend: FakeSupabase;
+let available: boolean;
+const entry = () => document.querySelector<HTMLElement>('[data-testid="assistant-entry"]');
+const shown = () => waitFor(() => { const el = entry(); if (!el) throw new Error(`no entry in: ${screenText()}`); return el; });
+const document_ = (changes: object) => ({ id: 'd-1', driver_id: PROFILE, document_type: 'drivers_license', file_name: 'foto.jpg', storage_path: `driver-docs/${PROFILE}/drivers_license/1-foto.jpg`, uploaded_at: '2026-12-20T15:00:00Z', is_verified: false, rejection_reason: null, ...changes });
+
+beforeEach(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  available = true;
+  useAssistantStore.setState({ userId: null, character: undefined, open: false });
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (request) => emptyRestResponse(request));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_my_assistant', () => json(available ? { available: true, limit: 20, remaining: 20 } : { available: false, reason: 'off' }));
+  backend.onPath('/rest/v1/support_faqs', () => json(FAQS));
+  await backend.signIn({ id: USER });
+  useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
+  useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status: 'approved', is_online: false } as never, isOnline: false });
+  useDriverRideStore.setState({ activeTrip: null, incomingRequests: [] });
+  // Realtime opens no sockets.
+  const client = getSupabaseClient();
+  const real = client.channel.bind(client);
+  vi.spyOn(client, 'channel').mockImplementation((...args) => {
+    const channel = real(...args);
+    vi.spyOn(channel, 'subscribe').mockReturnValue(channel);
+    return channel;
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('Help', () => {
+  it('has the street of the four on top, and the questions as the team wrote them', async () => {
+    await renderScreen(HelpScreen);
+    await press(await shown());
+    expect(router.push).toHaveBeenCalledWith('/assistant');
+    const answer = 'Paga la comisión de cada viaje.';
+    expect(screenText()).not.toContain(answer);
+    await press(getButton('¿Para qué es mi saldo?'));
+    expect(screenText()).toContain(answer);
+    await press(getButton('¿Cómo me llegan los viajes?'));
+    expect(screenText()).not.toContain(answer);
+    const read = decodeURIComponent(backend.requests.find((request) => request.path.startsWith('/rest/v1/support_faqs'))!.path);
+    expect(read).toContain('select=topic,question_es,answer_es');
+    expect(read).toContain('is_active=eq.true');
+  });
+  it('asks for them in the language of the app', async () => {
+    await i18n.changeLanguage('en');
+    try {
+      await renderScreen(HelpScreen);
+      await waitFor(() => getButton('What is my balance for?'));
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  });
+  it('without them it says so and tries again; the contacts and the tickets stay', async () => {
+    backend.onPath('/rest/v1/support_faqs', () => json({ code: 'PGRST205', message: 'Could not find the table' }, { status: 404 }));
+    await renderScreen(HelpScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.faqs_failed')));
+    expect(screenText()).toContain('soporte@tricigo.com');
+    getButton(text('profile.help_create_ticket'));
+    backend.onPath('/rest/v1/support_faqs', () => json(FAQS));
+    await press(getButton(tr('assistant.try_again')));
+    await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    // A later read that fails does not take away what is on the screen.
+    backend.onPath('/rest/v1/support_faqs', () => { throw new TypeError('Network request failed'); });
+    await act(async () => { refocusScreens(); });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    getButton('¿Para qué es mi saldo?');
+  });
+  it('closed: nothing offers it, the questions stay', async () => {
+    available = false;
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    expect(entry()).toBeNull();
+  });
+  it('before the server has it, it is as if it were closed', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    expect(entry()).toBeNull();
+  });
+});
+
+describe('while working', () => {
+  it('the wallet offers the one the driver chose', async () => {
+    await AsyncStorage.setItem(`@tricigo/assistant_character:${USER}`, 'mariela');
+    await renderScreen(WalletScreen);
+    const card = await shown();
+    await waitFor(() => expect(entry()!.textContent).toContain('Preguntarle a Mariela'));
+    expect(card.textContent).toContain(tr('assistant.entry_wallet'));
+    await press(entry()!);
+    expect(router.push).toHaveBeenCalledWith('/assistant');
+  });
+  it('the documents offer it only when one was rejected', async () => {
+    backend.onPath('/rest/v1/driver_documents', (request) => restRowsResponse(request, [document_({})]));
+    const waiting = await renderScreen(DocumentsScreen);
+    await waitFor(() => expect(screenText()).toContain('foto.jpg'));
+    await waitFor(() => expect(useAssistantStore.getState().open).toBe(true));
+    expect(entry()).toBeNull();
+    await waiting.unmount();
+    backend.onPath('/rest/v1/driver_documents', (request) => restRowsResponse(request, [document_({ rejection_reason: 'No se lee el número' })]));
+    await renderScreen(DocumentsScreen);
+    expect((await shown()).textContent).toContain(tr('assistant.entry_documents'));
+  });
+  it('the home has it on the map, and never over an offer', { timeout: 30_000 }, async () => {
+    useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
+    await renderScreen(HomeScreen);
+    const pill = await shown();
+    expect(pill.textContent).toBe(tr('assistant.entry_home'));
+    await press(pill);
+    expect(router.push).toHaveBeenCalledWith('/assistant');
+    await act(async () => { useDriverRideStore.setState({ incomingRequests: [{ id: 'r-1', offer_expires_at: new Date(Date.now() + 60_000).toISOString() }] as never }); });
+    expect(entry()).toBeNull();
+    await act(async () => { useDriverRideStore.setState({ incomingRequests: [] }); });
+    await shown();
+  });
+  it('another account on the phone does not inherit it', async () => {
+    const first = await renderScreen(WalletScreen);
+    await shown();
+    await first.unmount();
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => { throw new TypeError('Network request failed'); });
+    useAuthStore.setState({ user: { id: '99999999-9999-4999-8999-999999999999' } as never });
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(useAssistantStore.getState().userId).toBe('99999999-9999-4999-8999-999999999999'));
+    expect(entry()).toBeNull();
+  });
+});
+
+describe('inside the registration', () => {
+  const application = (status: string) => {
+    backend.onPath('/rest/v1/driver_profiles', (request) => restRowsResponse(request, [{ id: PROFILE, user_id: USER, status }]));
+    useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status } as never });
+  };
+  it('a rejected application says why, in the words of the team', async () => {
+    application('rejected');
+    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ status: 'rejected', reason: 'La circulación está vencida' }));
+    await renderScreen(PendingScreen);
+    await waitFor(() => expect(screenText()).toContain('La circulación está vencida'));
+    expect(backend.requests.some((request) => request.path.startsWith('/rest/v1/admin_actions'))).toBe(false);
+  });
+  it('and without the function the screen is the one of always', async () => {
+    application('rejected');
+    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
+    await renderScreen(PendingScreen);
+    await waitFor(() => getButton(tr('onboarding.resubmit_docs')));
+  });
+  it.each(['under_review', 'rejected', 'suspended'])('%s: the assistant is one tap away, on its side of the router', async (status) => {
+    application(status);
+    await renderScreen(PendingScreen);
+    expect((await shown()).textContent).toContain(tr('assistant.entry_register'));
+    await press(entry()!);
+    expect(router.push).toHaveBeenCalledWith('/onboarding/assistant');
+  });
+  it('the header of every step has the face, and it asks once', async () => {
+    // The stand-in for the stack draws no headers.
+    type Header = { screenOptions: { headerRight?: () => React.ReactNode } };
+    vi.spyOn(Router as unknown as { Stack: (props: Header) => React.ReactNode }, 'Stack')
+      .mockImplementation(({ screenOptions }) => <>{screenOptions.headerRight?.()}</>);
+    Object.assign(Router.Stack, { Screen: () => null });
+    await renderScreen(OnboardingLayout);
+    const face = await shown();
+    expect(face.getAttribute('aria-label')).toContain(tr('assistant.entry_register'));
+    await press(face);
+    expect(router.push).toHaveBeenCalledWith('/onboarding/assistant');
+    expect(backend.requests.filter((request) => request.path.startsWith('/rest/v1/rpc/get_my_assistant'))).toHaveLength(1);
+  });
+});
