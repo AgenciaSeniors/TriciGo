@@ -862,9 +862,9 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
 });
 
 describe('driver map label language (TG-84)', () => {
-  it.each([false, true])('updates the mounted map when the app language changes (darkStyle: %s)', async (darkStyle) => {
+  it('updates the mounted map when the app language changes', async () => {
     vi.useFakeTimers();
-    await renderScreen(() => <RideMapView darkStyle={darkStyle} />);
+    await renderScreen(() => <RideMapView />);
     expect(mapSignals.localizeLabels).toEqual({ locale: 'es' });
 
     await act(async () => { await i18n.changeLanguage('en'); });

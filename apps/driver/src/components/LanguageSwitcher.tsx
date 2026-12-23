@@ -91,7 +91,8 @@ const s = StyleSheet.create({
     gap: 4,
   },
   triggerPill: {
-    backgroundColor: 'rgba(20,20,20,0.7)',
+    // Almost solid: over the light map the orange on a 70 % black was 2.2:1.
+    backgroundColor: 'rgba(13,13,26,0.94)',
     borderRadius: 20,
     paddingHorizontal: 11,
     paddingVertical: 7,

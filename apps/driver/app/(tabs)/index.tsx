@@ -5,7 +5,6 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Pressable,
   FlatList,
   Image,
   Animated,
@@ -24,6 +23,7 @@ import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackV
 import {
   cubaTimeZone,
   HAVANA_CENTER,
+  MAP_THEME,
   trackEvent,
   haversineDistance,
   logger,
@@ -44,6 +44,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { usePhoneScheme } from '@/stores/theme.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
   useDriverRideInit,
@@ -53,7 +54,8 @@ import {
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
-import { MapRoundButton } from '@/components/MapRoundButton';
+import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
+import { MapStatusBar } from '@/components/map/MapStatusBar';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -166,7 +168,6 @@ function ActiveTripMap({
       waypointLocations={waypointLocations}
       waypointStatuses={waypointStatuses}
       height={screenHeight}
-      darkStyle
       onRecenter={onRecenter}
       vehicleType={vehicleType}
       followMode={followMode}
@@ -182,6 +183,9 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  // The map follows the phone's theme (TG-8), and so does what floats over it.
+  const mapTheme = usePhoneScheme();
+  const mapLand = MAP_THEME[mapTheme].base.land;
   const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
@@ -1279,6 +1283,7 @@ function NativeDriverHomeScreen() {
           />
         </View>
 
+        <MapStatusBar theme={mapTheme} />
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
           <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
@@ -1315,7 +1320,6 @@ function NativeDriverHomeScreen() {
           demandHotspots={simpleMapMode ? [] : demandHotspots}
           popularLocations={visiblePopularLocations}
           height={SCREEN_HEIGHT}
-          darkStyle
           onRecenter={handleRecenter}
           // Float the recenter button bottom-right, above the sheet, so it
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
@@ -1323,19 +1327,21 @@ function NativeDriverHomeScreen() {
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
           vehicleType={ownVehicleType}
         />
-        {/* Subtle dim when offline */}
+        {/* A veil of the map's own land when offline: calmer in both themes. The state itself is
+            said by the sheet and the header. */}
         {!isOnline && (
-          <View style={styles.offlineDimOverlay} pointerEvents="none" />
+          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: mapLand, opacity: 0.35 }]} pointerEvents="none" />
         )}
       </View>
 
-      {/* ── Layer 1.5: Top scrim ── Darkens the status-bar zone so the system
-           clock and the map's own labels stay legible over the map. Before
-           this, map labels + the Mapbox scale bar collided with the status
-           bar. pointerEvents=none so map gestures pass straight through. */}
+      {/* ── Layer 1.5: Top scrim ── The map fades into its own land under the status
+           bar, so the system clock does not collide with street names, on the light
+           map and on the dark one. pointerEvents=none so map gestures pass straight
+           through. */}
+      <MapStatusBar theme={mapTheme} />
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(8,8,12,0.65)', 'rgba(8,8,12,0)']}
+        colors={[`${mapLand}E6`, `${mapLand}00`]}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + 56 }}
       />
 
@@ -1353,40 +1359,17 @@ function NativeDriverHomeScreen() {
            anyway, and with an empty aggregate the toggle would paint
            nothing — a dead switch that reads as a broken feature. */}
       {isOnline && hasPopularLocations && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 64}
+          theme={mapTheme}
           onPress={() => setPopularLocationsEnabled((p) => !p)}
           accessibilityRole="switch"
-          accessibilityState={{ checked: popularLocationsEnabled }}
+          checked={popularLocationsEnabled}
+          active={popularLocationsEnabled}
           accessibilityLabel={t('home.popular_zones_toggle', { defaultValue: 'Mostrar zonas populares' })}
-          style={{
-            position: 'absolute',
-            top: insets.top + 64,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: popularLocationsEnabled
-              ? '#FF4D00'
-              : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: popularLocationsEnabled
-              ? '#FF4D00'
-              : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-          }}
         >
-          <Ionicons
-            name={popularLocationsEnabled ? 'pin' : 'pin-outline'}
-            size={20}
-            color="#FFFFFF"
-          />
-        </Pressable>
+          {(ink) => <Ionicons name={popularLocationsEnabled ? 'pin' : 'pin-outline'} size={20} color={ink} />}
+        </MapRoundButton>
       )}
 
       {/* V4 — simple map mode toggle. Stacks below the popular zones
@@ -1398,17 +1381,14 @@ function NativeDriverHomeScreen() {
       {isOnline && (
         <MapRoundButton
           top={insets.top + 116}
+          theme={mapTheme}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
           checked={simpleMapMode}
           active={simpleMapMode}
           accessibilityLabel={t('home.simple_map_toggle', { defaultValue: 'Modo de mapa simple' })}
         >
-          <Ionicons
-            name={simpleMapMode ? 'eye-off' : 'eye-off-outline'}
-            size={20}
-            color="#FFFFFF"
-          />
+          {(ink) => <Ionicons name={simpleMapMode ? 'eye-off' : 'eye-off-outline'} size={20} color={ink} />}
         </MapRoundButton>
       )}
 
@@ -1417,33 +1397,17 @@ function NativeDriverHomeScreen() {
            synthetic moving vehicles so the team can preview how peer
            markers render before real drivers are online. */}
       {vehiclePreviewAvailable && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 220}
+          theme={mapTheme}
           onPress={toggleVehiclePreview}
           accessibilityRole="switch"
-          accessibilityState={{ checked: vehiclePreview }}
+          checked={vehiclePreview}
+          active={vehiclePreview}
           accessibilityLabel="Vehículos de prueba"
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 220,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: vehiclePreview ? '#FF4D00' : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: vehiclePreview ? '#FF4D00' : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
-          <Ionicons name="car-sport" size={20} color="#FFFFFF" />
-        </Pressable>
+          {(ink) => <Ionicons name="car-sport" size={20} color={ink} />}
+        </MapRoundButton>
       )}
 
       {/* Crowdsourcing — "Sugerir lugar" floating button.
@@ -1453,6 +1417,7 @@ function NativeDriverHomeScreen() {
       {isOnline && driverLocation && (
         <MapRoundButton
           top={insets.top + 168}
+          theme={mapTheme}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,
@@ -1463,7 +1428,7 @@ function NativeDriverHomeScreen() {
           accessibilityRole="button"
           accessibilityLabel={t('home.suggest_poi', { defaultValue: 'Sugerir lugar nuevo' })}
         >
-          <Ionicons name="add" size={26} color="#FFFFFF" />
+          {(ink) => <Ionicons name="add" size={26} color={ink} />}
         </MapRoundButton>
       )}
 
@@ -1496,9 +1461,9 @@ function NativeDriverHomeScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 10,
-            backgroundColor: 'rgba(255,77,0,0.18)',
+            backgroundColor: MAP_BUTTON_SURFACE[mapTheme].fill,
             borderWidth: 1,
-            borderColor: 'rgba(255,77,0,0.45)',
+            borderColor: MAP_BUTTON_SURFACE[mapTheme].border,
             paddingHorizontal: 14,
             paddingVertical: 10,
             borderRadius: 14,
@@ -1507,13 +1472,13 @@ function NativeDriverHomeScreen() {
         >
           <Ionicons name="flame" size={20} color={colors.brand.orange} />
           <View style={{ flex: 1 }}>
-            <RNText style={{ color: '#FFE4D3', fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
+            <RNText style={{ color: MAP_BUTTON_SURFACE[mapTheme].ink, fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
               {demandHotspots.length === 1
                 ? t('home.hotspots_one', { defaultValue: '1 zona con alta demanda' })
                 : t('home.hotspots_many', { count: demandHotspots.length })}
             </RNText>
             {nearestHotZone && (
-              <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
+              <RNText style={{ color: MAP_BUTTON_SURFACE[mapTheme].quietInk, fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
                   km: (nearestHotZone.distance / 1000).toFixed(1),
                 })}
@@ -1686,19 +1651,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#0d0d1a',
   },
 
-  // ── Offline dim overlay ──
-  // PR E (2026-05-12): reduced from 0.45 → 0.18 because at 45% combined
-  // with `darkStyle={true}` (navigation-night-v1) the offline map looked
-  // almost pure black, especially on first install when the style/tiles
-  // had not yet streamed in. Driver-Offline state is already communicated
-  // by the bottom-sheet "CONECTARSE" CTA and the "Fuera de servicio"
-  // header pill, so the dim is purely a "tonally calmer than online"
-  // hint — 18% is enough to read it without hiding the map.
-  offlineDimOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-  },
-
   // ── Header ──
   floatingHeaderContainer: {
     position: 'absolute' as const,
@@ -1773,7 +1725,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   statusPillOnline: {
-    backgroundColor: 'rgba(34,197,94,0.15)',
+    // Solid: over the light map, the green text on a green tint was 1.6:1.
+    backgroundColor: '#0d0d1a',
     borderWidth: 1,
     borderColor: 'rgba(34,197,94,0.35)',
     ...Platform.select({

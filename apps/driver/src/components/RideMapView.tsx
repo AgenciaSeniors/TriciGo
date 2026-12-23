@@ -131,8 +131,6 @@ interface RideMapViewProps {
   /** Status per waypoint (same order as waypointLocations). */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
   height?: number;
-  /** Always dark, whatever the phone's theme: for a screen whose other parts are dark. */
-  darkStyle?: boolean;
   /** Called when user taps the recenter button */
   onRecenter?: () => void;
   /**
@@ -205,7 +203,6 @@ function RideMapViewInner(
     waypointLocations,
     waypointStatuses,
     height = 200,
-    darkStyle = false,
     onRecenter,
     recenterBottom,
     vehicleType,
@@ -221,8 +218,7 @@ function RideMapViewInner(
 ) {
   const { t, i18n } = useTranslation('driver');
   const insets = useSafeAreaInsets();
-  const phoneTheme = usePhoneScheme();
-  const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(darkStyle ? 'dark' : phoneTheme);
+  const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(usePhoneScheme());
   const still = useReduceMotion();
 
   // ── What is covered ──
