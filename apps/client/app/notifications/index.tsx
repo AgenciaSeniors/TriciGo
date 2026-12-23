@@ -10,7 +10,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, spacing } from '@tricigo/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -87,6 +87,11 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
   name: 'information-circle',
   color: '#6b7280',
 };
+
+/** The side margin of the page and the space above its header (TG-104, D26). The rows run edge to edge; what they say does not. */
+const GUTTER = spacing[5];
+const HEADER_TOP = 14;
+const MIN_TOUCH = 44;
 
 function timeAgo(dateStr: string): string {
   return formatTimestamp(dateStr, 'relative');
@@ -180,7 +185,12 @@ export default function NotificationsScreen() {
   // Stale-on-mount: reload the inbox on focus / app foreground — a new
   // notification should appear without a full restart. (fetchNotifications is an
   // unstable callback; useRefreshOnFocus holds it in a ref so this is loop-safe.)
-  const refetchInbox = useCallback(() => { fetchNotifications(true); }, [fetchNotifications]);
+  // A notice opens once per visit: two quick taps stacked its screen twice.
+  const opening = useRef(false);
+  const refetchInbox = useCallback(() => {
+    opening.current = false;
+    fetchNotifications(true);
+  }, [fetchNotifications]);
   useRefreshOnFocus(refetchInbox);
 
   const handleRefresh = async () => {
@@ -193,10 +203,16 @@ export default function NotificationsScreen() {
     setRefreshing(false);
   };
 
+  const markingAll = useRef(false);
   const handleMarkAllRead = async () => {
-    if (!user?.id) return;
+    const userId = user?.id;
+    if (!userId || markingAll.current) return;
+    markingAll.current = true;
+    // The list and its badge may be another account's by the time this is answered.
+    const sameAccount = () => useAuthStore.getState().user?.id === userId;
     try {
-      await notificationService.markAllAsRead(user.id);
+      await notificationService.markAllAsRead(userId);
+      if (!sameAccount()) return;
       markAllRead();
       // UX: silent "everything marked read" left the user wondering
       // if it actually did anything. A light haptic + toast closes
@@ -209,19 +225,22 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       logger.error('Error marking all as read', { error: String(err) });
-      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
+      if (sameAccount()) {
+        Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
+      }
+    } finally {
+      markingAll.current = false;
     }
   };
 
-  const handleTap = async (notif: AppNotification) => {
-    // UX: a light haptic confirms the tap was registered even before
-    // the markAsRead call round-trips.
+  const handleTap = (notif: AppNotification) => {
+    if (opening.current) return;
+    opening.current = true;
     triggerHaptic('light');
     if (!notif.read) {
-      try {
-        await notificationService.markAsRead(notif.id);
-        markRead(notif.id);
-      } catch { /* best effort */ }
+      // Best effort and on its own: the notice waited for this answer to open,
+      // up to 30 s on a slow network with nothing on screen.
+      notificationService.markAsRead(notif.id).then(() => markRead(notif.id)).catch(() => {});
     }
 
     // Deep link based on notification data / category.
@@ -291,9 +310,12 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(item)}
-        className={`flex-row px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        style={{ paddingHorizontal: GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${item.body}`}
+        // The orange dot, for whoever does not see it.
+        aria-valuetext={item.read ? undefined : t('notifications.unread_one')}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
           {icon.family === 'mci'
@@ -320,51 +342,69 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <ScreenHeader
-        title={t('notifications.title')}
-        onBack={() => router.back()}
-        rightAction={
-          /* UX: the "mark all read" action used to render even when
-               there were no unread notifications — tapping did nothing
-               visible because the server had nothing to mark. Hide the
-               affordance when it's a no-op so it stops feeling broken. */
-          notifications.some((n) => !n.read) ? (
-            <Pressable onPress={handleMarkAllRead} className="px-2">
-              <Text variant="caption" color="primary" className="font-semibold">
-                {t('notifications.mark_all_read')}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-      />
+      <View style={{ paddingHorizontal: GUTTER, paddingTop: HEADER_TOP }}>
+        <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} />
+      </View>
 
-      {/* Filter tabs */}
-      <View className="flex-row px-4 pb-2 gap-2">
-        {(['all', 'unread'] as const).map((f) => (
-          <Pressable
-            key={f}
-            onPress={() => {
-              if (filter !== f) triggerHaptic('light');
-              setFilter(f);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === f }}
-            className={`px-3 py-1.5 rounded-full ${
-              filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
-            }`}
-          >
-            <Text
-              variant="caption"
-              className={`font-medium ${filter === f ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}
+      {/* Filter tabs, and beside them the action for the unread notices: next to
+          the title it left no room for either at 360 dp. With large text it goes
+          below the tabs. The negative margin takes back what the 44 dp targets
+          add above the pills. */}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          columnGap: 8,
+          paddingHorizontal: GUTTER,
+          marginTop: -8,
+        }}
+      >
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['all', 'unread'] as const).map((f) => (
+            <Pressable
+              key={f}
+              onPress={() => {
+                if (filter !== f) triggerHaptic('light');
+                setFilter(f);
+              }}
+              accessibilityRole="button"
+              aria-selected={filter === f}
+              style={{ minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center' }}
             >
-              {t(`notifications.${f}`)}
+              <View
+                className={`px-3 py-1.5 rounded-full items-center ${
+                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                }`}
+              >
+                <Text
+                  variant="caption"
+                  className={`font-medium ${filter === f ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}
+                >
+                  {t(`notifications.${f}`)}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+        {/* UX: only with something to mark. Without it the tap did nothing
+            visible, because the server had nothing to mark. */}
+        {notifications.some((n) => !n.read) && (
+          <Pressable
+            onPress={handleMarkAllRead}
+            accessibilityRole="button"
+            style={{ minHeight: MIN_TOUCH, justifyContent: 'center' }}
+          >
+            <Text variant="caption" color="primary" className="font-semibold">
+              {t('notifications.mark_all_read')}
             </Text>
           </Pressable>
-        ))}
+        )}
       </View>
 
       {isLoading && filtered.length === 0 ? (
-        <View className="px-4 pt-2">
+        <View className="pt-2" style={{ paddingHorizontal: GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonListItem key={i} />
           ))}
@@ -409,13 +449,18 @@ export default function NotificationsScreen() {
             /* A refresh failed while rows were on screen: keep them, say so and
                offer the same retry as the full error state. */
             <View
-              className="flex-row items-center mx-4 mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              className="flex-row items-center mb-2 pl-3 rounded-xl bg-red-50 dark:bg-red-950/40"
+              style={{ marginHorizontal: GUTTER }}
               accessibilityRole="alert"
             >
               <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">
                 {t('notifications.load_error_title')}
               </Text>
-              <Pressable onPress={retryInbox} accessibilityRole="button" className="px-2 py-1">
+              <Pressable
+                onPress={retryInbox}
+                accessibilityRole="button"
+                style={{ minHeight: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: 12 }}
+              >
                 <Text variant="caption" color="primary" className="font-semibold">
                   {t('retry', { ns: 'common' })}
                 </Text>
