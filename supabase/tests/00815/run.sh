@@ -87,7 +87,7 @@ if [ "$MIG" != none ]; then
   sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
   passes "N1 a CRLF copy" "$TMP/crlf.sql"
 
-  # N2: the live body carries Windows line ends (00739 pasted from Windows in the SQL Editor).
+  # N2: the live body carries Windows line ends (somebody created the function again from Windows).
   fresh
   setup -c "SET ROLE postgres; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef($FN), chr(10), chr(13) || chr(10)); END \$x\$"
   read_db "SELECT position(chr(13) IN prosrc) > 0 FROM pg_proc WHERE oid = $FN"

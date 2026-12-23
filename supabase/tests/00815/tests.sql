@@ -60,6 +60,8 @@ BEGIN
   PERFORM pg_temp.complete('K1 cash', 2974, 'cash');
   PERFORM pg_temp.complete('K1 mixed', 1234567, 'mixed');
   PERFORM pg_temp.complete('K1 corporate', 2974, 'corporate');
+  PERFORM pg_temp.complete('K1 stripe', 2974, 'stripe');
+  PERFORM pg_temp.complete('K1 tropipay', 2974, 'tropipay');
   PERFORM pg_temp.complete('K1 none', 1000, NULL);
   PERFORM pg_temp.complete('K1 delivery', 4568, 'cash', 'cargo');
   PERFORM pg_temp.complete('K2 zero', 0, 'tricicoin');
@@ -104,6 +106,28 @@ BEGIN
 END
 $cases$;
 
+-- K10: a push that cannot be queued never stops the ride, at a step nor at the commit.
+CREATE FUNCTION pg_temp.no_queue() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'the queue is down'; END $f$;
+SET client_min_messages = error; -- the function warns about each push it could not queue
+DO $queue_down$
+DECLARE
+  v_ride uuid := pg_temp.new_ride('K10', 'arrived_at_pickup', 'tricicoin');
+BEGIN
+  CREATE TRIGGER no_queue BEFORE INSERT ON net._calls FOR EACH ROW EXECUTE FUNCTION pg_temp.no_queue();
+  BEGIN
+    UPDATE public.rides SET status = 'in_progress' WHERE id = v_ride;
+    UPDATE public.rides SET status = 'completed', final_fare_cup = 2974 WHERE id = v_ride;
+    SET CONSTRAINTS public.trg_push_ride_completed IMMEDIATE; -- what the commit would do
+  EXCEPTION WHEN raise_exception THEN
+    NULL; -- the ride goes back to arrived_at_pickup, and the check below sees it
+  END;
+  DROP TRIGGER no_queue ON net._calls;
+  PERFORM pg_temp.expect('K10 the ride completes with the queue down',
+    (SELECT status::text FROM public.rides WHERE id = v_ride), 'completed');
+END
+$queue_down$;
+RESET client_min_messages;
+
 -- 2) The checks, after the commit that sent the "completed" pushes.
 DO $checks$
 DECLARE
@@ -125,6 +149,8 @@ BEGIN
   PERFORM pg_temp.expect('K1 cash', pg_temp.pushes('K1 cash'), 'c1: Viaje completado | Pago: 2,974 CUP' || c_ride_end);
   PERFORM pg_temp.expect('K1 mixed', pg_temp.pushes('K1 mixed'), 'c1: Viaje completado | Pago: 1,234,567 CUP' || c_ride_end);
   PERFORM pg_temp.expect('K1 corporate', pg_temp.pushes('K1 corporate'), 'c1: Viaje completado | Pago: 2,974 CUP' || c_ride_end);
+  PERFORM pg_temp.expect('K1 stripe', pg_temp.pushes('K1 stripe'), 'c1: Viaje completado | Pago: 2,974 CUP' || c_ride_end);
+  PERFORM pg_temp.expect('K1 tropipay', pg_temp.pushes('K1 tropipay'), 'c1: Viaje completado | Pago: 2,974 CUP' || c_ride_end);
   PERFORM pg_temp.expect('K1 no payment method', pg_temp.pushes('K1 none'), 'c1: Viaje completado | Pago: 1,000 CUP' || c_ride_end);
   PERFORM pg_temp.expect('K1 delivery in cash', pg_temp.pushes('K1 delivery'), 'c1: Paquete entregado | Pago: 4,568 CUP' || c_delivery_end);
   -- K2: without a fare there is no amount.

@@ -49,6 +49,8 @@ mutant body 'only the comments change' "$THEN_ELSE" "'THEN '' TRC'' ELSE '' CUP'
 mutant body 'every ride says TriciCoin' "$THEN_ELSE" "'THEN '' TriciCoin'' ELSE '' TriciCoin'' END'];"
 mutant body 'no ride says TriciCoin' "$THEN_ELSE" "'THEN '' CUP'' ELSE '' CUP'' END'];"
 mutant body 'a mixed ride says TriciCoin' "$RUN" "$(broken "payment_method = 'tricicoin' THEN" "payment_method IN ('tricicoin', 'mixed') THEN")"
+mutant body 'a card ride says TriciCoin' "$RUN" "$(broken "payment_method = 'tricicoin' THEN" "payment_method IN ('tricicoin', 'stripe') THEN")"
+mutant body 'a push that fails stops the ride' "$RUN" "$(broken 'EXCEPTION WHEN OTHERS THEN' 'EXCEPTION WHEN division_by_zero THEN')"
 mutant body 'the amount loses its commas' "$RUN" "$(broken 'FM999,999,999' 'FM999999999')"
 mutant body 'the 00815 mark is missing' "'        -- 00815: on a ride" "'        -- on a ride"
 mutant body 'it loses the wait for the commit (00699)' "$RUN" "$(broken 'IF TG_NARGS = 0 THEN' 'IF false THEN')"
