@@ -3,6 +3,7 @@ import {
   OFFLINE_GRID_DEG,
   OFFLINE_MAP_REVISION,
   OFFLINE_TILE_PACK_BUDGET,
+  STAY_BEFORE_DOWNLOAD_MS,
   cellCenter,
   decideOfflineMapAction,
   drawableMapTheme,
@@ -13,6 +14,8 @@ import {
   offlineTilePacks,
   packBounds,
   parseOfflinePackName,
+  stayIn,
+  type CellStay,
   type OfflineDownload,
   type OfflineMapSituation,
   type OfflinePack,
@@ -172,6 +175,55 @@ describe('the wait after a failure', () => {
   });
 });
 
+// ── How long the person has been here ────────────────────────
+
+describe('how long the person has been in a cell', () => {
+  const NEXT = 'cell_192_-686';
+  const stay = (cellKey: string, minutes: number, until = NOW): CellStay => ({ cellKey, stayedMs: minutes * MIN, until });
+  const awake = (now: number) => ({ now, watched: 0.5 * MIN, isNew: false });
+  const asleep = (now: number, isNew: boolean) => ({ now, watched: 0, isNew });
+
+  it('is zero when they arrive, and the last cell is kept behind', () => {
+    expect(stayIn([], HAV_CELL, awake(NOW))).toEqual([stay(HAV_CELL, 0)]);
+    expect(stayIn([stay(HAV_CELL, 3)], NEXT, awake(NOW + MIN))).toEqual([stay(NEXT, 0, NOW + MIN), stay(HAV_CELL, 3)]);
+  });
+
+  it('grows with each look of an app that is awake, also if the position is the same', () => {
+    expect(stayIn([stay(HAV_CELL, 3)], HAV_CELL, awake(NOW + 0.5 * MIN))).toEqual([stay(HAV_CELL, 3.5, NOW + 0.5 * MIN)]);
+  });
+
+  it('takes the time the app was asleep only with a new position', () => {
+    const old = [stay(HAV_CELL, 3)];
+    expect(stayIn(old, HAV_CELL, asleep(NOW + 8 * MIN, false))).toEqual(old);
+    expect(stayIn(old, HAV_CELL, asleep(NOW + 8 * MIN, true))).toEqual([stay(HAV_CELL, 11, NOW + 8 * MIN)]);
+  });
+
+  it('takes it too when the new position comes after some looks at the old one, and only once', () => {
+    let stays = stayIn([stay(HAV_CELL, 1)], HAV_CELL, asleep(NOW + 8 * MIN, false));
+    stays = stayIn(stays, HAV_CELL, awake(NOW + 8.5 * MIN));
+    expect(stays[0]!.stayedMs).toBe(1.5 * MIN);
+    stays = stayIn(stays, HAV_CELL, { ...awake(NOW + 9 * MIN), isNew: true });
+    expect(stays).toEqual([stay(HAV_CELL, 10, NOW + 9 * MIN)]);
+  });
+
+  it('goes on where it was after less than an hour away, and starts again after more', () => {
+    const away = [stay(NEXT, 5, NOW + 59 * MIN), stay(HAV_CELL, 9)];
+    expect(stayIn(away, HAV_CELL, awake(NOW + 59.5 * MIN))).toEqual([stay(HAV_CELL, 9, NOW + 59.5 * MIN), stay(NEXT, 5, NOW + 59 * MIN)]);
+    expect(stayIn(away, HAV_CELL, awake(NOW + 60 * MIN))[0]).toEqual(stay(HAV_CELL, 0, NOW + 60 * MIN));
+  });
+
+  it('forgets the cells of a trip, so the list does not grow', () => {
+    let stays: CellStay[] = [];
+    for (let i = 0; i < 83; i++) stays = stayIn(stays, `cell_190_${i}`, awake(NOW + i * 9 * MIN));
+    expect(stays).toHaveLength(7);
+  });
+
+  it('stops at what is needed, and a clock that goes back takes nothing off', () => {
+    expect(stayIn([stay(HAV_CELL, 14.8)], HAV_CELL, awake(NOW + 0.5 * MIN))[0]!.stayedMs).toBe(STAY_BEFORE_DOWNLOAD_MS);
+    expect(stayIn([stay(HAV_CELL, 3)], HAV_CELL, awake(NOW))).toEqual([stay(HAV_CELL, 3)]);
+  });
+});
+
 // ── The next step ────────────────────────────────────────────
 
 const pack = (over: Partial<OfflinePack> = {}): OfflinePack => {
@@ -194,6 +246,7 @@ const situation = (over: Partial<OfflineMapSituation> = {}): OfflineMapSituation
   onlineFor: UP,
   online: true,
   cellKey: HAV_CELL,
+  stayedMs: STAY_BEFORE_DOWNLOAD_MS,
   styleURL: LIGHT,
   provenStyles: [LIGHT, DARK],
   packs: [],
@@ -207,6 +260,23 @@ const download = (over: Partial<OfflineDownload> = {}): OfflineDownload => ({
 });
 
 describe('what to do next', () => {
+  it('waits to see if the person stays before asking for the streets of a new area or downloading it', () => {
+    const passing = { stayedMs: STAY_BEFORE_DOWNLOAD_MS - 1 };
+    const wait = { do: 'wait', why: 'just-arrived' };
+    expect(decideOfflineMapAction(situation(passing))).toEqual(wait);
+    expect(decideOfflineMapAction(situation({ ...passing, regions: {} }))).toEqual(wait);
+    // With the light one here the dark one is almost free, but an old one in a style nobody draws is no help. So all wait.
+    expect(decideOfflineMapAction(situation({ ...passing, packs: [pack({ styleURL: DARK })] }))).toEqual(wait);
+    expect(decideOfflineMapAction(situation({ ...passing, packs: [pack({ styleURL: NIGHT })] }))).toEqual(wait);
+    expect(decideOfflineMapAction(situation({ stayedMs: STAY_BEFORE_DOWNLOAD_MS })).do).toBe('download');
+  });
+
+  it('does not wait for what was already started there, nor to take care of it', () => {
+    const passing = { stayedMs: 0 };
+    expect(decideOfflineMapAction(situation({ ...passing, packs: [pack({ complete: false })] })).do).toBe('resume');
+    expect(decideOfflineMapAction(situation({ ...passing, packs: [pack()] }))).toEqual({ do: 'wait', why: 'ready' });
+  });
+
   it('first reads what is on the phone, even without signal: the maps need to know', () => {
     expect(decideOfflineMapAction(situation({ packs: null, online: false, cellKey: null, styleURL: null }))).toEqual({ do: 'read-packs' });
   });
