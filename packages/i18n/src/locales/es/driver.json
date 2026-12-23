@@ -1643,6 +1643,7 @@
   },
   "trip_payment": {
     "cash": "Cobras en efectivo",
+    "cash_past": "Cobraste en efectivo",
     "commission": "Comisión",
     "net": "Te quedan",
     "approx_spoken": "unos {{amount}}",

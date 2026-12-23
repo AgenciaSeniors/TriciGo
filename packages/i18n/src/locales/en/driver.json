@@ -1643,6 +1643,7 @@
   },
   "trip_payment": {
     "cash": "You collect in cash",
+    "cash_past": "You collected in cash",
     "commission": "Commission",
     "net": "You keep",
     "approx_spoken": "about {{amount}}",

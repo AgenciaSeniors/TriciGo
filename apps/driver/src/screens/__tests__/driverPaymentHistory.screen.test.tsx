@@ -100,10 +100,17 @@ beforeEach(() => {
 });
 
 describe("TG-109: a past trip's money", () => {
+  it('a past trip says "Cobraste en efectivo", in the past tense (decision of 23/12)', async () => {
+    await showDetail(RIDE, SNAPSHOT);
+    expect(tr('trip_payment.cash_past', D)).toBe('Cobraste en efectivo');
+    expect(screenText()).toContain('COBRASTE EN EFECTIVO');
+    expect(screenText()).not.toContain(tr('trip_payment.cash', D).toUpperCase());
+  }, 30000);
+
   it('a cash trip: the cash collected, the commission charged and what stayed, all exact', async () => {
     await showDetail(RIDE, SNAPSHOT);
 
-    expect(screenText()).toContain(tr('trip_payment.cash', D).toUpperCase());
+    expect(screenText()).toContain(tr('trip_payment.cash_past', D).toUpperCase());
     expect(cell('cash')).toContain(formatCUP(2600));
     expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(390)}`);
     expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2210)}`);
@@ -116,7 +123,7 @@ describe("TG-109: a past trip's money", () => {
   it('only the estimate snapshot: the cash collected, and no commission the server never confirmed', async () => {
     await showDetail(RIDE, { ...SNAPSHOT, snapshot_type: 'estimate' });
 
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(2600)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash_past', D).toUpperCase()}${formatCUP(2600)}`);
     expect(cell('commission')).toBe('');
     expect(cell('net')).toBe('');
     expect(screenText()).not.toContain('~');
@@ -127,7 +134,7 @@ describe("TG-109: a past trip's money", () => {
   it('a TriciCoin trip with only the estimate snapshot: nothing to collect, and nothing guessed', async () => {
     await showDetail({ ...RIDE, payment_method: 'tricicoin' }, { ...SNAPSHOT, snapshot_type: 'estimate' });
 
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(0)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash_past', D).toUpperCase()}${formatCUP(0)}`);
     expect(cell('net')).toBe('');
     expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
     expect(screenText()).not.toContain('~');
@@ -141,7 +148,7 @@ describe("TG-109: a past trip's money", () => {
 
     expect(screenText()).toContain(tr('trip_payment.net', D).toUpperCase());
     expect(cell('net')).toContain(formatTRC(2310));
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash_past', D)}${formatCUP(0)}`);
     expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
     expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(100) }));
   }, 30000);

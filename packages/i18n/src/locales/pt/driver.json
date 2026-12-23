@@ -1643,6 +1643,7 @@
   },
   "trip_payment": {
     "cash": "Você recebe em dinheiro",
+    "cash_past": "Você recebeu em dinheiro",
     "commission": "Comissão",
     "net": "Fica com você",
     "approx_spoken": "cerca de {{amount}}",

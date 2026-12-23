@@ -311,6 +311,7 @@ export default function TripDetailScreen() {
               lead="auto"
               tone="light"
               confirmedOnly
+              past
               testID="trip-detail-payment"
             />
           )}

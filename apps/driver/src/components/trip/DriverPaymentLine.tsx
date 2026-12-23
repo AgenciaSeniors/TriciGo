@@ -43,6 +43,8 @@ interface DriverPaymentLineProps {
    * of the trip detail, TG332-R1-01).
    */
   confirmedOnly?: boolean;
+  /** The trip is over (the history): the cash figure says "Cobraste", in the past tense. */
+  past?: boolean;
   /**
    * 'pinned' for the footer of the trip panel, above the step action: as short as it can be, with no
    * notes but what TriciGo adds for a discount. 'pinned-min', when that does not fit: only the big
@@ -96,6 +98,7 @@ export function DriverPaymentLine({
   size = 'hero',
   tone = 'dark',
   confirmedOnly = false,
+  past = false,
   part = 'all',
   testID = part === 'notes' ? 'driver-payment-notes' : 'driver-payment-line',
 }: DriverPaymentLineProps) {
@@ -130,7 +133,9 @@ export function DriverPaymentLine({
     ? t('trip_payment.approx_spoken', { amount: format(figure, amountOf[figure]), defaultValue: 'unos {{amount}}' })
     : format(figure, amountOf[figure]);
   const labels: Record<Figure, string> = {
-    cash: t('trip_payment.cash', { defaultValue: 'Cobras en efectivo' }),
+    cash: past
+      ? t('trip_payment.cash_past', { defaultValue: 'Cobraste en efectivo' })
+      : t('trip_payment.cash', { defaultValue: 'Cobras en efectivo' }),
     commission: t('trip_payment.commission', { defaultValue: 'Comisión' }),
     net: t('trip_payment.net', { defaultValue: 'Te quedan' }),
   };
