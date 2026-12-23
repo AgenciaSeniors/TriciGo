@@ -4,7 +4,7 @@
 // it, and what it spent. Each part reads on its own (TG-17): a read that
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppError, corporateService, isCardRegionRefusal, paymentService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
@@ -307,6 +307,14 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Who is on the page when the answer of "Ver más" arrives, not when it was asked. */
+  const shownNow = useRef<CorporateEmployeeWithUser[]>([]);
+  shownNow.current = people.data?.rows ?? [];
+  const moreButton = useRef<HTMLButtonElement>(null);
+  // "Ver más" leaves the page with the last people, and with the focus of who pressed it: this row takes it.
+  const [landOn, setLandOn] = useState<string | null>(null);
+  const landing = useRef<HTMLLIElement>(null);
+  useEffect(() => { landing.current?.focus(); }, [landOn]);
 
   /** Takes a person out of the list, puts them on top, or both: whoever was there counts once. */
   const change = (person: CorporateEmployeeWithUser, top: CorporateEmployeeWithUser[]) => {
@@ -327,11 +335,14 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
         list = await corporateService.readEmployees(account.id, shown + PEOPLE, account.role);
       } while (asked !== changes.current);
       const listed = new Set(list.rows.map((e) => e.id));
+      const before = shownNow.current;
       // Who was added stays on top until the list reaches them; the whole list needs nobody from here.
-      people.change((now) => ({
-        ...list,
-        rows: [...now.rows.filter((e) => listed.size < list.total && added.current.has(e.id) && !listed.has(e.id)), ...list.rows],
-      }));
+      const rows = [...before.filter((e) => listed.size < list.total && added.current.has(e.id) && !listed.has(e.id)), ...list.rows];
+      people.change(() => ({ ...list, rows }));
+      if (rows.length >= list.total && document.activeElement === moreButton.current) {
+        const known = new Set(before.map((e) => e.id));
+        setLandOn((rows.find((e) => !known.has(e.id)) ?? rows.at(-1))?.id ?? null);
+      }
       setMore('idle');
     } catch (err) {
       console.error('More employees not read:', err);
@@ -382,6 +393,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
             return (
               <Row
                 key={person.id}
+                ref={person.id === landOn ? landing : undefined}
                 icon="person"
                 title={name}
                 detail={phone && phone !== name ? phone : undefined}
@@ -398,7 +410,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
         <>
           {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
           <div className={styles.after}>
-            <Button wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
+            <Button ref={moreButton} wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
           </div>
         </>
       )}
