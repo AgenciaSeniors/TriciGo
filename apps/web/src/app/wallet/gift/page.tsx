@@ -19,6 +19,7 @@ import { useAuth } from '../../providers';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { copyText, shareOrCopy } from '@/lib/rideShare';
 import { useShareAction, wasShared } from '@/lib/useShareAction';
+import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import './gift.css';
 
@@ -286,6 +287,7 @@ function GiftForm() {
             <div className="gift-modes" role="group" aria-labelledby="gift-find">
               {(['code', 'phone'] as LookupMode[]).map((m) => (
                 <button key={m} type="button" aria-pressed={mode === m} onClick={() => { if (m === mode) return; dropLookup(); setMode(m); setQuery(''); }}>
+                  {mode === m && <ChoiceMark />}
                   {m === 'code' ? t('gift.by_code', { defaultValue: 'Código' }) : t('gift.by_phone', { defaultValue: 'Teléfono' })}
                 </button>
               ))}

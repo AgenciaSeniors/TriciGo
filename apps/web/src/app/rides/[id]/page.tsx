@@ -599,7 +599,7 @@ export default function RideDetailPage() {
                           : isCharged ? t('ride.final_total', { defaultValue: 'Total final' }) : t('ride.estimated_fare')}
                       </span>
                       <div style={{ textAlign: 'right' }}>
-                        <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary-text)' }}>
+                        <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                           {formatCUP(displayCup)}
                         </span>
                         <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>

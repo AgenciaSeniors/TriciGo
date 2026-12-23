@@ -11,6 +11,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { Wordmark } from '@/components/ui/Wordmark';
 import { RouteCard } from '../track/RouteCard';
 import { BackIcon } from '../track/icons';
@@ -299,6 +300,7 @@ export default function RidesPage() {
               onClick={() => handleTabChange(tab.key)}
               aria-pressed={activeTab === tab.key}
             >
+              {activeTab === tab.key && <ChoiceMark />}
               {tab.label}
             </button>
           ))}

@@ -71,13 +71,17 @@
   margin: -0.25rem 0 1rem;
 }
 
-/* By code or by phone: the chosen one has a heavier line, and the orange stays for the main button. */
+/* By code or by phone. */
 .gift-modes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   gap: 0.5rem;
 }
 .gift-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   min-height: 44px;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
@@ -88,8 +92,9 @@
   cursor: pointer;
 }
 .gift-modes button[aria-pressed='true'] {
-  border-color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--text-primary);
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
   font-weight: 700;
 }
 

@@ -21,6 +21,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { LostItemCategory } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp } from '../RideHelp';
@@ -148,6 +149,7 @@ export default function RideLostItemPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, max(6rem, calc((100% - 3 * 0.6rem) / 4))), 1fr))', gap: '0.6rem' }}>
           {CATEGORIES.map((c) => (
             <button key={c.key} type="button" className="ride-help-category" onClick={() => setCategory(c.key)} aria-pressed={category === c.key} style={{ minWidth: 0 }}>
+              {category === c.key && <ChoiceMark />}
               <span className="ride-help-category-icon" aria-hidden="true">{c.emoji}</span>
               <span style={{ overflowWrap: 'anywhere' }}>{t(c.labelKey, { defaultValue: c.defaultLabel })}</span>
             </button>

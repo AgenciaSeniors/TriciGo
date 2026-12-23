@@ -1466,10 +1466,11 @@ a.bento-tile:hover {
 .rides-filter-tab {
   display: inline-flex;
   align-items: center;
+  gap: 0.4rem;
   min-height: 44px;
   padding: 0.5rem 0.8rem;
   border-radius: 999px;
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   background: transparent;
   font-size: 0.875rem;
   font-weight: 600;
@@ -1479,15 +1480,19 @@ a.bento-tile:hover {
   white-space: nowrap;
   font-family: inherit;
 }
-/* Not on the active tab: its text stays --on-primary on the orange fill (TG-57). */
+/* Not on the active tab, which keeps its own text (TG-57). */
 .rides-filter-tab:hover:not(.rides-filter-tab--active) {
   border-color: var(--primary);
   color: var(--primary-text);
 }
+/* The chosen one, as in the rest of the ride pages: a soft fill, the orange outline and a mark. The full
+   orange stays for the main action (chosenOption.test.ts). */
 .rides-filter-tab--active {
-  background: var(--primary);
   border-color: var(--primary);
-  color: var(--on-primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+  color: var(--text-primary);
+  font-weight: 700;
 }
 
 .rides-date-header {

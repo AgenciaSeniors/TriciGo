@@ -904,8 +904,9 @@
   overflow-wrap: anywhere;
 }
 .track-dialog-reasons label:has(:checked) {
-  border-color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--text-primary);
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
 }
 .track-dialog-reasons input {
   flex-shrink: 0;

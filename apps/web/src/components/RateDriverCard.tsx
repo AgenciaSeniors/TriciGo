@@ -12,6 +12,7 @@ import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormMessage } from './FormField';
+import { ChoiceMark } from './ui/ChoiceMark';
 import './rate-driver.css';
 
 // Same fallback tags as the app's RideCompleteView, behind the same flag.
@@ -164,7 +165,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
                   const on = tags.includes(key);
                   return (
                     <button key={key} type="button" aria-pressed={on} onClick={() => setTags((prev) => (on ? prev.filter((x) => x !== key) : [...prev, key]))}>
-                      {on && <span aria-hidden="true">✓</span>}
+                      {on && <ChoiceMark />}
                       {t(`ride.tag_${key}`, { defaultValue: TAG_DEFAULTS[key]?.defaultLabel ?? key })}
                     </button>
                   );

@@ -176,7 +176,7 @@ describe('orange text and orange buttons (TG-57)', () => {
     // Fills and colors that depend on a condition are evaluated branch by branch, and a fill
     // with a fallback (`var(--primary, #FF4D00)`) or a gradient counts as orange.
     const offenders = orangeFillTextColors();
-    for (const rule of ['.btn-primary-solid', '.btn-primary', '.rides-filter-tab--active']) {
+    for (const rule of ['.btn-primary-solid', '.btn-primary']) {
       const body = CSS.slice(CSS.indexOf(`${rule} {`), CSS.indexOf('}', CSS.indexOf(`${rule} {`)));
       if (!/color:\s*var\(--on-primary\)/.test(body)) offenders.push(`globals.css ${rule}`);
     }
@@ -188,7 +188,7 @@ describe('orange text and orange buttons (TG-57)', () => {
 // Which rule wins on an orange fill, also with the mouse over it (TG-57).
 //
 // `.rides-filter-tab:hover` (0,2,0) beat `.rides-filter-tab--active` (0,1,0) and
-// painted the orange --primary-text on the orange tab: Chrome measured 1.85:1 in
+// painted the orange --primary-text on the tab, then orange: Chrome measured 1.85:1 in
 // the light theme and 1:1 in the dark one. jsdom cannot hover an element, so the
 // cascade is resolved here: every rule of globals.css whose @media applies and
 // whose selector matches the element (the state pseudo-classes mapped to marker
@@ -386,7 +386,6 @@ const INACTIVE_TAB =
   '<div class="rides-filter-tabs"><button class="rides-filter-tab" aria-pressed="false">Completados</button></div>';
 
 const ORANGE_FILLS: Array<[string, string, string]> = [
-  ['the active rides filter tab', ACTIVE_TAB, '.rides-filter-tab--active'],
   ['.btn-primary', '<a class="btn-primary" href="/book">Pedir viaje</a>', '.btn-primary'],
   ['.btn-primary-solid', '<button class="btn-base btn-primary-solid">Continuar</button>', '.btn-primary-solid'],
 ];
@@ -413,8 +412,11 @@ describe('the text on an orange fill keeps its color in every state (TG-57)', ()
     // at once, and 5 s was not enough there for the first version, which parsed it 40 times.
   }, 20_000);
 
-  it('a tab that is not active still turns orange on hover', () => {
+  it('the chosen tab keeps its text in every state, and one that is not chosen turns orange on hover', () => {
     for (const env of ENVS) {
+      for (const states of STATES) {
+        expect(cascaded(mount(ACTIVE_TAB, '.rides-filter-tab--active', env, states), ['color'], env), env.name).toBe('var(--text-primary)');
+      }
       expect(cascaded(mount(INACTIVE_TAB, '.rides-filter-tab', env, ['hover']), ['color'], env), env.name).toBe('var(--primary-text)');
       expect(cascaded(mount(INACTIVE_TAB, '.rides-filter-tab', env), ['color'], env), env.name).toBe('var(--text-secondary)');
     }
