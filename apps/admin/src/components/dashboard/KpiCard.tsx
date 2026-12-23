@@ -184,7 +184,8 @@ export function KpiCard({
             ) : (
               <>
                 <span
-                  className={`font-editorial italic tabular leading-none ${t.text}`}
+                  // «—» and «No disponible» are not figures: without the colour, which small words cannot read in.
+                  className={`font-editorial italic tabular leading-none ${/\d/.test(value) ? t.text : 'text-ink-muted'}`}
                   style={{ fontSize: figureSize(value, isHero ? 4.75 : 2.75) }}
                   data-tabular
                 >

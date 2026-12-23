@@ -311,7 +311,7 @@ export default function TeamPage() {
                 type="button"
                 onClick={confirmRoleChange}
                 disabled={roleChange.reason.trim().length < 5 || roleChange.role === roleChange.member.role}
-                className="rounded-lg bg-primary-500 px-4 py-2 text-sm text-white hover:bg-primary-600 disabled:opacity-50"
+                className="rounded-lg bg-primary-500 px-4 py-2 text-sm text-black hover:bg-primary-400 disabled:opacity-50"
               >
                 {t('team.save', { defaultValue: 'Guardar' })}
               </button>

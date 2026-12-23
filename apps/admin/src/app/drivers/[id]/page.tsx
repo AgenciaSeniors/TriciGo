@@ -768,7 +768,7 @@ function AdminDriverDetailPage() {
                           <button
                             onClick={() => handleAdminUploadDoc(docType)}
                             disabled={isUploading}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
                           >
                             {isUploading
                               ? <><Clock size={11} className="animate-spin" /> {t('common.uploading', { defaultValue: 'Subiendo…' })}</>
@@ -1042,7 +1042,7 @@ function AdminDriverDetailPage() {
                   {contractView.contract.pdf_es_path && (
                     <button
                       onClick={() => handleDownloadContract(contractView.contract.pdf_es_path!)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-black hover:bg-primary-400 transition-colors"
                     >
                       <Download size={12} />
                       {t('drivers.contract_download_es', { defaultValue: 'Descargar (ES)' })}
@@ -1068,7 +1068,7 @@ function AdminDriverDetailPage() {
                   <button
                     onClick={handleGenerateContract}
                     disabled={generatingContract}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
                   >
                     <FileText size={12} />
                     {generatingContract

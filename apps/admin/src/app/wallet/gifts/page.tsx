@@ -152,7 +152,7 @@ export default function GiftsPage() {
             <div className="flex flex-col">
               <Link
                 href={`/users/${g.from_user_id}`}
-                className="truncate font-medium text-ink hover:text-primary-600 hover:underline"
+                className="truncate font-medium text-ink hover:text-primary-700 hover:underline dark:hover:text-primary-400"
               >
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
@@ -174,7 +174,7 @@ export default function GiftsPage() {
           <div className="flex flex-col">
             <Link
               href={`/users/${g.to_user_id}`}
-              className="truncate text-ink hover:text-primary-600 hover:underline"
+              className="truncate text-ink hover:text-primary-700 hover:underline dark:hover:text-primary-400"
             >
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
@@ -206,7 +206,7 @@ export default function GiftsPage() {
         header: t('gifts.col_status', { defaultValue: 'Estado' }),
         cell: (g) =>
           g.reversed_at ? (
-            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
+            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
               {t('gifts.status_reversed', { defaultValue: 'Revertido' })}
             </span>
           ) : (
@@ -243,7 +243,7 @@ export default function GiftsPage() {
         <button
           type="button"
           onClick={() => setSendOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-[13px] font-medium text-white hover:bg-primary-700"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-primary-400"
         >
           <Plus className="h-4 w-4" />
           {t('gifts.send_button', { defaultValue: 'Enviar regalo' })}
