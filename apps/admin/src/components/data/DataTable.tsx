@@ -1,9 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowUp, ArrowDown, AlertCircle, ArrowUpDown, RefreshCw, Search } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, Inbox, ListEnd, SearchX } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { TableSkeleton } from './TableSkeleton';
 import { DataEmptyState } from './DataEmptyState';
 import { DataTablePagination, type PaginationState } from './DataTablePagination';
@@ -55,6 +56,16 @@ type Action<T> = {
 const PRIMARY_ACTION =
   'bg-primary-500/10 text-primary-700 hover:bg-primary-500/15 hover:text-primary-800 dark:text-primary-400 dark:hover:text-primary-400';
 
+/**
+ * A click anywhere in a row that opens something is a click on its link: except on the row's own
+ * controls, and at the end of selecting its text (support copies phone numbers from the lists).
+ */
+function openRow(event: MouseEvent<HTMLElement>) {
+  if ((event.target as Element).closest('a, button, input, select, textarea, label')) return;
+  if (String(window.getSelection() ?? '')) return;
+  event.currentTarget.querySelector<HTMLElement>('[data-row-open]')?.click();
+}
+
 function visibleActions<T>(actions: Action<T>[] | undefined, row: T): Action<T>[] {
   return actions ? actions.filter((a) => !a.visible || a.visible(row)) : [];
 }
@@ -67,7 +78,7 @@ type Props<T> = {
   error?: string | null;
   onRetry?: () => void;
 
-  /** Empty state to show when rows.length === 0 and no error/loading */
+  /** What to say when the list has nothing at all. «No filters match» and «not read» are not this. */
   empty?: {
     icon: Parameters<typeof DataEmptyState>[0]['icon'];
     title: string;
@@ -76,7 +87,15 @@ type Props<T> = {
     tone?: Parameters<typeof DataEmptyState>[0]['tone'];
   };
 
-  /** Navigation or callback when a row is clicked */
+  /**
+   * A filter or a search is on. With no rows, the list says that nothing matches it and offers to
+   * clear it: «Sin reseñas aún» would be false (TG-15). A page with its own filtered text can
+   * keep passing it in `empty`.
+   */
+  filtered?: boolean;
+  onClearFilters?: () => void;
+
+  /** Navigation or callback when a row is clicked. The primary column carries the link or the button. */
   rowHref?: (row: T) => string;
   onRowClick?: (row: T) => void;
 
@@ -126,6 +145,8 @@ export function DataTable<T>({
   error,
   onRetry,
   empty,
+  filtered,
+  onClearFilters,
   rowHref,
   onRowClick,
   rowActions,
@@ -163,7 +184,7 @@ export function DataTable<T>({
       <span className={`flex items-center gap-1 ${sortable ? 'cursor-pointer select-none' : ''} ${alignClass(col.align)} ${col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''}`}>
         <span>{col.header}</span>
         {sortable && (
-          <Icon className={`h-3 w-3 ${active ? 'text-ink' : 'text-ink-subtle'}`} strokeWidth={2} />
+          <Icon className={`h-3 w-3 shrink-0 ${active ? 'text-ink' : 'text-ink-subtle'}`} strokeWidth={2} aria-hidden="true" />
         )}
       </span>
     );
@@ -172,8 +193,9 @@ export function DataTable<T>({
     return (
       <button
         type="button"
+        // The column's name is the button's name; the hint only adds to it. As the name, it hid
+        // which column it was.
         title={col.sortHint}
-        aria-label={col.sortHint}
         onClick={() => {
           const next: SortState =
             active && sort?.direction === 'asc'
@@ -188,30 +210,42 @@ export function DataTable<T>({
     );
   };
 
+  // The primary column opens the row: a real link (or button), so the keyboard reaches it.
+  const opener = (row: T, content: ReactNode, look: string) => {
+    if (rowHref) {
+      return <Link href={rowHref(row)} prefetch={false} data-row-open="" className={look}>{content}</Link>;
+    }
+    if (onRowClick) {
+      return <button type="button" onClick={() => onRowClick(row)} data-row-open="" className={`text-left ${look}`}>{content}</button>;
+    }
+    return content;
+  };
+
   const showTable = !loading && !error;
-  const showEmpty = showTable && rows.length === 0 && !!empty;
+  const nothing = showTable && rows.length === 0;
+  // Four different things, never one text for all: not read (the banner above), past the end, no
+  // match, and nothing at all.
+  const pastTheEnd = Boolean(pagination && pagination.page > 0 && onPaginationChange);
+  const emptyState: Parameters<typeof DataEmptyState>[0] = pastTheEnd
+    ? {
+        icon: ListEnd,
+        title: t('pagination.no_more_title'),
+        body: t('pagination.no_more_body'),
+        action: { label: t('pagination.first_page'), onClick: () => onPaginationChange!({ ...pagination!, page: 0 }) },
+      }
+    : filtered
+      ? {
+          icon: SearchX,
+          title: t('filters.none_match_title'),
+          body: t('filters.none_match_body'),
+          action: onClearFilters ? { label: t('filters.clear_all'), onClick: onClearFilters } : undefined,
+        }
+      : empty ?? { icon: Inbox, title: t('common.nothing_yet') };
 
   return (
     <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
       {error && (
-        <div className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
-          <AlertCircle className="mt-0.5 h-4 w-4 text-red-500" />
-          <div className="flex-1">
-            <p className="text-[13px] font-medium text-red-600 dark:text-red-400">
-              {t('common.load_error', { defaultValue: 'No pudimos cargar los datos' })}
-            </p>
-            <p className="text-[11.5px] text-ink-muted">{error}</p>
-          </div>
-          {onRetry && (
-            <button
-              onClick={onRetry}
-              className="inline-flex items-center gap-1 rounded-full border border-red-500/30 px-2.5 py-1 text-[11px] font-medium text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-400"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {t('common.retry', { defaultValue: 'Reintentar' })}
-            </button>
-          )}
-        </div>
+        <AdminErrorBanner title={t('common.load_error')} message={error} onRetry={onRetry} attached />
       )}
 
       {loading && (
@@ -220,15 +254,9 @@ export function DataTable<T>({
         </div>
       )}
 
-      {showEmpty && empty && (
+      {nothing && (
         <div className="px-5 py-2">
-          <DataEmptyState
-            icon={empty.icon}
-            title={empty.title}
-            body={empty.body}
-            action={empty.action}
-            tone={empty.tone}
-          />
+          <DataEmptyState {...emptyState} />
         </div>
       )}
 
@@ -243,8 +271,9 @@ export function DataTable<T>({
                     {columns.map((col) => (
                       <th
                         key={col.id}
+                        scope="col"
                         aria-sort={col === sortedColumn ? (sort?.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                        className={`border-b border-line px-4 py-2.5 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''} ${alignClass(col.align)} ${col.stickyRight ? STICKY_ACTION_CELL : ''}`}
+                        className={`border-b border-line px-4 py-2.5 text-left font-mono text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-ink-subtle ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''} ${alignClass(col.align)} ${col.stickyRight ? STICKY_ACTION_CELL : ''}`}
                         style={col.width ? { width: col.width } : undefined}
                       >
                         {renderHeader(col)}
@@ -273,7 +302,7 @@ export function DataTable<T>({
                               title={title}
                               className={`
                                 border-b border-line px-4 ${padY}
-                                text-[13px] text-ink
+                                text-[0.8125rem] text-ink
                                 ${col.mono ? 'font-mono tabular' : ''}
                                 ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''}
                                 ${alignClass(col.align)}
@@ -281,22 +310,25 @@ export function DataTable<T>({
                                 ${i === rows.length - 1 ? 'border-b-0' : ''}
                               `}
                             >
-                              {col.truncate ? (
-                                <div className="truncate" style={{ maxWidth: col.truncate.maxWidth }}>{content}</div>
-                              ) : content}
+                              {(() => {
+                                const shown = col.truncate
+                                  ? <div className="truncate" style={{ maxWidth: col.truncate.maxWidth }}>{content}</div>
+                                  : content;
+                                return col === primaryCol ? opener(row, shown, 'block') : shown;
+                              })()}
                             </td>
                           );
                         })}
                         {rowActions && rowActions.length > 0 && (
                           <td className={`${STICKY_ACTION_CELL} border-b border-line px-2 ${padY} text-right ${i === rows.length - 1 ? 'border-b-0' : ''}`}>
-                            <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex justify-end gap-1">
                               {visibleActions(rowActions, row).map((a, ai) => (
                                 <button
                                   key={ai}
                                   type="button"
                                   onClick={() => a.onClick(row)}
                                   aria-label={a.ariaLabel?.(row)}
-                                  className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] transition-colors ${
+                                  className={`min-h-7 whitespace-nowrap rounded-md px-2 py-1 text-[0.6875rem] transition-colors ${
                                     a.tone === 'danger'
                                       ? 'font-medium text-red-700 hover:bg-red-500/10 dark:text-red-400'
                                       : a.tone === 'primary'
@@ -313,19 +345,8 @@ export function DataTable<T>({
                       </>
                     );
 
-                    if (rowHref) {
-                      return (
-                        <tr
-                          key={rowKey}
-                          className={baseCls}
-                          onClick={() => (window.location.href = rowHref(row))}
-                        >
-                          {cells}
-                        </tr>
-                      );
-                    }
                     return (
-                      <tr key={rowKey} className={baseCls} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                      <tr key={rowKey} className={baseCls} onClick={isInteractive ? openRow : undefined}>
                         {cells}
                       </tr>
                     );
@@ -335,35 +356,40 @@ export function DataTable<T>({
             </div>
           </div>
 
-          {/* Mobile cards */}
+          {/* Phones: one card per row. What opens it is the link on its title, stretched over the
+              card; the card's other controls sit above it, so none of them is inside a link. */}
           <ul className="divide-y divide-line md:hidden">
             {rows.map((row) => {
-              const rowKey = String(row[keyField]);
               const cardActions = visibleActions(rowActions, row);
-              const cardBody = (
-                <div className="flex flex-col gap-2 px-4 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      {primaryCol && (
-                        <div className={`break-words text-[14px] font-medium text-ink ${primaryCol.mono ? 'font-mono tabular' : ''}`}>
-                          {primaryCol.cell(row)}
-                        </div>
-                      )}
-                      {secondaryCol && (
-                        <div className={`mt-0.5 break-words text-[11.5px] text-ink-muted ${secondaryCol.mono ? 'font-mono tabular' : ''}`}>
-                          {secondaryCol.cell(row)}
-                        </div>
-                      )}
-                    </div>
+              return (
+                <li
+                  key={String(row[keyField])}
+                  className={`relative flex flex-col gap-2 px-4 py-3 [overflow-wrap:anywhere] ${isInteractive
+                    ? 'transition-colors hover:bg-surface-sunken/60 [&_:is(a,button):not([data-row-open])]:relative [&_:is(a,button):not([data-row-open])]:z-10'
+                    : ''}`}
+                >
+                  <div>
+                    {primaryCol && (
+                      <div className={`text-sm font-medium text-ink ${primaryCol.mono ? 'font-mono tabular' : ''}`}>
+                        {opener(row, primaryCol.cell(row), 'block w-full after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-lg focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary-500')}
+                      </div>
+                    )}
+                    {secondaryCol && (
+                      <div className={`mt-0.5 text-xs text-ink-muted ${secondaryCol.mono ? 'font-mono tabular' : ''}`}>
+                        {secondaryCol.cell(row)}
+                      </div>
+                    )}
                   </div>
                   {detailCols.length > 0 && (
-                    <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px]">
+                    // As many columns as fit: with enlarged text the values take the whole card
+                    // instead of being cut in half of it.
+                    <dl className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-x-4 gap-y-1.5 text-xs">
                       {detailCols.map((col) => (
-                        <div key={col.id} className={`flex min-w-0 flex-col ${col.stickyRight ? 'col-span-2' : ''}`}>
-                          <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-ink-subtle">
+                        <div key={col.id} className={`flex min-w-0 flex-col ${col.stickyRight ? 'col-span-full' : ''}`}>
+                          <dt className="font-mono text-[0.625rem] uppercase tracking-[0.12em] text-ink-subtle">
                             {col.cardLabel ?? col.header}
                           </dt>
-                          <dd className={`break-words text-ink ${col.mono ? 'font-mono tabular' : ''}`}>
+                          <dd className={`text-ink ${col.mono ? 'font-mono tabular' : ''}`}>
                             {col.cell(row)}
                           </dd>
                         </div>
@@ -376,20 +402,14 @@ export function DataTable<T>({
                         <button
                           key={ai}
                           type="button"
-                          onClick={(e) => {
-                            // The card is a link: stopPropagation keeps Next's handler out, but
-                            // without preventDefault the browser still follows the card's href.
-                            e.preventDefault();
-                            e.stopPropagation();
-                            a.onClick(row);
-                          }}
+                          onClick={() => a.onClick(row)}
                           aria-label={a.ariaLabel?.(row)}
-                          className={`rounded-full border ${
+                          className={`inline-flex min-h-11 max-w-full items-center rounded-full border px-4 py-1 text-left text-xs ${
                             a.tone === 'danger'
-                              ? 'border-red-500/30 px-2.5 py-1 text-[11px] font-medium text-red-600 dark:text-red-400'
+                              ? 'border-red-500/30 font-medium text-red-700 dark:text-red-400'
                               : a.tone === 'primary'
-                                ? `inline-flex min-h-10 items-center border-primary-500/30 px-4 text-[12.5px] font-semibold ${PRIMARY_ACTION}`
-                                : 'border-line px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink'
+                                ? `border-primary-500/30 font-semibold ${PRIMARY_ACTION}`
+                                : 'border-line font-medium text-ink-muted hover:text-ink'
                           }`}
                         >
                           {a.label}
@@ -397,35 +417,8 @@ export function DataTable<T>({
                       ))}
                     </div>
                   )}
-                </div>
+                </li>
               );
-
-              if (rowHref) {
-                return (
-                  <li key={rowKey}>
-                    <Link
-                      href={rowHref(row)}
-                      className="block transition-colors hover:bg-surface-sunken/60 focus-visible:bg-surface-sunken"
-                    >
-                      {cardBody}
-                    </Link>
-                  </li>
-                );
-              }
-              if (onRowClick) {
-                return (
-                  <li key={rowKey}>
-                    <button
-                      type="button"
-                      onClick={() => onRowClick(row)}
-                      className="block w-full text-left transition-colors hover:bg-surface-sunken/60"
-                    >
-                      {cardBody}
-                    </button>
-                  </li>
-                );
-              }
-              return <li key={rowKey}>{cardBody}</li>;
             })}
           </ul>
         </>
@@ -444,12 +437,3 @@ export function DataTable<T>({
     </div>
   );
 }
-
-/** Convenience empty-state defaults for common scenarios */
-export const DataTableFallbacks = {
-  noResults: {
-    icon: Search,
-    title: 'Sin resultados',
-    body: 'Prueba ajustar los filtros o limpiar la búsqueda.',
-  },
-};

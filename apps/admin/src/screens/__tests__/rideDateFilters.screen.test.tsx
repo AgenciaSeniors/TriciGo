@@ -49,7 +49,8 @@ async function openList() {
 }
 
 function expectRows(...ids: string[]) {
-  const links = Array.from(document.querySelectorAll('a[href^="/rides/"]'), a => a.getAttribute('href'));
+  // Each ride has a link in its table row and another in its phone card: count the cards'.
+  const links = Array.from(document.querySelectorAll('ul a[href^="/rides/"]'), a => a.getAttribute('href'));
   expect(links).toEqual(ids.map(id => '/rides/' + id));
   const rows = document.querySelectorAll('tbody tr');
   expect(rows).toHaveLength(ids.length);

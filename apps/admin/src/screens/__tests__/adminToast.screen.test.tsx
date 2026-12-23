@@ -22,6 +22,8 @@ function Page() {
 }
 
 const Screen = () => <AdminToastProvider><Page /></AdminToastProvider>;
+/** The notices live on <body>, over any open window. */
+const notices = () => document.querySelector<HTMLElement>('[data-above-dialogs]')!;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -33,24 +35,23 @@ afterEach(() => {
 
 describe('panel toasts', () => {
   it('reserves both side margins on a narrow screen even when two toasts are open', async () => {
-    const { container } = await renderScreen(Screen);
+    await renderScreen(Screen);
     await press(getButton('Guardar'));
     await press(getButton('Avisar'));
-    const alerts = container.querySelectorAll<HTMLElement>('[role="alert"]');
-    expect(alerts).toHaveLength(2);
-    const stack = alerts[0]!.parentElement!;
-    expect(alerts[1]!.parentElement).toBe(stack);
-    // jsdom checks the width rule. TG-415 measures the actual edges in Chromium.
+    const stack = notices();
+    expect(stack.textContent).toContain('Guardado');
+    expect(stack.textContent).toContain('Carga el bono a mano');
+    // jsdom checks the width rule. commonComponents.browser.test.ts measures the edges in Chromium.
     expect(stack.style.maxWidth).toBe('min(400px, calc(100% - 1rem))');
     expect(stack.classList.contains('right-2')).toBe(true);
   });
 
   it('wraps an unbroken error without truncating the live message', async () => {
-    const { container } = await renderScreen(Screen);
+    await renderScreen(Screen);
     await press(getButton('Error'));
-    const alert = container.querySelector('[role="alert"]')!;
-    expect(alert.getAttribute('aria-live')).toBe('assertive');
-    const text = alert.lastElementChild!;
+    // role="alert" is an assertive live region by itself.
+    const alert = notices().querySelector('[role="alert"]')!;
+    const text = alert.querySelector('p')!;
     expect(text.textContent).toBe('Example'.repeat(6));
     expect(text.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
   });
