@@ -15,6 +15,13 @@ import { getSupabaseClient } from '../client';
 import { validate, createTicketSchema } from '../schemas';
 import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
 
+/** Nothing answered, or the API could not run it: not a rejection. Any other error, as it came. */
+function classified(error: { code: string; message: string }, status: number) {
+  if (isPostgrestTransportError(error)) return new NetworkError();
+  if (isServerUnavailable(error, status)) return new AppError(error.message, 'SERVER_UNAVAILABLE', 503);
+  return error;
+}
+
 const PANEL_TICKET_SELECT = '*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)';
 
 export const supportService = {
@@ -56,13 +63,13 @@ export const supportService = {
       .select()
       .single();
     if (!error) return data as SupportTicket;
-    if (isPostgrestTransportError(error)) throw new NetworkError();
-    if (isServerUnavailable(error, status)) throw new AppError(error.message, 'SERVER_UNAVAILABLE', 503);
     if (validParams.id && error.code === '23505') {
-      const saved = await this.getTicket(validParams.id);
-      if (saved) return saved;
+      const saved = await supabase.from('support_tickets').select('*').eq('id', validParams.id).maybeSingle();
+      // The ticket is probably there: failing to read it back is not a rejection of the ticket.
+      if (saved.error) throw classified(saved.error, saved.status);
+      if (saved.data) return saved.data as SupportTicket;
     }
-    throw error;
+    throw classified(error, status);
   },
 
   /**

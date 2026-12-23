@@ -51,15 +51,21 @@ export const reviewService = {
     // Any "throw" path means we have exhausted all 3 layers AND there's no
     // existing review server-side — a real failure the caller must report.
 
+    // The last read below got no answer: nothing is known about the review.
+    let readUnanswered = false;
     const findExistingReview = async (): Promise<Review | null> => {
+      readUnanswered = false;
       try {
-        const { data, error } = await supabase
+        const { data, error, status } = await supabase
           .from('reviews')
           .select('*')
           .eq('ride_id', validParams.ride_id)
           .eq('reviewer_id', validParams.reviewer_id)
           .maybeSingle();
-        if (error) return null;
+        if (error) {
+          readUnanswered = isPostgrestTransportError(error) || isServerUnavailable(error, status);
+          return null;
+        }
         return data as Review | null;
       } catch {
         return null;
@@ -151,7 +157,8 @@ export const reviewService = {
           }
         }
         lastErr = error;
-        unavailable = isServerUnavailable(error, status);
+        // A duplicate that could not be read back is not a rejection (TG-334).
+        unavailable = isServerUnavailable(error, status) || (isDuplicateError(error) && readUnanswered);
       } catch (err) {
         lastErr = err;
         unavailable = false;
