@@ -45,7 +45,11 @@ let backend: FakeSupabase;
 const posts = (table: string) => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith(`/rest/v1/${table}`));
 
 async function reconnect() {
-  backend.onPath('/rest/v1/', (req) => (req.method === 'POST' ? json({ ...(req.body as object) }, { status: 201 }) : emptyRestResponse(req)));
+  backend.onPath('/rest/v1/', (req) => {
+    if (req.method === 'POST') return json({ ...(req.body as object) }, { status: 201 });
+    const opened = posts('support_tickets').map((r) => ({ status: 'open', created_at: '2026-12-20T15:00:00Z', ...(r.body as object) }));
+    return req.path.startsWith('/rest/v1/support_tickets') && opened.length ? json(opened) : emptyRestResponse(req);
+  });
   backend.requests.length = 0;
   await act(async () => { setOnlineStatus(true); });
 }
@@ -91,10 +95,13 @@ describe('a driver without internet', () => {
     await press(getButton(tr('profile.help_submit_ticket')));
 
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Ticket guardado', 'Se enviará cuando vuelva la conexión'));
+    expect(backend.requests.filter((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/support_tickets'))).toHaveLength(1);
     await reconnect();
     await waitFor(() => expect(getPendingCount()).toBe(0));
     expect(posts('support_tickets')).toHaveLength(1);
     expect(posts('support_tickets')[0]!.body).toMatchObject({ user_id: DRIVER.id, subject: 'El pasajero olvidó un bolso' });
+    // Once it goes out, it is in the list without leaving the screen.
+    await waitFor(() => expect(screenText()).toContain('El pasajero olvidó un bolso'));
   });
 
   it('keeps the rating of the rider', async () => {

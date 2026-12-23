@@ -10,16 +10,17 @@
 // ============================================================
 
 import { act } from 'react';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
-import { getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
+import { getOnlineStatus, getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 
 vi.mock('posthog-react-native', () => ({ PostHogProvider: () => null, usePostHog: () => null }));
@@ -47,9 +48,18 @@ let backend: FakeSupabase;
 
 const posts = (table: string) => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith(`/rest/v1/${table}`));
 
+const SAVED_TICKET = {
+  id: '77777777-7777-4777-8777-777777777777', user_id: RIDER.id, ride_id: null, category: 'other',
+  subject: 'Mochila', status: 'open', priority: 'normal', created_at: '2026-12-20T15:00:00Z', updated_at: '2026-12-20T15:00:00Z',
+};
+
 /** The server is back, and NetInfo says so. The last handler registered is checked first. */
 async function reconnect() {
-  backend.onPath('/rest/v1/', (req) => (req.method === 'POST' ? json({ ...(req.body as object) }, { status: 201 }) : emptyRestResponse(req)));
+  backend.onPath('/rest/v1/', (req) => {
+    if (req.method === 'POST') return json({ ...(req.body as object) }, { status: 201 });
+    const opened = posts('support_tickets').map((r) => ({ ...SAVED_TICKET, ...(r.body as object) }));
+    return req.path.startsWith('/rest/v1/support_tickets') && opened.length ? json(opened) : emptyRestResponse(req);
+  });
   backend.requests.length = 0;
   await act(async () => { setOnlineStatus(true); });
 }
@@ -91,6 +101,9 @@ describe('a rider without internet', () => {
       type: 'info', text1: 'Ticket guardado', text2: 'Se enviará cuando vuelva la conexión',
     }));
     expect(getPendingCount()).toBe(1);
+    // Help stays as it was: a list that cannot be read now does not cover it (seen in the emulator).
+    expect(screenText()).toContain(tr('profile.help_faq_title'));
+    expect(screenText()).not.toContain('Olvidé un paraguas');
 
     await reconnect();
     await waitFor(() => expect(getPendingCount()).toBe(0));
@@ -98,6 +111,38 @@ describe('a rider without internet', () => {
     expect(posts('support_tickets')[0]!.body).toMatchObject({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/), user_id: RIDER.id, subject: 'Olvidé un paraguas',
     });
+    // Once it goes out, it is in the list without leaving the screen.
+    await waitFor(() => expect(screenText()).toContain('Olvidé un paraguas'));
+  });
+
+  it('keeps the tickets it already read when the app comes back without a connection', async () => {
+    backend.onPath('/rest/v1/support_tickets', () => json([SAVED_TICKET]));
+    const listeners = vi.spyOn(AppState, 'addEventListener');
+    await renderScreen(() => <AppProviders><HelpScreen /></AppProviders>);
+    await waitFor(() => expect(screenText()).toContain('Mochila'));
+    goOffline();
+    backend.requests.length = 0;
+    await act(async () => { listeners.mock.calls.forEach(([, listener]) => listener('active')); });
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/support_tickets'))).toBe(true));
+    expect(screenText()).toContain('Mochila');
+    expect(screenText()).toContain(tr('profile.help_faq_title'));
+  });
+
+  it('is not connected again only because NetInfo started to check', async () => {
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    const report = async (isInternetReachable: boolean | null) => {
+      await act(async () => {
+        vi.mocked(NetInfo.addEventListener).mock.calls.forEach(([listener]) =>
+          listener({ type: 'wifi', isConnected: true, isInternetReachable, details: null } as never));
+      });
+    };
+    await report(false);
+    expect(getOnlineStatus()).toBe(false);
+    // Each check starts with "not known yet" (NetInfo's internetReachability.ts).
+    await report(null);
+    expect(getOnlineStatus()).toBe(false);
+    await report(true);
+    expect(getOnlineStatus()).toBe(true);
   });
 
   it('keeps the rating given from the ride detail', async () => {
@@ -163,6 +208,18 @@ describe('a ticket the server rejected for good', () => {
     expect(screenText()).not.toContain(NOTICE);
     expect(await AsyncStorage.getItem(QUEUE)).toBe('[]');
     expect(posts('support_tickets')).toHaveLength(0);
+  });
+
+  it('stays, and says why, when the phone could not discard it', async () => {
+    await restartWith([failedTicket]);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    vi.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('database or disk is full'));
+    await press(getButton(tr('offline_banner.discard')));
+    expect(screenText()).toContain(NOTICE);
+    expect(screenText()).toContain('No se pudo descartar. Inténtalo de nuevo.');
+
+    await press(getButton(tr('offline_banner.discard')));
+    expect(screenText()).not.toContain(NOTICE);
   });
 });
 

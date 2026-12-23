@@ -26,6 +26,8 @@ let reviews: Record<string, unknown>[];
 /** Who GoTrue has a session for, read by the queue before it sends an account's work. */
 let session: string | null;
 let requests: { method: string; table: string }[];
+/** When set, requests get no answer until it resolves. */
+let held: Promise<void> | null;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const noNetwork = () => { throw new TypeError('Network request failed'); };
@@ -53,6 +55,7 @@ const client = createClient('https://offline.invalid', 'fixture', {
         body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {},
       };
       requests.push({ method: request.method, table: request.table });
+      await held;
       return answer(request);
     },
   },
@@ -63,10 +66,12 @@ vi.spyOn(client.auth, 'getSession').mockImplementation(async () =>
 function phone() {
   const data = new Map<string, string>();
   return {
-    full: false,
+    /** True: it takes no write. A key: only that one is refused. */
+    full: false as boolean | string,
+    data,
     getItem: async (key: string) => data.get(key) ?? null,
     async setItem(key: string, value: string) {
-      if (this.full) throw new Error('database or disk is full');
+      if (this.full === true || this.full === key) throw new Error('database or disk is full');
       data.set(key, value);
     },
     removeItem: async (key: string) => { data.delete(key); },
@@ -84,10 +89,21 @@ async function start(storage = phone(), account: string | null = ANA) {
   return { ...queue, ...mutations };
 }
 
+/** What this phone still has written about somebody, in any key. */
+const written = (storage: ReturnType<typeof phone>) => [...storage.data.values()].join('\n');
+
+/** Delete the signed-in account, as Eliminar cuenta does after the server did it. */
+async function deleteAccount(meanwhile = () => {}) {
+  const { authService } = await import('../../services/auth.service');
+  vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => { meanwhile(); return { data: {}, error: null }; } } as never);
+  vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
+  await authService.deleteAccount();
+}
+
 const posts = (table: string) => requests.filter((r) => r.method === 'POST' && r.table === table).length;
 
 // The first load of the real services is slow on a busy machine; it is not part of any case.
-beforeAll(async () => { await import('../offlineMutations'); }, 60_000);
+beforeAll(async () => { await import('../offlineMutations'); }, 240_000);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -98,6 +114,7 @@ beforeEach(() => {
   reviews = [];
   requests = [];
   session = ANA;
+  held = null;
 });
 
 afterEach(() => {
@@ -145,6 +162,31 @@ describe('a connection that drops', () => {
     }
   });
 
+  // Seen in the emulator: a ticket sent again every 4 to 6 seconds. Each failure makes the apps ask
+  // NetInfo again, and its answer ("still connected") came back here as news.
+  it('waits for the tick when the phone only repeats that it is connected', async () => {
+    const app = await start();
+    let asked = 0;
+    answer = () => {
+      // At most every 5 s, like the listener of the two apps.
+      if (Date.now() - asked >= 5_000) {
+        asked = Date.now();
+        setTimeout(() => app.setOnlineStatus(true), 5_000);
+      }
+      return noNetwork();
+    };
+    await app.sendTicketOrQueue(TICKET);
+    await vi.advanceTimersByTimeAsync(4 * TICK);
+    // The person's, one more at the first answer of NetInfo, and one on each tick.
+    expect(posts('support_tickets')).toBeLessThanOrEqual(6);
+
+    answer = save;
+    app.setOnlineStatus(false);
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toHaveLength(1);
+  });
+
   it('keeps a rating too, and it reaches the server after a restart', async () => {
     const storage = phone();
     const app = await start(storage);
@@ -171,6 +213,27 @@ describe('an answer that is lost', () => {
     expect(tickets).toHaveLength(1);
     expect(app.getPendingCount()).toBe(0);
     expect(app.getFailedMutations()).toEqual([]);
+  });
+
+  // Review of #2033, R1: the server has it, and only reading it back fails.
+  it.each([
+    ['ticket', 'sendTicketOrQueue', TICKET, 'support_tickets'],
+    ['rating', 'sendReviewOrQueue', RATING, 'reviews'],
+  ] as const)('does not call a saved %s unsent because reading it back fails', async (_what, send, params, table) => {
+    const app = await start();
+    answer = (request) => { if (request.method === 'POST') save(request); return noNetwork(); };
+    expect(await settle(app[send](params as never))).toBe('queued');
+
+    answer = (request) => (request.method === 'POST' ? save(request) : json({ code: 'PGRST002', message: 'Could not query the database' }, 503));
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect(app.getFailedMutations()).toEqual([]);
+    expect(posts(table)).toBeGreaterThan(4);
+    expect(app.getPendingMutations()).toMatchObject([{ retries: 0 }]);
+
+    answer = save;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(app.getPendingCount()).toBe(0);
+    expect(table === 'reviews' ? reviews : tickets).toHaveLength(1);
   });
 
   it('keeps one rating per ride: the last one the person chose', async () => {
@@ -303,14 +366,155 @@ describe('two accounts on one phone', () => {
     await app.sendTicketOrQueue(TICKET);
     await app.sendTicketOrQueue({ ...TICKET, user_id: BETO });
 
-    const { authService } = await import('../../services/auth.service');
-    vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => ({ data: {}, error: null }) } as never);
-    vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
-    await authService.deleteAccount();
+    await deleteAccount();
     expect(app.getPendingCount()).toBe(0);
     app.setOfflineQueueAccount(BETO);
     expect(app.getPendingCount()).toBe(1);
   });
+
+  // Review of #2033, B3: the account can change while the queue waits for the session.
+  it('sends nothing of one account with the session of the next one', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    let answerSession!: () => void;
+    vi.spyOn(client.auth, 'getSession').mockImplementationOnce(() => new Promise((resolve) => {
+      answerSession = () => resolve({ data: { session: { user: { id: BETO } } }, error: null } as never);
+    }));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    session = BETO;
+    app.setOfflineQueueAccount(BETO);
+    answerSession();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts('support_tickets')).toBe(0);
+
+    session = ANA;
+    app.setOfflineQueueAccount(ANA);
+    expect(app.getPendingMutations()).toMatchObject([{ retries: 0 }]);
+  });
+
+  it('does not hold against one account a rejection that came once it had left', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    answer = () => {
+      session = BETO;
+      app.setOfflineQueueAccount(BETO);
+      return json({ code: '42501', message: 'new row violates row-level security policy' }, 403);
+    };
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts('support_tickets')).toBe(1);
+
+    answer = save;
+    session = ANA;
+    app.setOfflineQueueAccount(ANA);
+    expect(app.getPendingMutations()).toMatchObject([{ retries: 0 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toHaveLength(1);
+  });
+});
+
+describe('a deleted account', () => {
+  /** A ticket on its way when something happens to the account, and the connection that then drops. */
+  async function sendingWhen(happens: (app: Awaited<ReturnType<typeof start>>) => Promise<void>) {
+    const storage = phone();
+    const app = await start(storage);
+    let drop!: () => void;
+    const dropped = new Promise<void>((resolve) => { drop = resolve; });
+    held = dropped;
+    answer = noNetwork;
+    const delivery = app.sendTicketOrQueue(TICKET).then((d) => d, (err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(0);
+    await happens(app);
+    drop();
+    return { app, storage, delivery: await delivery };
+  }
+
+  // Review of #2033, B2.
+  it('does not get its ticket back from a request that was still out', async () => {
+    const { storage, delivery } = await sendingWhen(async () => { await deleteAccount(); });
+    expect(delivery).not.toBe('queued');
+    expect(written(storage)).not.toContain(TICKET.subject);
+    const restarted = await start(storage);
+    expect(restarted.getPendingCount()).toBe(0);
+  });
+
+  it('is forgotten too when its session ends before the answer to the deletion', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    await deleteAccount(() => { session = null; app.setOfflineQueueAccount(null); });
+    expect(written(storage)).not.toContain(TICKET.subject);
+  });
+
+  it('is not the same as signing out: that ticket waits for its account', async () => {
+    const { app, storage, delivery } = await sendingWhen(async (running) => { running.setOfflineQueueAccount(null); });
+    expect(delivery).toBe('queued');
+    expect(app.getPendingCount()).toBe(0);
+    expect((await start(storage)).getPendingCount()).toBe(1);
+  });
+
+  // Review of #2033, B4: a phone without room does not take the queue without its ticket.
+  async function deletedOnAFullPhone(full: boolean | string, other: boolean) {
+    const storage = phone();
+    const app = await start(storage);
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    if (other) await app.sendTicketOrQueue({ ...TICKET, user_id: BETO, subject: 'De Beto' });
+    storage.full = full;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await deleteAccount();
+    app.setOfflineQueueAccount(null);
+    return storage;
+  }
+
+  it('leaves nothing on a full phone when only its work was kept', async () => {
+    const storage = await deletedOnAFullPhone(true, false);
+    expect(written(storage)).not.toContain(TICKET.subject);
+  });
+
+  it('is cleaned at the next start when the queue could not be written', async () => {
+    const storage = await deletedOnAFullPhone('@tricigo/offline-queue', true);
+    storage.full = false;
+    session = null;
+    await start(storage, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(written(storage)).not.toContain(TICKET.subject);
+    expect(written(storage)).toContain('De Beto');
+    expect([...storage.data.keys()]).toEqual(['@tricigo/offline-queue']);
+  });
+
+  it('is cleaned as soon as the phone takes writes again', async () => {
+    const storage = await deletedOnAFullPhone(true, true);
+    storage.full = false;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(written(storage)).not.toContain(TICKET.subject);
+    expect(written(storage)).toContain('De Beto');
+  });
+});
+
+it('does not say something was discarded while the phone still has it', async () => {
+  const storage = phone();
+  const app = await start(storage);
+  app.setOnlineStatus(false);
+  await app.sendTicketOrQueue(TICKET);
+  answer = reject;
+  app.setOnlineStatus(true);
+  await vi.advanceTimersByTimeAsync(3 * TICK);
+  const { id } = app.getFailedMutations()[0]!;
+
+  storage.full = true;
+  expect(await app.discardFailedMutation(id)).toBe(false);
+  expect(app.getFailedMutations()).toHaveLength(1);
+
+  storage.full = false;
+  expect(await app.discardFailedMutation(id)).toBe(true);
+  expect(app.getFailedMutations()).toEqual([]);
+  expect((await start(storage)).getFailedMutations()).toEqual([]);
 });
 
 it('does not wait a month when the phone clock was a month ahead at the rejection', async () => {
