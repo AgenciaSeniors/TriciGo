@@ -4080,6 +4080,20 @@ ORDER BY created_at DESC LIMIT 20;
 - `getReceiptData` rechaza con `RIDE_NOT_CHARGED` un viaje sin cobrar, y el CSV del historial exporta 0 en un cancelado.
 - La lista y el detalle de la app del pasajero todavía usan `riderChargedTotal`.
 
+### De qué está hecho un precio: un solo desglose y las mismas palabras (TG-36, 2026-12-23)
+
+Cada lugar armaba su propio desglose y varios no sumaban (el PDF contaba el mal tiempo dos veces, el correo mostraba la tarifa genérica del servicio). Ahora todos usan `packages/utils/src/farePresentation.ts`, que **no calcula ningún precio**: reparte lo que el servidor guardó.
+
+- **Un viaje:** `rideFareBreakdown(ride, record)`, con `useRideFareRecord(ride)` para las paradas, la zona, la franja y la empresa. Mientras no se pueda leer, las líneas de la fila igual suman. **Una cotización:** `quoteFareBreakdown(estimate, descuentos)`. Las dos se dibujan con `FareLines` (uno en la app, otro en la web).
+- **Las palabras** son `common:fare_detail`. El PDF y el correo no cargan i18n y usan `FARE_WORDS`; `fareWords.test.ts` las compara. Las del conductor son `DRIVER_FARE_WORDS` y `driver.json trip.*`.
+- **El correo** usa `supabase/functions/_shared/fare-breakdown.ts`, copia textual del tramo marcado en `farePresentation.ts`. Una prueba compara los dos textos: se cambian juntos.
+- **El conductor:** `useDriverFareMoney` lee la comisión cobrada y el subsidio de la promoción; nunca se calcula con la tasa general (una empresa paga menos). Una lista usa `withPromoSubsidy`, y `null` ahí es «no se pudo leer», no 0. Antes de cobrar, `driverExpectedFare`.
+- **Un dato que no se pudo leer es `null`, nunca 0.** El neto de un viaje, el total del período, la meta y la barra del día quedan en «—» con «Reintentar» (`SubsidyUnreadNotice`). El descuento de un lugar aliado vale solo para la cotización con la que se pidió (`usePartnerDiscount`): hasta su respuesta, el precio entero.
+- **No se dice lo que no se sabe:** un recibo no afirma «tarifa mínima» (el servidor no la guarda, salvo la de zona) ni la franja de un viaje programado (el servidor guarda la de la hora en que se reservó).
+- **Un lugar nuevo con precio** entra a las pruebas `fareEverywhere` de cada app, que leen los viajes de `@tricigo/screen-test/fare-rides`, con sus montos escritos a mano.
+- **Antes de pedir, el orden es:** el precio, un renglón «km · ~min · ~$», las líneas de dinero, los motivos y, aparte, la espera (es una condición, no parte del precio). «(hora de Cuba)» sale en pantalla solo si el reloj del dispositivo marca otra hora (`deviceOnCubaTime`, `fare_detail.band_here`); el PDF y el correo lo dicen siempre.
+- **La propina sale siempre de la billetera** (`add_tip`, 00386): en un pago mixto cuenta en la parte de TriciCoin, nunca en la de efectivo.
+
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 
 El ancla USD del conductor (`wallet_accounts.anchor_usd_cents`) la mantiene **`trg_ledger_maintain_usd_anchor`, un trigger sobre `ledger_entries`** — NO hay trigger sobre `wallet_accounts`. Consecuencia: un `UPDATE` directo del `balance` **no toca el ancla** → queda respaldando un saldo que ya no existe y la próxima revaluación cambiaria regala o destruye valor.
