@@ -5336,6 +5336,20 @@ WHERE key IN ('sms_login_status', 'sms_login_detail', 'sms_login_since_at', 'sms
 SELECT taken_at, balance_usd FROM sms_balance_samples ORDER BY taken_at DESC LIMIT 6;
 ```
 
+### Un acuse de D7 se guarda una sola vez y en orden (00810, TG-152, 2026-12-23)
+
+`process-sms-dlr` leía la fila, decidía y escribía en pedidos separados. Dos acuses que se cruzaban podían dejar una entrega como `sent`, un acuse repetido movía la hora de entrega, y una lectura fallida se tomaba como «no hay fila». En producción había una entrega guardada como `sent` por el cruce (2026-12-04) y, lo más probable, otra por la lectura (2026-09-07). Plan: `docs/superpowers/plans/2026-12-20-tg152-d7-receipt-only.md`.
+
+- **`apply_d7_sms_receipt(request_id, status, receipt)`** (solo `service_role`, SECURITY INVOKER) aplica un acuse en una transacción, con la fila bloqueada, y contesta qué hizo: `created`, `advanced`, `kept` (repetido o tarde) u `other_provider` (la fila es de Digits y no se toca).
+- **Qué reemplaza a qué** lo dice `_d7_receipt_rank`: `queued`, `scheduled` y `unknown` 0, `sent` 1, los siete fallos 2, `delivered` 3. Un acuse entra solo sobre un rango menor. Con el mismo rango queda el primero, así que `delivered_at` es siempre la hora de la primera entrega.
+- **Un estado nuevo** se agrega en cuatro lugares: el CHECK de `sms_deliveries`, `_d7_receipt_rank`, `_shared/d7-receipt.ts` y `supabase/tests/00810/status-ranks.psv`. El ensayo y las pruebas del webhook los comparan.
+- **El webhook contesta 200 solo si el acuse quedó guardado** o no había nada que guardar. Ante cualquier error contesta 500, para que D7 lo mande otra vez. Mientras la función no exista (`PGRST202`) sigue las mismas reglas por su cuenta (`storeWithoutFunction`), con una escritura que entra solo si la fila sigue como la leyó. Ese camino se borra cuando la 00810 quede firme en producción.
+- **Dos filas sin `sent_at` dejaron ciego a `check_sms_delivery_rate`.** Cuando el acuse llega antes de que `_shared/d7.ts` anote el envío, el webhook crea la fila, y no ponía `sent_at`. El vigilante ordena por `sent_at DESC`, donde un vacío va primero: con dos entregas así (26 y 27 de noviembre), la racha de fallos dio 0 en cada corrida desde entonces. Desde la 00810 la columna tiene `DEFAULT now()` y no queda ninguna vacía. **Una consulta que ordene de más nuevo a más viejo por una hora que puede faltar lleva `NULLS LAST`.**
+- **Los logs no llevan el cuerpo ni partes de él:** el mensaje de un error de JSON cita el texto, y un JSON mandado como formulario llega como un solo campo cuyo nombre es el cuerpo entero.
+- Ensayo: `supabase/tests/00810/run.sh`, con carreras reales entre dos sesiones. Su andamio arma la tabla con las migraciones que la crearon. El de 00710 le da a `sent_at` un `DEFAULT` que producción no tenía, así que con ese no se puede ver una fila sin hora.
+- **Orden de despliegue:** primero la 00810 y después `process-sms-dlr` (`verify_jwt = false`). Al revés también funciona. Para volver atrás alcanza con desplegar el webhook anterior: en la base no hay que deshacer nada.
+- **Estado:** la 00810 no está aplicada y la función no está desplegada.
+
 ### Un solo envío de SMS para todos: `_shared/sms.ts` y la tabla de rutas (TG-37, entrega 1, 2026-11-29)
 
 Todos los SMS (códigos, avisos de viaje, SOS, campañas) salen por `sendSms()` de `supabase/functions/_shared/sms.ts`. Solo ese archivo importa `_shared/d7.ts`, y una prueba de `sms.test.ts` falla si otra función lo importa directo.

@@ -1,5 +1,8 @@
 # TG-152 · Keep D7 delivery receipts independent of sending
 
+**Built on 2026-12-23**, see [Outcome](#outcome-2026-12-23). The rest of this page is the plan as it was
+written: its results are the ones of the webhook before the fix.
+
 ## Scope and method
 
 [Eduardo's decision](https://edua56621636.atlassian.net/browse/TG-152?focusedCommentId=13106)
@@ -190,3 +193,23 @@ describe('D7 receipt persistence only', () => {
   });
 });
 ```
+
+## Outcome (2026-12-23)
+
+- **Database operation:** `apply_d7_sms_receipt` in migration 00810. It locks the row, or creates it,
+  decides by rank and answers `created`, `advanced`, `kept` or `other_provider`. A receipt is stored
+  only over a lower rank, so the first terminal evidence stays and the first hour of delivery too.
+- **Webhook:** `process-sms-dlr` calls it through `_shared/d7-receipt.ts`. It acknowledges only a
+  receipt that was stored or needs nothing stored; everything else is a 500. Without the function
+  (`PGRST202`) it follows the same rules with separate requests, and a write that moves the row only
+  goes through if the row still says what was read.
+- **The six probes** live in `process-sms-dlr/index.test.ts` and run both ways, with the function
+  and without it.
+- **Two sessions:** `supabase/tests/00810/run.sh` holds one transaction open until Postgres says that
+  it blocks the other one, for eight crossings, plus a burst of six clients over the same messages.
+- **Found while building it:** a receipt that arrived before the send was recorded left a row without
+  `sent_at`. `check_sms_delivery_rate` orders by that column and an empty value goes first, so since
+  2026-11-26 its streak of failures was always 0. 00810 gives the column a default and corrects the
+  rows. The watchdogs themselves did not change.
+- **Still out of scope:** resending, the second provider, login codes and the retention of
+  `sms_deliveries`.
