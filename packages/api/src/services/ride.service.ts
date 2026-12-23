@@ -3122,22 +3122,13 @@ export const rideService = {
    * (BUG-277). Polling a SECURITY DEFINER RPC is the canonical path —
    * works for anonymous viewers, zero extra load on the driver.
    *
-   * Tolerates the RPC being absent (migration 00268 not yet applied):
-   * returns null so the page keeps its last known state, no crash.
+   * null means one thing: the token leads nowhere (revoked or expired), which is final for
+   * the page. Any failure throws, and the page keeps its last known state.
    */
   async getSharedTripState(token: string): Promise<SharedTripState | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('get_shared_trip_state', { p_token: token });
-    if (error) {
-      // 42883 = undefined_function — migration 00268 not applied to prod.
-      if (
-        error.code === '42883' ||
-        error.message?.toLowerCase().includes('does not exist')
-      ) {
-        return null;
-      }
-      throw error;
-    }
+    if (error) throw error;
     const row = (data && data[0]) as Record<string, unknown> | undefined;
     if (!row) return null;
 

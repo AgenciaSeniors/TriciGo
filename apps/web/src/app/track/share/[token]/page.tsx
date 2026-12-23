@@ -40,6 +40,11 @@ const NO_DRIVER = {
   vehicle_plate: null, vehicle_photo_url: null, vehicle_type: null,
 } satisfies Partial<SharedRideView>;
 
+/** What the poll keeps up to date. The rest of the ride comes only from the full read. */
+const liveFields = ({ status, accepted_at, pickup_at, arrived_at_destination_at, completed_at, canceled_at }: LiveFields): LiveFields =>
+  ({ status, accepted_at, pickup_at, arrived_at_destination_at, completed_at, canceled_at });
+type LiveFields = Pick<SharedRideView, 'status' | 'accepted_at' | 'pickup_at' | 'arrived_at_destination_at' | 'completed_at' | 'canceled_at'>;
+
 const millis = (iso: string | null | undefined): number | null => (iso ? Date.parse(iso) : null);
 
 /**
@@ -52,21 +57,33 @@ function keepEnded(prev: SharedRideView | null, next: SharedRideView): SharedRid
   return prev?.id === next.id && ENDED_STATUSES.includes(prev.status) ? prev : next;
 }
 
+/**
+ * A read this page used: its number (reads are numbered as they start), and since when the driver
+ * it names has the ride, in ms (null: nobody yet).
+ */
+interface UsedRead { order: number; driverSince: number | null }
+
 /* ── Main Page ── */
 export default function SharedTrackingPage() {
+  const token = useParams().token as string;
+  // Everything below is about one link: another token starts from nothing.
+  return <SharedTrip key={token} token={token} />;
+}
+
+function SharedTrip({ token }: { token: string }) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
-  const params = useParams();
-  const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
   // The delivery as read AFTER this page knew the ride was completed, the only read that
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
-  // Which notice to show, translated while rendering (TG-351): a read that started in
-  // another language and answers last does not bring that language back.
-  const [error, setError] = useState<'invalid_link' | 'error_loading' | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The server said that this link leads nowhere: it was revoked, or it expired. A token never
+  // works again, so nothing here sets it back, and the ref drops the reads still on their way.
+  const [linkDead, setLinkDead] = useState(false);
+  const linkDeadRef = useRef(false);
   const [retrying, setRetrying] = useState(false);
   const [failedReads, setFailedReads] = useState(0);
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
@@ -74,10 +91,20 @@ export default function SharedTrackingPage() {
   // Set as soon as an answer says the ride ended: answers of polls already on their
   // way are dropped from then on, so neither the ride nor the driver on the map move.
   const endedRef = useRef(false);
-  // When the driver whose name and plate are on screen took the ride, in ms (null: nobody yet).
-  const driverSinceRef = useRef<number | null>(null);
+  // Reads answer in any order, so an older answer has to be told apart from what the page knows:
+  // from any read (newestRef), and from the full read whose name and plate are on screen (shownRef).
+  const startedRef = useRef(0);
+  const newestRef = useRef<UsedRead>({ order: 0, driverSince: null });
+  const shownRef = useRef<UsedRead>({ order: 0, driverSince: null });
+
+  const killLink = useCallback(() => {
+    linkDeadRef.current = true;
+    setLinkDead(true);
+  }, []);
 
   const fetchRide = useCallback(async () => {
+    if (linkDeadRef.current) return;
+    const order = ++startedRef.current;
     try {
       // Fetch ride + (optional) delivery details in parallel — the latter
       // resolves to null for passenger rides, which is the only signal
@@ -86,23 +113,30 @@ export default function SharedTrackingPage() {
         rideService.getPublicRideByShareToken(token),
         deliveryService.getPublicDeliveryByToken(token).catch(() => null),
       ]);
-      if (rideData) {
-        // A late answer (this runs again when the language changes) does not reopen a ride
-        // the poll already saw end.
-        if (ENDED_STATUSES.includes(rideData.status)) endedRef.current = true;
-        driverSinceRef.current = millis(rideData.accepted_at);
-        setRide((prev) => keepEnded(prev, rideData));
-        setDelivery(deliveryData);
-        setError(null);
-      } else {
-        setError('invalid_link');
+      if (linkDeadRef.current) return;
+      if (!rideData) {
+        killLink();
+        return;
       }
+      const read: UsedRead = { order, driverSince: millis(rideData.accepted_at) };
+      const newest = newestRef.current;
+      const late = order < newest.order;
+      const ended = ENDED_STATUSES.includes(rideData.status);
+      // An end is news however late it arrives. Anything else is dropped when a newer full read is
+      // on screen, or when it names the driver of before: that plate is not the one coming.
+      if (ended) endedRef.current = true;
+      else if (order < shownRef.current.order || (late && read.driverSince !== newest.driverSince)) return;
+      if (!late) newestRef.current = read;
+      shownRef.current = read;
+      setRide((prev) => keepEnded(prev, late && !ended && prev ? { ...rideData, ...liveFields(prev) } : rideData));
+      setDelivery(deliveryData);
+      setFailed(false);
     } catch {
-      setError('error_loading');
+      if (!linkDeadRef.current) setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [token, t]);
+  }, [token, t, killLink]);
 
   // The STATIC info (driver, vehicle, addresses, route endpoints). Live status
   // + driver position come from the poll below, which asks for this again when
@@ -147,7 +181,6 @@ export default function SharedTrackingPage() {
   // which runs again on a language change. The effect depends on `rideEnded`, so the
   // end clears the interval in the cleanup in both cases.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
-  const linkDead = error === 'invalid_link';
   useEffect(() => {
     if (!ride || rideEnded || linkDead) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
@@ -157,32 +190,32 @@ export default function SharedTrackingPage() {
 
     // `interval` is declared below; poll reads it only after its first await, when it is set.
     const poll = async () => {
+      const order = ++startedRef.current;
       try {
         const state = await rideService.getSharedTripState(token);
-        if (cancelled || endedRef.current) return;
-        setFailedReads(0);
+        if (cancelled || linkDeadRef.current) return;
         if (!state) {
-          // The link answers nothing any more: whoever shared it stopped sharing. The full read
-          // says so; until then this page kept the route and the driver on screen, as if live.
-          await fetchRide();
+          // The link answers nothing any more: whoever shared it stopped sharing. The poll and the
+          // full read look for the token in the same way, so there is nothing left to confirm.
+          killLink();
           return;
         }
+        if (endedRef.current) return;
+        // An older poll answers after a newer read. Only an end is still news.
+        if (order < newestRef.current.order && !isTerminalStatus(state.status)) return;
+        setFailedReads(0);
         if (isTerminalStatus(state.status)) endedRef.current = true;
         // The ride went back to searching, or another driver has it. The name and the plate on
         // screen are of the one before, and whoever waits gets into the car with that plate.
         const searching = state.status === 'searching';
         const driverSince = searching ? null : millis(state.accepted_at);
-        const otherDriver = !endedRef.current && driverSince !== driverSinceRef.current;
+        const otherDriver = !endedRef.current && driverSince !== shownRef.current.driverSince;
+        newestRef.current = { order: Math.max(order, newestRef.current.order), driverSince };
         if (searching) setDriverLocation(null);
         setRide((prev) => (prev ? keepEnded(prev, {
           ...prev,
           ...(otherDriver || searching ? NO_DRIVER : null),
-          status: state.status,
-          accepted_at: state.accepted_at,
-          pickup_at: state.pickup_at,
-          arrived_at_destination_at: state.arrived_at_destination_at,
-          completed_at: state.completed_at,
-          canceled_at: state.canceled_at,
+          ...liveFields(state),
         }) : prev));
         if (state.driver_location && !searching && !endedRef.current) {
           setDriverLocation({
@@ -195,9 +228,9 @@ export default function SharedTrackingPage() {
           clearInterval(interval);
         } else if (otherDriver) {
           if (searching) {
-            driverSinceRef.current = null;
+            shownRef.current = { ...shownRef.current, driverSince: null };
           } else if (!readingDriver) {
-            // It leaves driverSinceRef on the driver it read: a read that fails is tried again.
+            // It leaves shownRef on the driver it read: a read that fails is tried again.
             readingDriver = true;
             await fetchRide();
             readingDriver = false;
@@ -219,7 +252,7 @@ export default function SharedTrackingPage() {
   // from before the photo even when its ride is already completed. So the photo comes
   // only from a read that starts once the ride is known to be completed, repeated
   // every 3s while it fails.
-  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined;
+  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined && !linkDead;
   useEffect(() => {
     if (!needsFinalDelivery) return;
     let cancelled = false;
@@ -239,13 +272,15 @@ export default function SharedTrackingPage() {
   if (loading) return <TrackLoading>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</TrackLoading>;
 
   // A read that failed with the ride on screen leaves it there: the live line says it is old.
-  if (!ride || error === 'invalid_link') {
+  // The notice is translated here (TG-351): a read that started in another language and answers
+  // last does not bring that language back.
+  if (linkDead || !ride) {
     return (
       <TrackUnavailable
-        message={error === 'invalid_link' ? t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' })
-          : error === 'error_loading' ? t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' })
+        message={linkDead ? t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' })
+          : failed ? t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' })
           : t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}
-        onRetry={error === 'error_loading' ? () => { void retry(); } : undefined}
+        onRetry={!linkDead && failed ? () => { void retry(); } : undefined}
         retrying={retrying}
         back={t('track.go_tricigo', { defaultValue: '← Ir a TriciGo' })}
       />
