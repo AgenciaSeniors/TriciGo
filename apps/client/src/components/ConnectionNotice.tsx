@@ -40,7 +40,8 @@ export function ConnectionNotice({ text, action }: ConnectionNoticeProps) {
       accessibilityLiveRegion="polite"
       style={{
         flexDirection: 'row',
-        // With large text the button goes below the words instead of squeezing them.
+        // With large text the button goes below the words instead of squeezing them. On a phone the least
+        // width of the words breaks the row: React Native takes their basis as 0.
         flexWrap: 'wrap',
         alignItems: 'center',
         backgroundColor: NOTICE_COLORS.surface,
@@ -52,7 +53,7 @@ export function ConnectionNotice({ text, action }: ConnectionNoticeProps) {
         paddingVertical: action ? 0 : 12,
       }}
     >
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, flexDirection: 'row', alignItems: 'center', paddingVertical: action ? 10 : 0, paddingRight: 8 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 180, flexDirection: 'row', alignItems: 'center', paddingVertical: action ? 10 : 0, paddingRight: 8 }}>
         <Ionicons name="cloud-offline-outline" size={NOTICE_ICON} color={NOTICE_COLORS.accent} />
         <Text variant="bodySmall" style={{ color: NOTICE_COLORS.title, flex: 1, marginLeft: 8 }}>
           {text}

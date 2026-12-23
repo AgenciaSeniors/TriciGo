@@ -71,6 +71,15 @@ describe('TG-438: the same notice everywhere', () => {
     expect(inside).toEqual(top);
   });
 
+  it('with large text its button goes under the words on a phone too', async () => {
+    await renderScreen(() => <ConnectionNotice text="No pudimos buscar" action={{ label: 'Reintentar', onPress: () => {} }} />);
+    // jsdom has no layout. React Native takes the basis of the only flexible child of a row as 0 when it
+    // breaks the row, so only the least width of the words sends the button below them.
+    const words = getByText('No pudimos buscar').parentElement!;
+    expect(getComputedStyle(words).minWidth).toBe('180px');
+    expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
+  });
+
   it.each([
     ['no connection', false, IDLE],
     ['sending', true, { isProcessing: true, currentAction: 'support.createTicket', currentIndex: 1, total: 2 }],
