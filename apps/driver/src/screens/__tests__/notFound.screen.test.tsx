@@ -4,7 +4,7 @@ import { StatusBar } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import NotFoundScreen from '../../../app/+not-found';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { borderRadius, cubanDark, cubanLight } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import {
@@ -46,6 +46,8 @@ it.each([
   const link = label.closest('a');
   expect(link?.getAttribute('href')).toBe('/(tabs)');
   expect(Number.parseFloat(getComputedStyle(link!).minHeight)).toBeGreaterThanOrEqual(44);
+  // The corners of the app's other 48 dp buttons (Button md, Retry): `rounded-xl`.
+  expect(getComputedStyle(link!).borderTopLeftRadius).toBe(`${borderRadius.xl}px`);
 });
 
 it.each(['light', 'dark'] as const)('follows the %s page scheme even when the phone disagrees', async (scheme) => {

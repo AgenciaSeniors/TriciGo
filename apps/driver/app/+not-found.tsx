@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, useIsFocused } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, cubanDark, cubanLight, midnightEmber, spacing } from '@tricigo/theme';
+import { borderRadius, colors, cubanDark, cubanLight, midnightEmber, spacing } from '@tricigo/theme';
 import { usePageScheme } from '@/hooks/usePageScheme';
 
 export default function NotFoundScreen() {
@@ -36,12 +36,9 @@ export default function NotFoundScreen() {
           <Pressable accessibilityRole="link" style={{
             alignSelf: 'center', maxWidth: '100%', minHeight: 48, justifyContent: 'center',
             marginTop: 24, paddingVertical: 12, paddingHorizontal: 24,
-            borderRadius: midnightEmber.radius.card, backgroundColor: midnightEmber.accent[500],
+            borderRadius: borderRadius.xl, backgroundColor: midnightEmber.accent[500],
           }}>
-            <Text style={{
-              color: colors.neutral[950], fontFamily: 'Inter_600SemiBold',
-              fontSize: 16, lineHeight: 24, textAlign: 'center',
-            }}>
+            <Text variant="body" className="font-semibold text-center" style={{ color: colors.neutral[950] }}>
               {t('auth.back_to_home', { defaultValue: 'Volver al inicio' })}
             </Text>
           </Pressable>

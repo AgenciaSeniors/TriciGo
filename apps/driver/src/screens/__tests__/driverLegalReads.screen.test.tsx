@@ -90,6 +90,18 @@ describe.each([
     }
   });
 
+  it.each(['light', 'dark'] as const)('keeps Retry readable on its orange with the %s theme', async scheme => {
+    (Platform as { OS: string }).OS = 'web';
+    startPhone(scheme);
+    await open(unavailable());
+    const nw = await compileNativewind(allClasses(document.body));
+    const label = getByText(tr('retry'));
+    const bg = backgroundBehind(label, nw, scheme, parseColor('#FFFFFF')!);
+    expect(hex(bg)).toBe('#FF4D00');
+    const fg = over(textColor(label, nw, scheme)!.color, bg);
+    expect(contrast(fg, bg), `${hex(fg)} on ${hex(bg)}`).toBeGreaterThanOrEqual(4.5);
+  });
+
   it.each(['es', 'en', 'pt'])('offers an external document and keeps Retry on Expo web in %s', async lang => {
     (Platform as { OS: string }).OS = 'web';
     await i18n.changeLanguage(lang);
