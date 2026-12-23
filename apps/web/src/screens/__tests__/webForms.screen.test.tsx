@@ -437,7 +437,7 @@ describe('company forms (V08, V13)', () => {
   });
 
   it('the request form of /profile/corporate does the same', async () => {
-    await renderScreen(() => <CorporateRequestForm userId={USER} onSubmitted={() => {}} />);
+    await renderScreen(() => <CorporateRequestForm userId={USER} hidden={false} onSubmitted={() => {}} />);
     const submit = getButton('Enviar solicitud');
     expectReadableDisabled(submit);
     expect(describedText(submit)).toBe('Escribe el nombre de la empresa para enviar.');

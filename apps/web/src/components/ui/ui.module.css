@@ -149,6 +149,12 @@
   padding: 20px;
 }
 
+/* A part of the page that takes the focus of a button that goes away. */
+.focusBox {
+  border-radius: 16px;
+  outline: none;
+}
+
 /* Cards one after another, closer than two groups. minmax: a long word at 200%
    text size wraps inside its card instead of widening the page. */
 .stack {
@@ -980,11 +986,6 @@
   color: var(--text-secondary);
 }
 
-/* The page scrolls here by itself: the sticky header must not cover it. */
-.scrollTarget {
-  scroll-margin-top: 88px;
-}
-
 /* What the page says after an action, and what comes after a list. */
 .after {
   margin-top: 16px;
@@ -1061,10 +1062,9 @@
   line-height: 1.4;
 }
 
-/* Brought into view, it stops above the field that stays at the bottom. */
-.threadEnd {
-  height: 24px;
-  scroll-margin-bottom: 104px;
+/* What follows the conversation: the field that stays at the bottom, or why there is none. */
+.threadFoot {
+  margin-top: 24px;
 }
 
 .composer {

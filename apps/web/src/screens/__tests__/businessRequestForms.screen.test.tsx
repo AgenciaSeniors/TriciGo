@@ -23,7 +23,7 @@
 //   wallet through NETOPIA.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton,
@@ -65,6 +65,7 @@ const PHONE_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
 const SEND = 'Enviar solicitud';
 const PHONE_INVALID = tr('corporate_request.phone_invalid', { ns: 'web' });
 const SESSION_CHANGED = tr('corporate_request.session_changed', { ns: 'web' });
+const PAGE_SESSION_CHANGED = tr('corporate_request.page_session_changed', { ns: 'web' });
 const COMMENT_TOO_LONG = tr('corporate_request.comment_too_long', { ns: 'web', max: 1000 });
 const OTHER_USER = { id: '44444444-4444-4444-8444-444444444444' };
 const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request';
@@ -287,27 +288,38 @@ describe.each(FORMS)('company request form at $title', (form) => {
     expect(detailWrites()).toHaveLength(0);
   });
 
-  it('after the account changes, the draft is not sent for the new account', async () => {
+  // #2063, R1: the next person read the tax number, the phone and the e-mail of the one before.
+  it.each([
+    ['another account signs in', () => backend.signIn(OTHER_USER)],
+    ['the account signs out', () => backend.client.auth.signOut({ scope: 'local' })],
+  ])('when %s, nothing of the draft is on the page, and it comes back with its account', async (_when, change) => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    await backend.signIn(OTHER_USER);
+    const typed = () => [...document.querySelectorAll<HTMLInputElement>('input, textarea')].map((el) => el.value).filter(Boolean);
+    expect(typed()).toEqual(expect.arrayContaining(['Hotel Prueba', '5 123 4567']));
 
-    await press(getButton(SEND));
-    await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
-
+    await act(async () => { await change(); });
+    await waitFor(() => expect(screenText()).toContain(PAGE_SESSION_CHANGED));
+    expect(document.querySelector('form')).toBeNull();
+    expect(typed()).toEqual([]);
+    expect(document.body.innerHTML).not.toMatch(/Hotel Prueba|123 4567/);
     expect(registerCalls()).toHaveLength(0);
-    expect(detailWrites()).toHaveLength(0);
+
+    await act(async () => { await backend.signIn(USER); });
+    await waitFor(() => expect(getField(NAME_FIELD).value).toBe('Hotel Prueba'));
+    expect(getField(PHONE_FIELD).value).toBe('5 123 4567');
+    expect(screenText()).not.toContain(PAGE_SESSION_CHANGED);
   });
 
-  it('after a logout, the draft is not sent', async () => {
+  it('a session that ended before the page knew it does not send the draft either', async () => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    await backend.client.auth.signOut();
+    vi.spyOn(backend.client.auth, 'getSession').mockResolvedValue({ data: { session: null }, error: null });
 
     await press(getButton(SEND));
     await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
-
     expect(registerCalls()).toHaveLength(0);
+    expect(detailWrites()).toHaveLength(0);
   });
 
   it('sends the draft owner as the expected user', async () => {

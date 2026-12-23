@@ -69,6 +69,9 @@ export default function EditProfilePage() {
 }
 
 type Message = { tone: 'error' | 'success'; text: string };
+/** What the fields of the form hold. */
+type Typed = { name: string; email: string };
+const same = (a: Typed, b: Typed) => a.name === b.name && a.email === b.email;
 
 function ProfileForm({ userId, profile }: { userId: string; profile: Profile }) {
   const { t } = useTranslation();
@@ -84,6 +87,11 @@ function ProfileForm({ userId, profile }: { userId: string; profile: Profile }) 
   // Beside the button that was pressed, until the next change: it used to
   // float over the header for two seconds and a half, and no reader said it.
   const [message, setMessage] = useState<Message | null>(null);
+  // The fields stay open while they are saved, and the line can be slow: the
+  // answer is about what was sent, which may not be what they hold by then.
+  const typed: Typed = { name, email };
+  const now = useRef(typed);
+  now.current = typed;
 
   async function loadEmailStatus() {
     const status = await authService.getMyEmailStatus();
@@ -106,6 +114,7 @@ function ProfileForm({ userId, profile }: { userId: string; profile: Profile }) 
     // add-email-with-verification (see profileEmailSavePlan). An unchanged address,
     // even with other capitals, sends nothing and keeps its confirmation.
     const emailPlan = profileEmailSavePlan(email, savedEmail);
+    const sent = typed;
     setSaving(true);
     try {
       // public.users is the name drivers and the apps read; the session's
@@ -133,15 +142,21 @@ function ProfileForm({ userId, profile }: { userId: string; profile: Profile }) 
         setSavedEmail(emailPlan.send.toLowerCase());
         void loadEmailStatus();
       }
-      setMessage({
-        tone: 'success',
-        text: emailPlan.send ? t('web.email_confirm_sent', { email: emailPlan.send }) : t('web.saved'),
-      });
+      setMessage(same(sent, now.current)
+        ? { tone: 'success', text: emailPlan.send ? t('web.email_confirm_sent', { email: emailPlan.send }) : t('web.saved') }
+        // Never "Guardado" over something that was not sent.
+        : { tone: 'error', text: t('web:account.profile_changed_while_saving') });
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'email_already_taken' || code === 'invalid_email') {
-        setEmailError(t(code === 'email_already_taken' ? 'web.email_taken' : 'web.email_invalid'));
-        document.getElementById('pe-email')?.focus();
+        const problem = t(code === 'email_already_taken' ? 'web.email_taken' : 'web.email_invalid');
+        if (now.current.email === sent.email) {
+          setEmailError(problem);
+          document.getElementById('pe-email')?.focus();
+        } else {
+          // Of the address that was sent, not of the one in the field now.
+          setMessage({ tone: 'error', text: `${sent.email.trim()}: ${problem}` });
+        }
       } else {
         setMessage({ tone: 'error', text: getErrorMessage(err) });
       }

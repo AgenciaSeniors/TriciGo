@@ -138,6 +138,13 @@ describe('web /profile/referral', () => {
     await waitFor(() => expect(screenText()).toContain('MYCODE01'));
     expect(document.querySelector('input')).toBeNull();
     expect(screenText()).not.toContain(tr('web.referral_already_applied'));
+
+    // It says so where the form would be, and offers it once the answer is known (#2063, R6).
+    expect(screenText()).toContain(tr('web:account.referral_applied_error'));
+    backend.onPath('/rest/v1/referrals', () => json([]));
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
+    expect(screenText()).not.toContain(tr('web:account.referral_applied_error'));
   });
 
   it('keeps a successful application even if the next status read is empty', async () => {
@@ -148,7 +155,7 @@ describe('web /profile/referral', () => {
     await waitFor(() => expect(screenText()).toContain('MYCODE01'));
     await typeInto(document.querySelector('input')!, 'TEST1234');
     await press(getButton(tr('web.referral_apply')));
-    await waitFor(() => expect(screenText()).toContain(tr('web.referral_already_applied')));
+    await waitFor(() => expect(screenText()).toContain(tr('web.referral_apply_success')));
     expect(document.querySelector('input')).toBeNull();
   });
 

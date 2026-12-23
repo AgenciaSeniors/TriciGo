@@ -259,7 +259,7 @@ describe('/profile/corporate', () => {
     works();
     backend.onPath('/rest/v1/rpc/get_corporate_balance', failed);
     await renderScreen(CorporatePage);
-    await waitFor(() => expect(alerts().join()).toContain(web('account.company_balance_error')));
+    await waitFor(() => expect(alerts().join()).toContain(web('corporate_balance_load_error')));
     expect(document.querySelector('main dl dd')?.textContent ?? '').not.toMatch(/^0/);
     expect(screenText()).toContain(web('account.company_policies'));
     // Nothing to top up while nobody knows what there is.

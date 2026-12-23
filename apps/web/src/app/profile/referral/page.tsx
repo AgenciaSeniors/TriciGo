@@ -40,7 +40,8 @@ async function readReferrals(userId: string) {
     // From the service: its format is the one applyReferralCode() accepts.
     referralService.getOrCreateReferralCode(userId),
     referralService.getReferralHistory(userId),
-    referralService.hasBeenReferred(userId),
+    // null: nobody knows. The form is not offered on a guess, and the rest of the page still works (TG-193).
+    referralService.hasBeenReferred(userId).catch((err) => { console.error('Could not read if a code was applied:', err); return null; }),
     // Without the amounts the page says "un bono": never one that nobody set.
     referralService.getReferralAmounts().catch(() => null),
   ]);
@@ -94,7 +95,9 @@ function Referrals({ userId }: { userId: string | null }) {
             <Group title={t('web.referral_apply_title')}>
               {applied
                 ? <FormMessage tone="success">{t('web.referral_apply_success')}</FormMessage>
-                : <ApplyCode userId={userId!} onApplied={() => { setApplied(true); read.change((now) => ({ ...now, referred: true })); }} />}
+                : data.referred === null
+                  ? <WebErrorState compact title={t('web:account.referral_applied_error')} onRetry={read.reload} retrying={read.busy} />
+                  : <ApplyCode userId={userId!} onApplied={() => { setApplied(true); read.change((now) => ({ ...now, referred: true })); }} />}
             </Group>
           )}
 

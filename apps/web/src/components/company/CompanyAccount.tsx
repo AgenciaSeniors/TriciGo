@@ -5,7 +5,7 @@
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
 import { useRef, useState } from 'react';
-import { AppError, corporateService, isCardRegionRefusal, paymentService, walletService } from '@tricigo/api';
+import { AppError, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
 import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage } from '@tricigo/utils';
@@ -24,6 +24,7 @@ import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate, formatProfileHour } from '@/lib/profileDate';
 import { useRead } from '@/lib/useRead';
 import { downloadInvoice } from './downloadInvoice';
+import type { CompanyRecharge } from './useCompanyRecharge';
 
 export type CompanyWithRole = CorporateAccount & { role: CorporateEmployeeRole };
 type Policies = Pick<CorporateAccount, 'monthly_budget_trc' | 'per_ride_cap_trc' | 'allowed_service_types' | 'allowed_hours_start' | 'allowed_hours_end'>;
@@ -38,7 +39,7 @@ const PENDING = { tone: 'amber', key: 'status_pending' } as const;
 const USD = { min: 100, max: 10_000 };
 const EMPLOYEES = 500;
 
-export function CompanyAccount({ account, userId, credited, recharged, canPay, onPolicies }: {
+export function CompanyAccount({ account, userId, credited, recharged, canPay, recharge, onPolicies }: {
   account: CompanyWithRole;
   userId: string;
   /** A recharge was just credited, of this company or of another one of theirs. */
@@ -47,6 +48,8 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, o
   recharged: boolean;
   /** No new payment while the last one can still be charged (TG-133). */
   canPay: boolean;
+  /** One for all the companies of the page. */
+  recharge: CompanyRecharge;
   onPolicies: (policies: Policies) => void;
 }) {
   const { t } = useTranslation('web');
@@ -60,7 +63,7 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, o
           <Badge tone={status.tone}>{t(status.key)}</Badge>
         </div>
         {/* A credited recharge starts it over: the balance of before is known to be old, and must not stay if the read fails. */}
-        {isAdmin && <Balance key={String(credited)} accountId={account.id} userId={userId} recharged={recharged} canPay={canPay} />}
+        {isAdmin && <Balance key={String(credited)} accountId={account.id} recharged={recharged} canPay={canPay} recharge={recharge} />}
         <div className={isAdmin ? styles.after : undefined}>
           <List>
             <Row
@@ -84,18 +87,26 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, o
   );
 }
 
-function Balance({ accountId, userId, recharged, canPay }: { accountId: string; userId: string; recharged: boolean; canPay: boolean }) {
+function Balance({ accountId, recharged, canPay, recharge }: { accountId: string; recharged: boolean; canPay: boolean; recharge: CompanyRecharge }) {
   const { t } = useTranslation('web');
   const balance = useRead(accountId, async (id) => (await walletService.getCorporateBalance(id)).available, { refresh: true });
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
+  const sending = recharge.sending === accountId;
+  /** The payment of another company is being opened. */
+  const waiting = recharge.sending !== null && !sending;
 
-  // The web's way of paying (as in /wallet): the intent, the processor's
-  // page, and back to ?intent=<id>, which the page reads.
+  const box = useRef<HTMLDivElement>(null);
+  // "Reintentar" goes away when the balance comes: the focus stays on it, not at the top of the page.
+  const retry = async () => {
+    if (await balance.reload() !== 'shown') return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || box.current?.contains(focused)) box.current?.focus();
+  };
+
   const pay = async () => {
-    if (sending || !canPay) return;
+    if (recharge.sending !== null || !canPay) return;
     // "10,000" is not read as 10: an amount with a thousands separator is refused, never turned into another one.
     const { amountUsd: usd } = checkRechargeAmount(amount, USD);
     if (usd === null) {
@@ -103,60 +114,59 @@ function Balance({ accountId, userId, recharged, canPay }: { accountId: string; 
       return;
     }
     setError(null);
-    setSending(true);
     try {
-      const { redirectUrl } = await paymentService.createRechargeIntent({
-        provider: 'netopia',
-        userId,
-        amountUsd: usd,
-        corporateAccountId: accountId,
-        returnUrl: `${window.location.origin}/profile/corporate`,
-      });
-      if (!redirectUrl) throw new AppError(t('corporate_recharge_no_url'), 'NO_REDIRECT', 502);
-      window.location.href = redirectUrl;
+      await recharge.pay(accountId, usd);
     } catch (err) {
       console.error('Company recharge not started:', err);
       setError({ field: false, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
-      setSending(false);
     }
   };
 
   return (
-    <Card padded>
-      {balance.failed ? (
-        <WebErrorState compact title={t('account.company_balance_error')} onRetry={balance.reload} retrying={balance.busy} />
-      ) : (
-        <div className={styles.cardHead}>
-          <dl className={styles.amount}>
-            <dt>{t('corporate_balance')}</dt>
-            <dd>{balance.data === undefined ? <WebSkeleton width="9rem" height="1.75rem" /> : formatTRC(balance.data)}</dd>
-          </dl>
-          {!open && <Button look="primary" onClick={() => setOpen(true)}>{t('corporate_recharge_btn')}</Button>}
-        </div>
-      )}
-      {recharged && <FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage>}
-      {open && (
-        <form noValidate className={styles.after} onSubmit={(e) => { e.preventDefault(); void pay(); }}>
-          <Fields>
-            <p className={styles.text}>{t('wallet.recharge_cuba_notice')}</p>
-            <TextField
-              id={`recharge-${accountId}`}
-              label={t('recharge.amount')}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={amount}
-              onChange={(e) => { setAmount(e.target.value); setError(null); }}
-              hint={t('account.company_recharge_hint')}
-              error={error?.field ? error.text : null}
-            />
-            {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
-            <FormButton type="submit" disabled={!canPay} busy={sending}>{t('account.company_pay')}</FormButton>
-            <Button wide onClick={() => { setOpen(false); setError(null); }}>{t('corporate_cancel')}</Button>
-          </Fields>
-        </form>
-      )}
-    </Card>
+    <div ref={box} tabIndex={-1} className={styles.focusBox}>
+      <Card padded>
+        {balance.failed ? (
+          <WebErrorState compact title={t('corporate_balance_load_error')} onRetry={() => { void retry(); }} retrying={balance.busy} />
+        ) : (
+          <div className={styles.cardHead}>
+            <dl className={styles.amount}>
+              <dt>{t('corporate_balance')}</dt>
+              <dd>
+                {balance.data === undefined
+                  ? <><WebSkeleton width="9rem" height="1.75rem" /><span className="sr-only">{t('wallet.loading_balance')}</span></>
+                  : formatTRC(balance.data)}
+              </dd>
+            </dl>
+            {!open && <Button look="primary" onClick={() => setOpen(true)}>{t('corporate_recharge_btn')}</Button>}
+          </div>
+        )}
+        {balance.stale && <p role="status" className={styles.groupNote}>{t('rider:home.balance_last_known')}</p>}
+        {recharged && <FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage>}
+        {open && (
+          <form noValidate className={styles.after} onSubmit={(e) => { e.preventDefault(); void pay(); }}>
+            <Fields>
+              <p className={styles.text}>{t('wallet.recharge_cuba_notice')}</p>
+              <TextField
+                id={`recharge-${accountId}`}
+                label={t('recharge.amount')}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                readOnly={sending}
+                value={amount}
+                onChange={(e) => { setAmount(e.target.value); setError(null); }}
+                hint={t('account.company_recharge_hint')}
+                error={error?.field ? error.text : null}
+              />
+              {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
+              <FormButton id={`pay-${accountId}`} type="submit" disabled={!canPay || waiting} missing={waiting ? t('account.company_pay_other') : null} busy={sending}>{t('account.company_pay')}</FormButton>
+              {/* What is on its way to the server cannot be called back. */}
+              <Button wide disabled={sending} onClick={() => { setOpen(false); setError(null); }}>{t('corporate_cancel')}</Button>
+            </Fields>
+          </form>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -246,6 +256,7 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
             type="text"
             inputMode="numeric"
             autoComplete="off"
+            readOnly={saving}
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
             hint={t('corporate_budget_hint')}
@@ -257,6 +268,7 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
             type="text"
             inputMode="numeric"
             autoComplete="off"
+            readOnly={saving}
             value={cap}
             onChange={(e) => setCap(e.target.value)}
             hint={t('corporate_ride_cap_hint')}
@@ -268,14 +280,15 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
               options={CORPORATE_RIDE_KINDS.map((kind) => ({ value: kind as string, label: t(`corporate.service_${kind}`) }))}
               values={kinds}
               onChange={setKinds}
+              disabled={saving}
             />
             <p className={styles.groupNote}>{t('corporate_services_hint')}</p>
           </div>
           <div role="group" aria-label={t('corporate_allowed_hours')}>
             <p className={styles.choicesLabel}>{t('corporate_allowed_hours')}</p>
             <FieldPair>
-              <TextField id={`from-${account.id}`} label={t('corporate_hours_from')} type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
-              <TextField id={`to-${account.id}`} label={t('corporate_hours_to')} type="time" value={to} onChange={(e) => setTo(e.target.value)} />
+              <TextField id={`from-${account.id}`} label={t('corporate_hours_from')} type="time" readOnly={saving} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <TextField id={`to-${account.id}`} label={t('corporate_hours_to')} type="time" readOnly={saving} value={to} onChange={(e) => setTo(e.target.value)} />
             </FieldPair>
             <p className={styles.groupNote}>{t('corporate_hours_hint')}</p>
           </div>
@@ -404,6 +417,7 @@ function AddEmployee({ accountId, userId, onCancel, onAdded }: { accountId: stri
             label={t('corporate_employee_phone')}
             type="tel"
             autoComplete="off"
+            readOnly={sending}
             value={phone}
             onChange={(e) => { setPhone(e.target.value); setError(null); }}
             placeholder={t('phone_field.placeholder')}
@@ -414,6 +428,7 @@ function AddEmployee({ accountId, userId, onCancel, onAdded }: { accountId: stri
             options={(['employee', 'admin'] as const).map((value) => ({ value, label: t(`corporate_role_${value}`) }))}
             value={role}
             onChange={setRole}
+            disabled={sending}
           />
           {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
           <FormButton type="submit" disabled={!phone.trim()} busy={sending}>{t(sending ? 'corporate_adding' : 'corporate_add_employee')}</FormButton>

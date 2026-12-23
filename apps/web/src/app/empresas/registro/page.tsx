@@ -14,6 +14,7 @@ import { CompanyRequestForm } from '@/components/company/CompanyRequestForm';
 import { RequestResult } from '@/components/company/RequestResult';
 import { AccountPage } from '@/components/ui/AccountPage';
 import { ButtonLink } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Group';
 import styles from '@/components/ui/ui.module.css';
 import { corporateRequests } from '@/lib/corporateRequests';
 import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
@@ -25,7 +26,8 @@ export default function EmpresasRegistroPage() {
   // The account signed in now, followed when the session changes (TG-273).
   const { userId, loading: sessionLoading } = useSessionUserId();
   // The draft belongs to the first account seen filling it. If the session is
-  // later another account or none, it is not sent (the service checks).
+  // later another account or none, it is not sent (the service checks) and
+  // nothing of it is on the page.
   const [draftOwner, setDraftOwner] = useState<string | null>(null);
   useEffect(() => {
     if (!draftOwner && userId) setDraftOwner(userId);
@@ -41,6 +43,7 @@ export default function EmpresasRegistroPage() {
   // confirmation is gone and its pointer stays for it to recover (TG-273).
   const own = (o: CorporateRequestOutcome | null) => (o && o.ownerId === userId ? o : null);
   const shown = own(result) ?? own(draft.recovered);
+  const changed = !!draftOwner && !sessionLoading && userId !== draftOwner;
 
   // The pointer is dropped only once this page shows the matching confirmation
   // (and only while its owner is signed in: corporateRequests.confirm checks).
@@ -56,14 +59,19 @@ export default function EmpresasRegistroPage() {
     <AccountPage
       title={t('company_signup.title')}
       back={{ href: '/empresas', label: t('nav.business') }}
-      lead={!shown && <>{t('corporate_form.intro')} {t('company_signup.questions')} <Link href="/contact" className={styles.textLink}>{t('company_signup.contact_us')}</Link>.</>}
+      lead={!shown && !changed && <>{t('corporate_form.intro')} {t('company_signup.questions')} <Link href="/contact" className={styles.textLink}>{t('company_signup.contact_us')}</Link>.</>}
     >
+      {changed && (
+        <div role="status" className={styles.pageNotice}>
+          <Card padded><p className={styles.text}>{t('corporate_request.page_session_changed')}</p></Card>
+        </div>
+      )}
       {!draftOwner ? (
         <WebSkeletonList count={3} />
       ) : shown ? (
         <RequestResult outcome={shown} action={<ButtonLink look="primary" href="/profile/corporate">{t('company_signup.view_request')}</ButtonLink>} />
       ) : (
-        <CompanyRequestForm draft={draft} onSubmitted={setResult}>
+        <CompanyRequestForm draft={draft} hidden={changed} onSubmitted={setResult}>
           <p className={styles.text}>
             {t('company_signup.consent_before')}{' '}
             <Link href="/terms" className={styles.textLink}>{t('company_signup.consent_terms')}</Link>{' '}

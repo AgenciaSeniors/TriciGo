@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { Button } from './ui/Button';
 import { CardMessage, StateMessage } from './ui/StateMessage';
@@ -18,8 +19,10 @@ export function WebErrorState({ title, description, compact, onRetry, retrying }
   retrying?: boolean;
 }) {
   const { t } = useTranslation('common');
-  const button = <Button small={compact} onClick={onRetry} busy={retrying}>{retrying ? t('loading') : t('retry')}</Button>;
-  if (compact) return <CardMessage tone="error" action={button}>{title ?? t('ui.error_state.title')}</CardMessage>;
+  // A page can have several: each "Reintentar" says what it reads again.
+  const id = useId();
+  const button = <Button small={compact} onClick={onRetry} busy={retrying} aria-describedby={compact ? id : undefined}>{retrying ? t('loading') : t('retry')}</Button>;
+  if (compact) return <CardMessage tone="error" action={button}><span id={id}>{title ?? t('ui.error_state.title')}</span></CardMessage>;
   return (
     <StateMessage
       tone="error"

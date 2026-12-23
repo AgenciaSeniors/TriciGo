@@ -12,6 +12,7 @@ import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { CompanyAccount, type CompanyWithRole } from '@/components/company/CompanyAccount';
 import { RequestResult } from '@/components/company/RequestResult';
+import { useCompanyRecharge } from '@/components/company/useCompanyRecharge';
 import { AccountPage } from '@/components/ui/AccountPage';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Group';
@@ -68,8 +69,9 @@ export default function CorporatePage() {
   // shown, and they come back if it signs in again (TG-273 B1).
   const pageLive = !!userId && userId === sessionUserId;
   // What the page showed while its account was live. After the session
-  // changes only a request form stays (its draft keeps its owner and the
-  // service refuses to send it); everything read for the account is hidden.
+  // changes only a request form stays mounted, with nothing on the page: it
+  // keeps what its owner typed for when they sign in again (the service
+  // refuses to send it meanwhile). Everything read for the account is hidden.
   const lastLiveBranch = useRef<RequestBranch>('loading');
   // Each read keeps the account it was read for, so a late answer of a
   // previous account is never shown as the current one's.
@@ -176,6 +178,9 @@ export default function CorporatePage() {
   const creditedSomewhere = credited && recharged !== null && !accounts.some((account) => account.id === recharged.accountId);
   const notCharged = returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded';
 
+  // One payment at a time, whichever company it is for.
+  const companyRecharge = useCompanyRecharge(pageLive ? userId : null);
+
   // One of the two reads failed, and nothing else says what this person has.
   const unread = pageLive && accounts.length === 0 && !ownConfirmed && !loading && !requestLoading && (accountsFailed || requestReadFailed);
   const readAll = () => {
@@ -217,7 +222,7 @@ export default function CorporatePage() {
 
   const reason = branch === 'rejected' && requestStatus ? rejectionReason(requestStatus.suspended_reason) : null;
   return (
-    <AccountPage title={t('corporate_title')} lead={branch === 'form' && t('corporate_form.intro')}>
+    <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && t('corporate_form.intro')}>
       {/* No new link while the last payment can still be charged (TG-133). */}
       {(recharge.pending || recharge.unprocessed) && (
         <div role="status" className={styles.pageNotice}>
@@ -282,7 +287,7 @@ export default function CorporatePage() {
               description={<>{reason && <>{t('corporate_request_reason')}: {reason}. </>}{t('corporate_request_resubmit')}</>}
             />
           )}
-          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
+          <CorporateRequestForm userId={userId} hidden={!pageLive} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
         </>
       ) : branch === 'list' ? (
         accounts.map((account) => (
@@ -293,12 +298,13 @@ export default function CorporatePage() {
               credited={credited}
               recharged={credited && recharged?.accountId === account.id}
               canPay={!recharge.pending}
+              recharge={companyRecharge}
               onPolicies={(policies) => setAccounts((list) => list.map((a) => (a.id === account.id ? { ...a, ...policies } : a)))}
             />
           </div>
         ))
       ) : (
-        <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
+        <CorporateRequestForm userId={userId} hidden={!pageLive} onSubmitted={onRequestSubmitted} />
       )}
     </AccountPage>
   );

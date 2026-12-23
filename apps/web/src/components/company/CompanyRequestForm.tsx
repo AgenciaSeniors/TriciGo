@@ -29,8 +29,14 @@ const EMPTY = {
   payment: null as (typeof PAYMENTS)[number] | null, invoice: false, comments: '',
 };
 
-export function CompanyRequestForm({ draft, onSubmitted, children }: {
+export function CompanyRequestForm({ draft, hidden, onSubmitted, children }: {
   draft: ReturnType<typeof useCorporateRequestDraft>;
+  /**
+   * The account that was filling it is not the one signed in now: nothing of
+   * what it typed is on the page (its tax number, its phone, its e-mail). It
+   * is kept here for when that account signs in again.
+   */
+  hidden: boolean;
   /** The request the server has. Not called when the page was left or the account changed while it was in flight. */
   onSubmitted: (outcome: CorporateRequestOutcome) => void;
   /** Under the button. */
@@ -103,6 +109,8 @@ export function CompanyRequestForm({ draft, onSubmitted, children }: {
       setSubmitting(false);
     }
   };
+
+  if (hidden) return null;
 
   // Not offered before the stored request was looked up (TG-273).
   if (draft.checking) {

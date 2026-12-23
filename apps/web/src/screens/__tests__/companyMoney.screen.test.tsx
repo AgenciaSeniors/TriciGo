@@ -9,6 +9,8 @@
 //   next was lost when they arrived.
 // - A suspended company showed its creator an empty request form.
 // - The invoice said "Sin nombre" for everybody but the admin who made it.
+// - With two companies, two recharges at once raced, and the browser went to
+//   the payment that answered last (#2063, B1).
 //
 // The backend is the fake Supabase over HTTP: the services are the real ones.
 // ============================================================
@@ -130,7 +132,7 @@ describe('back from a recharge that was credited', () => {
   it('never leaves the balance of before when the new one cannot be read', async () => {
     balance = () => (result === 'credited' ? failed() : json([{ available: 1_000, held: 0 }]));
     await credit();
-    await waitFor(() => expect(alerts().join()).toContain(web('account.company_balance_error')));
+    await waitFor(() => expect(alerts().join()).toContain(web('corporate_balance_load_error')));
     expect(screenText()).not.toContain('1,000 TriciCoin');
   });
 
@@ -173,6 +175,111 @@ describe('the amount of a recharge', () => {
     await act(async () => { release!(); });
     await waitFor(() => expect(alerts()).toHaveLength(1));
   });
+});
+
+describe('two companies, one browser', () => {
+  const OTHER = { ...COMPANY, id: '55555555-5555-4555-8555-555555555555', name: 'Hostal Brisas' };
+  /** The page each payment sends the browser to. Only the hash changes: jsdom follows no other address. */
+  const paymentOf = (id: string) => `${window.location.origin}/profile/corporate#pay-${id}`;
+  let answers: Map<string, (response: Response) => Promise<void>>;
+  const amountOf = (id: string) => document.getElementById(`recharge-${id}`) as HTMLInputElement;
+  const payOf = (id: string) => document.getElementById(`pay-${id}`) as HTMLButtonElement;
+  const submit = (id: string) => act(async () => { amountOf(id).form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  const paid = (id: string) => answers.get(id)!(json({ ok: true, intentId: INTENT, redirectUrl: paymentOf(id) }));
+
+  beforeEach(async () => {
+    window.history.replaceState({}, '', '/profile/corporate');
+    answers = new Map();
+    backend.onPath('/rest/v1/corporate_employees', (req) => {
+      if (req.path.includes('select=role')) return restRowsResponse(req, [{ role: 'admin' }]);
+      return restRowsResponse(req, [COMPANY, OTHER].map((one) => ({ id: one.id, role: 'admin', corporate_account_id: one.id, corporate_accounts: one })));
+    });
+    backend.onFunction('create-netopia-payment-intent', (req) => new Promise<Response>((resolve) => {
+      const id = (req.body as { corporate_account_id: string }).corporate_account_id;
+      answers.set(id, (response) => act(async () => { resolve(response); }));
+    }));
+    await open();
+    await waitFor(() => expect(queryAllButtons(web('corporate_recharge_btn'))).toHaveLength(2));
+    for (const button of queryAllButtons(web('corporate_recharge_btn'))) await press(button);
+    await typeInto(amountOf(COMPANY.id), '200');
+    await typeInto(amountOf(OTHER.id), '500');
+  });
+
+  it('opens one payment at a time, and the other company says why it waits', async () => {
+    await submit(COMPANY.id);
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(isDisabled(payOf(OTHER.id))).toBe(true);
+    expect(document.getElementById(payOf(OTHER.id).getAttribute('aria-describedby')!)?.textContent).toBe(web('account.company_pay_other'));
+    // The amount on its way is the one the person sees, and it cannot be called back.
+    expect(amountOf(COMPANY.id).readOnly).toBe(true);
+    expect(queryAllButtons(web('corporate_cancel')).map(isDisabled)).toEqual([true, false]);
+
+    await submit(OTHER.id);
+    await flush();
+    expect(payments()).toHaveLength(1);
+    await paid(COMPANY.id);
+    await waitFor(() => expect(window.location.hash).toBe(`#pay-${COMPANY.id}`));
+    // The browser is on its way: no other payment starts behind it.
+    await submit(OTHER.id);
+    await flush();
+    expect(payments()).toHaveLength(1);
+  });
+
+  it('two at the same instant are one', async () => {
+    await act(async () => {
+      for (const id of [COMPANY.id, OTHER.id]) amountOf(id).form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(payments().map((r) => (r.body as { corporate_account_id: string }).corporate_account_id)).toEqual([COMPANY.id]);
+  });
+
+  it('after a payment that did not start, the other one can', async () => {
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    await answers.get(COMPANY.id)!(json({ error: 'provider_unavailable' }, { status: 502 }));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(isDisabled(payOf(OTHER.id))).toBe(false);
+    await submit(OTHER.id);
+    await waitFor(() => expect(answers.has(OTHER.id)).toBe(true));
+    await paid(OTHER.id);
+    await waitFor(() => expect(window.location.hash).toBe(`#pay-${OTHER.id}`));
+  });
+
+  it('an answer that comes when another account is signed in, or nobody is on the page, moves nobody', async () => {
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    await paid(COMPANY.id);
+    await flush();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('back from the payment page, the page as it was left can pay again', async () => {
+    await submit(COMPANY.id);
+    await waitFor(() => expect(answers.has(COMPANY.id)).toBe(true));
+    await paid(COMPANY.id);
+    await waitFor(() => expect(window.location.hash).not.toBe(''));
+    expect(isDisabled(payOf(OTHER.id))).toBe(true);
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    expect(isDisabled(payOf(OTHER.id))).toBe(false);
+  });
+});
+
+it('leaving the page while a payment is being opened moves nobody', async () => {
+  window.history.replaceState({}, '', '/profile/corporate');
+  let answer!: () => void;
+  backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => {
+    answer = () => resolve(json({ ok: true, intentId: INTENT, redirectUrl: `${window.location.origin}/profile/corporate#pay` }));
+  }));
+  const page = await renderScreen(CorporatePage);
+  await press(await waitFor(() => getButton(web('corporate_recharge_btn'))));
+  await typeInto(field('recharge'), '200');
+  await press(getButton(web('account.company_pay')));
+  await waitFor(() => expect(answer).toBeDefined());
+  await page.unmount();
+  await act(async () => { answer(); });
+  await flush();
+  expect(window.location.hash).toBe('');
 });
 
 describe('who sees and does what', () => {
@@ -274,7 +381,7 @@ describe('the month and its invoice', () => {
     });
     await waitFor(() => expect(requests('GET', '/rest/v1/corporate_rides').some((r) => {
       const query = decodeURIComponent(r.path);
-      return query.includes('created_at=gte.2025-12-01T05:00:00.000Z') && query.includes('created_at=lte.2026-01-01T04:59:59.999Z');
+      return query.includes('created_at=gte.2025-12-01T05:00:00.000Z') && query.includes('created_at=lt.2026-01-01T05:00:00.000Z');
     })).toBe(true));
   });
 });

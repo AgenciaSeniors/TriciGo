@@ -59,11 +59,12 @@ export function Choices<T extends string>({ label, hidden, options, value, onCha
 }
 
 /** The same, and any number of them chosen. `name` says a short label in full to a screen reader. */
-export function ManyChoices<T extends string | number>({ label, options, values, onChange }: {
+export function ManyChoices<T extends string | number>({ label, options, values, onChange, disabled }: {
   label: string;
   options: readonly { value: T; label: string; name?: string }[];
   values: readonly T[];
   onChange: (values: T[]) => void;
+  disabled?: boolean;
 }) {
   return (
     <ChoiceGroup label={label} fit={options.some((option) => option.name) ? 'days' : undefined}>
@@ -75,6 +76,7 @@ export function ManyChoices<T extends string | number>({ label, options, values,
             type="button"
             aria-pressed={on}
             aria-label={name}
+            disabled={disabled}
             className={styles.choice}
             onClick={() => onChange(on ? values.filter((v) => v !== value) : [...values, value])}
           >

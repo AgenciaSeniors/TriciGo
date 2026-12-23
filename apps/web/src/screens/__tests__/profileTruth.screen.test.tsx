@@ -133,6 +133,68 @@ describe('web /profile/edit', () => {
     expect(backend.requests.filter((r) => r.method === 'PUT' && r.path.startsWith('/auth/v1/user'))).toEqual([]);
   });
 
+  // #2063, B2: "Guardado" stayed over a name that was typed while the first one was being saved.
+  describe('what is typed while it is being saved', () => {
+    const emailField = () => document.getElementById('pe-email') as HTMLInputElement;
+    const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent);
+    let release: (() => void) | undefined;
+    beforeEach(() => {
+      release = undefined;
+      backend.onPath('/rest/v1/users', (req: FakeRequest) => {
+        if (req.method !== 'PATCH') return restRowsResponse(req, [userRow]);
+        userPatches.push(req.body as Record<string, unknown>);
+        return new Promise<Response>((resolve) => { release = () => resolve(restRowsResponse(req, [userRow])); });
+      });
+    });
+    const answer = async () => {
+      await waitFor(() => expect(release).toBeDefined());
+      const now = release!;
+      release = undefined;
+      await act(async () => { now(); });
+    };
+
+    it('is never called saved, and saving again does', async () => {
+      await openEdit();
+      await typeInto(nameField(), 'Alicia');
+      await press(getButton(tr('web.save_changes')));
+      await waitFor(() => expect(release).toBeDefined());
+      await typeInto(nameField(), 'Alicia Gómez');
+      await answer();
+      await waitFor(() => expect(alerts()).toEqual([tr('web:account.profile_changed_while_saving')]));
+      expect(userPatches).toEqual([{ full_name: 'Alicia' }]);
+      expect(nameField().value).toBe('Alicia Gómez');
+      expect(screenText()).not.toContain(tr('web.saved'));
+
+      await press(getButton(tr('web.save_changes')));
+      await answer();
+      await waitFor(() => getByText(tr('web.saved')));
+      expect(userPatches).toEqual([{ full_name: 'Alicia' }, { full_name: 'Alicia Gómez' }]);
+      expect(alerts()).toEqual([]);
+    });
+
+    it('typed and put back as it was sent, is saved', async () => {
+      await openEdit();
+      await typeInto(nameField(), 'Alicia');
+      await press(getButton(tr('web.save_changes')));
+      await typeInto(nameField(), 'Alicia G');
+      await typeInto(nameField(), 'Alicia');
+      await answer();
+      await waitFor(() => getByText(tr('web.saved')));
+    });
+
+    it('an address that was refused is not blamed on the one typed after it', async () => {
+      backend.onFunction('add-email-with-verification', () => json({ error: 'email_already_taken' }, { status: 409 }));
+      await openEdit();
+      await typeInto(emailField(), 'ana@example.com');
+      await press(getButton(tr('web.save_changes')));
+      await waitFor(() => expect(release).toBeDefined());
+      await typeInto(emailField(), 'ana.perez@example.com');
+      await answer();
+      await waitFor(() => expect(alerts()).toEqual([`ana@example.com: ${tr('web.email_taken')}`]));
+      expect(emailField().getAttribute('aria-invalid')).toBeNull();
+    });
+  });
+
   it('offers to confirm a phone when the account has none', async () => {
     userRow.phone = null;
     await backend.signIn({ id: USER });
