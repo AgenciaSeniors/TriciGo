@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { advance, getButton, getByText, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
 import {
@@ -510,6 +510,18 @@ describe('the camera', () => {
     expect(fakeMap.orders).toEqual([]);
   });
 
+  it('of a finished ride has the corners of the cards around it, and a trip none', async () => {
+    const corners = () => getComputedStyle(document.querySelector('[role="img"]')!).borderTopLeftRadius;
+    const { unmount } = await renderMap(detail);
+    expect(corners()).toBe('16px');
+    // Android cuts the corners of a TextureView only.
+    expect(fakeMap.props!.surfaceView).toBe(false);
+    await unmount();
+    await renderMap(tripAt('in_progress', at(300, 400)));
+    expect(corners()).toBe('0px');
+    expect(fakeMap.props!.surfaceView).toBe(true);
+  });
+
   it('frames a finished ride with room for its marks, once', async () => {
     await renderMap(detail);
     const stop = fakeMap.camera();
@@ -612,6 +624,10 @@ describe('without a map', () => {
     await advance(2100);
     expect(screenText()).toContain(tr('map.no_signal_home', D));
     expect(queryAllButtons(tr('map.recenter', D))).toEqual([]);
+    // The home's round buttons stand 16 from the right and are 44 wide: the words stay clear of them.
+    let box = getByText(tr('map.no_signal_home', D)) as HTMLElement;
+    while (getComputedStyle(box).position !== 'absolute') box = box.parentElement!;
+    expect(parseFloat(getComputedStyle(box).right)).toBeGreaterThanOrEqual(16 + 44 + 8);
     const starts = fakeMap.starts;
     await press(getButton(tr('common.retry', D)));
     expect(fakeMap.starts).toBe(starts + 1);
