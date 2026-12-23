@@ -1,7 +1,7 @@
 ---
 {
   "title": "Rate a passenger and check reviews you received",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "reviews"
@@ -14,12 +14,12 @@
 }
 ---
 
-When a ride ends, choose one to five stars if the passenger rating option appears. You can select tags if shown and add a comment. Tap **Submit rating** or choose **Skip** if you prefer not to rate.
+When the trip ends, if the option to rate the passenger appears, choose one to five stars. You can select tags, if they appear, and add a comment. Tap **Submit rating**. If you tap **Skip** or **Done**, you cannot rate that passenger later.
 
 ## Check your reviews
 
-1. Open **Earnings** and tap **View reviews**. If the link is missing, choose a period with completed rides.
-2. In **My reviews**, check the average, the number of times you received each rating and any comments. Pull down to refresh the list.
-3. To report an abusive review, tap the flag next to the date and confirm with **Report**. The review stays visible while the team checks it.
+1. Open **Earnings** and tap **View reviews**. If the link does not appear, choose a period with completed trips.
+2. In **My reviews** you can check the average, how many times you received each rating and the comments. Pull down to refresh the list.
+3. If a review is abusive, tap the flag next to the date and confirm with **Report**. The review stays visible while the team checks it.
 
-Your review average may differ from the stars on your profile. Late cancellations can also lower your profile rating.
+The average of your reviews may differ from the stars on your profile, because [canceling trips](rendimiento.en.md) can also lower them.

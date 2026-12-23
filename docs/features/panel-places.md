@@ -29,8 +29,10 @@ an unavailable label. A failed list read has a retry action.
 
 Only pending suggestions offer decisions to callers with `pois.act`.
 The page confirms approval before calling `approve_poi_submission`.
-Rejection requires a nonblank reason for `reject_poi_submission`. The
-submitter can read that reason.
+Rejection requires a nonblank reason for `reject_poi_submission`, which
+only updates the row. The panel shows the reason under the place name.
+No app shows it and no notice is sent, although the dialog text
+(`poi_submissions.reject_message`) says the submitter will see it.
 
 The registry also includes the separate validation report. It requests
 `get_auto_accept_rate`, `get_auto_nav_rate` and `get_override_frequency`

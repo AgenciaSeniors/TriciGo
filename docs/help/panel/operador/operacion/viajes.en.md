@@ -13,7 +13,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Viajes** and search for the code with # in front. You can also search by address, name or phone. If a limited search warning appears, use the code or an address. Return to **Todos** if the status may have changed.
 2. Open the row. Compare **Ruta** and **Personas** with the case. In **Conversación**, check who wrote each message and when. For deliveries, you can check whether the code was validated. The **Código de entrega** field hides the code from operators.
