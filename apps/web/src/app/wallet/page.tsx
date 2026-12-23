@@ -858,7 +858,7 @@ function WalletView({ userId }: { userId: string }) {
                 const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
-                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '−'}$${usdValue.toFixed(2)}`;
+                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
                 const content = (
                   <>
                     <div style={ROW_TEXT_STYLE}>
