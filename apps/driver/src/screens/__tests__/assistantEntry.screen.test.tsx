@@ -200,10 +200,13 @@ describe('inside the registration', () => {
     await renderScreen(PendingScreen);
     await waitFor(() => getButton(tr('onboarding.resubmit_docs')));
   });
-  it.each(['under_review', 'rejected', 'suspended'])('%s: the assistant is one tap away, on its side of the router', async (status) => {
+  it.each([
+    ['under_review', 'assistant.entry_register'], ['rejected', 'assistant.entry_register'],
+    ['suspended', 'assistant.entry_account'],   // it was approved: it has no registration to ask about
+  ])('%s: the assistant is one tap away, on its side of the router', async (status, title) => {
     application(status);
     await renderScreen(PendingScreen);
-    expect((await shown()).textContent).toContain(tr('assistant.entry_register'));
+    expect((await shown()).textContent).toContain(tr(title));
     // With the card the buttons do not fit in a small phone: the screen scrolls.
     scrollViewHolding(tr('onboarding.contact_support'));
     await press(entry()!);

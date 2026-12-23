@@ -81,7 +81,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   const doLogout = useLogout();
   const assistant = useAssistantEntry();
   // These screens scroll: with the card, a long reason or big letters, the buttons do not fit in a small phone.
-  const assistantCard = assistant ? <AssistantCard dark registering title={t('assistant.entry_register')} character={assistant.character} /> : null;
+  const assistantCard = assistant ? <AssistantCard dark registering title={t(driverStatus === 'suspended' ? 'assistant.entry_account' : 'assistant.entry_register')} character={assistant.character} /> : null;
 
   const left = useRef(false);
   const stopWatching = useRef<(() => void) | null>(null);

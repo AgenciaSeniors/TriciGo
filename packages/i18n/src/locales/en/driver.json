@@ -1489,6 +1489,7 @@
     "entry_wallet": "Questions about a charge?",
     "entry_documents": "Not sure why it was rejected?",
     "entry_register": "Questions about signing up?",
+    "entry_account": "Questions about your account?",
     "faqs_title": "Frequent questions",
     "faqs_failed": "We couldn’t load the frequent questions."
   },
