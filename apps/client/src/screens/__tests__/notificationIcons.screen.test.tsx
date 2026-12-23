@@ -143,6 +143,20 @@ describe('without the colour', () => {
     expect(drawings.dispute_update).not.toBe('Ionicons:alert-circle');
   });
 
+  it("support's answer has its own drawing, and a type that no table knows the one of the system", async () => {
+    const row = (type: string, data: unknown = null) =>
+      ({ ...INBOX[0]!, id: `x-${type}-${String(!!data)}`, type, title: data ? 'Soporte' : `Aviso ${type}`, data }) as never;
+    inbox = [
+      row('system', { type: 'support_ticket', ticket_id: 'd7320000-0000-4000-8000-000000000001' }),
+      row('system'), row('constructor'), row('__proto__'),
+    ];
+    await renderScreen(NotificationsScreen);
+    const drawing = async (title: string) =>
+      (await waitFor(() => getButton(`${title}: Texto`))).querySelector<HTMLElement>('[data-icon]')!.dataset.icon;
+    expect(await drawing('Soporte')).toBe('Ionicons:help-buoy');
+    for (const type of ['system', 'constructor', '__proto__']) expect(await drawing(`Aviso ${type}`), type).toBe('Ionicons:information-circle');
+  });
+
   it('an unread notice has a heavier title and a dot', async () => {
     await renderScreen(NotificationsScreen);
     const marks = async (type: string) => {

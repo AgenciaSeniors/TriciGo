@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import type { AppNotification, NotificationType } from '@tricigo/types';
+import { supportTicketId } from '@tricigo/utils/supportTicketPush';
 
 type Drawing =
   | { set: 'ionicons'; name: ComponentProps<typeof Ionicons>['name'] }
@@ -62,6 +63,14 @@ function vehicleDrawing({ type, data }: Pick<AppNotification, 'type' | 'data'>):
   return null;
 }
 
+function drawingOf(notification: Pick<AppNotification, 'type' | 'data'>): Drawing {
+  // Support's answer is stored as `system`: with the same drawing it looked like any other message of ours.
+  if (supportTicketId(notification.data)) return ion('help-buoy');
+  // The server can write a type that this version of the app does not know. Own keys only: 'constructor' is not one.
+  const known = Object.prototype.hasOwnProperty.call(DRAWINGS, notification.type);
+  return vehicleDrawing(notification) ?? (known ? DRAWINGS[notification.type] : DRAWINGS.system);
+}
+
 /**
  * The brand orange on a soft orange. An icon needs 3:1: in light it is 3.06:1,
  * and a stronger box (primary 100) leaves it at 2.7:1. In dark, the theme's
@@ -84,8 +93,7 @@ export interface NotificationIconProps {
 /** The icon of a notice in the inbox, the same in the rider and the driver app. */
 export function NotificationIcon({ notification, scheme }: NotificationIconProps) {
   const { icon, box } = COLORS[scheme];
-  // The server can write a type that this version of the app does not know.
-  const drawing = vehicleDrawing(notification) ?? (DRAWINGS[notification.type] as Drawing | undefined) ?? DRAWINGS.system;
+  const drawing = drawingOf(notification);
   return (
     <View
       style={{ ...BOX, alignItems: 'center', justifyContent: 'center', backgroundColor: box }}

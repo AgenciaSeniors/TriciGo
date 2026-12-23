@@ -102,6 +102,34 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
     expect(screenText()).toMatch(/\d[\d,]* CUP/);
   }, 60_000);
 
+  // TG-397: the 50 km count the stops. Before, this trip had a price.
+  it('says to change the stop when only the stop makes the trip too long, and prices it again without it', async () => {
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      pickup: { label: 'Capitolio', address: 'Paseo del Prado, La Habana', latitude: 23.1352, longitude: -82.3597 },
+      dropoff: { label: 'Hotel Nacional', address: 'Calle O e/ 21 y 23, Vedado', latitude: 23.1436, longitude: -82.3815 },
+    }));
+    localStorage.setItem('tricigo_recent_addresses', JSON.stringify([
+      { address: 'Avenida 1ra y Calle 56, Varadero', place_name: 'Parque Josone', latitude: 23.1477, longitude: -81.2530 },
+    ]));
+    await renderScreen(BookPage);
+    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT);
+
+    await press(getButton(/Agregar parada/));
+    const stop = Array.from(document.querySelectorAll('input')).find((i) => i.value === '' && /parada/i.test(i.placeholder))!;
+    await act(async () => { stop.focus(); });
+    await press(await waitFor(() => getByText('Parque Josone'), WAIT));
+    const NOTICE_STOPS = 'Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.';
+    await waitFor(() => expect(screenText()).toContain(NOTICE_STOPS), WAIT);
+    expect(screenText()).not.toContain(NOTICE.es);
+    expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(true);
+
+    await press(getButton(/parada 1$/));
+    await waitFor(() => {
+      expect(screenText()).not.toContain(NOTICE_STOPS);
+      expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+    }, WAIT);
+  }, 60_000);
+
   it.each(['es', 'en', 'pt'])('in %s, correcting pickup restores both request bars without changing language', async (lng) => {
     localStorage.setItem('tricigo_recent_addresses', JSON.stringify([
       { address: 'Avenida 1ra y Calle 56, Varadero', place_name: 'Parque Josone', latitude: 23.1477, longitude: -81.2530 },
