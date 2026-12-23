@@ -20,7 +20,7 @@ vi.mock('react-native', async importOriginal => {
       {children}
     </native.View>
   );
-  return { ...native, RefreshControl, FlatList: ({ ref, ...props }: React.ComponentProps<typeof FlatList>) => {
+  return { ...native, RefreshControl, FlatList: ({ ref, ...props }: React.ComponentProps<typeof FlatList> & { ref?: React.Ref<unknown> }) => {
     useImperativeHandle(ref, () => ({ scrollToEnd: list.toEnd }) as never);
     return (
       <native.View>
