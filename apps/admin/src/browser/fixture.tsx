@@ -32,7 +32,10 @@ const ROWS: Row[] = [
 ];
 
 const COLUMNS: DataColumn<Row>[] = [
-  { id: 'name', header: 'Pasajero', primary: true, sortKey: 'name', cell: (r) => r.name || 'Sin nombre' },
+  { id: 'name', header: 'Pasajero', primary: true, sortKey: 'name', cell: (r) => (
+    // As in Empresas: a chip next to the name.
+    <span className="inline-flex items-center gap-2">{r.name || 'Sin nombre'}<span className="rounded-full bg-surface-sunken px-1.5 text-[0.625rem] font-semibold uppercase">Flota</span></span>
+  ) },
   { id: 'mail', header: 'Correo electrónico', secondary: true, truncate: { maxWidth: '12rem' }, cell: (r) => r.mail || '—' },
   { id: 'phone', header: 'Teléfono de contacto', mono: true, cell: (r) => r.phone || '—' },
   { id: 'fare', header: 'Tarifa estimada', align: 'right', sortKey: 'fare', cell: (r) => r.fare },

@@ -318,7 +318,7 @@ export default function SupportPage() {
                   </span>
                 </span>
               </button>
-              <div className="px-4 pb-3 pl-16">
+              <div className="pb-3 pl-[64px] pr-[16px]">
                 <PersonCell id={ticket.user_id} person={ticket.requester} />
               </div>
             </li>
