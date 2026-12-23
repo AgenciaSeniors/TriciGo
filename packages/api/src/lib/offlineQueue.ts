@@ -8,6 +8,7 @@
 // - No connection is not a rejection: it never uses up the attempts.
 // - Work the server rejected MAX_RETRIES times stays as failed, also after a restart,
 //   until the person sends it again or discards it (getFailedMutations).
+// - Nothing a deleted account wrote stays on the phone, or comes back to it.
 // The driver's trip steps do not go through here: pendingTripStep.ts keeps them (TG-96).
 // ============================================================
 
@@ -72,6 +73,9 @@ let initialization: Promise<void> = Promise.resolve();
 
 // The signed-in account, as the app knows it. null: nobody, or not known yet.
 let account: string | null = null;
+// Accounts deleted since the app started. An id is never used again, so what a request
+// that was still out brings back for one of them is not kept.
+const deletedAccounts = new Set<string>();
 
 export type OfflineMutationOptions = {
   /** Whose work this is, read from its params. */
@@ -85,11 +89,14 @@ const handlers: Record<string, OfflineMutationOptions & {
   run: (...args: unknown[]) => Promise<unknown>;
 }> = {};
 
+const ownerOf = (mutation: QueuedMutation) => handlers[mutation.action]?.owner?.(...mutation.params);
+
 /** Work with an owner belongs to that account alone; an action without one belongs to the phone. */
 function isOurs(mutation: QueuedMutation): boolean {
-  const owner = handlers[mutation.action]?.owner;
-  return !owner || (account !== null && owner(...mutation.params) === account);
+  return !handlers[mutation.action]?.owner || (account !== null && ownerOf(mutation) === account);
 }
+
+const isOfDeletedAccount = (mutation: QueuedMutation) => deletedAccounts.has(ownerOf(mutation) ?? '');
 
 const isWaiting = (mutation: QueuedMutation) => !mutation.failedAt && isOurs(mutation);
 const isFailed = (mutation: QueuedMutation) => !!mutation.failedAt && isOurs(mutation);
@@ -154,10 +161,15 @@ export function setOfflineQueueAccount(userId: string | null) {
   probeNow();
 }
 
-/** Forget what the signed-in account still has on this phone. For a deleted account. */
-export async function forgetOfflineQueueAccount(): Promise<void> {
+/**
+ * This account was deleted (by default, the one signed in): forget what it still
+ * has on this phone, and what its requests that are still out would bring back.
+ */
+export async function forgetOfflineQueueAccount(userId: string | null = account): Promise<void> {
+  if (!userId) return;
+  deletedAccounts.add(userId);
   await initialization;
-  queue = queue.filter((m) => !handlers[m.action]?.owner || !isOurs(m));
+  queue = queue.filter((m) => !isOfDeletedAccount(m));
   await saveQueue();
   notifyListeners();
 }
@@ -326,11 +338,15 @@ async function enqueue(action: string, params: unknown[]): Promise<boolean> {
   const replaced = key === undefined
     ? []
     : queue.filter((m) => m.action === action && keyOf?.(...m.params) === key);
+  if (isOfDeletedAccount(mutation)) return false;
   queue = [...queue.filter((m) => !replaced.includes(m)), mutation];
   const saved = await saveQueue();
-  if (!saved) queue = [...replaced, ...queue.filter((m) => m !== mutation)];
+  // The account can be deleted while the phone writes.
+  const deleted = isOfDeletedAccount(mutation);
+  if (deleted) await saveQueue();
+  else if (!saved) queue = [...replaced, ...queue.filter((m) => m !== mutation)];
   notifyListeners();
-  return saved;
+  return saved && !deleted;
 }
 
 async function processQueue() {

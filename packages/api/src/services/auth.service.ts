@@ -7,6 +7,7 @@ import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@trici
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { forgetOfflineQueueAccount } from '../lib/offlineQueue';
+import { currentCallerId } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -454,6 +455,8 @@ export const authService = {
    */
   async deleteAccount() {
     const supabase = getSupabaseClient();
+    // Read now: once the server deletes it, any other request can end the session before we are back.
+    const userId = await currentCallerId(supabase);
     const { error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
       body: {},
@@ -479,7 +482,7 @@ export const authService = {
       throw error;
     }
     // What this person wrote and never went out leaves the phone with the account.
-    await forgetOfflineQueueAccount();
+    await forgetOfflineQueueAccount(userId ?? undefined);
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
   },
