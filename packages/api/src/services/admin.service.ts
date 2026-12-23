@@ -1619,28 +1619,10 @@ export const adminService = {
 
   // ==================== INCIDENTS ====================
 
-  async getIncidents(
-    status?: string,
-    page = 0,
-    pageSize = 20,
-  ) {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('incident_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (status && status !== 'all') {
-      query = query.eq('status', status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data as Record<string, unknown>[];
+  async getIncidentPage(status: string | undefined, page: number, pageSize: number) {
+    let query = getSupabaseClient().from('incident_reports').select('*');
+    if (status && status !== 'all') query = query.eq('status', status);
+    return readPage<Record<string, unknown>>(query, { page, pageSize }, ['created_at']);
   },
 
   /**

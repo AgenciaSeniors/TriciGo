@@ -70,6 +70,10 @@
     "passenger_no_show": "El pasajero no apareció",
     "user_canceled": "Cancelado por el pasajero"
   },
+  "sheet": {
+    "handle_label": "Altura del panel",
+    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo."
+  },
   "loading": "Cargando...",
   "error": "Ha ocurrido un error",
   "retry": "Reintentar",

@@ -96,3 +96,82 @@ describe('pending approval (TG-12)', () => {
     expect(useDriverStore.getState().profile).toMatchObject(waiting);
   });
 });
+
+it.each(['focus', 'foreground'] as const)('enters immediately on %s', async (via) => {
+  await returnAfterApproval(via);
+  expectApproved();
+});
+
+it('ignores a late unsent row after a newer approval', async () => {
+  let finish!: () => void;
+  backend.onPath(profiles, (req) => new Promise<Response>((resolve) => {
+    finish = () => resolve(restRowsResponse(req, [{ ...waiting, status: 'pending_verification' }]));
+  }));
+  const screen = await renderScreen(PendingScreen);
+  await flush();
+  backend.onPath(profiles, (req) => restRowsResponse(req, [approved]));
+  await advance(15_000);
+  expectApproved();
+  await screen.unmount();
+  finish();
+  await flush();
+  expectApproved();
+});
+
+it('ignores an approval already in flight at unmount', async () => {
+  let finish!: () => void;
+  backend.onPath(profiles, (req) => new Promise<Response>((resolve) => {
+    finish = () => resolve(restRowsResponse(req, [approved]));
+  }));
+  const screen = await renderScreen(PendingScreen);
+  await flush();
+  await screen.unmount();
+  finish();
+  await flush();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(useDriverStore.getState().profile).toMatchObject(waiting);
+});
+
+it('does not let a late reply override a newer Realtime profile', async () => {
+  let finish!: () => void;
+  backend.onPath(profiles, req => new Promise<Response>(resolve => {
+    finish = () => resolve(restRowsResponse(req, [{ ...waiting, status: 'pending_verification' }]));
+  }));
+  await renderScreen(PendingScreen);
+  await flush();
+  await act(async () => { useDriverStore.getState().setProfile(approved as DriverProfile); });
+  await act(async () => { finish(); });
+  await flush();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(useDriverStore.getState().profile).toMatchObject(approved);
+});
+
+it('does not keep invalidating a slow poll on every tick', async () => {
+  const replies: (() => void)[] = [];
+  backend.onPath(profiles, req => new Promise<Response>(resolve => {
+    replies.push(() => resolve(restRowsResponse(req, [approved])));
+  }));
+  await renderScreen(PendingScreen);
+  await flush();
+  await advance(30000);
+  expect(replies).toHaveLength(2);
+  await act(async () => { replies[1]!(); });
+  await flush();
+  expectApproved();
+  await act(async () => { replies[0]!(); });
+  await flush();
+  expectApproved();
+});
+
+it('pauses the interval in the background and reads on return', async () => {
+  await renderScreen(PendingScreen);
+  await flush();
+  const count = () => backend.requests.filter(req => req.path.startsWith(profiles)).length;
+  expect(count()).toBe(1);
+  await act(async () => { for (const listener of listeners) listener('background'); });
+  await advance(45000);
+  expect(count()).toBe(1);
+  await act(async () => { for (const listener of listeners) listener('active'); });
+  await flush();
+  expect(count()).toBe(2);
+});

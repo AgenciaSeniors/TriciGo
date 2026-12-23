@@ -70,6 +70,10 @@
     "passenger_no_show": "The passenger did not show up",
     "user_canceled": "Canceled by the passenger"
   },
+  "sheet": {
+    "handle_label": "Panel height",
+    "handle_hint": "Drag up or down to make it larger or smaller."
+  },
   "loading": "Loading...",
   "error": "An error occurred",
   "retry": "Retry",
