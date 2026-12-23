@@ -23,7 +23,10 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
-vi.mock('next/dynamic', () => ({ default: () => () => <div data-testid="map" /> }));
+// The map says where the driver's marker is.
+vi.mock('next/dynamic', () => ({
+  default: () => ({ driverLat }: { driverLat?: number }) => <div data-testid="map" data-driver={driverLat ?? 'none'} />,
+}));
 
 import SharedTrackingPage from '@/app/track/share/[token]/page';
 
@@ -154,6 +157,128 @@ describe('an answer from before the link was revoked', () => {
     await held.arrive();
     await advance(3_000);
     expectNothingLeft();
+  });
+});
+
+describe('the read of the ride says that the link is dead', () => {
+  it.each([['still on its way', never], ['failing', down]] as const)('and nothing waits for the package, %s', async (_how, optional) => {
+    await open();
+    backend.onPath(DELIVERY, optional);
+    backend.onPath(STATE, never);
+    backend.onPath(FULL, () => json([]));
+    await readAgain();
+    await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')));
+    expectNothingLeft();
+  });
+
+  it('and with the link alive, the ride does not wait for the package either', async () => {
+    live();
+    const held = holdNext(DELIVERY, () => json([{ status: 'in_progress', recipient_first_name: 'Ana', package_description: 'Medicinas' }]), () => json([]));
+    await renderScreen(SharedTrackingPage);
+    await held.asked();
+    await waitFor(() => expect(screenText()).toContain('P111111'));
+    expect(screenText()).not.toContain('Medicinas');
+    await held.arrive();
+    expect(screenText()).toContain('Medicinas');
+  });
+
+  it('a package that could not be read again stays as it was', async () => {
+    await open();
+    await waitFor(() => expect(screenText()).toContain('Medicinas'));
+    backend.onPath(DELIVERY, down);
+    await readAgain();
+    await advance(3_000);
+    expect(screenText()).toContain('Medicinas');
+  });
+});
+
+describe('the photo of a delivery that ended', () => {
+  const PHOTO = 'https://example.com/entrega.jpg';
+  const photo = () => document.querySelector('img')?.getAttribute('src');
+  async function delivered(state0: () => Response | Promise<Response>) {
+    backend.onPath(STATE, state0);
+    backend.onPath(DELIVERY, () => json([{ status: 'completed', recipient_first_name: 'Ana', delivery_photo_url: PHOTO }]));
+    await advance(3_000);
+    await waitFor(() => expect(photo()).toBe(PHOTO));
+  }
+
+  it('goes away when a poll from before the end says that the link is dead', async () => {
+    await open();
+    const held = holdNext(STATE, () => json([]), () => state('completed'));
+    await advance(3_000);
+    await held.asked();
+    backend.onPath(DELIVERY, () => json([{ status: 'completed', recipient_first_name: 'Ana', delivery_photo_url: PHOTO }]));
+    await advance(3_000);
+    await waitFor(() => expect(photo()).toBe(PHOTO));
+    await held.arrive();
+    expectNothingLeft();
+  });
+
+  it('goes away when the link is revoked, or expires, with the photo on screen', async () => {
+    await open();
+    await delivered(() => state('completed'));
+    backend.onPath(STATE, () => json([]));
+    await advance(15_000);
+    await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')));
+    expectNothingLeft();
+    const before = asked();
+    await advance(60_000);
+    expect(asked()).toBe(before);
+  });
+
+  it('stays while the server does not answer', async () => {
+    await open();
+    await delivered(() => state('completed'));
+    backend.onPath(STATE, down);
+    await advance(30_000);
+    expect(photo()).toBe(PHOTO);
+  });
+
+  it('a ride that ended without a photo is not asked for any more', async () => {
+    await open('in_progress', false);
+    backend.onPath(STATE, () => state('completed'));
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain(web('track.trip_ended')));
+    await advance(3_000);
+    const before = asked();
+    await advance(60_000);
+    expect(asked()).toBe(before);
+  });
+});
+
+describe('the marker of the driver', () => {
+  const marker = () => document.querySelector('[data-testid="map"]')?.getAttribute('data-driver');
+  const without = (driver: Record<string, unknown>) => json([{ status: 'accepted', accepted_at: driver.accepted_at, driver_lat: null, driver_lng: null }]);
+
+  it('leaves with the driver, when the one who takes the ride has no position yet', async () => {
+    await open('accepted');
+    await waitFor(() => expect(marker()).toBe('23.14'));
+    backend.onPath(FULL, () => ride('accepted', BEATRIZ));
+    backend.onPath(STATE, () => without(BEATRIZ));
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+    expect(marker()).toBe('none');
+    backend.onPath(STATE, () => state('accepted', BEATRIZ));
+    await advance(3_000);
+    await waitFor(() => expect(marker()).toBe('23.14'));
+  });
+
+  it('leaves too when it is the read of the ride that brings the new driver', async () => {
+    await open('accepted');
+    await waitFor(() => expect(marker()).toBe('23.14'));
+    backend.onPath(STATE, down);
+    backend.onPath(FULL, () => ride('accepted', BEATRIZ));
+    await readAgain();
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+    expect(marker()).toBe('none');
+  });
+
+  it('stays through a poll without a position of the same driver', async () => {
+    await open('accepted');
+    await waitFor(() => expect(marker()).toBe('23.14'));
+    backend.onPath(STATE, () => without(CARLOS));
+    await advance(3_000);
+    expect(marker()).toBe('23.14');
   });
 });
 

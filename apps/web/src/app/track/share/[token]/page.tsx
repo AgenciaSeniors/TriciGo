@@ -30,6 +30,10 @@ const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
 /** A ride in one of these is over: its link says so and shows nothing else. */
 const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
 
+/** How often the page asks whether the link still works, with a ride under way and with only its photo left. */
+const POLL_MS = 3_000;
+const PHOTO_CHECK_MS = 15_000;
+
 /** Reads that fail in a row before the page says that what it shows is old. */
 const STALE_AFTER_FAILURES = 2;
 
@@ -86,7 +90,9 @@ function SharedTrip({ token }: { token: string }) {
   const linkDeadRef = useRef(false);
   const [retrying, setRetrying] = useState(false);
   const [failedReads, setFailedReads] = useState(0);
-  const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
+  // Where the driver was, and since when that driver had the ride: the point of the one before says
+  // nothing of the one that is coming.
+  const [driverSample, setDriverSample] = useState<{ lat: number; lng: number; heading: number | null; driverSince: number | null } | null>(null);
   const { busy: copying, outcome: copyOutcome, share } = useShareAction(token);
   // Set as soon as an answer says the ride ended: answers of polls already on their
   // way are dropped from then on, so neither the ride nor the driver on the map move.
@@ -105,14 +111,11 @@ function SharedTrip({ token }: { token: string }) {
   const fetchRide = useCallback(async () => {
     if (linkDeadRef.current) return;
     const order = ++startedRef.current;
+    // Asked at the same time, and optional: it only says whether the ride is a delivery (null for a
+    // passenger's), so nothing waits for it. When it fails, the page keeps the package it had.
+    const packageRead = deliveryService.getPublicDeliveryByToken(token).catch(() => undefined);
     try {
-      // Fetch ride + (optional) delivery details in parallel — the latter
-      // resolves to null for passenger rides, which is the only signal
-      // the page needs to decide whether to render the package card.
-      const [rideData, deliveryData] = await Promise.all([
-        rideService.getPublicRideByShareToken(token),
-        deliveryService.getPublicDeliveryByToken(token).catch(() => null),
-      ]);
+      const rideData = await rideService.getPublicRideByShareToken(token);
       if (linkDeadRef.current) return;
       if (!rideData) {
         killLink();
@@ -129,8 +132,10 @@ function SharedTrip({ token }: { token: string }) {
       if (!late) newestRef.current = read;
       shownRef.current = read;
       setRide((prev) => keepEnded(prev, late && !ended && prev ? { ...rideData, ...liveFields(prev) } : rideData));
-      setDelivery(deliveryData);
       setFailed(false);
+      void packageRead.then((data) => {
+        if (data !== undefined && !linkDeadRef.current && order === shownRef.current.order) setDelivery(data);
+      });
     } catch {
       if (!linkDeadRef.current) setFailed(true);
     } finally {
@@ -178,11 +183,13 @@ function SharedTrip({ token }: { token: string }) {
   // canonical post-BUG-277 pattern. One small request returns ride
   // status (drives the stepper) + the latest driver GPS sample. Stops
   // once the ride reaches a terminal state, whoever saw it: the poll or fetchRide,
-  // which runs again on a language change. The effect depends on `rideEnded`, so the
-  // end clears the interval in the cleanup in both cases.
+  // which runs again on a language change. While the photo of a delivery is on screen it goes on,
+  // more slowly: it is the only thing left that a dead link has to take away.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
+  const deliveryPhoto = ride?.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
+  const pollMs = !ride || linkDead ? null : !rideEnded ? POLL_MS : deliveryPhoto ? PHOTO_CHECK_MS : null;
   useEffect(() => {
-    if (!ride || rideEnded || linkDead) return;
+    if (pollMs === null) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
 
     let cancelled = false;
@@ -193,14 +200,15 @@ function SharedTrip({ token }: { token: string }) {
       const order = ++startedRef.current;
       try {
         const state = await rideService.getSharedTripState(token);
-        if (cancelled || linkDeadRef.current) return;
+        if (linkDeadRef.current) return;
+        // Before anything else, whenever it arrives and however the ride is by then.
         if (!state) {
           // The link answers nothing any more: whoever shared it stopped sharing. The poll and the
           // full read look for the token in the same way, so there is nothing left to confirm.
           killLink();
           return;
         }
-        if (endedRef.current) return;
+        if (cancelled || endedRef.current) return;
         // An older poll answers after a newer read. Only an end is still news.
         if (order < newestRef.current.order && !isTerminalStatus(state.status)) return;
         setFailedReads(0);
@@ -211,17 +219,17 @@ function SharedTrip({ token }: { token: string }) {
         const driverSince = searching ? null : millis(state.accepted_at);
         const otherDriver = !endedRef.current && driverSince !== shownRef.current.driverSince;
         newestRef.current = { order: Math.max(order, newestRef.current.order), driverSince };
-        if (searching) setDriverLocation(null);
         setRide((prev) => (prev ? keepEnded(prev, {
           ...prev,
           ...(otherDriver || searching ? NO_DRIVER : null),
           ...liveFields(state),
         }) : prev));
         if (state.driver_location && !searching && !endedRef.current) {
-          setDriverLocation({
+          setDriverSample({
             lat: state.driver_location.latitude,
             lng: state.driver_location.longitude,
             heading: state.driver_heading,
+            driverSince,
           });
         }
         if (isTerminalStatus(state.status)) {
@@ -243,9 +251,9 @@ function SharedTrip({ token }: { token: string }) {
     };
 
     poll(); // immediate first sample
-    const interval = setInterval(poll, 3000);
+    const interval = setInterval(poll, pollMs);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ride?.id, rideEnded, linkDead, token]);
+  }, [ride?.id, pollMs, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be
@@ -269,7 +277,7 @@ function SharedTrip({ token }: { token: string }) {
     return () => { cancelled = true; clearInterval(interval); };
   }, [needsFinalDelivery, token]);
 
-  if (loading) return <TrackLoading>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</TrackLoading>;
+  if (loading && !linkDead) return <TrackLoading>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</TrackLoading>;
 
   // A read that failed with the ride on screen leaves it there: the live line says it is old.
   // The notice is translated here (TG-351): a read that started in another language and answers
@@ -294,7 +302,6 @@ function SharedTrip({ token }: { token: string }) {
       : ride.status !== 'completed' ? null
       : finalDelivery ?? delivery ? t('track.trip_ended_delivery')
       : t('track.trip_ended_completed');
-    const deliveryPhoto = ride.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
     return (
       <main className="track-page track-state">
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
@@ -308,6 +315,8 @@ function SharedTrip({ token }: { token: string }) {
   const shareUrl = buildShareUrl(token);
   const shareText = delivery ? t('track.share_message_delivery', { url: shareUrl }) : t('track.share_message_ride', { url: shareUrl });
   const stale = failedReads >= STALE_AFTER_FAILURES;
+  const driverLocation = driverSample && ride.status !== 'searching' && driverSample.driverSince === millis(ride.accepted_at)
+    ? driverSample : null;
 
   return (
     <main className="track-page">

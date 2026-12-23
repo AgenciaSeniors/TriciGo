@@ -117,7 +117,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // Reads that failed in a row with the ride on screen: from the second one the page says that
   // what it shows is old, instead of "Actualizando en tiempo real".
   const [failedReads, setFailedReads] = useState(0);
-  const { busy: sharing, outcome: shareOutcome, share } = useShareAction(rideId);
+  const { busy: sharing, outcome: shareOutcome, share, clear: forgetShare } = useShareAction(rideId);
   // What to tell the rider when sharing could not finish by itself.
   const [shareProblem, setShareProblem] = useState<{ url: string | null } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -338,16 +338,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // none. Safari refuses both when the link took too long to create: the link
   // then stays on screen to copy by hand, and the next tap finds it ready (F44).
   const handleShareRide = async () => {
-    let url: string | null = null;
+    // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
+    let token = tripShare.shareToken;
     const outcome = await share(async () => {
       setShareProblem(null);
-      // Not ride.share_token: a poll that started before "Dejar de compartir" may still carry the revoked link.
-      let token = tripShare.shareToken;
       if (!token) {
         token = await rideService.generateShareToken(rideId);
         fetchRide();
       }
-      url = buildShareUrl(token);
+      const url = buildShareUrl(token);
       // Who books for someone else does not travel, and a package is not "mi viaje".
       const text = ride?.ride_mode === 'cargo' ? t('track.share_message_delivery', { url })
         : ride?.requester_rides_along !== false ? t('common:web.share_trip_message', { url })
@@ -355,10 +354,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
         : t('track.share_message_ride', { url });
       return shareOrCopy({ title: 'TriciGo', text, copyText: url });
     });
+    // The browser answered about a link that was revoked, or replaced, meanwhile: its address does not
+    // come back to the screen, and the ride is not shared.
+    if (token && tripShare.isOutdated(token)) {
+      forgetShare();
+      return;
+    }
     // A link the browser refused stays on screen to copy by hand, so it counts as shared: without
     // the mark there was no "Dejar de compartir".
-    if (wasShared(outcome) || (outcome === 'failed' && url)) tripShare.markShared();
-    if (outcome === 'failed') setShareProblem({ url });
+    if (token && (wasShared(outcome) || outcome === 'failed')) tripShare.markShared(token);
+    if (outcome === 'failed') setShareProblem({ url: token ? buildShareUrl(token) : null });
   };
 
   const handleFinishResponse = async (confirm: boolean) => {

@@ -14,7 +14,7 @@ interface Props {
   shareToken: string;
   otp: string;
   /** The message carries the tracking link, so the ride counts as shared (as in the app). */
-  onShared: () => void;
+  onShared: (token: string) => void;
 }
 
 export function DeliveryShareButton({ shareToken, otp, onShared }: Props) {
@@ -23,7 +23,7 @@ export function DeliveryShareButton({ shareToken, otp, onShared }: Props) {
 
   const handleShare = async () => {
     const text = t('track.delivery_share_message', { url: buildShareUrl(shareToken), otp });
-    if (wasShared(await share(() => shareOrCopy({ title: 'TriciGo', text })))) onShared();
+    if (wasShared(await share(() => shareOrCopy({ title: 'TriciGo', text })))) onShared(shareToken);
   };
 
   return (

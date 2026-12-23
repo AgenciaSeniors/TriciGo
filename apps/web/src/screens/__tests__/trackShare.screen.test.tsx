@@ -614,6 +614,85 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
   });
 });
 
+describe('a share that the browser answers after "Dejar de compartir"', () => {
+  let refuse!: () => void;
+  let accept!: () => void;
+  const COPY_BY_HAND = tr('track.share_link_manual', { ns: 'web' });
+  const COPIED = tr('track.share_link_copied', { ns: 'web' });
+  const settle = (answer: () => void) => act(async () => { answer(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+  beforeEach(() => {
+    localStorage.setItem(SHARED_KEY, '1');
+    setShare(() => new Promise<void>((resolve, reject) => {
+      accept = resolve;
+      refuse = () => reject(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }));
+    }));
+  });
+
+  /** Shares, stops sharing while the sheet is open, and leaves the sheet's answer to the test. */
+  async function shareAndRevoke(button: () => HTMLElement) {
+    await openTrack();
+    await press(await waitFor(button));
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    await press(await waitFor(() => getButton(STOP_SHARING)));
+    await waitFor(() => expect(screenText()).toContain(SHARE_REVOKED));
+  }
+  function expectNotShared() {
+    expect(screenText()).not.toContain(TOKEN);
+    expect(screenText()).not.toContain(COPY_BY_HAND);
+    expect(screenText()).not.toContain(COPIED);
+    expect(queryAllButtons(STOP_SHARING)).toHaveLength(0);
+    expect(localStorage.getItem(SHARED_KEY)).toBeNull();
+  }
+
+  it('refused: the address of the revoked link does not come back', async () => {
+    clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
+    await shareAndRevoke(() => getButton(/Compartir viaje/));
+    await settle(refuse);
+    expectNotShared();
+  });
+
+  it('refused by the sheet and then copied: the ride does not count as shared', async () => {
+    await shareAndRevoke(() => getButton(/Compartir viaje/));
+    await settle(refuse); // goes on to the clipboard, which takes it
+    expect(clipboardSpy).toHaveBeenCalledTimes(1);
+    expectNotShared();
+
+    await waitFor(() => expect(isDisabled(getButton(/Compartir viaje/))).toBe(false));
+  });
+
+  it('the link and the code of a delivery, sent late: the ride does not count as shared', async () => {
+    rideRow = activeRide({ ride_mode: 'cargo' });
+    await shareAndRevoke(() => getButton(SHARE_LINK_AND_CODE));
+    await settle(accept);
+    expectNotShared();
+  });
+
+  it('the link changed in another tab meanwhile: the old address does not show', async () => {
+    clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
+    await openTrack();
+    await press(await waitFor(() => getButton(/Compartir viaje/)));
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    rideRow = { ...rideRow, share_token: 'ffffffffffffffffffffffff' };
+    const reads = rideRequests('GET').length;
+    await waitFor(() => expect(rideRequests('GET').length).toBeGreaterThan(reads), 6_000);
+    await settle(refuse);
+    expect(screenText()).not.toContain(TOKEN);
+    expect(screenText()).not.toContain(COPY_BY_HAND);
+  });
+
+  it('refused with the link still alive: it stays on screen to copy by hand', async () => {
+    localStorage.clear();
+    clipboardSpy.mockImplementation(() => Promise.reject(new Error('denied')));
+    await openTrack();
+    await press(await waitFor(() => getButton(/Compartir viaje/)));
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    await settle(refuse);
+    await waitFor(() => expect(screenText()).toContain(TRACK_URL));
+    getButton(STOP_SHARING);
+  });
+});
+
 describe('tracked rides from the same account', () => {
   it('uses the new route for cancellation and does not apply the previous route response', async () => {
     const guestId = '44444444-4444-4444-8444-444444444444';
