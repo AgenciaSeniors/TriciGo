@@ -1444,6 +1444,7 @@
     "action_approve": "Aprobar y activar",
     "pending_strip": "Promociones esperando aprobación: {{count}}",
     "pending_dot": "Hay promociones esperando aprobación",
+    "edit_conflict": "La promoción cambió o ya no existe. Revisa la lista antes de editarla nuevamente.",
     "changed_since_loaded": "La promoción cambió mientras la revisabas. Revisa la versión nueva antes de activarla.",
     "toast_saved_inactive": "Promoción guardada, pero quedó apagada. Un administrador tiene que activarla.",
     "field_grant_only": "Cupón de disculpa",

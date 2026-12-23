@@ -1444,6 +1444,7 @@
     "action_approve": "Approve and activate",
     "pending_strip": "Promotions awaiting approval: {{count}}",
     "pending_dot": "Some promotions are awaiting approval",
+    "edit_conflict": "The promotion changed or no longer exists. Check the list before editing it again.",
     "changed_since_loaded": "The promotion changed while you were reviewing it. Check the new version before activating it.",
     "toast_saved_inactive": "Promotion saved, but it stayed off. An administrator has to turn it on.",
     "field_grant_only": "Apology coupon",
