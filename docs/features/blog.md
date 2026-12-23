@@ -8,9 +8,11 @@ links there. The list comes from `blogService.getPublishedPosts` on
 - The rider list asks for ten rows at a time and loads more on scroll.
   The driver asks for the first twenty. Both support pull to refresh.
 - Selecting a card opens its body in a sheet using the fetched row.
-  An app language of `en` selects the English title, excerpt and body.
-  Other locales, including Portuguese, use Spanish. Both columns must
-  be checked when [publishing](panel-posts.md).
+  An app language of `en` prefers the English title, excerpt and body.
+  Other locales, including Portuguese, prefer Spanish. The rider app
+  shows the other language for each field that is blank in the preferred
+  one, and leaves out a summary that is blank in both. Check both
+  columns when [publishing](panel-posts.md).
 - The web index at `/blog` searches in Spanish. It keeps the query in
   `q` when paging. A card links to `/blog/[slug]`, where a published
   post is required. Changing a slug can break existing links.

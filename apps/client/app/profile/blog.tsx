@@ -102,9 +102,12 @@ export default function BlogScreen() {
         <Text variant="body" className="font-semibold mb-1">
           {getTitle(item)}
         </Text>
-        <Text variant="bodySmall" color="secondary" numberOfLines={3}>
-          {getExcerpt(item)}
-        </Text>
+        {/* React Native gives an empty Text the height of a line. */}
+        {getExcerpt(item) ? (
+          <Text variant="bodySmall" color="secondary" numberOfLines={3}>
+            {getExcerpt(item)}
+          </Text>
+        ) : null}
         {item.published_at && (
           <Text variant="caption" color="tertiary" className="mt-2">
             {formatTimestamp(item.published_at, 'absolute')}
@@ -159,7 +162,7 @@ export default function BlogScreen() {
       >
         {selectedPost && (
           <ScrollView className="px-4 pb-6" style={{ maxHeight: 500 }}>
-            <Text variant="h3" className="mb-2">
+            <Text variant="h3" accessibilityRole="header" className="mb-2">
               {getTitle(selectedPost)}
             </Text>
             {selectedPost.published_at && (
