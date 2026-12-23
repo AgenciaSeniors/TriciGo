@@ -40,21 +40,34 @@ const INTEROP_FILE = createRequire(import.meta.url).resolve(
 );
 
 const listeners = new Set<ChangeListener>();
+/** What the person has in the system settings, and what the app forces over it. */
 let setting: Scheme = 'light';
 let override: Scheme | null = null;
-let answer: Scheme = 'light';
+let answer: Scheme | 'unspecified' = 'light';
 let interop: InteropColorScheme;
+/** How long the phone's UI thread takes to do what the app asked for. */
+let answersAfterMs = 0;
+
+function hear(scheme: Scheme) {
+  answer = scheme;
+  for (const listener of [...listeners]) listener({ colorScheme: scheme });
+}
 
 const Appearance = {
   getColorScheme: () => answer,
-  setColorScheme(scheme: Scheme | null) {
-    const before = override ?? setting;
-    override = scheme;
+  // 'unspecified' stops forcing a scheme. React Native then answers 'unspecified' until
+  // the phone sends its own, and it sends it only if it is another one (TG-93). The phone
+  // does what it is asked for later and in order, on its UI thread.
+  setColorScheme(scheme: Scheme | 'unspecified' | null) {
     answer = scheme ?? setting;
-    queueMicrotask(() => {
+    const apply = () => {
+      const before = override ?? setting;
+      override = scheme === 'unspecified' ? null : scheme;
       const now = override ?? setting;
-      if (now !== before) for (const listener of [...listeners]) listener({ colorScheme: now });
-    });
+      if (now !== before) hear(now);
+    };
+    if (answersAfterMs > 0) setTimeout(apply, answersAfterMs);
+    else queueMicrotask(apply);
   },
   addChangeListener(listener: ChangeListener) {
     listeners.add(listener);
@@ -62,11 +75,25 @@ const Appearance = {
   },
 };
 
+/** Whether the app is in front, and on Android whether its window has the focus. */
+const appStateListeners = new Map<string, Set<(state: string) => void>>();
+const AppState = {
+  currentState: 'active',
+  addEventListener(type: string, listener: (state: string) => void) {
+    const set = appStateListeners.get(type) ?? new Set();
+    appStateListeners.set(type, set.add(listener));
+    return { remove: () => void set.delete(listener) };
+  },
+};
+function tellAppState(type: string, state: string) {
+  for (const listener of [...(appStateListeners.get(type) ?? [])]) listener(state);
+}
+
 /** Loads css-interop's scheme code as an app start does, over the Appearance above. */
 function loadInterop(): InteropColorScheme {
   const native = {
     Appearance,
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) },
+    AppState,
     AccessibilityInfo: { isReduceMotionEnabled: () => undefined, addEventListener: () => undefined },
   };
   const requireFrom = createRequire(INTEROP_FILE);
@@ -83,10 +110,38 @@ function loadInterop(): InteropColorScheme {
 /** A phone set to `scheme` on which the app has just started. */
 export function startPhone(scheme: Scheme): void {
   listeners.clear();
+  appStateListeners.clear();
+  AppState.currentState = 'active';
   setting = scheme;
   override = null;
   answer = scheme;
+  answersAfterMs = 0;
   interop = loadInterop();
+}
+
+/** The person, or the phone's schedule, changes the theme. An app that forces one hears nothing. */
+export function changePhone(scheme: Scheme): void {
+  const before = override ?? setting;
+  setting = scheme;
+  if ((override ?? setting) !== before) hear(override ?? setting);
+}
+
+/** A phone too busy to answer at once. */
+export function phoneAnswersAfter(ms: number): void {
+  answersAfterMs = ms;
+}
+
+/** Android: the notification shade, or a dialog, closes over the app. */
+export function windowGetsFocus(): void {
+  tellAppState('focus', 'active');
+}
+
+/** The person leaves the app and comes back. */
+export function leaveAndComeBack(): void {
+  for (const state of ['background', 'active']) {
+    AppState.currentState = state;
+    tellAppState('change', state);
+  }
 }
 
 /**
@@ -112,9 +167,18 @@ function subscribeToInterop(run: () => void) {
   return () => effect.dependencies.forEach((unsubscribe) => unsubscribe());
 }
 
+/** On a phone, React Native's Appearance listens to this emitter. */
+const DeviceEventEmitter = {
+  emit: (name: string, event: { colorScheme: Scheme }) => {
+    if (name === 'appearanceChanged') hear(event.colorScheme);
+  },
+};
+
 /** For the mock of `react-native`. */
 export const reactNative = {
   Appearance,
+  AppState,
+  DeviceEventEmitter,
   useColorScheme: () =>
     useSyncExternalStore((onChange) => Appearance.addChangeListener(onChange).remove, Appearance.getColorScheme),
 };

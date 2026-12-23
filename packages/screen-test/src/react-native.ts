@@ -3,7 +3,7 @@
 //
 // react-native-web renders the real component tree into react-dom, so a screen
 // keeps its own layout components (View, Pressable, TextInput, Modal, Animated)
-// and a disabled Pressable really ignores a click. Four things differ from RNW:
+// and a disabled Pressable really ignores a click. Five things differ from RNW:
 //
 // - Platform.OS is 'android', as on most of our users' phones. RNW says 'web',
 //   and our screens take web-only branches on that (window.location.origin for
@@ -15,6 +15,8 @@
 // - A view has a native tag, and UIManager.dispatchViewManagerCommand is a spy
 //   that records what was sent to it. RNW's findNodeHandle throws, and its
 //   UIManager has no such method.
+// - AppState takes 'focus' and 'blur', Android's news of the notification shade or
+//   a dialog over the app. RNW throws on them.
 //
 // Anything a screen imports that RNW does not have gets added here, the same
 // way: the smallest stand-in that lets the screen render.
@@ -54,6 +56,21 @@ export const AccessibilityInfo = {
   announceForAccessibilityWithOptions: vi.fn(),
 };
 
+type AppStateHandler = (state: string) => void;
+const windowFocus = { focus: new Set<AppStateHandler>(), blur: new Set<AppStateHandler>() };
+
+export const AppState = {
+  get currentState() {
+    return RNW.AppState.currentState;
+  },
+  isAvailable: true,
+  addEventListener(type: 'change' | 'memoryWarning' | 'focus' | 'blur', handler: AppStateHandler) {
+    if (type !== 'focus' && type !== 'blur') return RNW.AppState.addEventListener(type, handler as never);
+    windowFocus[type].add(handler);
+    return { remove: () => void windowFocus[type].delete(handler) };
+  },
+};
+
 // A ref to a host component is its DOM node here. Even numbers, as Fabric gives.
 const nativeTags = new WeakMap<Element, number>();
 let lastNativeTag = 0;
@@ -82,4 +99,4 @@ export const UIManager = {
   }),
 };
 
-export default { ...RNW, Platform, Alert, ActionSheetIOS, AccessibilityInfo, UIManager, findNodeHandle };
+export default { ...RNW, Platform, Alert, ActionSheetIOS, AccessibilityInfo, AppState, UIManager, findNodeHandle };
