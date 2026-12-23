@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Pressable, type ViewStyle } from 'react-native';
+import { View, Pressable, useWindowDimensions, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
@@ -51,6 +51,10 @@ const backButtonColors = {
 // children function, as CLAUDE.md recommends for Pressable.
 export const HEADER_BACK_SIZE = 44;
 export const HEADER_TITLE_INSET = 52;
+// Beside the back button a 320 dp phone leaves 228 dp for the title. At the title's usual limit
+// (1.6) the longest words, «Configuración» or «Notificaciones», need up to 264 dp and break in two.
+const NARROW_WINDOW = 360;
+const NARROW_TITLE_SCALE = { maxFontSizeMultiplier: 1.35 };
 const LINE: ViewStyle = { flexDirection: 'row', alignItems: 'center', minHeight: HEADER_BACK_SIZE };
 const BACK_BOX: ViewStyle = {
   width: HEADER_BACK_SIZE,
@@ -78,6 +82,7 @@ export function ScreenHeader({
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
+  const { width } = useWindowDimensions();
   const isDark = colorScheme === 'dark' && !onLight;
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
@@ -98,7 +103,14 @@ export function ScreenHeader({
           </Pressable>
         )}
         <View style={{ flex: 1 }}>
-          <ScreenTitle inverse={light} onLight={onLight} numberOfLines={2}>{title}</ScreenTitle>
+          <ScreenTitle
+            inverse={light}
+            onLight={onLight}
+            numberOfLines={2}
+            {...(onBack && width < NARROW_WINDOW ? NARROW_TITLE_SCALE : null)}
+          >
+            {title}
+          </ScreenTitle>
         </View>
         {rightAction && <View>{rightAction}</View>}
       </View>
