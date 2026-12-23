@@ -34,6 +34,9 @@ const NO_ACCOUNTS: AccountWithMeta[] = [];
 type CompanyMonth = { summary: CorporateBillingSummary; rides: CorporateRide[] };
 type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
 
+/** `lastKnown`: a newer read failed after this one, and the page says so. */
+type CompanyBalance = { amount: number | null; lastKnown: boolean };
+
 /**
  * The company's balance, or null when it could not be read: never a balance of
  * 0 (TG-454). A 0 from here is real.
@@ -104,12 +107,13 @@ export default function CorporatePage() {
   const [rechargeAccountId, setRechargeAccountId] = useState<string | null>(null);
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [recharging, setRecharging] = useState(false);
-  // null: the read failed, and the page says so with a retry instead of 0.
+  // An amount of null: the read failed, and the page says so with a retry instead of 0.
   // undefined: being read. The list can show a company before its balance
   // arrives (an approval found while the page is open, TG-273).
-  const [corporateBalances, setCorporateBalances] = useState<Record<string, number | null | undefined>>({});
-  // Balance reads per company: how many started, and the newest one that decided what is shown.
-  const balanceReadsRef = useRef<Record<string, { started: number; shown: number }>>({});
+  const [corporateBalances, setCorporateBalances] = useState<Record<string, CompanyBalance | undefined>>({});
+  // Balance reads per company: how many started, the newest one that decided what is shown and
+  // the newest one that failed.
+  const balanceReadsRef = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
 
   // Billing summary + recent rides (parity with the client "Facturación" card)
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
@@ -199,17 +203,22 @@ export default function CorporatePage() {
   // list is read again when an approval arrives, "Reintentar", a credited
   // payment. An answer never replaces the one of a read that started later.
   // `outdated`: the balance on screen is known to be old (a credit just came
-  // in), so a failure takes it away. Otherwise a failure keeps it.
+  // in), so a failure takes it away. Otherwise a failure keeps it as the last one known,
+  // and so does the answer of a read from before that failure.
   const readBalance = useCallback(async (accountId: string, { outdated = false } = {}) => {
-    const reads = (balanceReadsRef.current[accountId] ??= { started: 0, shown: 0 });
+    const reads = (balanceReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
     const mine = ++reads.started;
-    const value = await readCompanyBalance(accountId);
+    const amount = await readCompanyBalance(accountId);
+    if (amount === null) reads.failed = Math.max(reads.failed, mine);
     if (mine < reads.shown) return;
-    if (value !== null || outdated) {
+    if (amount !== null || outdated) {
       reads.shown = mine;
-      setCorporateBalances((prev) => ({ ...prev, [accountId]: value }));
+      setCorporateBalances((prev) => ({ ...prev, [accountId]: { amount, lastKnown: amount !== null && mine < reads.failed } }));
     } else if (mine === reads.started) {
-      setCorporateBalances((prev) => ({ ...prev, [accountId]: prev[accountId] ?? null }));
+      setCorporateBalances((prev) => {
+        const kept = prev[accountId]?.amount ?? null;
+        return { ...prev, [accountId]: { amount: kept, lastKnown: kept !== null } };
+      });
     }
   }, []);
 
@@ -806,7 +815,7 @@ export default function CorporatePage() {
                         <p role="status" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                           {t('wallet.loading_balance')}
                         </p>
-                      ) : companyBalance === null ? (
+                      ) : companyBalance.amount === null ? (
                         <>
                           {/* On a line of its own, so the two buttons below are level. */}
                           <p role="alert" style={{ flexBasis: '100%', margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
@@ -826,7 +835,7 @@ export default function CorporatePage() {
                         </>
                       ) : (
                         <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {formatTRC(companyBalance)}
+                          {formatTRC(companyBalance.amount)}
                         </p>
                       )}
                       <button
@@ -840,6 +849,11 @@ export default function CorporatePage() {
                         {t('corporate_recharge_btn', { defaultValue: 'Recargar' })}
                       </button>
                     </div>
+                    {companyBalance?.lastKnown && (
+                      <p role="status" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {t('rider:home.balance_last_known')}
+                      </p>
+                    )}
                     {rechargeAccountId === acc.id && (
                       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem', alignItems: 'center' }}>
                         <input
@@ -938,9 +952,9 @@ export default function CorporatePage() {
                                   <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                                     {companyBalance === undefined
                                       ? t('wallet.loading_balance')
-                                      : companyBalance === null
+                                      : companyBalance.amount === null
                                         ? t('corporate_balance_load_error')
-                                        : formatTRC(companyBalance)}
+                                        : formatTRC(companyBalance.amount)}
                                   </p>
                                 </div>
                               </div>

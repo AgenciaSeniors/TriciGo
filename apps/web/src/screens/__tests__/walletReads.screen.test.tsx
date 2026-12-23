@@ -451,6 +451,45 @@ describe('TG-454: a read that hangs does not block the next one', { timeout: 30_
     await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
   });
 
+  // Cross-review R1-02: the old balance is still the last one known, not the balance of now.
+  it('an old answer that comes after a newer read failed does not erase that failure', async () => {
+    const first = await renderWithFirstReadHeld();
+    await aMoment();
+    backend.onPath(ACCOUNTS, down);
+    await comeBack();
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    await first.open();
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?500 TriciCoin/));
+    expect(screenText()).toContain(LAST_KNOWN);
+
+    await aMoment();
+    wallet.balance = 3100;
+    serveWallet();
+    await comeBack();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    expect(screenText()).not.toContain(LAST_KNOWN);
+  });
+
+  it('nor does it while a third read is on its way', async () => {
+    const first = await renderWithFirstReadHeld();
+    await aMoment();
+    const second = gate();
+    backend.onPath(ACCOUNTS, async () => { await second.wait; return down(); });
+    await comeBack();
+    await aMoment();
+    const third = gate();
+    backend.onPath(ACCOUNTS, async (req) => { await third.wait; return restRowsResponse(req, [accountRow()]); });
+    await comeBack();
+    await second.open();
+    await first.open();
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?500 TriciCoin/));
+    expect(screenText()).toContain(LAST_KNOWN);
+    wallet.balance = 3100;
+    await third.open();
+    await waitFor(() => expect(screenText()).toMatch(/3[.,]?100 TriciCoin/));
+    expect(screenText()).not.toContain(LAST_KNOWN);
+  });
+
   it('the network that comes back in the same second as a read that fails is not missed', async () => {
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
@@ -713,6 +752,79 @@ describe('TG-122: every movement, with its sign', { timeout: 30_000 }, () => {
     expect(document.querySelectorAll('.wallet-tx-item')).toHaveLength(1);
     expect(isDisabled(getButton('Filtrar por Regalos'))).toBe(true);
     expect(isDisabled(getButton('Filtrar por Todos'))).toBe(false);
+  });
+});
+
+// Cross-review R1-01. The older reader (00729) pages over every row and the ones of 0 are not
+// listed, so a page can come with nothing to show and more to read.
+describe('TG-122: without 00778, pages of movements of 0', { timeout: 30_000 }, () => {
+  const EMPTY = 'Sin transacciones';
+  /** The older history: the amount of each row, from the newest one. */
+  function serveOldHistory(amounts: number[]) {
+    backend.onPath(MOVEMENTS, () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }));
+    backend.onPath(OLD_HISTORY, (req) => {
+      const { p_limit, p_offset } = req.body as { p_limit: number; p_offset: number };
+      return json(amounts.slice(p_offset, p_offset + p_limit).map((amount, i) => ({
+        id: `t${p_offset + i}`, type: 'recharge', status: 'posted', created_at: '2026-12-10T12:00:00Z',
+        ledger_entries: [{ account_id: ACCOUNT, amount }],
+      })));
+    });
+  }
+  const zeros = (n: number) => Array<number>(n).fill(0);
+  const offsets = () => reads(OLD_HISTORY).map((r) => (r.body as { p_offset: number }).p_offset);
+  const listed = () => document.querySelectorAll('.wallet-tx-item').length;
+
+  it('a first page of 20 movements of 0 is not an empty history: it goes on to the recharge', async () => {
+    serveOldHistory([...zeros(20), 900]);
+    const drawn = await drawnDuring(async () => {
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    });
+    expect(drawn).not.toContain(EMPTY);
+    expect(offsets()).toEqual([0, 20]);
+    expect(queryAllButtons('Cargar más transacciones')).toHaveLength(0);
+  });
+
+  it('it says that there are none only at the end of the history', async () => {
+    serveOldHistory(zeros(20));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(EMPTY));
+    expect(offsets()).toEqual([0, 20]);
+  });
+
+  it('one read does not go through a whole history of 0: it stops, and "Cargar más" goes on', async () => {
+    serveOldHistory([...zeros(130), 900]);
+    await renderScreen(WalletPage);
+    const more = await waitFor(() => getButton('Cargar más transacciones'));
+    expect(offsets()).toEqual([0, 20, 40, 60, 80, 100]);
+    expect(screenText()).not.toContain(EMPTY);
+    expect(screenText()).not.toContain(NO_MOVEMENTS);
+    await press(more);
+    await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    expect(offsets()).toEqual([0, 20, 40, 60, 80, 100, 120]);
+  });
+
+  it('"Cargar más" skips a page of 0 too', async () => {
+    serveOldHistory([700, ...zeros(39), 900]);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('+700 TriciCoin'));
+    await press(getButton('Cargar más transacciones'));
+    await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    expect(offsets()).toEqual([0, 20, 40]);
+  });
+
+  it('coming back keeps every movement that was loaded, with the ones of 0 between them', async () => {
+    serveOldHistory(Array.from({ length: 60 }, (_, i) => (i % 2 ? 0 : 100 + i)));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(listed()).toBe(10));
+    await press(getButton('Cargar más transacciones'));
+    await waitFor(() => expect(listed()).toBe(20));
+    await aMoment();
+    const before = offsets().length;
+    await comeBack();
+    await waitFor(() => expect(offsets().length).toBeGreaterThan(before + 1));
+    await flush();
+    expect(listed()).toBe(20);
   });
 });
 
