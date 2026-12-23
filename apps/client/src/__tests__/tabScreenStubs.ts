@@ -116,6 +116,7 @@ export const reactNativeStub = {
 
 export const expoRouterStub = {
   router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
+  useLocalSearchParams: () => ({}),
   useFocusEffect(callback: () => unknown) {
     useEffect(() => {
       focusCallbacks.add(callback);
