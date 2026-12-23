@@ -8,15 +8,20 @@
 //
 // Also: after "Reintentar", Recurring rides said "you have none" until the retry
 // answered.
+//
+// The same for the rider's own save or delete in Saved places: a read from before
+// it brought the old list back, and the next save wrote that whole list to the
+// server, without the place just added.
 // ============================================================
 
 import { act, type ComponentType } from 'react';
 import { Alert, type AlertButton } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
 import HelpScreen from '../../../app/profile/help';
 import RecurringRidesScreen from '../../../app/profile/recurring-rides';
@@ -24,7 +29,7 @@ import SavedLocationsScreen from '../../../app/profile/saved-locations';
 
 // The sheet's callback starts the read that follows a created ride, and a list's
 // refresh control the one of a pull: a test calls them as the app would.
-const app = vi.hoisted(() => ({ onCreated: () => {}, pull: () => {} }));
+const app = vi.hoisted(() => ({ onCreated: () => {}, pull: () => {}, pulling: false }));
 vi.mock('@/components/CreateRecurringRideSheet', () => ({
   CreateRecurringRideSheet: (props: { onCreated: () => void }) => { app.onCreated = props.onCreated; return null; },
 }));
@@ -32,9 +37,12 @@ vi.mock('@/components/EditRecurringRideSheet', () => ({ EditRecurringRideSheet: 
 vi.mock('react-native', async (importOriginal) => {
   const rn = await importOriginal<typeof import('react-native')>();
   const React = await import('react');
-  type Props = { refreshControl?: { props: { onRefresh: () => void } } };
+  type Props = { refreshControl?: { props: { onRefresh: () => void; refreshing: boolean } } };
   const withPull = (List: unknown) => (props: Props) => {
-    if (props.refreshControl) app.pull = props.refreshControl.props.onRefresh;
+    if (props.refreshControl) {
+      app.pull = props.refreshControl.props.onRefresh;
+      app.pulling = props.refreshControl.props.refreshing;
+    }
     return React.createElement(List as never, props);
   };
   return { ...rn, FlatList: withPull(rn.FlatList), ScrollView: withPull(rn.ScrollView) };
@@ -207,5 +215,178 @@ describe('Saved places: a pull', () => {
     await reads[0]!.rows([profile('Viejo')]);
     expect(screenText()).toContain('Nuevo');
     expect(screenText()).not.toContain('Viejo');
+  });
+});
+
+describe('Saved places: a read from before a save or a delete', () => {
+  const PATH = '/rest/v1/customer_profiles';
+  /** What the server holds: a write changes it, and a read answers what it held when it started. */
+  let stored: ReturnType<typeof profile>;
+  let write: 'ok' | 'fail' | 'hold';
+  let sent: string[][];
+  let releaseWrite: (() => Promise<void>)[];
+  let held: { answer: () => Promise<void>; fail: () => Promise<void> }[] | null;
+
+  const settling = (resolve: (res: Response) => void) => async (res: Response) => {
+    await act(async () => { resolve(res); });
+    await flush();
+  };
+
+  beforeEach(async () => {
+    stored = profile('Casa', 'Gimnasio');
+    write = 'ok';
+    sent = [];
+    releaseWrite = [];
+    held = null;
+    await recentAddressService.add('Avenida 5ta, Playa', 23.12, -82.43);
+    await recentAddressService.add('Calzada de Güines, San Miguel', 23.09, -82.33);
+    backend.onPath(PATH, (req) => {
+      if (req.method === 'PATCH') {
+        const body = req.body as Pick<typeof stored, 'saved_locations'>;
+        sent.push(body.saved_locations.map((l) => l.label));
+        if (write === 'fail') return down();
+        const commit = () => { stored = { ...stored, ...body }; return json(stored); };
+        if (write === 'ok') return commit();
+        return new Promise<Response>((resolve) => { releaseWrite.push(() => settling(resolve)(commit())); });
+      }
+      const rows = json([stored]);
+      if (!held) return rows;
+      const reads = held;
+      return new Promise<Response>((resolve) => {
+        reads.push({ answer: () => settling(resolve)(rows), fail: () => settling(resolve)(down()) });
+      });
+    });
+    await renderScreen(SavedLocationsScreen);
+    await waitFor(() => expect(screenText()).toContain('Gimnasio'));
+  });
+
+  const pull = () => act(async () => { app.pull(); });
+  const reload = () => act(async () => { useAuthStore.getState().setUser({ ...USER } as never); });
+  /** Starts reads and holds their answers. */
+  async function hold(...starts: (() => Promise<void>)[]) {
+    held = [];
+    for (const [i, start] of starts.entries()) {
+      await start();
+      await waitFor(() => expect(held).toHaveLength(i + 1));
+    }
+    return held;
+  }
+
+  /** Adds a place through the form, as the rider does, at one of the recent addresses. */
+  async function add(label: string, address = 'Avenida 5ta, Playa') {
+    const writes = sent.length;
+    await press(getButton(tr('profile.add_location')));
+    await typeInto(getField(tr('profile.location_label')), label);
+    await act(async () => getField(tr('profile.location_address_placeholder')).focus());
+    await press(await waitFor(() => getByText(address)));
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(sent).toHaveLength(writes + 1));
+    await flush();
+  }
+  async function remove(index: number) {
+    const writes = sent.length;
+    const alert = vi.spyOn(Alert, 'alert');
+    await press(queryAllButtons(tr('delete'))[index]!);
+    const buttons = alert.mock.calls.at(-1)![2] as AlertButton[];
+    await act(async () => { void buttons.find((b) => b.style === 'destructive')!.onPress!(); });
+    await waitFor(() => expect(sent).toHaveLength(writes + 1));
+    await flush();
+  }
+  /** The labels in the list, in order: each row has one delete button. */
+  const rows = () => queryAllButtons(tr('delete')).length;
+
+  describe.each([['a pull', pull], ['a load', reload]])('%s', (_, start) => {
+    it('does not hide the place just added', async () => {
+      const [old] = await hold(start);
+      await add('Casa de Ana');
+      expect(rows()).toBe(3);
+      await old!.answer();
+      expect(rows()).toBe(3);
+    });
+
+    it('does not take the place just added out of the next save', async () => {
+      const [old] = await hold(start);
+      await add('Casa de Ana');
+      await old!.answer();
+      await add('Taller', 'Calzada de Güines, San Miguel');
+      expect(sent).toEqual([['Casa', 'Gimnasio', 'Casa de Ana'], ['Casa', 'Gimnasio', 'Casa de Ana', 'Taller']]);
+    });
+
+    it('does not bring back the place just deleted', async () => {
+      const [old] = await hold(start);
+      await remove(1);
+      await old!.answer();
+      expect(rows()).toBe(1);
+      expect(screenText()).not.toContain('Gimnasio');
+    });
+
+    it('does not put the place just deleted into the next save', async () => {
+      const [old] = await hold(start);
+      await remove(1);
+      await old!.answer();
+      await add('Casa de Ana');
+      expect(sent).toEqual([['Casa'], ['Casa', 'Casa de Ana']]);
+    });
+
+    it('that fails after the write shows no error', async () => {
+      const [old] = await hold(start);
+      await remove(1);
+      await old!.fail();
+      expect(retry()).toHaveLength(0);
+      expect(rows()).toBe(1);
+    });
+
+    it('does not leave the screen loading, nor the spinner turning, when the write ends', async () => {
+      stored = profile('Casa');
+      await pull();
+      await waitFor(() => expect(rows()).toBe(1));
+      const [old] = await hold(start);
+      await remove(0);
+      expect(app.pulling).toBe(false);
+      expect(screenText()).toContain(tr('profile.no_saved_locations'));
+      await old!.answer();
+      expect(app.pulling).toBe(false);
+      expect(screenText()).toContain(tr('profile.no_saved_locations'));
+    });
+
+    it('still changes the list when the write failed', async () => {
+      stored = profile('Casa', 'Oficina');
+      const [old] = await hold(start);
+      write = 'fail';
+      await remove(1);
+      expect(screenText()).toContain('Gimnasio');
+      await old!.answer();
+      expect(screenText()).toContain('Oficina');
+      expect(screenText()).not.toContain('Gimnasio');
+      expect(app.pulling).toBe(false);
+    });
+  });
+
+  it('a read that starts while the write is being sent is from before it too', async () => {
+    write = 'hold';
+    await remove(1);
+    const [during] = await hold(pull);
+    await releaseWrite[0]!();
+    expect(rows()).toBe(1);
+    await during!.answer();
+    expect(rows()).toBe(1);
+    expect(app.pulling).toBe(false);
+  });
+
+  it('a read that starts after the write does change the list, and its spinner is its own', async () => {
+    const [old] = await hold(pull);
+    await remove(1);
+    stored = profile('Casa', 'Oficina', 'Mercado');
+    const reads = held!;
+    await pull();
+    await waitFor(() => expect(reads).toHaveLength(2));
+    expect(app.pulling).toBe(true);
+    await old!.answer();
+    expect(app.pulling).toBe(true);
+    expect(rows()).toBe(1);
+    await reads[1]!.answer();
+    expect(app.pulling).toBe(false);
+    expect(rows()).toBe(3);
+    expect(screenText()).toContain('Mercado');
   });
 });

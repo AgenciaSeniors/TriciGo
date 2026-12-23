@@ -51,7 +51,8 @@ export default function SavedLocationsScreen() {
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  // The read of the pull whose spinner is turning.
+  const [pulledRead, setPulledRead] = useState<number | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [newLabel, setNewLabel] = useState('');
@@ -95,10 +96,18 @@ export default function SavedLocationsScreen() {
     loadLocations();
   }, [loadLocations]);
 
+  // A save or a delete just changed the list: a read that started before it holds
+  // the old one, which the next save would write back whole (TG-390).
+  const retireReads = () => {
+    latestRead.current = ++startedReads.current;
+    setLoading(false);
+    setPulledRead(null);
+  };
+
   const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    if (!user) { setRefreshing(false); return; }
+    if (!user) return;
     const read = ++startedReads.current;
+    setPulledRead(read);
     customerService.ensureProfile(user.id).then((cp) => {
       if (read < latestRead.current) return;
       latestRead.current = read;
@@ -106,7 +115,7 @@ export default function SavedLocationsScreen() {
       setLocations(cp.saved_locations ?? []);
       setError(null);
       setLoading(false);
-    }).catch(() => {}).finally(() => setRefreshing(false));
+    }).catch(() => {}).finally(() => setPulledRead((turning) => (turning === read ? null : turning)));
   }, [user]);
 
   // Linked from the search panel's empty Casa / Trabajo row: open the sheet
@@ -152,6 +161,7 @@ export default function SavedLocationsScreen() {
       }
 
       await customerService.updateProfile(profile.id, { saved_locations: updated });
+      retireReads();
       setLocations(updated);
       setSheetVisible(false);
       setNewLabel('');
@@ -181,6 +191,7 @@ export default function SavedLocationsScreen() {
           const updated = locations.filter((_, i) => i !== index);
           try {
             await customerService.updateProfile(profile.id, { saved_locations: updated });
+            retireReads();
             setLocations(updated);
             // UX: silent delete success left the user wondering if the
             // row vanished because of a network error — add a confirm
@@ -274,7 +285,7 @@ export default function SavedLocationsScreen() {
           data={locations}
           keyExtractor={(_, i) => String(i)}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />
+            <RefreshControl refreshing={pulledRead !== null} onRefresh={handleRefresh} tintColor="#FF4D00" />
           }
           renderItem={({ item, index }) => (
             <Card variant="outlined" padding="md" className="mb-2">

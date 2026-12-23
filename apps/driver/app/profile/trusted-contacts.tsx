@@ -51,7 +51,10 @@ export default function TrustedContactsScreen() {
     } catch (err) {
       if (read === latestRead.current) setError(readErrorKey(err));
     } finally {
-      if (read === latestRead.current) setLoading(false);
+      if (read === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [user]);
 
@@ -59,17 +62,26 @@ export default function TrustedContactsScreen() {
     loadContacts();
   }, [loadContacts]);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(() => {
+    if (!user) return;
     setRefreshing(true);
-    await loadContacts();
+    void loadContacts();
+  }, [user, loadContacts]);
+
+  // A switch or a delete just changed the list: a read that started before it
+  // holds the old one (TG-390).
+  const retireReads = () => {
+    latestRead.current += 1;
+    setLoading(false);
     setRefreshing(false);
-  }, [loadContacts]);
+  };
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
+      retireReads();
       setContacts((prev) => prev.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
       Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
@@ -88,6 +100,7 @@ export default function TrustedContactsScreen() {
           onPress: async () => {
             try {
               await trustedContactService.deleteContact(contact.id);
+              retireReads();
               setContacts((prev) => prev.filter((c) => c.id !== contact.id));
             } catch {
               Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
