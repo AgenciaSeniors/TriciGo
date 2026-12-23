@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Rehearsal of 00819 (the offer push says the discounted fare, TG-102). Contract: supabase/tests/README.md.
+#   supabase/tests/00819/run.sh none | supabase/migrations/<file>
+# Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: run.sh none|<migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_$(basename "$DIR")"
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+fresh() {
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+  db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+}
+apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
+
+fresh
+db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);" >/dev/null \
+  || { echo "could not create rehearsal._t_fail"; exit 2; }
+
+if [ "$MIG" != none ]; then
+  # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
+  # the scaffold's owner, which is not a superuser (as in production).
+  for pass in 1 2; do
+    apply "$MIG" || { echo "FAIL migration (pass $pass)"; exit 1; }
+  done
+fi
+
+rc=0
+db -f "$DIR/tests.sql" >/dev/null || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+[ "$rc" -eq 0 ] || { echo "FAIL tests.sql raised an error"; exit 1; }
+fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+fails=${fails//$'\r'/}
+
+if [ "$MIG" != none ]; then
+  TMP="$(mktemp -d)"
+  # A copy saved with Windows line ends gives the same functions.
+  sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
+  fresh
+  if apply "$TMP/crlf.sql" && apply "$TMP/crlf.sql"; then
+    got=$(db -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE oid IN
+                 ('public.notify_driver_new_offer()'::regprocedure, 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure)")
+    want=$(grep -oE '^  -> [0-9a-f]{32}|^--     -> [0-9a-f]{32}' "$MIG" | grep -oE '[0-9a-f]{32}' | paste -sd, -)
+    # notify (n...) sorts after admin (a...): reverse the header's order.
+    want="$(echo "$want" | cut -d, -f2),$(echo "$want" | cut -d, -f1)"
+    [ "$got" = "$want" ] || fails+=$'\n'"CRLF copy: bodies $got, want $want"
+    crs=$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0")
+    [ "$crs" = 0 ] || fails+=$'\n'"CRLF copy: $crs functions keep a carriage return"
+  else
+    fails+=$'\n'"CRLF copy: the migration failed"
+  fi
+  # A body it does not know: it stops, with nothing applied.
+  fresh
+  db -c "SET ROLE postgres; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.notify_driver_new_offer()'::regprocedure),
+         'Viaje disponible cerca', 'Viaje cerca'); END \$x\$;" >/dev/null || { echo "could not change the body"; exit 2; }
+  if apply "$MIG"; then
+    fails+=$'\n'"unknown body: the migration ran"
+  else
+    left=$(db -c "SELECT count(*) FROM pg_proc WHERE proname = '_offer_push_fare'")
+    [ "$left" = 0 ] || fails+=$'\n'"unknown body: the migration left _offer_push_fare behind"
+  fi
+  # Another setting of the function is kept; a search_path that is not public, pg_catalog stops it.
+  fresh
+  db -c "ALTER FUNCTION public.notify_driver_new_offer() SET statement_timeout = '5s'" >/dev/null || { echo "could not set a setting"; exit 2; }
+  if apply "$MIG"; then
+    kept=$(db -c "SELECT array_to_string(proconfig, ',') FROM pg_proc WHERE oid = 'public.notify_driver_new_offer()'::regprocedure")
+    [ "$kept" = "search_path=public, pg_catalog,statement_timeout=5s" ] || fails+=$'\n'"other setting: got $kept"
+  else
+    fails+=$'\n'"other setting: the migration refused a function with another setting"
+  fi
+  fresh
+  db -c "ALTER FUNCTION public.notify_driver_new_offer() SET search_path = public" >/dev/null || { echo "could not set search_path"; exit 2; }
+  if apply "$MIG"; then
+    fails+=$'\n'"search_path: the migration accepted search_path=public"
+  fi
+  fresh
+  db -c "ALTER FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) SET search_path = pg_catalog, public" >/dev/null || { echo "could not set search_path"; exit 2; }
+  if apply "$MIG"; then
+    fails+=$'\n'"search_path: the migration accepted another order on the assignment"
+  fi
+  rm -rf "$TMP"
+fi
+
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+fails="$(echo "$fails" | sed '/^$/d')"
+if [ -n "$fails" ]; then
+  echo "$fails" | sed 's/^/FAIL /'
+  echo "FAIL $(echo "$fails" | wc -l) check(s)"
+  exit 1
+fi
+echo "PASS"

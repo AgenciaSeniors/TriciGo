@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Mutants of migration 00819: each one breaks the migration in one way, and run.sh must notice.
+#   supabase/tests/00819/mutants.sh [migration file]
+# The helpers are created as written, so a wrong helper must be seen by tests.sql. A wrong patch of a
+# push ends on another md5, which the migration itself refuses. A broken check must be seen by the
+# cases of run.sh. Exit 0 every mutant was caught, 1 one survived, 2 it could not run (the migration
+# itself must pass first). Connection: as run.sh. One mutant at a time. CI does not run this file.
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:-$(echo "$DIR"/../../migrations/00819_*.sql)}"
+TMP="$(mktemp -d)" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+SRC=$(cat "$MIG") || exit 2
+n=0; survived=0
+
+"$DIR/run.sh" "$MIG" >"$TMP/base.log" 2>&1 || { cat "$TMP/base.log"; echo "the migration must pass run.sh before its mutants run" >&2; exit 2; }
+
+# mutant <name> <from> <to>: a copy of the migration with the text replaced; it must be there exactly once.
+mutant() {
+  local name="$1" from="$2" to="$3" rest text="$SRC"
+  rest="${text/"$from"/}"
+  [ "$rest" != "$text" ] || { echo "'$name' changes nothing: the text is not in the migration: $from" >&2; exit 2; }
+  [ "${rest/"$from"/}" = "$rest" ] || { echo "'$name' is ambiguous: the text is there twice: $from" >&2; exit 2; }
+  n=$((n + 1))
+  local at="$TMP/00819_m$n"
+  mkdir "$at" && cp "$DIR"/run.sh "$DIR"/*.sql "$at/" && printf '%s\n' "${text/"$from"/"$to"}" > "$at/migration" || exit 2
+  if "$at/run.sh" "$at/migration" >"$at/log" 2>&1; then
+    survived=$((survived + 1)); echo "SURVIVED $n: $name"
+  else
+    echo "caught   $n: $name"
+  fi
+}
+
+mutant 'the partner discount is not paid back' 'OR COALESCE(p_ride.partner_discount_cup, 0) > 0)' ')'
+mutant 'a promo code is not paid back' '(p_ride.promo_code_id IS NOT NULL OR ' '('
+mutant 'any discount is paid back' '     AND (p_ride.promo_code_id IS NOT NULL' '     AND (true OR p_ride.promo_code_id IS NOT NULL'
+mutant 'the shared-ride discount is paid back' '    THEN GREATEST(COALESCE(p_ride.discount_amount_cup, 0) - COALESCE(p_ride.shared_ride_discount_cup, 0), 0)
+    ELSE 0' '    THEN COALESCE(p_ride.discount_amount_cup, 0)
+    ELSE 0'
+mutant 'a split TriciCoin ride says TriciCoin' ' AND p_ride.is_split IS DISTINCT FROM true' ''
+mutant 'a mixed ride says TriciCoin' "= 'tricicoin' AND" "IN ('tricicoin', 'mixed') AND"
+mutant 'every ride says CUP' "THEN ' TriciCoin' ELSE ' CUP' END" "THEN ' CUP' ELSE ' CUP' END"
+mutant 'the amount loses its commas' "'FM999,999,999,990'" "'FM999999999990'"
+mutant 'the push shows the gross fare' 'GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - p_ride.discount_amount_cup, 0)' 'COALESCE(p_ride.estimated_fare_cup, 0)'
+mutant 'the words are cut' "' de promoción, los paga TriciGo'" "' de promoción'"
+mutant 'a ride with no discount gets the new text' 'WHEN COALESCE(p_ride.discount_amount_cup, 0) > 0 THEN' 'WHEN COALESCE(p_ride.discount_amount_cup, 0) >= 0 THEN'
+mutant 'the offer body has no length budget' "v_fare, 100, 50);" "v_fare, 200, 50);"
+mutant 'the support body has no length budget' ", 100, 60);" ", 200, 60);"
+mutant 'the address may vanish' 'p_tail), 15))' 'p_tail), 5))'
+mutant 'no ellipsis where the address is cut' "|| '…' END" "END"
+mutant 'a failing offer text loses the push' "EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '[_offer_push_discounted_body]" "EXCEPTION WHEN division_by_zero THEN
+  RAISE WARNING '[_offer_push_discounted_body]"
+mutant 'a failing support text loses the push' "EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '[_assign_push_discounted_body]" "EXCEPTION WHEN division_by_zero THEN
+  RAISE WARNING '[_assign_push_discounted_body]"
+mutant 'a client can run a helper' 'REVOKE ALL ON FUNCTION public._push_fit(text, text, text, integer, integer) FROM PUBLIC, anon, authenticated;' ''
+mutant 'the offer push is not wired' '  v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);' '  v_body := v_body;'
+mutant 'the support push is not wired' "'body', COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819" "'body', COALESCE(NULL::text,  -- 00819"
+mutant 'the search_path is not checked' "       OR NOT ('search_path=public, pg_catalog' = ANY (COALESCE(v_fn.proconfig, '{}')))" ''
+mutant 'other settings are refused' "(SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1" "array_length(v_fn.proconfig, 1) <> 1"
+mutant 'the CRLF clean-up is gone' 'EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '"''"');' 'NULL;'
+
+echo "$((n - survived)) of $n mutants caught"
+[ "$survived" -eq 0 ]

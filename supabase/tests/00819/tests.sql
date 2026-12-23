@@ -1,0 +1,159 @@
+-- Tests of 00819: what the push of a new offer and the push of a ride support assigned say.
+-- Each failure is a row in rehearsal._t_fail; run.sh prints them.
+SET client_min_messages = warning;
+
+CREATE FUNCTION pg_temp.check(p_name text, p_got text, p_want text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_got IS DISTINCT FROM p_want THEN
+    INSERT INTO rehearsal._t_fail VALUES (p_name, format('got %L, want %L', p_got, p_want));
+  END IF;
+END $$;
+
+-- A ride with the given money columns; returns its id.
+CREATE FUNCTION pg_temp.ride(p_addr text, p_fare int, p_disc int, p_shared int, p_partner int, p_promo boolean,
+                             p_pay text DEFAULT 'cash', p_split boolean DEFAULT false, p_km int DEFAULT 3200)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.rides (customer_id, pickup_address, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup,
+                            partner_discount_cup, promo_code_id, payment_method, is_split, estimated_distance_m)
+  VALUES ('00000000-0000-0000-0000-00000000000a', p_addr, p_fare, p_disc, p_shared, p_partner,
+          CASE WHEN p_promo THEN gen_random_uuid() END, p_pay::public.payment_method, p_split, p_km)
+  RETURNING id $$;
+
+-- The body of the push an offer for that ride sends.
+CREATE FUNCTION pg_temp.offer_body(p_ride uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id bigint;
+BEGIN
+  SELECT COALESCE(max(id), 0) INTO v_id FROM public.test_http_calls;
+  DELETE FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-0000-0000-0000000000d1';
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES (p_ride, '00000000-0000-0000-0000-0000000000d1');
+  RETURN (SELECT body->>'body' FROM public.test_http_calls WHERE id > v_id AND label = 'net' ORDER BY id DESC LIMIT 1);
+END $$;
+
+-- The body of the push support's assignment sends, assigned by the operator.
+CREATE FUNCTION pg_temp.assign_body(p_ride uuid) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id bigint; v_res jsonb;
+BEGIN
+  UPDATE public.rides SET status = 'canceled', driver_id = NULL WHERE driver_id = '00000000-0000-0000-0000-0000000000d1';
+  SELECT COALESCE(max(id), 0) INTO v_id FROM public.test_http_calls;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+  v_res := public.admin_assign_ride_to_driver(p_ride, '00000000-0000-0000-0000-0000000000d1', 'motivo de prueba');
+  PERFORM set_config('request.jwt.claim.sub', '', false);
+  IF NOT COALESCE((v_res->>'success')::boolean, false) THEN
+    RETURN 'assignment failed: ' || v_res::text;
+  END IF;
+  RETURN (SELECT body->>'body' FROM public.test_http_calls WHERE id > v_id AND label = 'support-assign-push' ORDER BY id DESC LIMIT 1);
+END $$;
+
+-- 1. No discount: today's text, byte for byte (also on a TriciCoin ride).
+SELECT pg_temp.check('T01 new offer, no discount, cash',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 0, 0, 0, false)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
+SELECT pg_temp.check('T02 new offer, no discount, TriciCoin',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 0, 0, 0, false, 'tricicoin')),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
+SELECT pg_temp.check('T03 new offer, promo code but no discount',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 0, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
+SELECT pg_temp.check('T04 new offer, no discount, long address keeps the 50-character cut',
+  pg_temp.offer_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 0, 0, 0, false)),
+  'Recogida: ' || left(repeat('Calle Obispo ', 6), 50) || '… · Viaje 3.2 km · 2500 CUP');
+
+-- 2. A promo TriciGo pays back: the fare after the discount and the card's words.
+SELECT pg_temp.check('T05 new offer, promo 500, cash',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T06 new offer, promo 500, TriciCoin',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L', 2500, 500, 0, 0, true, 'tricicoin')),
+  'Recogida: Calle 23 y L · Viaje 3.2 km · 2,000 TriciCoin · +500 TriciCoin de promoción, los paga TriciGo');
+SELECT pg_temp.check('T07 new offer, promo, TriciCoin but split: CUP',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true, 'tricicoin', true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T08 new offer, promo, mixed: CUP',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true, 'mixed')),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T09 new offer, partner place discount, no code',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 250, 0, 250, false)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,250 CUP · +250 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T10 new offer, shared ride and promo: only the promo is paid back',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 800, 300, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 1,700 CUP · +500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T11 new offer, a free ride',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 2500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 0 CUP · +2,500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T12 new offer, promo, no trip distance',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true, 'cash', false, 0)),
+  'Recogida: Calle 23 y L, Vedado · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+
+-- 3. A discount nobody pays back: the fare after it, and no promise.
+SELECT pg_temp.check('T13 new offer, shared ride only',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 300, 300, 0, false)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,200 CUP');
+SELECT pg_temp.check('T14 new offer, a discount with no code and no partner',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 400, 0, 0, false)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,100 CUP');
+
+-- 4. Length: the address gives way so the words stay on the screen.
+SELECT pg_temp.check('T15 new offer, promo, long address: 100 characters',
+  length(pg_temp.offer_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 500, 0, 0, true)))::text, '100');
+SELECT pg_temp.check('T16 new offer, promo, long address: cut with an ellipsis',
+  pg_temp.offer_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 500, 0, 0, true)),
+  'Recogida: Calle Obispo Calle O… · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+SELECT pg_temp.check('T17 new offer, longest: the address keeps 15 characters',
+  pg_temp.offer_body(pg_temp.ride(repeat('Calle Obispo ', 6), 99999, 49999, 0, 0, true, 'tricicoin', false, 99999)),
+  'Recogida: Calle Obispo C… · Viaje 100.0 km · 50,000 TriciCoin · +49,999 TriciCoin de promoción, los paga TriciGo');
+
+-- 5. Support's assignment.
+SELECT pg_temp.check('T18 support, no discount: today''s text',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 0, 0, 0, false)),
+  'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
+SELECT pg_temp.check('T19 support, promo 500',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · 2,000 CUP · +500 CUP de promoción, los paga TriciGo. Abre la app.');
+SELECT pg_temp.check('T20 support, shared ride only',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 300, 300, 0, false)),
+  'Recogida: Calle 23 y L, Vedado · 2,200 CUP. Abre la app.');
+SELECT pg_temp.check('T21 support, promo, TriciCoin',
+  pg_temp.assign_body(pg_temp.ride('Calle 23', 2500, 500, 0, 0, true, 'tricicoin')),
+  'Recogida: Calle 23 · 2,000 TriciCoin · +500 TriciCoin de promoción, los paga TriciGo. Abre la app.');
+SELECT pg_temp.check('T22 support, no discount, no address',
+  pg_temp.assign_body(pg_temp.ride(NULL, 2500, 0, 0, 0, false)),
+  'Recogida: — · 2500 CUP. Abre la app.');
+
+SELECT pg_temp.check('T22b support, promo, long address: 100 characters with an ellipsis',
+  pg_temp.assign_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 500, 0, 0, true)),
+  'Recogida: Calle Obispo Calle Ob… · 2,000 CUP · +500 CUP de promoción, los paga TriciGo. Abre la app.');
+
+-- 7. Owner, grants, settings.
+SELECT pg_temp.check('T26 the push functions keep their search_path',
+  (SELECT string_agg(array_to_string(proconfig, ','), '|' ORDER BY proname) FROM pg_proc
+    WHERE oid IN ('public.notify_driver_new_offer()'::regprocedure, 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure)),
+  'search_path=public, pg_catalog|search_path=public, pg_catalog');
+SELECT pg_temp.check('T27 no client executes a text helper',
+  (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname IN ('_offer_paid_back_discount_cup', '_ride_amount_text', '_offer_push_fare', '_push_fit',
+                       '_offer_push_discounted_body', '_assign_push_discounted_body')
+     AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE')))::text,
+  '0');
+SELECT pg_temp.check('T28 the six helpers exist',
+  (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname IN ('_offer_paid_back_discount_cup', '_ride_amount_text', '_offer_push_fare', '_push_fit',
+                       '_offer_push_discounted_body', '_assign_push_discounted_body'))::text,
+  '6');
+
+-- 6. A text that fails keeps today's text, and never stops the offer or the assignment.
+DO $broken$
+BEGIN
+  -- Only to prove the fallback: a helper that raises.
+  CREATE OR REPLACE FUNCTION public._push_fit(p_head text, p_place text, p_tail text, p_max integer, p_place_max integer)
+    RETURNS text LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''broken''; END';
+EXCEPTION WHEN undefined_function OR invalid_function_definition THEN NULL;
+END
+$broken$;
+SELECT pg_temp.check('T23 new offer, broken text: today''s text',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
+SELECT pg_temp.check('T24 support, broken text: today''s text',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
+SELECT pg_temp.check('T25 offers made with the broken text',
+  (SELECT count(*) FROM public.ride_offers)::text, '1');
