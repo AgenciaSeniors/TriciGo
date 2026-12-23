@@ -38,7 +38,7 @@ import {
   getRelativeDay,
   formatTime,
   riderChargedTotal,
-  getErrorMessage,
+  readErrorKey,
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
 import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
@@ -108,6 +108,7 @@ function NativeTripsScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
   // TG-209: whether to offer "Cargar más" depends on the size of the last page
   // the server returned, not on the number of cards: when a newer trip shifts
   // the offsets, a full page can repeat a trip and still leave more after it.
@@ -187,6 +188,7 @@ function NativeTripsScreen() {
       appendingRef.current = false;
       setLoadingMore(false);
       setError(null);
+      setMoreError(null);
       if (mode === 'refresh') setRefreshing(true);
       else setLoading(true);
     } else {
@@ -224,9 +226,14 @@ function NativeTripsScreen() {
       nextPageRef.current = page + 1;
       setHasMore(data.length === PAGE_SIZE);
       setError(null);
+      setMoreError(null);
     } catch (err) {
       console.error('Error fetching trips:', err);
-      if (isCurrent()) setError(getErrorMessage(err));
+      if (isCurrent()) {
+        // TG-390: a page that did not come leaves the trips already here.
+        if (mode === 'append') setMoreError(readErrorKey(err, 'driver/trips_more'));
+        else setError(readErrorKey(err, 'driver/trips'));
+      }
     } finally {
       if (isCurrent()) {
         if (mode === 'append') {
@@ -645,7 +652,7 @@ function NativeTripsScreen() {
             <View style={{ paddingHorizontal: 16 }}>
               <ErrorState
                 title={t('trips_history.error_title', { defaultValue: 'Error al cargar viajes' })}
-                description={error}
+                description={t(error)}
                 // Retry reads the first page itself. It used to be `setPage(0)`,
                 // but `page` was already 0 on an initial-load failure, so React
                 // bailed out and the effect never re-ran. Nothing refetched: the driver was left with
@@ -727,7 +734,14 @@ function NativeTripsScreen() {
                 )
               }
               ListFooterComponent={
-                hasMore && trips.length > 0 ? (
+                moreError && !loadingMore ? (
+                  <EmptyState
+                    compact
+                    icon="cloud-offline-outline"
+                    title={t(moreError)}
+                    action={{ label: t('common.retry', { defaultValue: 'Reintentar' }), onPress: loadMore }}
+                  />
+                ) : hasMore && trips.length > 0 ? (
                   <View style={{ paddingHorizontal: 16, marginTop: 8, marginBottom: 24 }}>
                     <Button
                       title={t('trips_history.load_more')}

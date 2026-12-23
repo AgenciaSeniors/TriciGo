@@ -45,6 +45,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
+import { describeError } from '@/utils/rideActionOutcome';
 import {
   useDriverRideInit,
   useIncomingRequests,
@@ -378,7 +379,7 @@ function NativeDriverHomeScreen() {
           .select('id, is_online, auto_offline_at');
         if (error) {
           failed = 'error';
-          failureDetail = getErrorMessage(error);
+          failureDetail = describeError(error);
         } else if (!data || data.length === 0) {
           failed = 'zero_rows';
         } else if (data[0]?.is_online === false) {
@@ -389,7 +390,7 @@ function NativeDriverHomeScreen() {
         }
       } catch (err) {
         failed = 'error';
-        failureDetail = getErrorMessage(err);
+        failureDetail = describeError(err);
       }
 
       if (!failed) {
@@ -1121,7 +1122,7 @@ function NativeDriverHomeScreen() {
       }
     } catch (err) {
       const rawMsg = getErrorMessage(err);
-      logger.error('[Toggle] Failed to set online status', { error: rawMsg });
+      logger.error('[Toggle] Failed to set online status', { error: describeError(err) });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
       // 00745: an approved driver without a chosen vehicle (he deleted it, or
@@ -1164,7 +1165,7 @@ function NativeDriverHomeScreen() {
       setIsOnBreak(newBreakStatus);
       trackEvent(newBreakStatus ? 'driver_break_started' : 'driver_break_ended');
     } catch (err) {
-      logger.error('[Toggle] Failed to set break status', { error: getErrorMessage(err) });
+      logger.error('[Toggle] Failed to set break status', { error: describeError(err) });
       Toast.show({
         type: 'error',
         text1: t('common.status_change_failed'),
@@ -1189,7 +1190,7 @@ function NativeDriverHomeScreen() {
       rejectOfferInBackground(rideId, seenExpiresAt, {
         dismiss: dismissRequest,
         reject: (id, seen) => rideOfferService.reject(id, seen),
-        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
+        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: describeError(err) }),
       }),
     [dismissRequest],
   );
