@@ -158,8 +158,8 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
       <InboxDays rows={rows} />
       {more && (
         <div className={styles.after}>
-          {missing && inbox.stale && !inbox.busy && <FormMessage tone="error">{t('account.inbox_more_error')}</FormMessage>}
           <Button wide busy={missing && inbox.busy} onClick={() => showOlder(rows.length)}>{t('account.inbox_more')}</Button>
+          {missing && inbox.stale && !inbox.busy && <FormMessage tone="error">{t('account.inbox_more_error')}</FormMessage>}
         </div>
       )}
     </>

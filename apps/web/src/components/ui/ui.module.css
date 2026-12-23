@@ -1329,6 +1329,13 @@
   gap: 12px 16px;
 }
 
+/* In a card that is already there it brings no second frame. */
+.padded > .message {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .messageText {
   display: flex;
   flex: 1 1 12rem;
