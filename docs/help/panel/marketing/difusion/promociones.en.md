@@ -17,3 +17,5 @@
 2. Decide at creation whether this is an **Apology coupon**. It stays private and the choice is permanent. You can activate a promotion without waiting for administrator approval. Notifying everyone requires separate confirmation and is available only for active public promotions within their dates and with uses remaining.
 3. In **Referrals**, find **Referral amounts (CUP)**. Check who receives each payment. Enter whole numbers starting at zero. In the driver fields, zero uses the corresponding rider amount. Zero for the rider welcome bonus disables it.
 4. Review the changes before clicking **Save amounts**. They apply to future payments. Ask an administrator to handle individual referral decisions.
+
+**Crossed** marks both invitations when two people invited each other. The panel does not invalidate either one by itself. **Traveled?** counts the completed rides of the invited person, leaving out rides with the person who invited them. Pending days are complete 24-hour periods.
