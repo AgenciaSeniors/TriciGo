@@ -1379,6 +1379,7 @@
   "ride": {
     "tip_amount_invalid": "O valor está fora do intervalo permitido.",
     "tip_failed": "Não foi possível enviar a gorjeta. Tente de novo.",
+    "tip_no_storage": "Seu navegador não nos deixa salvar dados e poderíamos cobrar duas vezes. Libere espaço ou dê a gorjeta pelo app.",
     "tip_unknown_title": "Não sabemos se sua gorjeta foi enviada",
     "tip_unknown": "A resposta se perdeu. Para não cobrar você duas vezes, veja na sua carteira se já foi descontada.",
     "tip_not_yet": "Ainda não aparece na viagem. Veja na sua carteira se já foi descontada.",

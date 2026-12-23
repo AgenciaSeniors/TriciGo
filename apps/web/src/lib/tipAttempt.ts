@@ -6,6 +6,9 @@
 //   'sent'    one went out and nobody knows how it ended
 //   'done'    the ride has it: a tab that read the ride before that does not send another
 //
+// A browser that cannot keep the mark (its storage is full, or off) sends no tip: another tab would not know
+// of the first one (rememberTipSent).
+//
 // Two tabs can read the mark at the same instant, before either writes it. So a tab has the turn of the
 // ride from the moment it looks until it knows how its tip ended (sendInTurn).
 
@@ -14,34 +17,41 @@ import { CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE, webLocks } from '@tricigo/api';
 type TipState = 'sent' | 'done';
 
 const key = (rideId: string) => `tricigo_tip:${rideId}`;
-/** Where the browser keeps nothing (private mode), at least while the page is open. */
-const inMemory = new Map<string, TipState>();
+/** The tips that this page knows the ride has, where the browser did not keep it. */
+const doneHere = new Set<string>();
 
 function read(rideId: string): TipState | null {
   try {
     const kept = window.localStorage.getItem(key(rideId));
     if (kept === 'sent' || kept === 'done') return kept;
-  } catch { /* only in memory */ }
-  return inMemory.get(rideId) ?? null;
-}
-
-function write(rideId: string, state: TipState): void {
-  try { window.localStorage.setItem(key(rideId), state); } catch { inMemory.set(rideId, state); }
+  } catch { /* nothing kept */ }
+  return doneHere.has(rideId) ? 'done' : null;
 }
 
 /**
  * Right before it is sent and never earlier: the page can be closed before the answer, and a mark left
  * by a tip that never went out would keep the ride without one for good.
+ *
+ * false: the browser did not keep it, so the tip must not go out. If its answer were lost, another tab, or
+ * this page after closing it, would send a second one.
  */
-export const rememberTipSent = (rideId: string): void => write(rideId, 'sent');
+export function rememberTipSent(rideId: string): boolean {
+  try {
+    window.localStorage.setItem(key(rideId), 'sent');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The ride has a tip. */
-export const rememberTipDone = (rideId: string): void => write(rideId, 'done');
+export function rememberTipDone(rideId: string): void {
+  try { window.localStorage.setItem(key(rideId), 'done'); } catch { doneHere.add(rideId); }
+}
 
 /** The server refused it. */
 export function forgetTipSent(rideId: string): void {
-  inMemory.delete(rideId);
-  try { window.localStorage.removeItem(key(rideId)); } catch { /* it was only in memory */ }
+  try { window.localStorage.removeItem(key(rideId)); } catch { /* it keeps nothing */ }
 }
 
 /** A tip of this ride went out from this browser and nobody knows how it ended. */
@@ -56,7 +66,7 @@ const TURN_MS = 300;
 async function turnByWriting(rideId: string): Promise<() => boolean> {
   const name = `${key(rideId)}:turn`;
   const mine = `${Date.now()}-${Math.random()}`;
-  // A browser that keeps nothing has nothing to compare: each tab only knows its own tips.
+  // A browser that keeps nothing has nothing to compare. No tip goes out from it (rememberTipSent).
   try { window.localStorage.setItem(name, mine); } catch { return () => true; }
   await new Promise((resolve) => { setTimeout(resolve, TURN_MS); });
   return () => window.localStorage.getItem(name) === mine;

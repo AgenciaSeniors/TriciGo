@@ -53,7 +53,7 @@ async function tipOnRide(rideId: string): Promise<number> {
 export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProps) {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<'amount' | 'failed' | null>(null);
+  const [error, setError] = useState<'amount' | 'failed' | 'storage' | null>(null);
   // Sent, and nobody knows how it ended: it is never offered again from here (lib/tipAttempt.ts).
   const [unanswered, setUnanswered] = useState(() => isTipUnanswered(rideId));
   const [notYet, setNotYet] = useState(false);
@@ -136,7 +136,10 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         setError('failed');
         return;
       }
-      rememberTipSent(rideId);
+      if (!rememberTipSent(rideId)) {
+        setError('storage');
+        return;
+      }
       await rideService.addTip(rideId, userId, amount);
       thank();
     } catch (err) {
@@ -223,6 +226,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         </>
       )}
 
+      {error === 'storage' && <FormMessage tone="error">{t('ride.tip_no_storage')}</FormMessage>}
       {error === 'failed' && <FormMessage tone="error">{t('ride.tip_failed', { defaultValue: 'No se pudo enviar la propina. Intenta de nuevo.' })}</FormMessage>}
     </section>
   );

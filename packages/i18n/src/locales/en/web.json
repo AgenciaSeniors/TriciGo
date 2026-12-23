@@ -1379,6 +1379,7 @@
   "ride": {
     "tip_amount_invalid": "The amount is outside the allowed range.",
     "tip_failed": "Couldn't send the tip. Try again.",
+    "tip_no_storage": "Your browser does not let us save data, and we could charge you twice. Free up space or tip from the app.",
     "tip_unknown_title": "We don't know if your tip went out",
     "tip_unknown": "The answer was lost. So you are not charged twice, check in your wallet if it was already taken.",
     "tip_not_yet": "It is not on the ride yet. Check in your wallet if it was already taken.",

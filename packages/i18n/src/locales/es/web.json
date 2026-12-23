@@ -1379,6 +1379,7 @@
   "ride": {
     "tip_amount_invalid": "El monto está fuera del rango permitido.",
     "tip_failed": "No se pudo enviar la propina. Intenta de nuevo.",
+    "tip_no_storage": "Tu navegador no nos deja guardar datos y podríamos cobrarte dos veces. Libera espacio o da la propina desde la app.",
     "tip_unknown_title": "No sabemos si tu propina salió",
     "tip_unknown": "Se perdió la respuesta. Para no cobrarte dos veces, mira en tu billetera si ya se descontó.",
     "tip_not_yet": "Todavía no aparece en el viaje. Mira en tu billetera si ya se descontó.",
