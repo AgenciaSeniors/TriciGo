@@ -215,10 +215,11 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
  * opened (it covers the button) or once it is late, so it never flashes while the sheet comes up.
  * It keeps that to itself: a state of the sheet would draw the whole trip again.
  */
-function ShowAgain({ offer, background, ink, bottomPad, onPress }: {
+function ShowAgain({ offer, background, ink, edge, bottomPad, onPress }: {
   offer: React.RefObject<Offer | null>;
   background: string;
   ink: string;
+  edge: string;
   bottomPad: number;
   onPress: () => void;
 }) {
@@ -241,9 +242,11 @@ function ShowAgain({ offer, background, ink, bottomPad, onPress }: {
       onPress={onPress}
       style={[styles.showAgain, { backgroundColor: background, paddingBottom: bottomPad, minHeight: SHOW_AGAIN_HEIGHT + bottomPad }]}
     >
-      <Text variant="body" style={{ color: ink, fontWeight: '600' }}>
-        {t('sheet.show_again')}
-      </Text>
+      <View style={[styles.showAgainButton, { borderColor: edge }]}>
+        <Text variant="body" style={{ color: ink, fontWeight: '600' }}>
+          {t('sheet.show_again')}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -416,6 +419,7 @@ export function DraggableSheet({
           offer={offer}
           background={sheetColor}
           ink={isDark ? cubanDark.ink.primary : cubanLight.ink.primary}
+          edge={isDark ? cubanDark.ink.secondary : cubanLight.ink.secondary}
           bottomPad={bottomPad}
           onPress={again}
         />
@@ -465,7 +469,7 @@ export function DraggableSheet({
 }
 
 /** Lower than the lowest sheet (the handle and the pinned action of the trip), so it never shows beside it. */
-const SHOW_AGAIN_HEIGHT = 52;
+const SHOW_AGAIN_HEIGHT = 60;
 
 const styles = StyleSheet.create({
   showAgain: {
@@ -475,6 +479,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  showAgainButton: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
   },
   // The library's own default background; backgroundStyle goes over it.
   background: {
