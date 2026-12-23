@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { getPostBySlugServer } from '@/lib/blog-server';
+import { shareImageFonts } from '@/lib/shareImageFonts';
 
 // Per-post Open Graph / Twitter share card. Mirrors the brand composition of
 // the site-wide app/opengraph-image.tsx (deep navy + warm sunset glow + green
@@ -97,6 +98,6 @@ export default async function BlogOgImage({
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

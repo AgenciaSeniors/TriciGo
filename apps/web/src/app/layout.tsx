@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { montserrat, montserratLatinExt } from './webFonts';
+import { inter, interLatinExt } from './webFonts';
 import './globals.css';
 import { I18nProvider } from './providers';
 import { WebHeader } from './web-header';
@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // THEME_SCRIPT adds data-theme before React hydrates, so <html> never matches
     // the server's attributes; the suppression covers this element only.
-    <html lang="es" className={`${montserrat.variable} ${montserratLatinExt.variable}`} suppressHydrationWarning>
+    <html lang="es" className={`${inter.variable} ${interLatinExt.variable}`} suppressHydrationWarning>
       <head>
         {/* First: the theme is set before anything paints (TG-125, lib/themeScript.ts). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
