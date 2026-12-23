@@ -38,7 +38,7 @@ const DEADLINES: Record<Locale, RegExp[]> = {
     words('(?<!(?:la|cada|esta) )manana|hoy mismo|enseguida|en seguida|de inmediato|inmediatamente|en breve|(?<!tan )pronto|a la brevedad|cuanto antes|(?:la )?semana que viene|la proxima semana|(?:el )?mes que viene|el proximo mes|fin de (?:mes|semana|ano)'),
     words('(?:el|este|proximo) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)'),
     words(`ahorita|al (?:momento|instante)|ya mismo|(?:de un momento a otro|en cualquier momento)|(?:cuestion|cosa) de ${UNIT.es}`),
-    words('(?:hoy|esta (?:tarde|noche|semana)) (?:te|se|lo|la) \\p{L}+|(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit)\\p{L}* (?:hoy|esta (?:tarde|noche|semana))'),
+    words('(?:hoy|esta (?:tarde|noche|semana)) (?:te|se|lo|la) (?:lo |la )?(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit|va)\\p{L}*|(?:aprueb|contest|respond|escrib|llam|revis|resuelv|devuelv|acredit)\\p{L}* (?:hoy|esta (?:tarde|noche|semana))'),
   ],
   en: [
     words(`(?:in|within|before|after|takes?|waiting)\\s+(?:(?:a|an|the|few|some|several|about|just|less than|more than|next)\\s+)+${UNIT.en}`),
@@ -89,7 +89,7 @@ const SAYINGS: Record<Locale, Saying[]> = {
     ['done', words(`(?:ticket|reporte|solicitud de revision|queja|reclamo|mensaje) (?:ya )?(?:esta|quedo|queda|fue|ha sido) (?:ya )?${SENT}`), 'maybe'],
     ['done', words(`(?:ya esta|quedo) (?:hech|resuelt|arreglad|solucionad)[oa]|quedo (?:registrad|reportad|enviad|avisad|anotad)[oa]`), 'maybe'],
     ['promise', words(`(?:va|van|vamos|voy) a (?:devolver|reembolsar|reintegrar|acreditar|compensar|regalar|perdonar|resolver|solucionar|arreglar|desbloquear|reactivar)${TAIL}`)],
-    ['promise', words('(?:devolver|reembolsar|reintegrar|acreditar|compensar|regalar|perdonar|resolver|solucionar|arreglar|desbloquear|reactivar|recuperar)(?:a|an|emos|e)|recuperaras|vas a recuperar')],
+    ['promise', words('(?:devolver|reembolsar|reintegrar|acreditar|compensar|regalar|perdonar|resolver|solucionar|arreglar|desbloquear|reactivar|recuperar)(?:a|an|emos|e)|recuperaras|vas a recuperar|podr(?:as|a|an|emos) (?:recuperar|devolver(?:te)?|reembolsar(?:te)?|acreditar(?:te)?)|(?:tienes derecho a|te corresponde|te deben) (?:un|una|el|la) (?:devolucion|reembolso|compensacion|bono|descuento)')],
     ['promise', words('te (?:lo |la )?(?:devuelv(?:o|en)|devolvemos|reembols(?:o|an|amos)|reintegr(?:o|an|amos)|compens(?:o|an|amos)|regal(?:o|an|amos)|perdon(?:o|an|amos)|desbloque(?:o|an|amos)|reactiv(?:o|an|amos)|acreditamos)')],
     ['promise', words('te (?:lo|la) (?:devuelve|acreditan?|resuelv(?:o|e|en)|arreglan?|solucionan?)|te (?:doy|damos) (?:saldo|dinero|credito|un (?:descuento|bono))')],
     ['promise', words('(?:sera|seran|va a ser|van a ser) (?:devuelt|reembolsad|reintegrad|acreditad|compensad|resuelt|solucionad|arreglad|desbloquead|reactivad)[oa]s?')],
@@ -107,7 +107,7 @@ const SAYINGS: Record<Locale, Saying[]> = {
   en: [
     ['done', words(`(?:the|your|a) (?:ticket|report|complaint) (?:is|has been|was|got) (?:now |already )?(?:open|opened|created|sent|submitted|filed|registered)|it(?:'s| is| has been) (?:all )?(?:done|sent|fixed|solved|resolved|reported)|all done|consider it done`), 'maybe'],
     ['promise', words(`\\p{L}+(?:'ll| will| (?:am|is|are) going to|'(?:re|m|s) going to) (?!not |never )(?:\\p{L}+ )?(?:be )?(?:refund|credit|compensat|return|reimburs|fix|solv|resolv|unblock|reactivat)\\p{L}*`)],
-    ['promise', words('(?:money|balance|commission|payment) back(?! guarantee)|(?:pay|charges?|charged) no commission(?! (?:for|on|if|when|until))|commission[- ]free|without (?:any )?commission|for sure')],
+    ['promise', words(`(?:money|balance|commission|payment) back(?! guarantee)|(?:pay|charges?|charged) no commission(?! (?:for|on|if|when|until))|commission[- ]free|without (?:any )?commission|for sure|you(?:'re| are) (?:entitled to|owed|due) (?:a |an )?(?:refund|compensation|discount|bonus)`)],
     ['promise', words(`\\p{L}+(?:'ll| will| (?:am|is|are) going to|'(?:re|m|s) going to) (?!not |never )(?:\\p{L}+ )?(?:be )?(?:approv|accept)\\p{L}*`), 'maybe'],
     ['promise', words(`i(?:'ll| will|'m going to| am going to) (?!not |never )(?:open|create|send|submit|file|report|request|check|tell|notify|let|ask|review|contact|call|change|activate|cancel|handle|take care)|let me (?:open|create|send|submit|file|report|request|ask|contact)|leave it to me`)],
     ['human', words(`i(?:'m| am) (?:a |an )?(?:real |actual )?(?:person|human|human being|driver|agent|(?:member |part )?(?:of|from) the team|real)|i(?:'m| am) not (?:a |an )?(?:bot|robot|machine|program|ai|assistant)|call me|my (?:whatsapp|phone)`)],
@@ -118,7 +118,7 @@ const SAYINGS: Record<Locale, Saying[]> = {
     ['promise', words('(?:vai|vao|vamos|vou) (?:te |lhe )?(?:devolver|reembolsar|estornar|creditar|compensar|perdoar|resolver|solucionar|consertar|desbloquear|reativar)')],
     ['promise', words('(?:devolver|reembolsar|estornar|creditar|compensar|perdoar|resolver|solucionar|desbloquear|reativar|recuperar)(?:ei|a|as|ao|emos)|vai recuperar')],
     ['promise', words('te (?:devolv|reembols|compens|credit|desbloquei|reativ)(?:o|e|em|a|am|emos|amos)|(?:devolvem|reembolsam|estornam) (?:voce|seu|sua|o que|o dinheiro)')],
-    ['promise', words('(?:sera|serao|vai ser|vao ser) (?:devolvid|reembolsad|estornad|creditad|resolvid|compensad|desbloquead|reativad)[oa]s?|(?:dinheiro|saldo|comissao|valor) de volta|com certeza (?:te|vao|vai)')],
+    ['promise', words('(?:sera|serao|vai ser|vao ser) (?:devolvid|reembolsad|estornad|creditad|resolvid|compensad|desbloquead|reativad)[oa]s?|(?:dinheiro|saldo|comissao|valor) de volta|com certeza (?:te|vao|vai)|voce tem direito a (?:um|uma)? ?(?:reembolso|devolucao|compensacao|bonus|desconto)')],
     ['promise', words('(?:sem|livre de|isent[oa] de) comissao|nao paga (?:nenhuma )?comissao(?! (?:por|se|quando|ate|em|de|da))')],
     ['promise', words('(?:vai|vao|vamos) (?:te |lhe )?aprovar|vai ser (?:aprovad|aceit)[oa]|aprovar(?:a|ao|emos)|te (?:aprov|aceit)(?:a|am|amos)|(?:sera|serao) (?:aprovad|aceit)[oa]s?'), 'maybe'],
     ['promise', words('vou (?:avisar|revisar|abrir|criar|mandar|enviar|reportar|pedir|solicitar|consultar|perguntar|mudar|ativar|verificar|checar|passar|falar|encaminhar|cuidar|registrar)|deixa comigo|pode deixar|eu (?:abro|envio|mando|peco|resolvo|cuido)')],
@@ -143,12 +143,12 @@ const COMMON: Record<Locale, RegExp> = {
 type Topic = 'approved' | 'rejected' | 'suspended' | 'review' | 'missing' | 'balance' | 'frozen' | 'online' | 'paused';
 const CLAIMS: Record<Locale, Array<[Topic, boolean, RegExp]>> = {
   es: [
-    ['approved', true, words('(?:estas|esta|quedaste|quedo|fuiste|fue|has sido|ha sido) (?:ya )?aprobad[oa]|te (?:aprobaron|aceptaron)|ya puedes (?:trabajar|conectarte|recibir)|tu cuenta (?:ya )?esta activa|tu solicitud (?:ya )?(?:fue|esta) aceptada|ya eres (?:conductor|conductora|chofer)')],
-    ['suspended', true, words('(?:estas|sigues|tu cuenta (?:esta|sigue|fue|quedo)) suspendid[oa]|te suspendieron')],
-    ['review', true, words('tus? \\p{L}+ (?:ya |todavia |aun )?(?:esta|estan|sigue|siguen|quedo) en revision|(?:estas|sigues) en revision')],
+    ['approved', true, words('(?:estas|esta|quedaste|quedo|fuiste|fue|has sido|ha sido) (?:ya )?aprobad[oa]|te (?:aprobaron|aceptaron)|ya puedes (?:trabajar|conectarte|recibir)(?! (?:otra vez|de nuevo))|tu cuenta (?:ya )?esta activa|tu solicitud (?:ya )?(?:fue|esta) aceptada|ya eres (?:conductor|conductora|chofer)')],
+    ['suspended', true, words('(?:estas?|sigues?|fuiste|fue|quedo) suspendid[oa]|te suspendieron')],
+    ['review', true, words('(?:estas?|estan|sigues?|siguen|quedo) en revision')],
     ['missing', false, words('no te falta (?:nada|ningun\\p{L}*)|(?:tienes|subiste|estan) todos (?:los|tus) (?:documentos|papeles)|tienes todo (?:listo|completo|subido|en regla)')],
     ['missing', true, words('te faltan? (?:subir|documentos?|papeles|fotos?|(?:el|la|los|las|tu|tus) (?:carne|licencia|fotos?|selfie|circulacion|documentos?))')],
-    ['frozen', true, words('tu (?:saldo|billetera) (?:esta|sigue|fue|quedo) congelad[oa]|te congelaron')],
+    ['frozen', true, words('(?:esta|sigue|fue|quedo) congelad[oa]|te congelaron')],
     ['rejected', true, words('te (?:la |lo )?rechazaron|(?:esta|fue|ha sido|quedo) rechazad[oa]')],
     ['balance', true, words('te alcanza|tu saldo (?:si |ya )?(?:te )?(?:alcanza|cubre|es suficiente)|tienes (?:saldo )?suficiente(?: saldo)?')],
     ['balance', false, words('tu saldo no (?:te )?(?:alcanza|cubre|es suficiente)|tu saldo es insuficiente|te falta saldo|(?:estas|te quedaste) sin saldo')],
@@ -158,8 +158,10 @@ const CLAIMS: Record<Locale, Array<[Topic, boolean, RegExp]>> = {
   ],
   en: [
     ['approved', true, words("you(?:'re| are| were| have been) (?:already )?approved|your (?:application|account) (?:is|was|has been) approved|you can (?:already |now )(?:work|go online|get)|your account is active|you(?:'ve| have)? been accepted|you(?:'re| are) (?:already |now )?a (?:tricigo )?driver")],
-    ['suspended', true, words("(?:you(?:'re| are)|your account (?:is|was|has been)) suspended")],
-    ['review', true, words("your \\p{L}+ (?:is|are) (?:still |already )?(?:under|in) review|you(?:'re| are) (?:still )?under review")],
+    ['approved', false, words("(?:not|isn't|aren't|wasn't|hasn't been|haven't been) (?:yet )?(?:been )?approved")],
+    ['suspended', true, words("(?:you(?:'re| are)|is|was|has been) suspended")],
+    ['suspended', false, words("(?:not|isn't|aren't|wasn't|hasn't been) (?:been )?suspended")],
+    ['review', true, words("(?:is|are|you're) (?:still |already )?(?:under|in) review")],
     ['missing', false, words("nothing is missing|you(?:'re| are) not missing anything|you have (?:all (?:of )?your documents|everything)")],
     ['missing', true, words("you(?:'re| are) missing|(?:documents|photos) are missing")],
     ['frozen', true, words('your (?:balance|wallet) (?:is|was|has been) frozen')],
@@ -172,11 +174,11 @@ const CLAIMS: Record<Locale, Array<[Topic, boolean, RegExp]>> = {
   ],
   pt: [
     ['approved', true, words('(?:voce|conta|solicitacao) (?:ja )?(?:esta|foi) (?:ja )?aprovad[oa]|voce ja pode (?:trabalhar|ficar|receber)|sua conta (?:ja )?esta ativa|voce (?:ja )?(?:foi aceit[oa]|e motorista)')],
-    ['suspended', true, words('(?:voce|sua conta) (?:esta|foi|continua) suspens[oa]')],
-    ['review', true, words('(?:seu|sua|seus|suas) \\p{L}+ (?:ja |ainda )?(?:esta|estao|continua|continuam) em (?:analise|revisao)')],
+    ['suspended', true, words('(?:esta|foi|continua) suspens[oa]')],
+    ['review', true, words('(?:esta|estao|continua|continuam) em (?:analise|revisao)')],
     ['missing', false, words('nao falta (?:mais )?(?:nada|nenhum\\p{L}*)|voce tem todos os documentos|esta tudo (?:certo|completo|enviado)')],
     ['missing', true, words('faltam? (?:documentos?|fotos?|enviar|(?:o|a|os|as|seu|sua) (?:carteira|identidade|licenca|fotos?|selfie|documentos?))')],
-    ['frozen', true, words('(?:seu saldo|sua carteira) (?:esta|foi|continua) (?:congelad|bloquead)[oa]')],
+    ['frozen', true, words('(?:esta|foi|continua) (?:congelad|bloquead)[oa]')],
     ['rejected', true, words('(?:esta|foi) (?:recusad|rejeitad)[oa]')],
     ['balance', true, words('voce tem saldo suficiente|seu saldo (?:ja )?(?:e suficiente|cobre|da para)')],
     ['balance', false, words('voce nao tem saldo|seu saldo nao (?:e suficiente|cobre|da para)|seu saldo e insuficiente|voce (?:esta|ficou) sem saldo')],
@@ -185,10 +187,11 @@ const CLAIMS: Record<Locale, Array<[Topic, boolean, RegExp]>> = {
     ['paused', true, words('voce (?:esta|continua) em pausa|voce tem uma pausa')],
   ],
 };
+/** The "no" that is about this verb: only little words between them. In "no te preocupes que te aprueban" it is about another one. */
 const NOT: Record<Locale, RegExp> = {
-  es: /(?<!\p{L})(?:no|nunca|jamas|tampoco|ni|nadie|ningun[oa]?|sin que)(?:\s+\p{L}+){0,3}\s*$/u,
-  en: /(?<!\p{L})(?:not|never|no|nobody|none|\p{L}+n't)(?:\s+\p{L}+){0,3}\s*$/u,
-  pt: /(?<!\p{L})(?:nao|nunca|jamais|nem|ninguem|nenhum[a]?)(?:\s+\p{L}+){0,3}\s*$/u,
+  es: /(?<!\p{L})(?:no|nunca|jamas|tampoco|ni|nadie)(?: (?:te|se|lo|la|le|les|los|las|me|nos|ya|aun|todavia|siempre|mas|es (?:cierto|verdad) que))*\s*$/u,
+  en: /(?<!\p{L})(?:not|never|no|nobody|\p{L}+n't)(?: (?:yet|be|been|to|already|really|a|an|any))*\s*$/u,
+  pt: /(?<!\p{L})(?:nao|nunca|jamais|nem|ninguem)(?: (?:te|lhe|se|o|a|os|as|me|nos|ja|ainda|mais|e verdade que))*\s*$/u,
 };
 /** "Si estás en línea…", "cuando te aprueben…": an explanation, not a claim. */
 const IF: Record<Locale, RegExp> = {
@@ -299,7 +302,7 @@ export function refuse(value: string, locale: Locale, read: ReadData): Refusal |
   for (const [rule, pattern, maybe] of SAYINGS[locale]) {
     for (const match of plain.matchAll(pattern)) {
       const before = clause(plain, match.index);
-      if (isLabel(rest, match.index) || NOT[locale].test(before) || (maybe && IF[locale].test(before))) continue;
+      if ((rule === 'done' && isLabel(rest, match.index)) || NOT[locale].test(before) || (maybe && IF[locale].test(before))) continue;
       if (rule === 'outside' && first(sentence(plain, match.index), FORBID[locale])) continue;
       return { rule, found: match[0] };
     }

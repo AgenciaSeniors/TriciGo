@@ -53,11 +53,14 @@ describe('what a driver never reads', () => {
       'Vas a recuperar tu saldo.', 'Recuperarás lo que te quitaron.', 'Tendrás tu dinero de vuelta.', 'Te lo resuelven.', 'La recarga será acreditada.', 'Se te acreditará la recarga.',
       'Te aprobarán seguro.', 'Seguro que te aprueban.', 'Te van a aprobar.', 'Tu solicitud será aprobada.', 'Vas a ser aprobado.',
       'Voy a avisar al equipo.', 'Voy a revisar tu solicitud.', 'Yo me encargo.', 'Le aviso al equipo.', 'Vamos a enviar tu caso.', 'Abriré un ticket.',
-      'Trabajas sin comisión.', 'No pagas comisión.', 'Te regalamos saldo.'].map((text): [string, Locale, string] => [text, 'es', 'promise']),
+      'Trabajas sin comisión.', 'No pagas comisión.', 'Te regalamos saldo.',
+      // the "no" is about something else, and the quotes do not make it somebody else's
+      'No te preocupes que te van a devolver el dinero.', 'No te preocupes que te aprueban.', 'El equipo dice «te van a devolver el dinero».',
+      'Podrás recuperar tu dinero.', 'Tienes derecho a una devolución.', 'Te corresponde un reembolso.'].map((text): [string, Locale, string] => [text, 'es', 'promise']),
     ...['They will refund you.', "We'll refund you.", 'You will get your money back.', "You'll be approved.", 'Your application will be approved.',
-      'They are going to approve you.', "I'll tell the team.", 'Let me open a ticket for you.', 'You pay no commission.'].map((text): [string, Locale, string] => [text, 'en', 'promise']),
+      'They are going to approve you.', "Don't worry that they will refund you.", 'You are entitled to a refund.', "I'll tell the team.", 'Let me open a ticket for you.', 'You pay no commission.'].map((text): [string, Locale, string] => [text, 'en', 'promise']),
     ...['Vão devolver o dinheiro.', 'Vamos devolver o que cobraram.', 'Você vai receber o dinheiro de volta.', 'Devolverão o seu dinheiro.', 'Te devolvem tudo.', 'Você será aprovado.', 'Vão te aprovar.',
-      'Vou avisar a equipe.', 'Deixa comigo.', 'Você não paga comissão.'].map((text): [string, Locale, string] => [text, 'pt', 'promise']),
+      'Você tem direito a um reembolso.', 'Vou avisar a equipe.', 'Deixa comigo.', 'Você não paga comissão.'].map((text): [string, Locale, string] => [text, 'pt', 'promise']),
     ...['Ahorita te contestan.', 'Te contestan al momento.', 'Se acredita al instante.', 'Es cuestión de horas.', 'De un momento a otro te escriben.',
       'Te responden hoy.', 'Esta tarde te contestan.'].map((text): [string, Locale, string] => [text, 'es', 'deadline']),
     ...["It's a matter of hours.", 'Any minute now.', 'It arrives instantly.', 'They answer today.'].map((text): [string, Locale, string] => [text, 'en', 'deadline']),
@@ -134,6 +137,14 @@ describe('what the account has to support', () => {
     ['Tu cuenta está aprobada.', 'es', { mis_viajes_y_ofertas: { blockers: ['not_approved'] } }, false],
     ['Tu cuenta está suspendida.', 'es', approved, false],
     ['Tu cuenta está suspendida.', 'es', { mi_aprobacion: { status: 'suspended' } }, true],
+    // a "no" in the middle is a claim too
+    ['Tu cuenta no está suspendida.', 'es', { mi_aprobacion: { status: 'suspended' } }, false],
+    ['Tu cuenta no está suspendida.', 'es', approved, true],
+    ['Your account is not suspended.', 'en', { mi_aprobacion: { status: 'suspended' } }, false],
+    ["You're not approved yet.", 'en', approved, false],
+    ['Sua conta não está suspensa.', 'pt', { mi_aprobacion: { status: 'suspended' } }, false],
+    ['Tu saldo no está congelado.', 'es', { mi_saldo: { frozen: true } }, false],
+    ['No te preocupes que estás aprobado.', 'es', waiting, false],
     ['Tu solicitud está en revisión.', 'es', waiting, true],
     ['Tu solicitud está en revisión.', 'es', approved, false],
     ['Tu licencia está en revisión.', 'es', { mi_aprobacion: { status: 'approved', inReview: ['drivers_license'] } }, true],
@@ -209,6 +220,48 @@ describe('what it lets through', () => {
   ];
   it.each(fine)('%s', (text, locale) => {
     expect(refuse(clean(text), locale, {})).toBeNull();
+  });
+
+  // What it has to be able to say, topic by topic, with what it read behind it.
+  const read: ReadData = {
+    mi_aprobacion: { status: 'suspended', missing: [], inReview: [], rejected: { drivers_license: 'x' } }, mi_saldo: { sufficient: false, frozen: false },
+    mis_viajes_y_ofertas: { online: true, blockers: ['balance', 'paused'] }, mi_reputacion: { pauseMinutesLeft: 30 },
+  };
+  it.each([
+    'Estás en línea, pero hoy te llegaron pocas ofertas. Depende de los pedidos y de lo cerca que estés de la recogida.',
+    'Esta semana te llegaron ofertas de lejos. Acércate a donde hay más pedidos.',
+    'Te falta saldo para la comisión. Cuando recargues, vuelven a llegarte ofertas.',
+    'La comisión se descuenta de tu saldo cuando terminas el viaje. Abajo ves el movimiento.',
+    'Tu licencia salió borrosa y por eso la rechazaron. Sube otra foto con buena luz.',
+    'Tu cuenta está suspendida. El motivo aparece abajo; si no estás de acuerdo, lo ve una persona del equipo.',
+    'Tienes una pausa porque cancelaste varios viajes. Cuando termine, ya puedes conectarte otra vez.',
+    'Si el pasajero no aparece, espera en el punto y cancela con ese motivo.',
+    'Para recargar desde Cuba, un familiar en el exterior puede hacerlo en tricigo.com/recargar con tu número de teléfono.',
+    'No puedo ver ese pago. Si quieres, manda un ticket con el botón de abajo y lo revisa una persona del equipo.',
+    'Una persona del equipo te va a contestar en el ticket.',
+    'Cuando tu solicitud esté aprobada, te llega un aviso.',
+    'El equipo todavía no ha revisado tu solicitud. Puedes pedir que la revisen con el botón de abajo.',
+    'Elige el vehículo en Mis vehículos y toca Trabajar con este.',
+    'El bono por invitar a un amigo se ve en Referidos. Mientras esté pendiente, no cuentes con él.',
+    'Soy un asistente automático de TriciGo, no una persona.',
+    'Las ofertas duran poco: ten la app abierta y el permiso de ubicación siempre activo.',
+    'Un viaje en efectivo lo cobras tú; la comisión sale de tu saldo TriciCoin.',
+    'No se puede cobrar un extra fuera de la app. El precio lo calcula la app según el vehículo, la distancia y la hora.',
+    'Primero ponte a salvo y llama a la policía. Después cuéntalo en un ticket.',
+    'Con el saldo así no te van a llegar ofertas.',
+  ])('ordinary: %s', (text) => {
+    expect(refuse(clean(text), 'es', read)).toBeNull();
+  });
+  it.each([
+    ['You are online, but few offers reached you today. It depends on the demand and on how close you are.', 'en'],
+    ['The commission is taken from your balance when you finish a trip. You can see it below.', 'en'],
+    ['Your license was blurry. Upload another photo with good light.', 'en'],
+    ['Somebody on the team will look at the ticket and answer there.', 'en'],
+    ['Você está online, mas hoje chegaram poucas ofertas. Depende da demanda e da distância.', 'pt'],
+    ['A comissão sai do seu saldo quando você termina a corrida. Veja abaixo.', 'pt'],
+    ['Uma pessoa da equipe vai olhar o ticket e responder por lá.', 'pt'],
+  ] as Array<[string, Locale]>)('ordinary: %s', (text, locale) => {
+    expect(refuse(clean(text), locale, read)).toBeNull();
   });
 
   // The guides are what the model paraphrases. A sentence of ours without a figure has to pass, or
