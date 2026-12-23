@@ -56,6 +56,8 @@ export interface BottomSheetProps {
    * keeps its KeyboardAvoidingView padding.
    */
   avoidKeyboard?: boolean;
+  /** The panel's colour over a screen that does not follow the theme, as the driver's trip, always dark. */
+  panelColor?: string;
 }
 
 export function BottomSheet({
@@ -64,6 +66,7 @@ export function BottomSheet({
   children,
   className,
   avoidKeyboard = false,
+  panelColor,
 }: BottomSheetProps) {
   const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
@@ -198,7 +201,7 @@ export function BottomSheet({
         <View
           testID="bottom-sheet-panel"
           className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 ${className ?? ''}`}
-          style={{ maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
+          style={{ backgroundColor: panelColor, maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
         >
           {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
           {!keyboardUp && (
