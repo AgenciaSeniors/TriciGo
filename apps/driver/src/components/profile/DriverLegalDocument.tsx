@@ -96,9 +96,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               </Text>
             ))}
           </ScrollView>
-        ) : fallback !== null && Platform.OS === 'web' ? (
-          <iframe src={fallbackUrl} style={{ flex: 1, border: 'none', width: '100%', height: '100%' }} />
-        ) : fallback !== null ? (
+        ) : fallback !== null && Platform.OS !== 'web' ? (
           // Last-resort fallback: if CMS lookup failed, still show the
           // public web page so the user is never left with an empty view.
           <WebView
@@ -120,7 +118,19 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
             <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
               {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
             </Text>
+            {/* The public site disallows framing. Leave this tab available for Retry. */}
+            {Platform.OS === 'web' && (
+              <a
+                href={fallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: palette.ink.primary, textAlign: 'center', padding: 12, marginBottom: 12 }}
+              >
+                {defaultTitle} · {new URL(fallbackUrl).hostname}
+              </a>
+            )}
             <Pressable
+              accessibilityRole="button"
               onPress={loadCms}
               className="px-6 py-3 rounded-xl"
               style={{ backgroundColor: midnightEmber.accent[500] }}
