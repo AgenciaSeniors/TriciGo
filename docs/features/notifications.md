@@ -14,6 +14,11 @@ phone received a push, and marking it read does not change device permissions.
   not prevent routing, and the rider app opens the notice without waiting for
   it, then reads the number for Home again. A support reply goes to the ticket. A chat message
   with a ride ID goes to the conversation before the generic ride route.
+- In the rider app, a list or a count asked for before a notice was marked as
+  read is not used when it answers after: it would show that notice unread
+  again. It is asked for again (`askAfterReads`, `lib/notificationReads.ts`). Every
+  read of the number on Home goes through `refreshHomeBadge`, in the same file:
+  on opening Home, when a notice arrives, and after one or all are marked as read.
 - `markAllAsRead` updates unread rows for the account, including rows outside
   the current page. It neither deletes the records nor changes push settings.
 

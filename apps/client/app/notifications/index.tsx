@@ -19,7 +19,7 @@ import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { useNotificationStore } from '@/stores/notification.store';
-import { getHomeBadgeCount } from '@/lib/notificationBadge';
+import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
@@ -109,7 +109,7 @@ export default function NotificationsScreen() {
   const user = useAuthStore((s) => s.user);
   const {
     notifications, isLoading, setNotifications, appendNotifications,
-    markRead, markAllRead, setLoading, setUnreadCount,
+    markRead, markAllRead, setLoading,
   } = useNotificationStore();
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -137,6 +137,8 @@ export default function NotificationsScreen() {
   // the render before the reset still sees loading as false and must not read a
   // page over it. A newer reset takes over; only the owner clears it.
   const resetOwner = useRef<number | null>(null);
+  // The list belongs to the whole app: a page closed with a read on its way does not write over the next one.
+  useEffect(() => () => { requestSeq.current += 1; }, []);
 
   const fetchNotifications = useCallback(async (reset = false) => {
     const userId = user?.id;
@@ -148,13 +150,17 @@ export default function NotificationsScreen() {
     setLoading(true);
     if (reset) setLoadError(false);
     try {
-      const offset = reset ? 0 : notifications.length;
-      const data = await notificationService.getInboxNotifications(userId, {
-        unreadOnly: filter === 'unread',
-        limit: 20,
-        offset,
-      });
-      if (!isCurrent()) return;
+      const data = await askAfterReads(() => {
+        // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
+        const shown = useNotificationStore.getState().notifications;
+        const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
+        return notificationService.getInboxNotifications(userId, {
+          unreadOnly: filter === 'unread',
+          limit: 20,
+          offset: reset ? 0 : offset,
+        });
+      }, isCurrent);
+      if (!data) return;
       setLoadError(false);
       if (reset) {
         setNotifications(data);
@@ -180,7 +186,7 @@ export default function NotificationsScreen() {
       if (resetOwner.current === requestId) resetOwner.current = null;
       if (isCurrent()) setLoading(false);
     }
-  }, [user?.id, filter, notifications.length, t]);
+  }, [user?.id, filter, t]);
 
   useEffect(() => {
     fetchNotifications(true);
@@ -198,19 +204,16 @@ export default function NotificationsScreen() {
   useRefreshOnFocus(refetchInbox);
 
   /** The number on Home, as the server has it now. Without an answer it stays as it was. */
-  const refreshBadge = async (userId: string) => {
-    try {
-      const count = await getHomeBadgeCount(userId);
-      if (isSignedIn(userId)) setUnreadCount(count);
-    } catch (err) {
+  const refreshBadge = (userId: string) => {
+    refreshHomeBadge(userId).catch((err) => {
       logger.warn('[Inbox] Could not read the unread count', { error: String(err) });
-    }
+    });
   };
 
   const handleRefresh = async () => {
     setRefreshing(true);
     // On its own: the gesture ends with the list.
-    if (user?.id) void refreshBadge(user.id);
+    if (user?.id) refreshBadge(user.id);
     await fetchNotifications(true);
     setRefreshing(false);
   };
@@ -229,6 +232,8 @@ export default function NotificationsScreen() {
       await notificationService.markAllAsRead(userId);
       if (!isSignedIn(userId)) return;
       markAllRead();
+      // One that arrived meanwhile is still unread on the server.
+      refreshBadge(userId);
       // UX: silent "everything marked read" left the user wondering
       // if it actually did anything. A light haptic + toast closes
       // the action loop, same pattern as R5/R6.
@@ -259,8 +264,9 @@ export default function NotificationsScreen() {
       // counted before or after it, so its number is asked again.
       const userId = user?.id;
       notificationService.markAsRead(notif.id).then(() => {
+        if (!userId || !isSignedIn(userId)) return;
         markRead(notif.id);
-        if (userId && isSignedIn(userId)) void refreshBadge(userId);
+        refreshBadge(userId);
       }).catch(() => {});
     }
 
