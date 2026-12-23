@@ -11,7 +11,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, formatRideAmount, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -889,9 +889,12 @@ export function RideCompleteView() {
           <View className="mb-4" />
 
           {/* Tip section (alongside rating). Percentage chips compute the
-               TRC amount off the fare and a single primary CTA always
+               amount off the fare and a single primary CTA always
                carries the exact amount, so the rider sees what they're
-               about to add before it's charged. */}
+               about to add before it's charged. The amounts are written in
+               the ride's unit (formatRideAmount): TriciCoin on a ride paid in
+               full with TriciCoin, CUP on a mixed, corporate or split one
+               (Eduardo, 23/12). What is charged does not change. */}
           {activeRide.payment_method !== 'cash' && !tipSent && (
             <View className="w-full mb-4">
               <Text variant="bodySmall" color="secondary" className="text-center">
@@ -918,7 +921,7 @@ export function RideCompleteView() {
                         disabled={sendingTip}
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel }}
-                        accessibilityLabel={`${pct}% · ${formatTRC(amount)}`}
+                        accessibilityLabel={`${pct}% · ${formatRideAmount(activeRide, amount)}`}
                         className={`flex-1 items-center py-3 rounded-2xl border ${isSel ? 'bg-primary-500 border-primary-500' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent'}`}
                       >
                         <Text variant="body" className={`font-bold ${isSel ? 'text-white' : 'text-neutral-900 dark:text-white'}`}>
@@ -929,7 +932,7 @@ export function RideCompleteView() {
                           className={isSel ? 'text-white/90' : 'text-neutral-500 dark:text-neutral-400'}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
-                          {formatTRC(amount)}
+                          {formatRideAmount(activeRide, amount)}
                         </Text>
                       </Pressable>
                     );
@@ -964,7 +967,9 @@ export function RideCompleteView() {
               {(customTipOpen || !showTipPctChips) && (
                 <View className={showTipPctChips ? 'mt-1' : 'mt-3'}>
                   <Input
-                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
+                    placeholder={rideAmountsInTriciCoin(activeRide)
+                      ? t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })
+                      : t('ride.tip_custom_placeholder_cup', { defaultValue: 'Escribe un monto en CUP' })}
                     value={customTipValue}
                     onChangeText={(v) => setCustomTipValue(v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
@@ -977,7 +982,7 @@ export function RideCompleteView() {
                       className="text-center mt-1"
                       style={{ fontVariant: ['tabular-nums'] }}
                     >
-                      {t('ride.tip_preview', { defaultValue: '= {{amount}}', amount: formatTRC(tipCustomAmount) })}
+                      {t('ride.tip_preview', { defaultValue: '= {{amount}}', amount: formatRideAmount(activeRide, tipCustomAmount) })}
                     </Text>
                   )}
                 </View>
@@ -986,7 +991,7 @@ export function RideCompleteView() {
               {/* Single primary CTA — always carries the exact amount. */}
               {tipConfirmAmount > 0 && (
                 <Button
-                  title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatTRC(tipConfirmAmount)}`}
+                  title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatRideAmount(activeRide, tipConfirmAmount)}`}
                   variant="primary"
                   size="md"
                   fullWidth

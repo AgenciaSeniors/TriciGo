@@ -19,7 +19,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
-import { renderScreen, screenText, waitFor, getByText } from '@tricigo/screen-test/dom';
+import { renderScreen, screenText, waitFor, getByText, getButton, getField, press, typeInto } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
@@ -131,6 +131,35 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
       expect(screenText()).not.toMatch(/\d CUP/);
     }
     if (ride.payment_method === 'cash') expect(screenText()).not.toMatch(/\d TriciCoin/);
+  }, 30000);
+
+  // Eduardo, 23/12: the tip of a mixed ride is written in CUP. What is charged
+  // does not change; only the unit on the chips, the field and the button.
+  it('the tip: chips, the custom amount and the button in one unit', async () => {
+    useRideStore.setState({
+      activeRide: { ...ride, tip_amount: 0 } as never,
+      rideWithDriver: {
+        id: RIDE_ID, status: 'completed', driver_user_id: DRIVER_USER_ID, driver_name: 'Carlos Pérez',
+        driver_avatar_url: null, driver_rating: 4.9, driver_total_rides: 10, vehicle_make: 'Triciclo',
+        vehicle_model: 'Eléctrico', vehicle_color: 'Rojo', vehicle_plate: 'P000000', vehicle_year: 2024,
+      } as never,
+    });
+    await renderScreen(RideCompleteView);
+    if (ride.payment_method === 'cash') {
+      await waitFor(() => expect(screenText()).toContain('4,268 CUP'));
+      expect(screenText()).not.toContain('¿Dejar propina?');
+      return;
+    }
+    await waitFor(() => expect(screenText()).toContain('¿Dejar propina?'));
+    // 10 % of 4,268, rounded as tipAmountForPercent does.
+    expect(getButton(new RegExp(`^10% · [\\d,]+ ${unit}$`))).toBeTruthy();
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    await press(getButton('Otra cantidad'));
+    const field = getField(`Escribe un monto en ${unit}`);
+    await typeInto(field, '50');
+    await waitFor(() => expect(screenText()).toContain(`= 50 ${unit}`));
+    expect(getButton(`Dar propina · 50 ${unit}`)).toBeTruthy();
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   it.each(['ios', 'web'])('the history list on %s: total and tip in one unit', async (os) => {

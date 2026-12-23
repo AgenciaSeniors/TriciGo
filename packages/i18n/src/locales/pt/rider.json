@@ -474,6 +474,7 @@
     "tip_custom": "Outro valor",
     "tip_subtitle": "100% vai para o seu motorista",
     "tip_custom_placeholder": "Digite um valor em TriciCoin",
+    "tip_custom_placeholder_cup": "Digite um valor em CUP",
     "tip_confirm": "Dar gorjeta",
     "tip_preview": "= {{amount}}",
     "tip_included": "Gorjeta incluída",

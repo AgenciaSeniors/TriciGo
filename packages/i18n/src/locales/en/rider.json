@@ -474,6 +474,7 @@
     "tip_custom": "Custom amount",
     "tip_subtitle": "100% goes to your driver",
     "tip_custom_placeholder": "Enter an amount in TriciCoin",
+    "tip_custom_placeholder_cup": "Enter an amount in CUP",
     "tip_confirm": "Add tip",
     "tip_preview": "= {{amount}}",
     "tip_included": "Tip included",

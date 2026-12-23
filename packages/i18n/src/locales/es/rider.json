@@ -474,6 +474,7 @@
     "tip_custom": "Otra cantidad",
     "tip_subtitle": "El 100% va para tu conductor",
     "tip_custom_placeholder": "Escribe un monto en TriciCoin",
+    "tip_custom_placeholder_cup": "Escribe un monto en CUP",
     "tip_confirm": "Dar propina",
     "tip_preview": "= {{amount}}",
     "tip_included": "Propina incluida",
