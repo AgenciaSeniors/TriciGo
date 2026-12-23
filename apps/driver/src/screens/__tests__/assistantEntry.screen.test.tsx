@@ -15,6 +15,7 @@ import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/sc
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { scrollViewHolding } from '@tricigo/screen-test/layout';
 import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -146,9 +147,16 @@ describe('while working', () => {
     await waitFor(() => expect(useAssistantStore.getState().open).toBe(true));
     expect(entry()).toBeNull();
     await waiting.unmount();
-    backend.onPath('/rest/v1/driver_documents', (request) => restRowsResponse(request, [document_({ rejection_reason: 'No se lee el número' })]));
+    backend.onPath('/rest/v1/driver_documents', (request) => restRowsResponse(request, [
+      document_({ rejection_reason: 'No se lee el número' }), document_({ id: 'd-2', document_type: 'national_id', file_name: 'otra.jpg', rejection_reason: 'Está vencido' }),
+    ]));
     await renderScreen(DocumentsScreen);
     expect((await shown()).textContent).toContain(tr('assistant.entry_documents'));
+    // Once, next to the first one, not at the end of the list.
+    expect(document.querySelectorAll('[data-testid="assistant-entry"]')).toHaveLength(1);
+    const read = screenText();
+    expect(read.indexOf('No se lee el número')).toBeLessThan(read.indexOf(tr('assistant.entry_documents')));
+    expect(read.indexOf(tr('assistant.entry_documents'))).toBeLessThan(read.indexOf('otra.jpg'));
   });
   it('the home has it on the map, and never over an offer', { timeout: 30_000 }, async () => {
     useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
@@ -196,6 +204,8 @@ describe('inside the registration', () => {
     application(status);
     await renderScreen(PendingScreen);
     expect((await shown()).textContent).toContain(tr('assistant.entry_register'));
+    // With the card the buttons do not fit in a small phone: the screen scrolls.
+    scrollViewHolding(tr('onboarding.contact_support'));
     await press(entry()!);
     expect(router.push).toHaveBeenCalledWith('/onboarding/assistant');
   });

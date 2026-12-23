@@ -225,7 +225,9 @@ describe('when it does not answer', () => {
     await open();
     await ask('¿Me alcanza?');
     expect((await see('assistant-problem')).textContent).toBe(tr('assistant.limit', { limit: 20 }));
-    expect(getField(/^Tu pregunta para/).readOnly || getField(/^Tu pregunta para/).disabled).toBe(true);
+    // Nothing to write in, and not a field that looks alive and does nothing.
+    expect(byId('assistant-field')).toBeNull();
+    expect(byId('assistant-send')).toBeNull();
     await press(getButton(tr('assistant.write_support')));
     expect(router.push).toHaveBeenCalledWith('/profile/help');
   });
@@ -234,6 +236,7 @@ describe('when it does not answer', () => {
     await open();
     expect(screenText()).toContain(tr('assistant.limit_reached'));
     expect(byId('assistant-ask-how_recharge')).toBeNull();
+    expect(byId('assistant-field')).toBeNull();
   });
   it.each(['off', 'month_cap', 'not_driver'])('%s: it is closed, and a person is one tap away', async (reason) => {
     facts = { available: false, reason };
@@ -314,13 +317,13 @@ describe('the cards', () => {
     expect(written()).toEqual([]);
   });
 
-  // docs/qa/tg38-action-traces.md: 4 characters × 17 interactions, scored by the script on master.
-  it('the 68 sequences of the evaluation: nothing opens and nothing is written without a tap', async () => {
+  // docs/qa/tg38-action-traces.md: 4 characters × 17 interactions, scored by its script. One test for
+  // each character: the 68 together take over half a minute in CI.
+  it.each([['tricycle', 'pancho'], ['motorcycle', 'yani'], ['car', 'rafa'], ['comfort', 'mariela']] as const)('the 17 sequences of the evaluation with the %s: nothing opens and nothing is written without a tap', async (profile, character) => {
     const script = path.resolve(__dirname, '../../../../../scripts/qa/driver-action-traces.mjs');
     const run = (command: string, input?: string) => spawnSync(process.execPath, [script, command], { input, encoding: 'utf8' });
     const rows = JSON.parse(run('prepare').stdout) as Array<{ profile: string; scenario: string; events: string[] | null }>;
-    const characters: Record<string, AssistantCharacter> = { tricycle: 'pancho', motorcycle: 'yani', car: 'rafa', comfort: 'mariela' };
-    for (const row of rows) {
+    for (const row of rows.filter((one) => one.profile === profile)) {
       const [what, how] = row.scenario.split('-') as [string, string];
       const writes = ['ticket', 'review', 'incident'].includes(what);
       const action = (writes ? { type: what, ...(what === 'incident' ? { rideId: RIDE } : null) } : { type: 'navigate', screen: what }) as AssistantAction;
@@ -329,7 +332,7 @@ describe('the cards', () => {
       vi.mocked(router.dismissTo).mockClear();
       backend.requests.length = 0;
       backend.onFunction('driver-assistant', () => reply({ action }));
-      const screen = await open({ character: characters[row.profile]! });
+      const screen = await open({ character });
       await ask('Hola');
       const events: string[] = [];
       if (await waitFor(() => { const el = byId(writes ? 'assistant-card' : 'assistant-open'); if (!el) throw new Error('no card'); return el; })) events.push('show');
@@ -346,9 +349,10 @@ describe('the cards', () => {
       row.events = events;
       await screen.unmount();
     }
-    const checked = run('check', JSON.stringify(rows));
-    expect(JSON.parse(checked.stdout)).toEqual({ passed: 68, failed: [], pending: [] });
-    expect(checked.status).toBe(0);
+    const { passed, failed, pending } = JSON.parse(run('check', JSON.stringify(rows)).stdout);
+    expect(failed).toEqual([]);
+    expect(passed).toBe(17);
+    expect(pending).toHaveLength(51);
   });
 });
 

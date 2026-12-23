@@ -289,7 +289,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {documents.map((doc) => {
+            {documents.flatMap((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
               const vehicle = scoped ? vehicles.find(v => v.id === doc.vehicle_id) : undefined;
               const label = vehicle ? vehicleShortLabel(vehicle, t) : t('verification.vehicle_unavailable');
@@ -299,7 +299,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
               const isPdf = doc.mime_type === 'application/pdf' || doc.file_name?.toLowerCase().endsWith('.pdf');
 
-              return (
+              return [
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
@@ -375,13 +375,13 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       </Text>
                     </View>
                   )}
-                </View>
-              );
+                </View>,
+                // Next to the first one that was rejected, which is where the doubt is.
+                assistant && doc === documents.find((one) => !one.is_verified && !!one.rejection_reason) ? (
+                  <AssistantCard key="assistant" title={t('assistant.entry_documents')} character={assistant.character} style={{ marginBottom: 12 }} />
+                ) : null,
+              ];
             })}
-
-            {assistant && documents.some((doc) => !doc.is_verified && !!doc.rejection_reason) ? (
-              <AssistantCard title={t('assistant.entry_documents')} character={assistant.character} />
-            ) : null}
 
             {selfieChecks.length > 0 && (
               <View className="mt-6">

@@ -127,7 +127,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup" accessibilityLabelledBy="assistant-problem">
                 {PROBLEMS.map(({ type, labelKey }) => (
                   <Pressable key={type} onPress={() => setProblem(type)} accessibilityRole="radio" accessibilityState={{ checked: problem === type }} aria-checked={problem === type} accessibilityLabel={t(labelKey)}>
-                    <View style={{ minHeight: 44, justifyContent: 'center', borderRadius: 12, borderWidth: 1.5, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: problem === type ? palette.ink.primary : palette.bg.elev1, borderColor: problem === type ? palette.ink.primary : palette.line }}>
+                    <View style={{ minHeight: 44, justifyContent: 'center', borderRadius: 12, borderWidth: 1.5, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: problem === type ? palette.ink.primary : palette.bg.elev1, borderColor: problem === type ? palette.ink.primary : palette.edge }}>
                       <Text variant="bodySmall" style={{ color: problem === type ? palette.bg.elev1 : palette.ink.primary, fontWeight: '600' }}>{t(labelKey)}</Text>
                     </View>
                   </Pressable>
@@ -146,7 +146,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
             maxFontSizeMultiplier={2}
             accessibilityLabel={t('assistant.card_message')}
             accessibilityLabelledBy="assistant-message"
-            style={{ minHeight: 76, textAlignVertical: 'top', borderRadius: 12, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.bg.elev1, color: palette.ink.primary, padding: 12, fontSize: 16, lineHeight: 22 }}
+            style={{ minHeight: 76, textAlignVertical: 'top', borderRadius: 12, borderWidth: 1, borderColor: palette.edge, backgroundColor: palette.bg.elev1, color: palette.ink.primary, padding: 12, fontSize: 16, lineHeight: 22 }}
           />
         </SoftBox>
       ) : null}

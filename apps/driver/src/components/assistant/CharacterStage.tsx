@@ -3,6 +3,7 @@ import { Image, StyleSheet, useWindowDimensions, View, type ImageStyle } from 'r
 import type { AssistantCharacter } from '@tricigo/types';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { BODY_RATIO, LOOKS, type CharacterLook } from './looks';
+import { SkyFade } from './parts';
 
 export type StageMode = 'arrive' | 'talk' | 'idle' | 'think' | 'glad' | 'serious';
 
@@ -105,6 +106,7 @@ export function CharacterStage({ character, mode, height, label, onArrived }: {
           </View>
         )}
       </View>
+      <SkyFade />
     </View>
   );
 }

@@ -80,6 +80,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // in personal-info / vehicle-info / documents / review.
   const doLogout = useLogout();
   const assistant = useAssistantEntry();
+  // These screens scroll: with the card, a long reason or big letters, the buttons do not fit in a small phone.
   const assistantCard = assistant ? <AssistantCard dark registering title={t('assistant.entry_register')} character={assistant.character} /> : null;
 
   const left = useRef(false);
@@ -189,8 +190,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // ── Rejected screen ──
   if (driverStatus === 'rejected') {
     return (
-      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-        <View className="flex-1 justify-center items-center px-8">
+      <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+        <View className="flex-1 justify-center items-center px-8 py-6">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
             style={{ backgroundColor: `${midnightEmber.state.danger}33` }}
@@ -245,8 +246,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // ── Suspended screen ──
   if (driverStatus === 'suspended') {
     return (
-      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-        <View className="flex-1 justify-center items-center px-8">
+      <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+        <View className="flex-1 justify-center items-center px-8 py-6">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
             style={{ backgroundColor: `${midnightEmber.state.warning}33` }}
@@ -289,8 +290,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
 
   // ── Under review screen (default) ──
   return (
-    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-      <View className="flex-1 justify-center items-center px-8">
+    <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+      <View className="flex-1 justify-center items-center px-8 py-6">
         <Ionicons name="time-outline" size={80} color={midnightEmber.accent[500]} />
         <Text variant="h3" color="inverse" className="mt-6 text-center">
           {t('onboarding.pending_review')}

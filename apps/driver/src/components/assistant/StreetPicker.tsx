@@ -6,7 +6,7 @@ import { ASSISTANT_CHARACTERS } from '@tricigo/utils';
 import type { AssistantCharacter } from '@tricigo/types';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { LOOKS, STREET } from './looks';
-import { CharacterFace, Choice, ON_ORANGE, ORANGE, usePalette } from './parts';
+import { CharacterFace, Choice, ON_ORANGE, ORANGE, SkyFade, usePalette } from './parts';
 
 /** The picture is taller than its window: what shows is the street, not the sky. */
 const ZOOM = 1.38;
@@ -58,6 +58,7 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
             ))}
           </View>
         </ScrollView>
+        <SkyFade />
       </View>
       <ScrollView
         style={{ flex: 1, marginTop: -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}

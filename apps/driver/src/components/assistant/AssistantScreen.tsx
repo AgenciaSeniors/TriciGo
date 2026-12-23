@@ -191,26 +191,29 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           ) : null}
           <Earlier turns={assistant.earlier} name={name} />
         </ScrollView>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, backgroundColor: palette.bg.elev1 }}>
-          <TextInput
-            testID="assistant-field"
-            value={draft}
-            onChangeText={setDraft}
-            editable={!waiting && !limited}
-            multiline
-            maxLength={MAX_QUESTION}
-            maxFontSizeMultiplier={1.6}
-            placeholder={t('assistant.field')}
-            placeholderTextColor={palette.ink.secondary}
-            accessibilityLabel={t('assistant.field_label', { name })}
-            style={{ flex: 1, minHeight: 52, maxHeight: 132, borderRadius: 26, backgroundColor: palette.bg.elev2, color: palette.ink.primary, paddingHorizontal: 18, paddingTop: 15, paddingBottom: 13, fontSize: 16, lineHeight: 22 }}
-          />
-          <Pressable testID="assistant-send" onPress={() => send(draft)} disabled={waiting || limited || !draft.trim()} accessibilityRole="button" accessibilityLabel={t('assistant.send')} accessibilityState={{ disabled: waiting || limited || !draft.trim() }}>
-            <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: waiting || limited || !draft.trim() ? palette.bg.elev2 : ORANGE }}>
-              <Ionicons name="arrow-up" size={24} color={waiting || limited || !draft.trim() ? palette.ink.secondary : ON_ORANGE} />
-            </View>
-          </Pressable>
-        </View>
+        {/* With no questions left today there is nothing to write here: the way out is above. */}
+        {limited ? null : (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, backgroundColor: palette.bg.elev1 }}>
+            <TextInput
+              testID="assistant-field"
+              value={draft}
+              onChangeText={setDraft}
+              editable={!waiting}
+              multiline
+              maxLength={MAX_QUESTION}
+              maxFontSizeMultiplier={1.6}
+              placeholder={t('assistant.field')}
+              placeholderTextColor={palette.ink.secondary}
+              accessibilityLabel={t('assistant.field_label', { name })}
+              style={{ flex: 1, minHeight: 52, maxHeight: 132, borderRadius: 26, backgroundColor: palette.bg.elev2, color: palette.ink.primary, paddingHorizontal: 18, paddingTop: 15, paddingBottom: 13, fontSize: 16, lineHeight: 22 }}
+            />
+            <Pressable testID="assistant-send" onPress={() => send(draft)} disabled={waiting || !draft.trim()} accessibilityRole="button" accessibilityLabel={t('assistant.send')} accessibilityState={{ disabled: waiting || !draft.trim() }}>
+              <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: waiting || !draft.trim() ? palette.bg.elev2 : ORANGE }}>
+                <Ionicons name="arrow-up" size={24} color={waiting || !draft.trim() ? palette.ink.secondary : ON_ORANGE} />
+              </View>
+            </Pressable>
+          </View>
+        )}
       </KeyboardAwareView>
       <View style={{ position: 'absolute', top: insets.top + (typing ? 14 : 6), left: 12 }}>
         <RoundButton onStage={!typing} icon="chevron-back" label={t('common:back')} onPress={() => (exchange && !waiting ? assistant.reset() : router.back())} />
