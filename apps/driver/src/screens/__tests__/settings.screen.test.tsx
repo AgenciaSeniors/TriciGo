@@ -348,6 +348,31 @@ describe('driver settings: promotion notifications (TG-12)', () => {
     expect(await AsyncStorage.getItem('@tricigo/notif_chat')).toBe('false');
   });
 
+  it('keeps the first save when it succeeds after the second fails', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+  });
+
+  it('keeps the second save when the third fails and the first succeeds last', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(2, unavailable());
+    await expectPromos(true);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when both saves fail in reverse order', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, unavailable());
+    await expectPromos(true);
+  });
+
   it('restores the last confirmed choice when the next two saves fail', async () => {
     const reply = await startPromoChanges(true, 3);
     await reply(0, json({ promotions: false }));

@@ -82,6 +82,7 @@ export default function SettingsScreen() {
   const prefsGenerationRef = useRef(0);
   const categorySavesRef = useRef(new Map<ServerNotifPref, {
     latest: number;
+    pending: Map<number, boolean>;
     confirmed: number;
     value: boolean;
   }>());
@@ -126,7 +127,9 @@ export default function SettingsScreen() {
           promotions: prefs.promotions,
         };
         for (const { key } of NOTIF_CATEGORIES) {
-          categorySavesRef.current.set(key, { latest: 0, confirmed: 0, value: next[key] !== false });
+          categorySavesRef.current.set(key, {
+            latest: 0, pending: new Map(), confirmed: 0, value: next[key] !== false,
+          });
         }
         setCategoryPrefs(next);
         // The server is the cross-device source of truth, but the
@@ -293,9 +296,12 @@ export default function SettingsScreen() {
     // Invalidate any load already in flight — its data predates this choice.
     prefsGenerationRef.current += 1;
     const saves = categorySavesRef.current;
-    const save = saves.get(key) ?? { latest: 0, confirmed: 0, value: categoryPrefs[key] !== false };
+    const save = saves.get(key) ?? {
+      latest: 0, pending: new Map<number, boolean>(), confirmed: 0, value: categoryPrefs[key] !== false,
+    };
     saves.set(key, save);
     const request = ++save.latest;
+    if (userId) save.pending.set(request, enabled);
     setCategoryPrefs((prev) => ({ ...prev, [key]: enabled }));
 
     // Write the on-device key first: it is the one the notification
@@ -304,21 +310,28 @@ export default function SettingsScreen() {
     // server-side filtering that will consume the same columns).
     await syncNotifPrefsToDevice({ [key]: enabled });
 
-    if (userId) {
-      try {
-        await notificationService.updatePreferences(userId, { [key]: enabled });
-        // An earlier success can still be the fallback for a pending save.
-        if (request > save.confirmed) {
-          save.confirmed = request;
-          save.value = enabled;
-        }
-      } catch {
-        if (saves.get(key) !== save || request !== save.latest) return;
-        const restored = save.value;
-        setCategoryPrefs((prev) => ({ ...prev, [key]: restored }));
-        await syncNotifPrefsToDevice({ [key]: restored });
+    if (!userId) return;
+    try {
+      await notificationService.updatePreferences(userId, { [key]: enabled });
+      if (request > save.confirmed) {
+        save.confirmed = request;
+        save.value = enabled;
       }
+    } catch {
+      // A failed request drops out of the choices below.
     }
+    save.pending.delete(request);
+    if (saves.get(key) !== save || request < save.confirmed) return;
+
+    // Map iterates in tap order. Only pending choices after the newest
+    // confirmation can still win, and a newer pending tap already owns the UI.
+    let value = save.value;
+    for (const [id, choice] of save.pending) {
+      if (id > request) return;
+      if (id > save.confirmed) value = choice;
+    }
+    setCategoryPrefs((prev) => ({ ...prev, [key]: value }));
+    await syncNotifPrefsToDevice({ [key]: value });
   }, [categoryPrefs, userId]);
 
   const languageLabel =

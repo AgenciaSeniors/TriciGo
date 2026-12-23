@@ -130,6 +130,7 @@ export default function DriverSettingsScreen() {
   const prefsGenerationRef = useRef(0);
   const categorySavesRef = useRef(new Map<string, {
     latest: number;
+    pending: Map<number, boolean>;
     confirmed: number;
     value: boolean;
   }>());
@@ -206,7 +207,9 @@ export default function DriverSettingsScreen() {
           NOTIF_CATEGORIES.map((cat) => [cat.key, prefs[cat.serverPref] !== false]),
         );
         for (const { key } of NOTIF_CATEGORIES) {
-          categorySavesRef.current.set(key, { latest: 0, confirmed: 0, value: fromServer[key] !== false });
+          categorySavesRef.current.set(key, {
+            latest: 0, pending: new Map(), confirmed: 0, value: fromServer[key] !== false,
+          });
         }
         setCategoryPrefs(fromServer);
         // Mirror down: the notification handler only reads AsyncStorage.
@@ -348,9 +351,13 @@ export default function DriverSettingsScreen() {
     // Invalidate any load in flight — its data predates this choice.
     prefsGenerationRef.current += 1;
     const saves = categorySavesRef.current;
-    const save = saves.get(key) ?? { latest: 0, confirmed: 0, value: categoryPrefs[key] !== false };
+    const save = saves.get(key) ?? {
+      latest: 0, pending: new Map<number, boolean>(), confirmed: 0, value: categoryPrefs[key] !== false,
+    };
     saves.set(key, save);
     const request = ++save.latest;
+    const serverPref = SERVER_PREF_BY_LOCAL_KEY[key];
+    if (userId && serverPref) save.pending.set(request, enabled);
     setCategoryPrefs((prev) => ({ ...prev, [key]: enabled }));
 
     // On-device first: this is what suppresses a foreground notification.
@@ -358,22 +365,30 @@ export default function DriverSettingsScreen() {
 
     // Then the server, so the push is not sent at all when the app is
     // backgrounded or killed — the case the local filter cannot cover.
-    const serverPref = SERVER_PREF_BY_LOCAL_KEY[key];
     if (!userId || !serverPref) return;
     try {
       await notificationService.updatePreferences(userId, { [serverPref]: enabled });
-      // An earlier success can still be the fallback for a pending save.
       if (request > save.confirmed) {
         save.confirmed = request;
         save.value = enabled;
       }
     } catch (err) {
-      if (saves.get(key) !== save || request !== save.latest) return;
-      const restored = save.value;
-      setCategoryPrefs((prev) => ({ ...prev, [key]: restored }));
-      await AsyncStorage.setItem(key, String(restored)).catch(() => {});
-      logger.warn('[DriverSettings] Failed to save notification preference', { error: String(err) });
+      if (saves.get(key) === save && request === save.latest) {
+        logger.warn('[DriverSettings] Failed to save notification preference', { error: String(err) });
+      }
     }
+    save.pending.delete(request);
+    if (saves.get(key) !== save || request < save.confirmed) return;
+
+    // Map iterates in tap order. Only pending choices after the newest
+    // confirmation can still win, and a newer pending tap already owns the UI.
+    let value = save.value;
+    for (const [id, choice] of save.pending) {
+      if (id > request) return;
+      if (id > save.confirmed) value = choice;
+    }
+    setCategoryPrefs((prev) => ({ ...prev, [key]: value }));
+    await AsyncStorage.setItem(key, String(value)).catch(() => {});
   }, [categoryPrefs, userId]);
 
   /**
