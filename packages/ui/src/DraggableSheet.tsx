@@ -179,16 +179,18 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
         // A second that came late says nothing: the JS thread was stuck, or the app in the
         // background, and what the sheet had to say may be waiting right behind.
         const late = Date.now() - due > OPEN_CHECK_MS / 2;
-        if (!late && opening.current && openingFor < OPENING_MAX) openingFor += 1;
+        const underWay = opening.current && openingFor < OPENING_MAX;
+        if (!late && underWay) openingFor += 1;
         else if (!late) quiet += 1;
         if (quiet >= REMOUNT_AT) {
           if (mount < REMOUNTS) again();
           return;
         }
         if (quiet >= OFFER_AT) offer.current?.('late');
-        // Harmless in a good opening, so also in a late second: the library leaves when its layout is
-        // not measured yet or the sheet is already on its way there.
-        ref.current?.snapToIndex(indexRef.current);
+        // Also in a late second: before the opening starts the library leaves when its layout is not
+        // measured yet. Not while it is under way: with a finger already on the sheet, the request
+        // would take it back to the first height.
+        if (!underWay) ref.current?.snapToIndex(indexRef.current);
         wait();
       }, OPEN_CHECK_MS);
     };

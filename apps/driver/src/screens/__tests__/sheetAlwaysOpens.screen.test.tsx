@@ -100,7 +100,10 @@ describe('DraggableSheet always opens', () => {
       await advance(100);
       if (at > 2_500) expect(sheet.mounts).toBe(1);
     }
+    // Asked at 1 and 2 s; from 2.5 s it is on its way, maybe with a finger on it, and is left alone.
+    expect(sheet.asked).toEqual([1, 1]);
     await advance(20_000);
+    expect(sheet.asked).toEqual([1, 1]);
     expect(sheet.mounts).toBe(1);
   });
 
