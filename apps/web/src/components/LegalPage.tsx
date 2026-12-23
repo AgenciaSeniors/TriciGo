@@ -15,6 +15,14 @@ export const legalPageStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
+/** «Condiciones» stays whole at 320 px with the text at 200 %. */
+export const legalTitleStyle: CSSProperties = {
+  fontSize: 'clamp(1.25rem, 12vw, 2rem)',
+  fontWeight: 800,
+  lineHeight: 1.2,
+  color: 'var(--text-primary)',
+};
+
 export interface LegalPageSection {
   title: string;
   content: ReactNode;
@@ -45,10 +53,12 @@ export function LegalPage({
 }) {
   const used = new Set<string>();
   const withIds = sections.map((s) => ({ ...s, id: s.id ?? headingId(s.title, used) }));
+  // The titles from the CMS carry their number: the list must not count them again.
+  const numbered = sections.every((s) => /^\d+[.)]/.test(s.title));
 
   return (
     <main style={legalPageStyle}>
-      <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)', lineHeight: 1.2 }}>
+      <h1 style={{ ...legalTitleStyle, marginBottom: '0.5rem' }}>
         {title}
       </h1>
       {lead && (
@@ -78,12 +88,11 @@ export function LegalPage({
           <p style={{ fontSize: '0.8rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.75rem' }}>
             {tocLabel}
           </p>
-          <ol style={{ paddingLeft: '1.25rem', margin: 0, lineHeight: 1.8, fontSize: '0.9rem' }}>
+          {/* role: Safari stops calling it a list once its markers are gone. */}
+          <ol role="list" className="link-list" style={numbered ? { listStyle: 'none', paddingLeft: 0 } : undefined}>
             {withIds.map((s) => (
               <li key={s.id}>
-                <a href={`#${s.id}`} style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
-                  {s.title}
-                </a>
+                <a href={`#${s.id}`}>{s.title}</a>
               </li>
             ))}
           </ol>

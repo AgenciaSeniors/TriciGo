@@ -131,7 +131,7 @@
     "open_app": "Abrir no {{app}}",
     "open_app_help": "Se o botão não abrir o app, abra-o pelo seu telefone."
   },
-  "offline": "Sem conexão — verifique sua rede.",
+  "offline": "Sem conexão. Verifique sua rede.",
   "cookie_consent": {
     "label": "Aviso de cookies",
     "title": "Cookies no TriciGo",
@@ -254,7 +254,7 @@
     "download_subtitle": "Disponível para Android e iOS. Peça sua viagem em segundos.",
     "hero_title_1": "Seu táxi,",
     "hero_title_2": "a um toque",
-    "hero_subtitle": "Peça triciclos, motos e carros — rápido, seguro e acessível. O app de táxi mais confiável.",
+    "hero_subtitle": "Peça triciclos, motos e carros: rápido, seguro e acessível. O app de táxi mais confiável.",
     "hero_cta": "Pedir viagem",
     "how_title": "Como funciona?",
     "how_subtitle": "Peça sua viagem em 3 passos simples",

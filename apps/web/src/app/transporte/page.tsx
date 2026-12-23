@@ -5,6 +5,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
@@ -47,11 +48,7 @@ export default async function TransporteHubPage() {
     <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Transporte en Cuba</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba' }]} />
 
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Transporte en Cuba con TriciGo
@@ -123,12 +120,10 @@ export default async function TransporteHubPage() {
         ? Mira cómo llegar a:
       </p>
       {/* One link per route, so each destination is its own target (TG-129). */}
-      <ul data-popular-routes style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: '0.95rem' }}>
+      <ul data-popular-routes className="link-list" style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
         {AIRPORT_ROUTES.map((r) => (
           <li key={r.slug}>
-            <Link href={`${AIRPORT.hubPath}/${r.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
-              {r.destino}
-            </Link>
+            <Link href={`${AIRPORT.hubPath}/${r.slug}`}>{r.destino}</Link>
           </li>
         ))}
       </ul>

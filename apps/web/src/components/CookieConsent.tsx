@@ -102,6 +102,7 @@ const button: CSSProperties = {
   border: 'none',
   background: 'var(--primary)',
   color: 'var(--on-primary)',
+  fontFamily: 'inherit',
   fontSize: '0.85rem',
   fontWeight: 700,
   cursor: 'pointer',

@@ -229,17 +229,17 @@ export default function EmpresasPage() {
             (revisamos sector, tamaño y caso de uso).
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Recargas tu billetera</strong> vía NETOPIA desde el panel
-            corporativo del cliente o desde la web.
+            <strong>Recargas tu billetera</strong> vía NETOPIA desde la cuenta
+            de tu empresa, en la app o en la web.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Agregas empleados</strong> (puede ser vía auto-registro
-            con tu código o desde el admin).
+            <strong>Agregas a tus empleados</strong> con el teléfono de su
+            cuenta TriciGo.
           </li>
           <li>
-            <strong>Tus empleados viajan</strong> seleccionando "Corporativo"
-            como método de pago. El costo se descuenta de tu billetera y
-            recibes la factura al fin de mes.
+            <strong>Tus empleados viajan</strong> con «Corporativo» como método
+            de pago. El costo se descuenta de tu billetera y descargas la
+            factura de cada mes.
           </li>
         </ol>
       </Section>
@@ -270,11 +270,10 @@ export default function EmpresasPage() {
             marginBottom: '0.3rem',
           }}
         >
-          ¿Cobran un fee mensual?
+          ¿Cobran una mensualidad?
         </h3>
         <p>
-          No. Solo pagas por los viajes que tu empresa consume. Sin
-          mensualidad ni mínimos.
+          No. Solo pagas los viajes que hace tu empresa, sin mínimos.
         </p>
 
         <h3
@@ -309,9 +308,8 @@ export default function EmpresasPage() {
           <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
-          y evaluamos el caso. Una vez aprobada como{' '}
-          <em>fleet_owner</em>, los viajes corporativos van exclusivamente a
-          tus conductores.
+          y evaluamos el caso. Cuando aprobemos tu flota, los viajes de tu
+          empresa irán solo a tus conductores.
         </p>
       </Section>
 

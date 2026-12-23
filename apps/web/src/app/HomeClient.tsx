@@ -381,7 +381,7 @@ export default function HomeClient() {
       <section className="section section--gray">
         <div className="container">
           <div className="bento">
-            <div className="bento-tile bento-tile--primary bento-tile--row bento-4" style={{ alignItems: 'center' }}>
+            <div className="bento-tile bento-tile--primary bento-tile--row bento-4">
               <div className="bento-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" />
@@ -502,10 +502,10 @@ export default function HomeClient() {
               <h3 style={{ fontSize: '1.4rem' }}>Genera ingresos con tu vehículo</h3>
               <p>Precio claro y sin regateo en la calle. Tú eliges cuándo manejas y cuánto.</p>
               <div className="bento-spacer" />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
+              <div className="hero__store-buttons" style={{ marginTop: '1.25rem' }}>
                 <StoreLinks
                   app="driver"
-                  className="bento-btn bento-btn--white"
+                  className="btn-store btn-store--white"
                   label={(store) => `Descarga TriciGo Conductor en ${store}`}
                 />
                 <a href="/conductores" className="bento-btn bento-btn--ghost">
@@ -524,7 +524,7 @@ export default function HomeClient() {
                 style={{ width: 120, height: 120, objectFit: 'contain', marginBottom: '0.75rem' }}
               />
               <h3>Tu moto, tu negocio</h3>
-              <p>Miles de motorinas ya generan ingresos a su ritmo.</p>
+              <p>Conéctate cuando quieras y genera ingresos a tu ritmo.</p>
             </div>
 
             {/* Benefit — horarios */}

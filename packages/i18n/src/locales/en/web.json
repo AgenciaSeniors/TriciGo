@@ -131,7 +131,7 @@
     "open_app": "Open in {{app}}",
     "open_app_help": "If the button doesn't open the app, open it from your phone."
   },
-  "offline": "No connection — check your network.",
+  "offline": "No connection. Check your network.",
   "cookie_consent": {
     "label": "Cookie notice",
     "title": "Cookies on TriciGo",
@@ -255,7 +255,7 @@
     "hero_title_1": "Your taxi,",
     "hero_title_2": "one tap away",
     "hero_cta": "Book a ride",
-    "hero_subtitle": "Request triciclos, motos, and cars — fast, safe, and affordable. The most trusted taxi app.",
+    "hero_subtitle": "Request triciclos, motos, and cars: fast, safe, and affordable. The most trusted taxi app.",
     "how_title": "How it works",
     "how_subtitle": "Book your ride in 3 simple steps",
     "how_step1_title": "Choose your destination",

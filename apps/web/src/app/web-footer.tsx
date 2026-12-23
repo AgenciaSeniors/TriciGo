@@ -47,30 +47,36 @@ export function WebFooter() {
 
         <div>
           <div className="footer-section-title">{t('footer.quick_links')}</div>
-          {rechargeOn && page('/recargar', t('recharge.nav'))}
-          {page('/conductores', t('footer.drivers', { defaultValue: 'Conductores' }))}
-          {page('/blog', t('footer.blog'))}
-          {page('/empresas', t('footer.empresas', { defaultValue: 'Empresas' }))}
+          <div className="footer-links">
+            {rechargeOn && page('/recargar', t('recharge.nav'))}
+            {page('/conductores', t('footer.drivers', { defaultValue: 'Conductores' }))}
+            {page('/blog', t('footer.blog'))}
+            {page('/empresas', t('footer.empresas', { defaultValue: 'Empresas' }))}
+          </div>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.services', { defaultValue: 'Servicios' })}</div>
-          {page('/triciclo', t('home.service_triciclo', { defaultValue: 'Triciclo' }))}
-          {page('/moto', t('home.service_moto', { defaultValue: 'Moto' }))}
-          {page('/auto', t('home.service_auto', { defaultValue: 'Auto' }))}
-          {page('/mensajeria', t('home.service_mensajeria', { defaultValue: 'Mensajería' }))}
+          <div className="footer-links">
+            {page('/triciclo', t('home.service_triciclo', { defaultValue: 'Triciclo' }))}
+            {page('/moto', t('home.service_moto', { defaultValue: 'Moto' }))}
+            {page('/auto', t('home.service_auto', { defaultValue: 'Auto' }))}
+            {page('/mensajeria', t('home.service_mensajeria', { defaultValue: 'Mensajería' }))}
+          </div>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.legal', { defaultValue: 'Legal' })}</div>
-          {page('/privacy', t('footer.privacy'))}
-          {page('/terms', t('footer.terms'))}
-          {page('/refunds', t('footer.refunds', { defaultValue: 'Reembolsos' }))}
-          {page('/delivery-policy', t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' }))}
-          {page('/account/delete', t('footer.delete_account', { defaultValue: 'Eliminar cuenta' }))}
-          {page('/aml', t('footer.aml', { defaultValue: 'Política AML' }))}
-          {page('/cookies', t('footer.cookies', { defaultValue: 'Cookies' }))}
-          {page('/contact', t('footer.contact', { defaultValue: 'Contacto' }))}
+          <div className="footer-links">
+            {page('/privacy', t('footer.privacy'))}
+            {page('/terms', t('footer.terms'))}
+            {page('/refunds', t('footer.refunds', { defaultValue: 'Reembolsos' }))}
+            {page('/delivery-policy', t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' }))}
+            {page('/account/delete', t('footer.delete_account', { defaultValue: 'Eliminar cuenta' }))}
+            {page('/aml', t('footer.aml', { defaultValue: 'Política AML' }))}
+            {page('/cookies', t('footer.cookies', { defaultValue: 'Cookies' }))}
+            {page('/contact', t('footer.contact', { defaultValue: 'Contacto' }))}
+          </div>
         </div>
       </div>
 

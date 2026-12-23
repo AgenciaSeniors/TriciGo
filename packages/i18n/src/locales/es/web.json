@@ -131,7 +131,7 @@
     "open_app": "Abrir en {{app}}",
     "open_app_help": "Si el botón no abre la app, ábrela desde tu teléfono."
   },
-  "offline": "Sin conexión — revisa tu red.",
+  "offline": "Sin conexión. Revisa tu red.",
   "cookie_consent": {
     "label": "Aviso de cookies",
     "title": "Cookies en TriciGo",
