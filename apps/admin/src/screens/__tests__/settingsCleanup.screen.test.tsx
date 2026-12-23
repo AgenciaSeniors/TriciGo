@@ -217,8 +217,8 @@ describe('menu', () => {
   const menuHrefs = () => Array.from(document.querySelectorAll('aside nav a[href]')).map((a) => a.getAttribute('href'));
   function flags(on: boolean) {
     backend.onPath('/rest/v1/feature_flags', (req) => {
-      const key = (query(req).get('key') ?? '').replace(/^eq\./, '');
-      return restRowsResponse(req, [{ key, value: on }]);
+      const keys = (query(req).get('key') ?? '').replace(/^in\.\(|\)$/g, '').split(',');
+      return restRowsResponse(req, keys.map((key) => ({ key, value: on })));
     });
   }
   const Shell = () => <AdminToastProvider><Sidebar /><Header /></AdminToastProvider>;
@@ -226,7 +226,7 @@ describe('menu', () => {
   it('hides disputes and lost items while their features are off, and the competitors entry always', async () => {
     flags(false);
     await renderScreen(Shell);
-    await waitFor(() => expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/feature_flags'))).toHaveLength(2));
+    await waitFor(() => expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/feature_flags'))).toHaveLength(1));
     expect(menuHrefs()).toContain('/rides');
     expect(menuHrefs()).not.toContain('/disputes');
     expect(menuHrefs()).not.toContain('/lost-found');
@@ -234,9 +234,6 @@ describe('menu', () => {
   });
 
   it('shows disputes and lost items once their features are on; the routes keep their names', async () => {
-    // The flag hook caches answers for 5 minutes: start this test after that.
-    const now = Date.now() + 10 * 60_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
     flags(true);
     nav.pathname = '/competitors';
     await renderScreen(Shell);
