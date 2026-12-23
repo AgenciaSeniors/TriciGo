@@ -4,7 +4,7 @@
 // cover and above the bottom cover in every row.
 import { describe, expect, it } from 'vitest';
 import { MAP_ORNAMENT_HEIGHT, homeMapCovers, placeMapOrnaments, sheetMaxForFreeStrip } from '@tricigo/utils';
-import { tripSheetMapTopInset, tripSheetSnapPoints, tripSheetTopInset, STEP_FOOTER_H } from '../tripSheet';
+import { SHEET_USABLE_ROW, WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetSnapPoints, tripSheetTopInset, STEP_FOOTER_H, webTripSheetMax } from '../tripSheet';
 import { homeSheetStops } from '../homeSheetStops';
 
 const HEIGHTS = [480, 568, 640, 720, 800, 932];
@@ -72,5 +72,26 @@ describe('driver home sheet: every stop keeps the strip, or the ladder is master
         expect(fit.stops).toEqual(stops);
       }
     }
+  });
+});
+
+// TG8-C3-06/07: the trip panel and its summary on Expo-web, through the real webTripSheetMax:
+// a cap that keeps the strip while the handle, the pinned action and a row fit, else master's 85 %.
+describe('driver trip panels on the web: room first, then the strip, else master', () => {
+  const webRows = [360, ...HEIGHTS].flatMap((h) => SCALES.flatMap((scale) => [0, 64].flatMap((tabs) =>
+    ['trip', 'summary'].map((state) => ({ h, scale, tabs, state })))));
+  it.each(webRows)('$state, $h px, text ×$scale, tab bar $tabs', ({ h, scale, tabs, state }) => {
+    const mapH = h - (state === 'summary' ? tabs : 0);
+    const header = Math.max(tripSheetTopInset(0), 8 + Math.round(44 * scale));
+    const fixed = WEB_SHEET_HANDLE_H + (state === 'trip' ? Math.round(STEP_FOOTER_H * scale) : 0);
+    const max = webTripSheetMax({ mapHeight: mapH, top: header, fixed });
+    if (max === undefined) {
+      // Master's 85 %: nothing fits under the cap. Only in short windows or large text.
+      expect(mapH - header - 44 < fixed + SHEET_USABLE_ROW).toBe(true);
+      return;
+    }
+    expect(max).toBeGreaterThanOrEqual(fixed + SHEET_USABLE_ROW);
+    // RideMapView's web cover: the panel plus 12 for "Recentrar", less the margin.
+    clear(mapH, header, max + 4);
   });
 });
