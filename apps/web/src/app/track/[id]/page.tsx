@@ -9,9 +9,11 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
+import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
 import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
@@ -87,7 +89,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   userId: string | null;
   authLoading: boolean;
 }) {
-  const { t } = useTranslation('web');
+  const { t, i18n } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const router = useRouter();
 
@@ -106,6 +108,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     : undefined;
   const splitPollMs = ride?.status === 'completed' || ride?.status === 'disputed' ? undefined : 20_000;
   const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, splitPollMs);
+  const fareRecord = useRideFareRecord(ride);
   const [loading, setLoading] = useState(true);
   // Which notice to show, translated while rendering: a change of language does not read again.
   const [error, setError] = useState<'not_found' | 'error_loading' | null>(null);
@@ -488,7 +491,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) }, i18n.language);
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -520,7 +523,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     setSendingEmail(true);
     setReceiptEmailError(null);
     try {
-      await notificationService.sendRideReceipt(rideId);
+      await notificationService.sendRideReceipt(rideId, 'rider', i18n.language);
       setReceiptEmailed(true);
     } catch (err) {
       // TG-3: "Enviado" only when the receipt went out; otherwise say why, next to the button.
@@ -848,11 +851,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const isDisputed = ride.status === 'disputed';
   const isCompleted = ride.status === 'completed';
   const isTerminal = isCanceled || isDisputed || isCompleted;
-  // TG-123: "final" only for a ride that was charged.
-  const charge = rideCharge(ride);
+  // TG-123: "charged" only for a ride that was charged; TG-36: and what the price is made of.
+  const fare = rideFareBreakdown(ride, fareRecord);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
   // The wallet and cash the requester paid: with invitees, their own part only (TG-111).
-  const ownPayment = charge.kind === 'charged' && ride.payment_method === 'mixed'
+  const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed'
     ? requesterOwnPayment(ride, splitRows ?? null)
     : null;
 
@@ -1291,26 +1294,24 @@ function TrackedRide({ rideId, userId, authLoading }: {
           <section className="track-card">
             <div className="track-fare">
               <span className="track-fare-label">
-                {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
-                  : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                {fare.kind === 'not_charged' ? t('common:ride_charge.not_charged')
+                  : fare.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
                   : splitFare ? t('rider:ride.split_your_share')
-                  : charge.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
-                  : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
-                  : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                  : fare.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
+                  : fare.kind === 'charged' ? t('common:fare_detail.total_charged')
+                  : t('common:fare_detail.total_estimated')}
               </span>
               {/* The charged amount includes the tip (parity with rides/[id]). */}
-              {charge.kind !== 'not_charged' && (
-                <span className="track-fare-amount">{formatCUP(splitFare?.requesterTrc ?? charge.cup)}</span>
+              {fare.kind !== 'not_charged' && (
+                <span className="track-fare-amount" aria-live="polite">{formatCUP(splitFare?.requesterTrc ?? fare.totalCup)}</span>
               )}
             </div>
             {splitFare && (
-              <p className="track-row"><span>{t('rider:ride.split_ride_total')}</span><strong>{formatCUP(charge.cup)}</strong></p>
+              <p className="track-row"><span>{t('rider:ride.split_ride_total')}</span><strong>{formatCUP(fare.totalCup)}</strong></p>
             )}
-            {charge.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
-            {/* A promotion or a shared ride. */}
-            {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
-              <p className="track-row"><span>{t('track.discount_applied', { defaultValue: 'Descuento aplicado' })}</span><strong>-{formatCUP(ride.discount_amount_cup)}</strong></p>
-            )}
+            {fare.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
+            {/* TG-36: what the price is made of and why, in the words of the receipt. */}
+            <FareLines fare={fare} />
             {/* How it is paid, and by whom when the ride is for someone else: in cash, the driver asks
                 whoever travels for it. */}
             {!isTerminal && paymentLabel && (
@@ -1322,9 +1323,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
             {/* Wallet and cash: the server fixes them when it charges, so before there is nothing to
                 split. On a split ride it is what the requester paid, without the guests' cash. */}
             {ownPayment && (
-              <p className="track-row">
-                <span>{t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}</span>
-                <strong>{t('track.paid_mixed_value', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}</strong>
+              <p className="track-text">
+                {t('rider:ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
               </p>
             )}
             {/* Distance and time of the ride that was made. The distance is capped at 1.3 times the

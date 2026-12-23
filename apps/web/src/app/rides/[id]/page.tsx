@@ -8,10 +8,12 @@ import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
-import type { RideWithDriver, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
+import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideFareBreakdown, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, requesterOwnPayment, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import type { RideWithDriver, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
+import { FareLines } from '@/components/FareLines';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
@@ -52,7 +54,7 @@ export default function RideDetailPage() {
   const rideId = params?.id as string | undefined;
   // Shared `rider` namespace — same keys the mobile ride detail uses for the
   // dispute / lost-item cards (PASS2 PR-J parity section below).
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
 
   // Labels of the stored status, payment method and service type. The service
@@ -116,9 +118,8 @@ export default function RideDetailPage() {
   // ── Fare-split participants (read-only status, only when is_split) ──
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
 
-  // ── Pricing snapshot (base/per-km/per-min) for the CUP fare breakdown,
-  //    parity con el desglose del detalle móvil (rideService.getPricingSnapshot). ──
-  const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
+  // ── TG-36: what the server recorded about the price (stops, airport, time band) ──
+  const fareRecord = useRideFareRecord(ride);
 
   // ── The line the driver really drove, for an ended ride (TG-18, point 9, like
   //    the app's detail: TG-82). Null without a usable trail: the map draws the
@@ -204,14 +205,6 @@ export default function RideDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rideId, ride?.id, ride?.status]);
 
-  // Fetch the pricing snapshot for the per-km/per-min CUP breakdown.
-  useEffect(() => {
-    if (!ride) { setPricing(null); return; }
-    rideService.getPricingSnapshot(ride.id)
-      .then(setPricing)
-      .catch(() => { /* non-critical — falls back to unit-only rows */ });
-  }, [ride?.id]);
-
   // Fetch dispute + lost-item status (parity con el detalle móvil, que los
   // carga para viajes completed/disputed y completed respectivamente).
   useEffect(() => {
@@ -238,7 +231,7 @@ export default function RideDetailPage() {
     const win = typeof window !== 'undefined' ? window.open('', '_blank') : null;
     try {
       const data = await rideService.getReceiptData(rideId, 'passenger');
-      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) }, i18n.language);
       if (win) {
         win.document.open();
         win.document.write(html);
@@ -269,7 +262,7 @@ export default function RideDetailPage() {
     setSendingEmail(true);
     setReceiptEmailError(null);
     try {
-      await notificationService.sendRideReceipt(rideId);
+      await notificationService.sendRideReceipt(rideId, 'rider', i18n.language);
       setReceiptEmailed(true);
     } catch (err) {
       // TG-3: "Enviado" only when the receipt went out; otherwise say why, next to the button.
@@ -328,10 +321,12 @@ export default function RideDetailPage() {
           const waiting = isWaitingForItsTime(ride);
           const statusTone: BadgeTone = waiting ? 'live' : STATUS_TONES[ride.status] ?? 'live';
           const statusLabel = waiting ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABELS[ride.status] ?? ride.status;
-          const charge = rideCharge(ride);
-          const isCharged = charge.kind === 'charged';
+          const fare = rideFareBreakdown(ride, fareRecord);
+          const isCharged = fare.kind === 'charged';
           const splits = splitRows ?? [];
           const splitFare = settledSplitFare(ride, splits);
+          // What the requester paid from the wallet and in cash; with invitees, their own part only.
+          const ownPayment = isCharged && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
 
           return (
             <div className="ride-detail-cards">
@@ -451,7 +446,7 @@ export default function RideDetailPage() {
                   <div className="ride-detail-split">
                     {isCharged ? <SplitChargeRows splits={splits} /> : splits.map((s) => {
                       const fareTrc = riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride);
-                      const shareTrc = charge.kind === 'estimated' ? splitAmountTrc(fareTrc, s.share_pct) : null;
+                      const shareTrc = fare.kind === 'estimated' ? splitAmountTrc(fareTrc, s.share_pct) : null;
                       return (
                         <div key={s.id} className="track-row">
                           <span>
@@ -507,8 +502,8 @@ export default function RideDetailPage() {
               {/* TG-123: a canceled ride has no breakdown, only what was charged. */}
               {ride.status === 'canceled' && (
                 <div className="track-card ride-detail-charge">
-                  {charge.kind === 'cancellation_fee'
-                    ? <>{t('common:ride_charge.cancellation_fee')}: {formatCUP(charge.cup)}</>
+                  {fare.kind === 'cancellation_fee'
+                    ? <>{t('common:ride_charge.cancellation_fee')}: {formatCUP(fare.totalCup)}</>
                     : t('common:ride_charge.not_charged')}
                 </div>
               )}
@@ -516,68 +511,11 @@ export default function RideDetailPage() {
               {/* Fare breakdown (W4.6) */}
               {ride.status !== 'canceled' && (
               <div className="track-card">
-                <h2 className="track-card-title ride-detail-fare-title">{t('ride.fare_breakdown', { defaultValue: 'Desglose de tarifa' })}</h2>
+                <h2 className="track-card-title ride-detail-fare-title">{t('common:fare_detail.title')}</h2>
 
-                {/* A2 (2026-06-04): tarifa del viaje (subtotal pre-descuento) en
-                    vez del itemizado base/per_km/per_min, que NO suma el total
-                    (la tarifa usa una duración neutra oculta — BUG-221 — y los
-                    completados usan paridad estricta). Distancia/tiempo van como
-                    info, no como cargo. Subtotal − descuento + espera + propina
-                    = total, que sí reconcilia. */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('ride.trip_fare', { defaultValue: 'Tarifa del viaje' })}</span>
-                  <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{formatCUP((isCharged ? pricing?.subtotal : null) ?? ride.estimated_fare_cup)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web:ride_detail.distance_time', { defaultValue: 'Distancia · Tiempo' })}</span>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    {t('web:ride_detail.distance_time_value', {
-                      defaultValue: '{{km}} km · {{min}} min',
-                      km: ((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1),
-                      min: Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60),
-                    })}
-                  </span>
-                </div>
-
-                {/* Surge multiplier */}
-                {ride.surge_multiplier > 1 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: '#d97706', fontWeight: 600 }}>{t('ride.surge_active', { defaultValue: 'Mal tiempo' })}</span>
-                    <span style={{ fontSize: '0.8rem', color: '#d97706', fontWeight: 600 }}>
-                      {ride.surge_multiplier.toFixed(1)}x
-                    </span>
-                  </div>
-                )}
-
-                {/* Discount */}
-                {ride.discount_amount_cup > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--success)', fontWeight: 600 }}>{t('ride.discount', { defaultValue: 'Descuento' })}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--success)', fontWeight: 600 }}>
-                      -{formatCUP(ride.discount_amount_cup)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Wait time charge */}
-                {ride.wait_time_charge_cup > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web:ride_detail.wait_charge_minutes', { defaultValue: 'Cargo por espera ({{min}} min)', min: ride.wait_time_minutes })}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {formatCUP(ride.wait_time_charge_cup)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Tip */}
-                {ride.tip_amount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('ride.tip', { defaultValue: 'Propina' })}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                      {formatTRC(ride.tip_amount)}
-                    </span>
-                  </div>
-                )}
+                {/* TG-36: the lines add up to the total. The distance and the time are in
+                    "Detalles": the price is not per km. */}
+                <FareLines fare={fare} always />
 
                 {/* Divider + total: "final" only once charged. rideCharge sums the tip back
                     in (add_tip only increments rides.tip_amount, never
@@ -586,7 +524,7 @@ export default function RideDetailPage() {
                     the primary currency; TRC only accompanies wallet-paid
                     rides (showing TRC as primary on a cash ride was wrong). */}
                 {(() => {
-                  const totalCup = charge.cup;
+                  const totalCup = fare.totalCup;
                   const totalTrc = !ride.is_split && ['tricicoin', 'mixed'].includes(ride.payment_method) ? riderChargedTotalTrc(ride) : null;
                   const displayCup = splitFare?.requesterTrc ?? totalCup;
                   return (
@@ -596,7 +534,7 @@ export default function RideDetailPage() {
                       <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {splitFare ? t('ride.split_your_share')
                           : isCharged && ride.is_split ? t('ride.split_ride_total')
-                          : isCharged ? t('ride.final_total', { defaultValue: 'Total final' }) : t('ride.estimated_fare')}
+                          : isCharged ? t('common:fare_detail.total_charged') : t('common:fare_detail.total_estimated')}
                       </span>
                       <div style={{ textAlign: 'right' }}>
                         <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -612,6 +550,12 @@ export default function RideDetailPage() {
                   </>
                   );
                 })()}
+
+                {ownPayment && (
+                  <p style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {t('ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
+                  </p>
+                )}
 
                 {/* Exchange rate */}
                 {isUsableUsdCupRate(ride.exchange_rate_usd_cup) && (

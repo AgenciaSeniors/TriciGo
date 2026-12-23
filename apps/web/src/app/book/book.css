@@ -560,16 +560,6 @@
     max-height: 45vh;
     overflow-y: auto;
   }
-
-  /* The bar covers the end of the window: what gets the focus stops above it, and the
-     end of the page, with the footer, can be scrolled over it. */
-  html:has(.booking-cta) {
-    scroll-padding-bottom: calc(var(--booking-bar-height, 8rem) + 0.75rem);
-  }
-
-  body:has(.booking-cta) {
-    padding-bottom: var(--booking-bar-height, 8rem);
-  }
 }
 
 /* A second Tab can interrupt a smooth scroll that is still on its way to the focus. */

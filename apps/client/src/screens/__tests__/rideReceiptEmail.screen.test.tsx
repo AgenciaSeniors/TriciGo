@@ -6,11 +6,12 @@
 // enviado a tu email". It now asks send-ride-receipt and says "sent" only when
 // that function answered { sent: true }.
 // ============================================================
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -57,12 +58,16 @@ beforeEach(async () => {
   });
 });
 
+afterEach(async () => { await i18n.changeLanguage('es'); });
+
 const SENT = () => tr('ride.receipt_emailed', R);
 
-async function pressEmailReceipt(): Promise<void> {
+async function pressEmailReceipt(lng = 'es'): Promise<void> {
+  await i18n.changeLanguage(lng);
+  const say = i18n.getFixedT(lng, 'rider');
   await renderScreen(RideCompleteView);
-  await press(await waitFor(() => getButton(tr('ride.receipt_and_share', R))));
-  await press(await waitFor(() => getButton(tr('ride.email_receipt', R))));
+  await press(await waitFor(() => getButton(say('ride.receipt_and_share'))));
+  await press(await waitFor(() => getButton(say('ride.email_receipt'))));
 }
 
 function lastToast(): { type?: string; text1?: string; text2?: string } | undefined {
@@ -71,15 +76,22 @@ function lastToast(): { type?: string; text1?: string; text2?: string } | undefi
 }
 
 describe('rider: "Enviar recibo por email" (TG-3)', () => {
-  it('says sent when send-ride-receipt sent it, asking only for the ride', async () => {
+  it('says sent when send-ride-receipt sent it, asking for the rider\'s receipt of the ride', async () => {
     backend.onFunction('send-ride-receipt', () => json({ sent: true }));
     await pressEmailReceipt();
 
     await waitFor(() => expect(screenText()).toContain(SENT()));
     const calls = backend.calls('send-ride-receipt');
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).toEqual({ ride_id: RIDE_ID });
+    expect(calls[0]!.body).toEqual({ ride_id: RIDE_ID, role: 'rider', locale: 'es' });
     expect(backend.calls('send-email')).toHaveLength(0);
+  }, 30000);
+
+  it('asks for it in the language of the app (TG-36)', async () => {
+    backend.onFunction('send-ride-receipt', () => json({ sent: true }));
+    await pressEmailReceipt('pt');
+    await waitFor(() => expect(backend.calls('send-ride-receipt')).toHaveLength(1));
+    expect(backend.calls('send-ride-receipt')[0]!.body).toMatchObject({ locale: 'pt' });
   }, 30000);
 
   it('asks to confirm the e-mail when the address is not proven, and never says sent', async () => {

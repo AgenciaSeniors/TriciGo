@@ -49,7 +49,7 @@ describe('driver receipt email', { timeout: 30_000 }, () => {
       it('requests the driver receipt and shows success after it was sent', async () => {
         await renderScreen(Screen);
         await press(await waitFor(() => getButton(LABEL)));
-        expect(bodies).toEqual([{ ride_id: RIDE_ID, role: 'driver' }]);
+        expect(bodies).toEqual([{ ride_id: RIDE_ID, role: 'driver', locale: 'es' }]);
         expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', text1: 'Te enviamos el comprobante a tu correo.' }));
         if (name === 'trip complete') {
           const pdf = getButton('Descargar recibo');

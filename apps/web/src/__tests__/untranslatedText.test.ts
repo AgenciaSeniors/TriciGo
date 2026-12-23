@@ -15,19 +15,14 @@ import {
 
 /** Spanish that stays Spanish in every language, each with its reason. */
 const ALLOWED: Allowed[] = [
-  ...['Google Play', 'App Store', 'TriciGo · Google Play', 'TriciGo · App Store'].map((text) => ({
-    text, file: 'src/components/ui/StoreButtons.tsx', reason: 'app and store names are identical in every locale',
-  })),
   { text: 'Go', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'km', reason: 'unit, the same in every language' },
   { text: 'min', reason: 'unit, the same in every language' },
   { text: 'Trici', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'WhatsApp', reason: 'brand name' },
-  { text: 'x', reason: 'the multiplication sign of the bad-weather fare multiplier (1.2x)' },
   { text: 'App Store', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'Google Play', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'soporte@tricigo.com', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'an e-mail address' },
-  { text: 'USD', file: 'src/app/book/page.tsx', reason: 'currency code, the same in every language' },
   { text: '¡Gracias!', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: '5 minutos más', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
   { text: 'Espérame por favor', file: 'src/app/chat/[rideId]/page.tsx', reason: 'the chat message a quick reply sends: the Cuban driver reads it in Spanish (the chip shows web:chat.quick_* translated)' },
@@ -55,7 +50,6 @@ const ALLOWED: Allowed[] = [
   { text: 'SOS activado por pasajero (web) durante viaje', file: 'src/app/track/[id]/SosButton.tsx', reason: 'description of the SOS incident sent to the server; the safety team reads it in Spanish' },
   { text: 'TriciGo', file: 'src/app/track/[id]/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: '+53XXXXXXXX', file: 'src/app/wallet/gift/page.tsx', reason: 'phone number format, the same in every language' },
-  { text: '&asymp;', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&asymp; $', file: 'src/app/wallet/page.tsx', reason: 'symbols and currency code, the same in every language' },
   { text: '&middot;', file: 'src/app/wallet/page.tsx', reason: 'separator dot' },
   { text: '&middot;', file: 'src/app/web-footer.tsx', reason: 'separator dot' },
@@ -108,6 +102,7 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx',
     'src/components/ServiceLanding.tsx',
     'src/components/CoverageNote.tsx',
+    'src/components/ui/Breadcrumbs.tsx',
     'src/lib/coverageClaim.ts',
   ].map((file) => ({ file, reason: MARKETING })),
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(

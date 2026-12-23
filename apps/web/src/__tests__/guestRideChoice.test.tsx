@@ -49,23 +49,18 @@ it('keeps an outline on each guest field when forced colors remove the focus sha
   const fields = document.querySelectorAll<HTMLInputElement>('fieldset input');
   expect(fields).toHaveLength(2);
 
-  // jsdom cannot emulate a system palette. Check which forced-color rules
-  // match each focused control. Chromium checks actual paint separately.
+  // Forced colours drop the shadow and paint every outline, also a transparent one. jsdom has no
+  // system palette: this reads the rule each field matches, and Chromium checks the paint.
   const style = document.createElement('style');
   style.textContent = readFileSync(resolve(__dirname, '../app/globals.css'), 'utf8');
   document.head.append(style);
   try {
-    const media = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSMediaRule =>
-      rule instanceof CSSMediaRule && rule.conditionText === '(forced-colors: active)',
-    );
-    const rules = media.flatMap(group => Array.from(group.cssRules));
+    const rules = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
     for (const field of fields) {
       field.focus();
       expect(document.activeElement).toBe(field);
-      const cue = rules.find((rule): rule is CSSStyleRule =>
-        rule instanceof CSSStyleRule && field.matches(rule.selectorText) && !!rule.style.outline,
-      );
-      expect(cue?.style.outline.toLowerCase()).toBe('2px solid highlight');
+      const cue = rules.find((rule) => rule.selectorText === '.input-base:focus' && field.matches(rule.selectorText) && !!rule.style.outline);
+      expect(cue?.style.outline).toBe('2px solid transparent');
       expect(cue?.style.outlineOffset).toBe('2px');
     }
   } finally {

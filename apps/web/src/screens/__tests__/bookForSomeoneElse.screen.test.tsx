@@ -283,23 +283,30 @@ describe('a price that could not be read', () => {
 
 describe('the bar and the page', () => {
   // jsdom has no layout: the heights are the ones measured in Chromium.
-  let notify: () => void = () => undefined;
+  const observers = new Set<() => void>();
+  const notify = () => observers.forEach((callback) => callback());
   let height = 124;
+  let phone = true;
   beforeEach(() => {
     height = 124;
+    phone = true;
     vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: () => void) { notify = callback; }
-      observe() { notify(); }
-      disconnect() {}
+      constructor(private callback: () => void) {}
+      observe() { observers.add(this.callback); this.callback(); }
+      disconnect() { observers.delete(this.callback); }
       unobserve() {}
     });
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('booking-cta') ? height : 0;
     });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { height: this.classList.contains('booking-cta') ? height : 0, top: 0, bottom: 0 } as DOMRect;
+    });
     vi.stubGlobal('innerHeight', 640);
+    vi.stubGlobal('matchMedia', () => ({ matches: phone }));
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-  const room = () => document.documentElement.style.getPropertyValue('--booking-bar-height');
+  const room = () => document.documentElement.style.getPropertyValue('--covered-bottom');
 
   it('keeps its height free under the focus and at the end, and goes into the page with large text', async () => {
     withDraft();
@@ -310,11 +317,18 @@ describe('the bar and the page', () => {
     height = 336; // 320 px wide with the text at 200%
     await act(async () => { notify(); });
     expect(bar().hasAttribute('data-in-page')).toBe(true);
-    expect(room()).toBe('0px');
+    expect(room()).toBe('');
 
     height = 124;
     await act(async () => { notify(); });
     expect(bar().hasAttribute('data-in-page')).toBe(false);
+  });
+
+  it('covers nothing on a wide window, where it is not fixed', async () => {
+    phone = false;
+    withDraft();
+    await openWithPrice();
+    expect(room()).toBe('');
   });
 
   it('does not jump back and forth at the limit', () => {

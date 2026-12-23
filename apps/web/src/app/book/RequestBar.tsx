@@ -1,14 +1,18 @@
 'use client';
 
 // The end of the booking: what is about to be asked for, any notice, and the one request button.
-// On a phone it is a bar fixed at the bottom of the window. It publishes its height, so the page keeps
-// that room under the field in focus and at its end. When it would take too much of the window (large
-// text, a long notice, a phone on its side) it goes back into the page, where the form ends (TG-10).
+// On a phone it is a bar fixed at the bottom of the window. It counts as covering that edge, so every
+// focus stops above it and the end of the page can be read (lib/coveredEdges.ts). When it would take
+// too much of the window (large text, a long notice, a phone on its side) it goes back into the page,
+// where the form ends (TG-10).
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
+import { coverEdge } from '@/lib/coveredEdges';
 import { DISABLED_BUTTON_STYLE } from '@/components/FormField';
 
+/** Where book.css fixes the bar. Wider, the button is at the end of the form. */
+const PHONE = '(max-width: 768px)';
 /** The part of the window's height the fixed bar may take. */
 const MAX_SHARE = 0.34;
 /** It is fixed again only when it is clearly shorter: at the limit it would jump back and forth. */
@@ -19,13 +23,13 @@ export function barFitsWindow(height: number, windowHeight: number, wasInPage: b
   return height <= windowHeight * (wasInPage ? FIXED_AGAIN_SHARE : MAX_SHARE);
 }
 
-function useBarHeight() {
+function useBarPlace() {
   const ref = useRef<HTMLDivElement>(null);
   const noticesRef = useRef<HTMLDivElement>(null);
   const [inPage, setInPage] = useState(false);
+  const [phone, setPhone] = useState(false);
   useEffect(() => {
     const bar = ref.current;
-    const root = document.documentElement;
     if (!bar || typeof ResizeObserver === 'undefined') return;
     let was = false;
     const measure = () => {
@@ -33,7 +37,7 @@ function useBarHeight() {
       // Without the notices: one that appears on a tap must not send the bar away from that tap.
       was = !barFitsWindow(height - (noticesRef.current?.offsetHeight ?? 0), window.innerHeight, was);
       setInPage(was);
-      root.style.setProperty('--booking-bar-height', was ? '0px' : `${height}px`);
+      setPhone(window.matchMedia?.(PHONE).matches ?? false);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
@@ -41,9 +45,10 @@ function useBarHeight() {
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', measure);
-      root.style.removeProperty('--booking-bar-height');
     };
   }, []);
+  const covers = phone && !inPage;
+  useLayoutEffect(() => (covers && ref.current ? coverEdge('bottom', ref.current) : undefined), [covers]);
   return { ref, noticesRef, inPage };
 }
 
@@ -95,7 +100,7 @@ interface RequestBarProps {
 
 export function RequestBar({ notices, who, payment, missing, label, disabled, busy, onRequest }: RequestBarProps) {
   const { t } = useTranslation('web');
-  const { ref, noticesRef, inPage } = useBarHeight();
+  const { ref, noticesRef, inPage } = useBarPlace();
   const choices = [
     ...(who ? [{ ...who, className: 'booking-cta-who', icon: <PersonIcon />, says: null }] : []),
     ...(payment ? [{ ...payment, className: undefined, icon: <PaymentIcon />, says: t('book.payment_method') }] : []),

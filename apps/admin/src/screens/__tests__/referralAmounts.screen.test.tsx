@@ -39,7 +39,8 @@ function serveAmounts(amounts: Amounts) {
 }
 
 function writes() {
-  return backend.requests.filter(req => req.method !== 'GET' && req.method !== 'HEAD')
+  // admin_referral_review is a POST that only reads (00799).
+  return backend.requests.filter(req => req.method !== 'GET' && req.method !== 'HEAD' && !req.path.endsWith('/admin_referral_review'))
     .map(req => [req.method, req.path, req.body]);
 }
 
