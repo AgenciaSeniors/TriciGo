@@ -427,6 +427,46 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     } else expect(inserts()).toHaveLength(0);
   });
 
+  // TG-84: leaving the replacement discards its form, and with it the memory that the rider had
+  // removed the home's code from the booking that was waiting.
+  it.each([
+    ['removed by the rider stays removed', 'removed', '', 'dismissed', 'Solicitar viaje Auto · 1,450 CUP'],
+    ['prefilled is checked again for the resumed trip', 'kept', 'HOLA20', { code: 'HOLA20' }, 'Solicitar viaje Auto · 1,305 CUP'],
+  ] as const)('a home code %s in the paused booking', async (_, outcome, code, prefill, request) => {
+    backend.onPath('/rest/v1/rpc/get_active_promotions', () => json([{
+      id: 'test-promo', code: 'HOLA20', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+      title_es: 'Promoción de prueba', body_es: null, image_url: null, valid_until: null,
+    }]));
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    const store = useRideStore.getState();
+    store.setPickup('Paused origin', { latitude: 23.1426, longitude: -82.381 });
+    store.setDropoff('Paused destination', { latitude: 23.1406, longitude: -82.421 });
+    store.setServiceType('auto_standard');
+    store.setGuestContact({ name: 'Mara Prueba', phone: '+5350000100' });
+    store.prefillHomePromo('HOLA20');
+    if (outcome === 'removed') store.setPromoCode('');
+    store.setFlowStep('selecting');
+    const moto = searchingMoto({ requester_rides_along: true });
+    store.setActiveRide(moto);
+    store.selectRide(moto.id);
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    await waitFor(() => getButton(motoRequest));
+    expect(checks()).toBe(0);
+    await press(getButton(tr('close', { ns: 'common' })));
+    // The home is back: its feed and the empty history are read again.
+    await waitFor(() => getByText('HOLA20'));
+    await waitFor(() => expect(useRideStore.getState().prefetchedPickup?.address).toBe('23.13520, -82.35970'), 10_000);
+    await press(getButton(label('resume')));
+    await waitFor(() => getButton(request));
+    await sleep(50);
+    getButton(request);
+    expect(useRideStore.getState().homePromoPrefill).toEqual(prefill);
+    expect(useRideStore.getState().promoCode).toBe(code);
+    expect(checks()).toBe(outcome === 'removed' ? 0 : 1);
+  });
+
   const STOP = { address: 'Parada Prado', location: { latitude: 23.1395, longitude: -82.3601 } };
   const serveStops = (rideId: string) => backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([{
     id: '66666666-6666-4666-8666-666666666666', ride_id: rideId, sort_order: 1, address: STOP.address,
@@ -1037,6 +1077,23 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     } finally {
       respond(json({ valid: false, error: 'expired' }));
     }
+  });
+
+  // The discount line is of the price above the button: a trip with no price has none (TG-83, TG-357).
+  it.each([
+    ['too long', { latitude: 23.1557, longitude: -81.2442 }, 'El viaje es demasiado largo'],
+    ['too short', { latitude: 23.1353, longitude: -82.3597 }, 'La recogida y el destino están muy cerca'],
+    ['outside Cuba', { latitude: 25.7617, longitude: -80.1918 }, 'Fuera del área de servicio'],
+  ] as const)('a trip %s shows no discount, and the code comes back with the next price', async (_, point, label) => {
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const hotel = useRideStore.getState().draft.dropoff!;
+    await act(async () => { useRideStore.getState().setDropoff('Otro destino', point); });
+    await waitFor(() => getButton(label));
+    expect(document.querySelector('[data-testid="fare-promo-line"]')).toBeNull();
+    await act(async () => { useRideStore.getState().setDropoff(hotel.address, hotel.location); });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    getByText('Código HOLA20: −125 CUP');
   });
 });
 

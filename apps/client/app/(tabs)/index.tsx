@@ -5491,7 +5491,8 @@ function SelectingView({ openPicker, homePromoCode }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
-          {promoDiscountCup > 0 && (
+          {/* The discount of the price on the button: none for a trip with no price, as in the fare box. */}
+          {selectedEstimate && !tooClose && promoDiscountCup > 0 && (
             <Text
               testID="fare-promo-line"
               variant="caption"

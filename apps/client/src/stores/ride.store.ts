@@ -439,7 +439,7 @@ interface RideState {
 }
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
-  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'homePromoPrefill' | 'partnerDiscount'>;
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
@@ -503,6 +503,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: s.promoCode,
       carriedPromoCode: s.carriedPromoCode,
       promoResult: s.promoResult,
+      homePromoPrefill: s.homePromoPrefill,
       partnerDiscount: s.partnerDiscount,
     };
     s.setActiveRide(null);
