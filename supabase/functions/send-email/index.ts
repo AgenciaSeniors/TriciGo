@@ -29,6 +29,7 @@ import {
   type TemplateKey,
 } from '../_shared/email-templates/index.ts';
 import { isServiceKeyToken } from '../_shared/service-key.ts';
+import { withRideCharge } from '../_shared/ride-receipt-charge.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -192,7 +193,9 @@ Deno.serve(async (req) => {
 
     let rendered: { subject: string; html: string };
     try {
-      rendered = resolveTemplate(template, data ?? {}, subject);
+      // The automatic ride receipt brings what its price is made of (00814).
+      const content = template === 'ride_receipt' ? withRideCharge(data ?? {}) : data ?? {};
+      rendered = resolveTemplate(template, content, subject);
     } catch (err) {
       if (err instanceof UnregisteredTemplateError) {
         console.error(`[send-email] BLOCKED unregistered template "${err.template}" — not sending. Register it in _shared/email-templates/index.ts (isTemplateKey + renderTemplate switch).`);
