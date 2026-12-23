@@ -2515,6 +2515,7 @@
     "auto_close_incident": "Incidente fechado automaticamente"
   },
   "reviews": {
+    "summary_incomplete": "Não foi possível carregar todos os dados do resumo.",
     "title": "Avaliações",
     "stat_total": "Total de avaliações",
     "stat_average": "Avaliação média",
