@@ -35,9 +35,10 @@ const local = createRequire(import.meta.url);
 const mapbox = local.resolve('@rnmapbox/maps');
 const before = local.cache[mapbox];
 let manager: unknown;
+const setLogCallback = vi.fn<(taken: (log: { message: string }) => boolean) => void>();
 beforeAll(async () => {
   manager = await loadOfflineManager();
-  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken() };
+  const library = { offlineManager: manager, setAccessToken: () => phone.setAccessToken(), Logger: { setLogCallback } };
   local.cache[mapbox] = { loaded: true, exports: { default: library } } as NodeModule;
 });
 afterAll(() => {
@@ -286,12 +287,20 @@ describe('the theme the rider\'s maps draw', () => {
   });
 });
 
+it('takes what the library would write on its own about the packs: on iPhone, their cell', async () => {
+  vi.stubGlobal('__DEV__', false);
+  await openApp();
+  const [taken] = setLogCallback.mock.lastCall!;
+  expect(taken({ message: `Unable to fetch region for ${LIGHT_PACK}` })).toBe(true);
+  vi.unstubAllGlobals();
+});
+
 /**
- * RideMapView belongs to another branch of TG-8. From the moment it takes its style from the theme it has
+ * The maps belong to another branch of TG-8. From the moment one takes its style from mapStyleFor it has
  * to ask here which theme can be drawn, or it goes blank without signal when only the other one is on the phone.
  */
-describe('RideMapView', () => {
-  const source = readFileSync(join(__dirname, '../../components/RideMapView.tsx'), 'utf8');
+describe.each(['RideMapView', 'ConfirmLocationScreen'])('%s', (map) => {
+  const source = readFileSync(join(__dirname, `../../components/${map}.tsx`), 'utf8');
 
   it.skipIf(!source.includes('mapStyleFor('))('draws the theme useDrawableMapTheme gives, and tells it when it is drawn', () => {
     expect(source.includes('useDrawableMapTheme('), 'missing: const { mapTheme, onStyleLoaded } = useDrawableMapTheme(resolvedScheme);').toBe(true);

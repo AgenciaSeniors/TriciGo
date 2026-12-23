@@ -61,7 +61,9 @@ class World {
         return;
       }
       rule(this.phone.online, 'without signal');
-      rule(this.phone.downloading.every((other) => other === name), 'with another download in progress');
+      // The tiles, which are what weighs: a style can still be on its way.
+      const busy = this.phone.downloading.filter((other) => other !== name && !this.phone.hasTiles(other));
+      rule(busy.length === 0, 'with another download in progress');
       if (op === 'createPack') {
         rule(call.styleURL === mapStyleFor(this.theme), 'in a theme that is not the active one');
         rule(name.startsWith(this.cell), 'for a cell the person is not in');
@@ -80,7 +82,6 @@ class World {
       readPosition: async () => this.at,
       theme: () => this.theme,
       isOnline: () => this.phone.online,
-      styleLoadsApart: this.phone.platform === 'ios',
       lookUpRegion: (point) => {
         if (!this.phone.online || !this.mounted) this.broken.push('look-up without signal or after unmount');
         const cellKey = gridCellKey(point.lat, point.lng);
@@ -126,11 +127,19 @@ class World {
     this.serverAnswers();
     this.mount();
     const wanted = offlinePackName(this.cell, mapStyleFor(this.theme));
-    const drawable = () => this.sync.getSnapshot().ready.some((p) => p.theme === this.theme && p.cellKey === this.cell);
-    for (let minutes = 0; minutes < 70 && !(this.phone.isComplete(wanted) && drawable()); minutes++) await pass(60_000);
+    const drawable = () => this.sync.getSnapshot().ready.some((p) => !p.unsure && p.theme === this.theme && p.cellKey === this.cell);
+    // The longest wait after a failure is six hours.
+    for (let minutes = 0; minutes < 380 && !(this.phone.isComplete(wanted) && drawable()); minutes++) await pass(60_000);
     if (!this.phone.isComplete(wanted)) this.broken.push(`${wanted} never arrived`);
     if (!drawable()) this.broken.push(`the maps never heard of ${wanted}`);
     if (this.phone.crash) this.broken.push(this.phone.crash);
+    // Time for a style to fail, and then nothing can be called ready that the phone cannot draw.
+    await pass(5 * 60_000);
+    for (const { theme, cellKey, unsure } of this.sync.getSnapshot().ready) {
+      if (unsure) continue;
+      const whole = this.phone.complete.some((name) => name.startsWith(cellKey!) && this.phone.regions.get(name)!.styleURI === mapStyleFor(theme));
+      if (!whole) this.broken.push(`${theme} in ${cellKey} is called ready and is not`);
+    }
   }
 }
 
@@ -200,6 +209,8 @@ describe('long days', () => {
     'the server is fast': (w) => { w.slowServer = false; w.serverAnswers(); },
     'the server never answers what it was asked': (w) => w.serverForgets(),
     'the token will take long the next time': (w) => { w.phone.tokenMs = 3_000; },
+    'the clock is moved an hour ahead': () => { vi.setSystemTime(Date.now() + 3_600_000); },
+    'the clock is moved an hour back': () => { vi.setSystemTime(Date.now() - 3_600_000); },
   };
   /** The same days on every run: a failure can be repeated. */
   const dice = (seed: number) => () => {
@@ -217,6 +228,7 @@ describe('long days', () => {
       const world = new World();
       world.phone.platform = platform;
       world.phone.offlineLoads = day % 2 ? 'fail' : 'hang';
+      world.phone.styleLast = day % 3 === 0;
       world.restart();
       const story: string[] = [];
       for (let i = 0; i < 40; i++) {

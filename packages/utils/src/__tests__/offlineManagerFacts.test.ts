@@ -86,6 +86,11 @@ describe('@rnmapbox/maps on Android', () => {
     expect(flat(kotlin)).toContain(flat('val completed = (region.completedResourceCount == region.requiredResourceCount)'));
   });
 
+  it('says complete in the event of the last tile pack too, and again at the end', () => {
+    expect(flat(kotlin)).toContain(flat('"state" to (if (progress.hasCompleted()) TileRegionPackState.COMPLETE.rawValue else state.rawValue)'));
+    expect(startLoading).toContain(flat('offlinePackProgressDidChange( progress, metadata, TileRegionPackState.COMPLETE )'));
+  });
+
   it('answers deletePack the same when the store could not delete', () => {
     // `also` on a null value still runs, so the `?: run` with the error never does.
     expect(body(kotlin, 'fun deletePack(', 'fun getPacks(')).toContain(flat('expected.value.also {'));
@@ -124,5 +129,18 @@ describe('@rnmapbox/maps on iOS', () => {
 
   it('downloads on any network', () => {
     expect(startLoading).toContain(flat('networkRestriction: .none'));
+  });
+
+  it('says complete in the event of the last tile pack too, and again at the end', () => {
+    expect(flat(swift)).toContain(flat('"state": (progress.hasCompleted()) ? State.complete.rawValue : state.rawValue'));
+    expect(startLoading).toContain(flat('self.offlinePackProgressDidChange(progress: progess, metadata: metadata, state: .complete)'));
+  });
+
+  it('writes the name of a pack and the text of the SDK to the console, unless the callback takes them', () => {
+    expect(flat(swift)).toContain(flat('message: "Unable to fetch region for \\(name)"'));
+    expect(startLoading).toContain(flat('message: "RNMBXOfflineModule: startLoading: error loading tile region: " + error.localizedDescription'));
+    expect(startLoading).toContain(flat('message: "RNMBXOfflineModule: startLoading: error loading style pack: " + error.localizedDescription'));
+    expect(flat(read('src', 'utils', 'Logger.ts'))).toContain(flat('if (!this.logCallback || !this.logCallback(log)) {'));
+    expect(read('src', 'Mapbox.native.ts')).toContain('export { default as Logger');
   });
 });

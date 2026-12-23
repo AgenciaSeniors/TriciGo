@@ -5,7 +5,8 @@
 // (RNMBXOfflineModule.kt and RNMBXOfflineModule.swift, 10.3.0) and copies what
 // those files do, including what surprises: a promise that resolves when the
 // download starts, a region that ends without a single event, a delete that
-// answers well and deletes nothing. The library's own JS manager
+// answers well and deletes nothing, an event that says "complete" with the style
+// still on its way. The library's own JS manager
 // (src/modules/offline/offlineManager.ts) runs for real on top of it, so a test
 // sees the events that manager drops.
 //
@@ -126,12 +127,20 @@ export class FakePhone {
   lateNext: Partial<Record<NativeCall['op'], number>> = {};
   /** Ends the load of these packs with that message when it gets to fetch something. */
   failLoads = new Map<string, string>();
+  /** Tile packs the server never gives, by their place in what a region needs: the load ends with that message there. */
+  badTilePack: { place: number; message: string } | null = null;
   /** Ends the load of these packs with that message after fetching something that is not kept. */
   wastedLoads = new Map<string, string>();
   /** iOS: ends the style load of these packs with that message. */
   failStyles = new Map<string, string>();
   /** Loads that stop saying anything and never end. */
   frozenLoads = new Set<string>();
+  /** Android: the style is fetched after the tiles. Nothing says in which order the SDK does it. */
+  styleLast = false;
+  /** A load that has nothing to fetch still sends its events. Nothing says when the SDK does. */
+  tellsAll = false;
+  /** Deleting a region also frees its tile packs. The SDK can keep them until it needs the room. */
+  forgetsTiles = false;
   /** Regions the store refuses to delete. Android answers as if it had. */
   undeletable = new Set<string>();
   /** Tile packs and styles that came from the network, in order: what the person paid for. */
@@ -148,6 +157,7 @@ export class FakePhone {
 
   // In the process.
   private hasToken = false;
+  private process = 0;
   private known = new Map<string, { invalid: boolean; region: Region }>();
   private loads = new Map<string, Load>();
   private listeners = new Map<string, Set<Listener>>();
@@ -158,9 +168,12 @@ export class FakePhone {
   get downloading(): string[] {
     return [...this.loads.keys()];
   }
+  hasTiles(name: string): boolean {
+    const needs = this.regions.get(name)?.needs ?? [];
+    return needs.length > 0 && needs.every((p) => this.tilePacks.has(p));
+  }
   isComplete(name: string): boolean {
-    const region = this.regions.get(name);
-    return !!region && region.needs.length > 0 && region.needs.every((p) => this.tilePacks.has(p)) && this.styles.has(region.styleURI);
+    return this.hasTiles(name) && this.styles.has(this.regions.get(name)!.styleURI);
   }
   /** Packs a map could draw without signal, by name. */
   get complete(): string[] {
@@ -184,6 +197,7 @@ export class FakePhone {
   /** The system kills the app: loads stop, what was fetched stays. */
   killApp(): void {
     this.hasToken = false;
+    this.process++;
     for (const load of this.loads.values()) load.canceled = true;
     this.loads.clear();
     this.known.clear();
@@ -288,6 +302,10 @@ export class FakePhone {
     if (pack.invalid) throw new Error(`Pack: ${name} has already been deleted`);
     pack.invalid = true;
     if (!this.undeletable.has(name)) this.regions.delete(name);
+    if (this.forgetsTiles) {
+      const needed = new Set([...this.regions.values()].flatMap((region) => region.needs));
+      for (const tilePack of this.tilePacks) if (!needed.has(tilePack)) this.tilePacks.delete(tilePack);
+    }
     return null;
   });
 
@@ -303,6 +321,11 @@ export class FakePhone {
       // The bridge compares the two counts and nothing else: 0 of 0 is "complete".
       state: have.length === region.needs.length ? 'complete' : this.loads.has(region.id) ? 'active' : 'unknown',
     };
+  }
+
+  /** What a progress event calls the state: the last tile pack already says "complete", and the end says it again. */
+  private label(region: Region): string {
+    return region.needs.every((p) => this.tilePacks.has(p)) ? 'complete' : 'active';
   }
 
   private load(id: string): void {
@@ -328,7 +351,7 @@ export class FakePhone {
     }
     const again = () => setTimeout(() => this.step(load), this.fetchMs);
     const missing = region.needs.find((p) => !this.tilePacks.has(p));
-    const style = this.platform === 'android' && !this.styles.has(region.styleURI);
+    const style = this.platform === 'android' && !this.styles.has(region.styleURI) && !(missing && this.styleLast);
     if (!missing && !style) return this.end(load, region);
 
     if (!this.online) {
@@ -340,9 +363,10 @@ export class FakePhone {
     const waste = this.wastedLoads.get(load.id);
     if (waste && missing) {
       this.fetched.push(missing);
-      this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: bytesOf(missing), state: 'active' });
+      this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: bytesOf(missing), state: this.label(region) });
       return this.fail(load, waste);
     }
+    if (missing && this.badTilePack && region.needs[this.badTilePack.place] === missing) return this.fail(load, this.badTilePack.message);
     if (this.freePacks <= 0) return this.fail(load, 'No space left on device');
     if (new Set([...this.regions.values()].flatMap((r) => r.needs)).size > this.packLimit) {
       return this.fail(load, 'Tile region requires more tiles than the tile count limit allows');
@@ -356,14 +380,14 @@ export class FakePhone {
     this.fetched.push(style ? region.styleURI : missing!);
     this.freePacks--;
     load.told = true;
-    this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: 'active' });
+    this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: this.label(region) });
     again();
   }
 
   private end(load: Load, region: Region): void {
     this.loads.delete(load.id);
     // "tile region completed, but got no progress information": nothing reaches JS.
-    if (load.told) this.emit(PROGRESS, { name: region.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: 'complete' });
+    if (load.told || this.tellsAll) this.emit(PROGRESS, { name: region.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: 'complete' });
   }
 
   private fail(load: Load, message: string): void {
@@ -373,9 +397,10 @@ export class FakePhone {
 
   /** iOS asks for the style in a second task; its error has the name of the pack too. */
   private loadStyleApart(id: string): void {
+    const { process } = this;
     setTimeout(() => {
       const region = this.regions.get(id);
-      if (!region || !this.known.has(id) || this.styles.has(region.styleURI)) return;
+      if (process !== this.process || !region || !this.known.has(id) || this.styles.has(region.styleURI)) return;
       const refusal = this.failStyles.get(id) ?? (this.online ? null : 'The Internet connection appears to be offline');
       if (refusal) return this.emit(ERROR, { name: id, message: refusal });
       this.styles.add(region.styleURI);

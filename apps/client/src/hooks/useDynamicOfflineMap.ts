@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnlineStatus, nearbyService } from '@tricigo/api';
 import type { MapThemeName } from '@tricigo/utils/mapBrand';
-import { createOfflineMapSync } from '@tricigo/utils/offlineMapSync';
+import { createOfflineMapSync, keepOfflineLogsPrivate } from '@tricigo/utils/offlineMapSync';
 import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
 import { getMapboxGL } from '@/lib/mapbox';
 import { readCachedLocation } from '@/lib/userLocation';
@@ -24,6 +24,8 @@ const POLL_MS = 45_000;
 const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN;
 /** Null on the web, and in a build without the native map or its token. */
 const mapbox = Platform.OS === 'web' || !MAPBOX_TOKEN ? null : getMapboxGL();
+
+keepOfflineLogsPrivate(mapbox?.Logger);
 
 const offlineMap = createOfflineMapSync({
   sdk: mapbox?.offlineManager ?? null,
@@ -37,7 +39,6 @@ const offlineMap = createOfflineMapSync({
   theme: () => themeStore.getState().resolvedScheme,
   isOnline: getOnlineStatus,
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
-  styleLoadsApart: Platform.OS === 'ios',
 });
 
 /** Mount once at the app root. */
