@@ -1,7 +1,7 @@
 ---
 {
   "title": "Publicar uma notícia ou mostrar um anúncio na tela inicial",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "panel-posts"
@@ -23,6 +23,6 @@ Use **Blog** para um artigo completo. Para um cartão que aparece durante um per
 
 ### Anúncios e notificações
 
-Confira o título, o destino do botão e as datas no horário de Havana. Mantenha o anúncio inativo enquanto o prepara. Se for para uma única cidade e você não puder verificar essa restrição no formulário, saia sem salvar.
+Confira o título e as datas no horário de Havana. Em **Destino del botón** (destino do botão), escolha uma das oito telas do app ou **Sem botão**. Se o anúncio já tinha outro destino, ele aparece como **Destino atual** e é mantido até você mudar. Mantenha o anúncio inativo enquanto o prepara. Se for para uma única cidade e você não puder verificar essa restrição no formulário, saia sem salvar.
 
 Publicar e enviar uma notificação são decisões separadas. O aviso pode chegar a pessoas de outras cidades. Se a mensagem for local, não confirme um envio geral. Confira o texto e o número de destinatários. Se o anúncio começar mais tarde, volte durante o período programado, com o anúncio ativo, para enviar a notificação. Se o envio for interrompido, verifique se alguém já recebeu o aviso antes de tentar de novo.

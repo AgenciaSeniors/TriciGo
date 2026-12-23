@@ -1454,7 +1454,8 @@
     "badge_grant_only": "Disculpa",
     "action_activate": "Activar",
     "action_deactivate": "Desactivar",
-    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar"
+    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar",
+    "type_fixed_short": "Fijo"
   },
   "service_types": {
     "title": "Tipos de servicio",
@@ -2861,7 +2862,15 @@
       "rewarded": "Premiado",
       "invalidated": "Invalidado"
     },
-    "unknown": "Sin estado"
+    "unknown": "Sin estado",
+    "promotion": {
+      "active": "Activa",
+      "scheduled": "Programada",
+      "expired": "Vencida",
+      "exhausted": "Sin usos",
+      "paused": "Inactiva",
+      "pending": "Pendiente de aprobación"
+    }
   },
   "validation": {
     "page_eyebrow": "Operación · validación",
@@ -2910,24 +2919,7 @@
     "state_active": "Activa",
     "state_expired": "Expirada",
     "state_inactive": "Inactiva",
-    "new_quest": "Nueva misión",
-    "cancel": "Cancelar",
-    "form_title_es": "Título (ES)",
-    "form_title_en": "Title (EN)",
-    "form_desc_es": "Descripción (ES)",
-    "form_desc_en": "Description (EN)",
-    "form_type": "Tipo",
-    "form_target": "Objetivo",
-    "form_reward": "Recompensa (centavos CUP)",
-    "form_start": "Inicio",
-    "form_end": "Fin",
-    "creating": "Creando…",
-    "create": "Crear misión",
-    "toast_created": "Misión creada",
-    "create_error": "No pudimos crear la misión.",
-    "toast_activated": "Misión activada",
     "toast_deactivated": "Misión desactivada",
-    "toggle_error": "No pudimos cambiar el estado.",
     "col_quest": "Misión",
     "col_type": "Tipo",
     "col_state": "Estado",
@@ -2935,9 +2927,13 @@
     "col_reward": "Recompensa",
     "col_period": "Periodo",
     "empty_title": "Sin misiones",
-    "empty_body": "Crea la primera para motivar a los conductores con recompensas.",
-    "action_activate": "Activar",
-    "action_deactivate": "Desactivar"
+    "empty_body": "No hay ninguna misión que revisar.",
+    "action_deactivate": "Desactivar",
+    "frozen_body": "Por ahora no puedes crear misiones ni volver a activar una: todavía nada paga la recompensa. Puedes desactivar las que sigan activas. El avance de los conductores se conserva.",
+    "deactivate_title": "Desactivar misión",
+    "deactivate_confirm": "«{{title}}» deja de verse en la app del conductor y por ahora no podrás activarla otra vez. El avance de los conductores se conserva.",
+    "deactivate_submit": "Sí, desactivar",
+    "toast_gone": "Esa misión ya no existe. Actualizamos la lista."
   },
   "content": {
     "page_eyebrow": "Contenido · CMS",
@@ -4138,7 +4134,10 @@
   "announcements": {
     "action_activate": "Activar",
     "action_deactivate": "Desactivar",
-    "notify_on_publish_help": "Al activarlo te dice a cuántas personas llega y te pide confirmar"
+    "notify_on_publish_help": "Al activarlo te dice a cuántas personas llega y te pide confirmar",
+    "cta_none": "Sin botón",
+    "cta_current": "Destino actual: {{url}}",
+    "cta_url_invalid": "La app no puede abrir este destino. Elige otro o «Sin botón»."
   },
   "weather": {
     "enable_title": "Activar el recargo por mal tiempo",
