@@ -21,6 +21,10 @@ So no ride needs a repair, and the 200 km limit stays as it is: 50 km in a strai
 1. `rideTooFarCause(points)` in `@tricigo/utils`: `ends`, `stops` or `null`. One rule for every caller.
 2. `getLocalFareEstimate`, the booking sheet and `estimateWaypointAddition` use it. The error is the
    `RIDE_TOO_FAR` that exists, with the cause, so the text says to change the stop and not the pickup.
+3. `addWaypointToActiveRide` measures again right before it saves, with the stops the ride has at that
+   moment. The list on the screen loads on its own and can come after the preview, so an empty list
+   there can mean "not loaded". One read gives the position of the new stop and the distance, and if it
+   fails nothing is saved. The screen keeps the stop that was chosen (review of #2038).
 
 ## Why the server does not refuse the stop
 

@@ -731,6 +731,14 @@ function rideTooFarError(cause: RideTooFarCause): AppError {
   return new AppError('ride_too_far', 'RIDE_TOO_FAR', 400, { max_km: RIDE_CONFIG.MAX_DISTANCE_M / 1000, cause });
 }
 
+/** Throws RIDE_TOO_FAR when `stop`, after `stops`, makes the ride longer than the longest one TriciGo does. */
+function assertStopFits(ends: { pickup: GeoPoint; dropoff: GeoPoint } | undefined, stops: GeoPoint[], stop: GeoPoint) {
+  // A ride read without its coordinates has 0,0 there: nothing to measure.
+  const from = usablePosition(ends?.pickup?.latitude, ends?.pickup?.longitude);
+  const to = usablePosition(ends?.dropoff?.latitude, ends?.dropoff?.longitude);
+  if (from && to && rideTooFarCause([from, ...stops, stop, to])) throw rideTooFarError('stops');
+}
+
 /** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
 export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
 
@@ -3364,12 +3372,7 @@ export const rideService = {
     existingWaypointsLatLng: Array<{ latitude: number; longitude: number }> = [],
     ends?: { pickup: GeoPoint; dropoff: GeoPoint },
   ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup?: number }> {
-    // A ride read without its coordinates has 0,0 there: nothing to measure.
-    const from = usablePosition(ends?.pickup?.latitude, ends?.pickup?.longitude);
-    const to = usablePosition(ends?.dropoff?.latitude, ends?.dropoff?.longitude);
-    if (from && to && rideTooFarCause([from, ...existingWaypointsLatLng, { latitude, longitude }, to])) {
-      throw rideTooFarError('stops');
-    }
+    assertStopFits(ends, existingWaypointsLatLng, { latitude, longitude });
     const supabase = getSupabaseClient();
 
     // Server-authoritative preview (mig 00386): the same `_waypoint_pricing`
@@ -3437,23 +3440,23 @@ export const rideService = {
 
   /**
    * Add a waypoint to an active ride (max 3 waypoints).
+   *
+   * The stops are read here, right before saving, and not taken from the screen: its list
+   * may not have loaded yet, or may have changed since the preview (TG-397). If they cannot
+   * be read, nothing is saved.
    */
   async addWaypointToActiveRide(
     rideId: string,
     address: string,
     latitude: number,
     longitude: number,
+    ends: { pickup: GeoPoint; dropoff: GeoPoint },
   ): Promise<Waypoint> {
-    const supabase = getSupabaseClient();
-    // Get current max sort_order
-    const { data: existing } = await supabase
-      .from('ride_waypoints')
-      .select('sort_order')
-      .eq('ride_id', rideId)
-      .order('sort_order', { ascending: false })
-      .limit(1);
-    const nextOrder = (existing?.[0]?.sort_order ?? 0) + 1;
+    const stops = await this.getRideWaypoints(rideId);
+    const nextOrder = Math.max(0, ...stops.map((stop) => stop.sort_order)) + 1;
     if (nextOrder > 3) throw new ValidationError('MAX_WAYPOINTS_REACHED');
+    assertStopFits(ends, stops.map((stop) => stop.location), { latitude, longitude });
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('ride_waypoints')
       .insert({

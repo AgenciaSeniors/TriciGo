@@ -503,10 +503,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
   };
 
   const confirmAddStop = async () => {
-    if (!pendingStop) return;
+    if (!pendingStop || !ride) return;
     setAddingStop(true);
     try {
-      await rideService.addWaypointToActiveRide(rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude);
+      await rideService.addWaypointToActiveRide(
+        rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
+        { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
+      );
       setPendingStop(null);
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
@@ -518,6 +521,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
       if (msg === 'MAX_WAYPOINTS_REACHED') {
         setMaxStopsReached(true);
         setPendingStop(null);
+      } else if (isRideTooFarError(err)) {
+        // TG-397: with the stops the ride has now, which can be more than the preview knew, it is
+        // too long. The stop chosen stays on screen.
+        alert(getErrorMessage(err, t));
+        refetchWaypoints();
       } else {
         // Any other failure (network, server rejection) was silently
         // swallowed — the modal just stopped spinning with no feedback.

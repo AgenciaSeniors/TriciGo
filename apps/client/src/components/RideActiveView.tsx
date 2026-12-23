@@ -699,6 +699,7 @@ export function RideActiveView() {
         pendingStop.address,
         pendingStop.location.latitude,
         pendingStop.location.longitude,
+        { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
       // Merge coords we know locally (DB returns `location` as opaque
       // GEOGRAPHY WKB — ride.service.getRideWaypoints goes through an
@@ -737,6 +738,11 @@ export function RideActiveView() {
         Alert.alert('', t('ride.max_stops_active', { defaultValue: 'Máximo de paradas alcanzado' }));
         setPendingStop(null);
         setAddStopVisible(false);
+      } else if (isRideTooFarError(err)) {
+        // TG-397: with the stops the ride has now, which can be more than the preview knew, it is
+        // too long. The stop stays here: Cancelar goes back to the search for a closer one.
+        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
+        refetchStopsRef.current();
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable

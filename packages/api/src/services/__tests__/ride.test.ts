@@ -695,53 +695,47 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
 });
 
 describe('rideService.addWaypointToActiveRide', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  const stop = (sort_order: number, latitude: number, longitude: number) =>
+    ({ id: `wp-${sort_order}`, ride_id: 'r-1', address: `Stop ${sort_order}`, sort_order, latitude, longitude, arrived_at: null, departed_at: null });
+  const mockInsert = vi.fn();
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({ single: () => Promise.resolve({ data: { id: 'wp-new', ...row }, error: null }) }),
+    }));
+    mockFrom.mockReturnValue({ insert: mockInsert });
   });
 
-  it('inserts a waypoint with correct sort_order', async () => {
-    const mockInsert = vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        single: vi.fn().mockResolvedValue({
-          data: { id: 'wp-1', ride_id: 'r-1', sort_order: 1, address: 'Stop A', latitude: 23.13, longitude: -82.36 },
-          error: null,
-        }),
-      }),
-    });
-
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-          }),
-        }),
-      }),
-      insert: mockInsert,
-    });
-
-    const result = await rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36);
-    expect(result).toBeDefined();
-    expect(result.sort_order).toBe(1);
+  it('inserts a waypoint after the ones the ride has', async () => {
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 1 });
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop C', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 3 });
+    expect(mockRpc).toHaveBeenCalledWith('get_ride_waypoints_with_coords', { p_ride_id: 'r-1' });
   });
 
   it('throws MAX_WAYPOINTS_REACHED when 3 waypoints exist', async () => {
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{ sort_order: 3 }],
-              error: null,
-            }),
-          }),
-        }),
-      }),
-    });
+    mockRpc.mockResolvedValue({ data: [1, 2, 3].map((n) => stop(n, 23.13, -82.37)), error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
 
-    await expect(
-      rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37),
-    ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+  // Review of #2038, B1: 18 km with Cojímar alone, 52 km after the Guanabo stop the ride already had.
+  it('refuses a stop that does not fit with the ones the ride has at that moment (TG-397)', async () => {
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.1716, -82.1287)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops', max_km: 50 } });
+    expect(mockInsert).not.toHaveBeenCalled();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends)).resolves.toBeDefined();
+  });
+
+  it('saves nothing when the stops of the ride cannot be read', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 });
 
@@ -3749,19 +3743,14 @@ describe('createRide — other rides the server refuses (00655)', () => {
 });
 
 describe('addWaypointToActiveRide — the server decides about stops (00655)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   function rejectInsertWith(error: Record<string, unknown>) {
+    mockRpc.mockResolvedValue({ data: [{ id: 'wp-1', sort_order: 1, latitude: 23.13, longitude: -82.37 }], error: null });
     mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [{ sort_order: 1 }], error: null }),
-          }),
-        }),
-      }),
       insert: vi.fn().mockReturnValue({
         select: vi.fn().mockReturnValue({
           single: vi.fn().mockResolvedValue({ data: null, error }),
@@ -3772,12 +3761,12 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
 
   it('a fourth stop the app did not see reads as the stops limit', async () => {
     rejectInsertWith({ code: 'P0001', message: 'Un viaje puede tener como máximo 3 paradas.', details: 'waypoint_limit' });
-    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
   });
 
   it("a ride whose stops are closed is shown with the server's message", async () => {
     rejectInsertWith({ code: 'P0001', message: 'Ya no puedes cambiar las paradas de este viaje.', details: 'waypoint_locked' });
-    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37).then(
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).then(
       () => { throw new Error('did not reject'); },
       (e: unknown) => e,
     );
