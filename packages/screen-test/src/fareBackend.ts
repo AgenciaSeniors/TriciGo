@@ -18,7 +18,10 @@ export function serveFareRide(backend: FakeSupabase, current: () => FareRideCase
   });
   // The latest first, and only one for the reads that ask for one (getPricingSnapshot).
   backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => {
-    const latest = [...current().snapshots].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const kind = /[?&]snapshot_type=eq\.(\w+)/.exec(req.path)?.[1];
+    const latest = current().snapshots
+      .filter((snapshot) => !kind || snapshot.snapshot_type === kind)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return restRowsResponse(req, /[?&]limit=1(&|$)/.test(req.path) ? latest.slice(0, 1) : latest);
   });
   backend.onPath('/rest/v1/ride_waypoints', (req) => restRowsResponse(req, current().stops.map((stop) => ({ id: `stop-${stop.sort_order}`, ...stop }))));

@@ -56,7 +56,7 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
         </dl>
       )}
       {reasons.map((reason) => (
-        <p key={reason} data-testid="fare-reason" style={{ margin: '0 0 0.25rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{reason}</p>
+        <p key={reason} data-testid="fare-reason" style={{ margin: '0 0 0.35rem', fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-secondary)' }}>{reason}</p>
       ))}
     </>
   );
