@@ -1,5 +1,6 @@
--- The two functions 00819 patches, as 00781 leaves them (md5 568cb418 and 33fc7f1c), rebuilt from
--- supabase/tests/00781/live-bodies.sql plus the two 00781 patches. scaffold.sql checks each md5.
+-- The two functions 00819 patches, as production has them: the push as 00781 leaves it (md5 568cb418),
+-- the assignment as 00739 leaves it over 00781 (md5 71499ed4). Rebuilt from
+-- supabase/tests/00781/live-bodies.sql plus the patches of 00781 and 00739. scaffold.sql checks each md5.
 
 CREATE OR REPLACE FUNCTION public.notify_driver_new_offer()
  RETURNS trigger
@@ -123,8 +124,16 @@ BEGIN
     RETURN jsonb_build_object('error', 'ride_not_searching', 'status', v_ride.status);
   END IF;
   -- As for an offer: stale_pre_pickup (00282) would cancel a ride accepted hours early.
-  IF COALESCE(v_ride.is_scheduled, false) AND v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN
-    RETURN jsonb_build_object('error', 'scheduled_not_due', 'scheduled_at', v_ride.scheduled_at);
+  IF COALESCE(v_ride.is_scheduled, false) AND v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()
+     AND NOT public._ride_search_open(v_ride)
+     AND (now() < public._ride_support_from(v_ride)  -- 00739: with no margin, only once the search opened
+          OR public.get_platform_config_numeric('scheduled_support_early_min', 120) <= 0) THEN
+    RETURN jsonb_build_object('error', 'scheduled_not_due', 'scheduled_at', v_ride.scheduled_at,
+                              'support_from', public._ride_support_from(v_ride));  -- 00739
+  END IF;
+  -- 00739: taken before its search opens, the ride holds the rider's slot; not while they are on another ride.
+  IF NOT public._ride_search_open(v_ride) AND public._rider_has_other_active_ride(v_ride) THEN
+    RETURN jsonb_build_object('error', 'rider_busy');
   END IF;
 
   -- 00781: his offer before his profile, the order of accept_ride_v2 and set_my_cargo_only.
@@ -234,6 +243,9 @@ BEGIN
            driver_custom_rate_cup = v_dp.custom_per_km_rate_cup
      WHERE id = p_ride_id AND status = 'searching';
   EXCEPTION WHEN unique_violation THEN
+    IF SQLERRM LIKE '%rides_one_active_per_customer%' THEN  -- 00739: the rider's slot, not the driver
+      RETURN jsonb_build_object('error', 'rider_busy');
+    END IF;
     -- rides_one_active_per_driver: the driver took another ride a moment ago.
     RETURN jsonb_build_object('error', 'busy', 'race', true);
   END;
@@ -269,7 +281,11 @@ BEGIN
         body    := jsonb_build_object(
           'user_id', v_dp.user_id::text,
           'title', 'Soporte te asignó un viaje',
-          'body', 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
+          'body', CASE WHEN v_ride.scheduled_at > now() THEN 'Para las '  -- 00739: a ride for later says its hour
+                    || to_char(v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at), 'FMHH12:MI')
+                    || CASE WHEN extract(hour FROM v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at)) < 12
+                            THEN ' a. m.' ELSE ' p. m.' END || ' (hora de Cuba). ' ELSE '' END
+                  || 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.',
           'category', 'system',
           'data', jsonb_build_object('event', 'ride_assigned', 'ride_id', p_ride_id::text)));

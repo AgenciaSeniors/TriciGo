@@ -55,9 +55,18 @@ mutant 'a failing offer text loses the push' "EXCEPTION WHEN OTHERS THEN
 mutant 'a failing support text loses the push' "EXCEPTION WHEN OTHERS THEN
   RAISE WARNING '[_assign_push_discounted_body]" "EXCEPTION WHEN division_by_zero THEN
   RAISE WARNING '[_assign_push_discounted_body]"
+mutant 'a failing fare loses the offer push' "  v_fare := public._offer_push_fare(p_ride);
+  IF v_fare IS NULL THEN
+    RETURN NULL;
+  END IF;
+  RETURN public._push_fit('Recogida: ', p_ride.pickup_address," "  BEGIN v_fare := public._offer_push_fare(p_ride); EXCEPTION WHEN raise_exception THEN RETURN ''; END;
+  IF v_fare IS NULL THEN
+    RETURN NULL;
+  END IF;
+  RETURN public._push_fit('Recogida: ', p_ride.pickup_address,"
 mutant 'a client can run a helper' 'REVOKE ALL ON FUNCTION public._push_fit(text, text, text, integer, integer) FROM PUBLIC, anon, authenticated;' ''
 mutant 'the offer push is not wired' '  v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);' '  v_body := v_body;'
-mutant 'the support push is not wired' "'body', COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819" "'body', COALESCE(NULL::text,  -- 00819"
+mutant 'the support push is not wired' "|| COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819" "|| COALESCE(NULL::text,  -- 00819"
 mutant 'the search_path is not checked' "       OR NOT ('search_path=public, pg_catalog' = ANY (COALESCE(v_fn.proconfig, '{}')))" ''
 mutant 'other settings are refused' "(SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1" "array_length(v_fn.proconfig, 1) <> 1"
 mutant 'the CRLF clean-up is gone' 'EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '"''"');' 'NULL;'

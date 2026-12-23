@@ -1,5 +1,5 @@
 -- Scaffold of the rehearsal of 00819 (the offer push says the discounted fare, TG-102): the columns
--- the two patched functions read, stubs of what they call, and the two functions as 00781 leaves them
+-- the two patched functions read, stubs of what they call, and the two functions as production has them
 -- (live-bodies.sql, checked by md5 at the end). No PostGIS: the patched code never reads a location.
 SET client_min_messages = warning;
 
@@ -43,6 +43,7 @@ CREATE TABLE public.rides (
   estimated_distance_m integer DEFAULT 3200, discount_amount_cup integer NOT NULL DEFAULT 0,
   shared_ride_discount_cup integer NOT NULL DEFAULT 0, partner_discount_cup integer NOT NULL DEFAULT 0,
   promo_code_id uuid, corporate_account_id uuid, is_scheduled boolean, scheduled_at timestamptz,
+  scheduled_notified boolean,
   accepted_at timestamptz, driver_custom_rate_cup integer);
 CREATE TABLE public.ride_offers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL REFERENCES public.rides(id),
@@ -73,6 +74,14 @@ CREATE FUNCTION public._driver_can_serve_ride(uuid, text, boolean) RETURNS boole
 CREATE FUNCTION public._ride_refused_by_mode(public.rides, uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE FUNCTION public._chosen_vehicle_carries(public.rides, uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 
+-- What 00739 added to the assignment: a ride for later, assigned before its hour.
+CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_fallback numeric DEFAULT NULL) RETURNS numeric LANGUAGE sql STABLE AS $$ SELECT p_fallback $$;
+CREATE FUNCTION public._ride_search_open(p_ride public.rides) RETURNS boolean LANGUAGE sql STABLE AS
+$$ SELECT NOT COALESCE(p_ride.is_scheduled, false) OR COALESCE(p_ride.scheduled_notified, false) $$;
+CREATE FUNCTION public._ride_support_from(p_ride public.rides) RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT p_ride.scheduled_at - interval '2 hours' $$;
+CREATE FUNCTION public._rider_has_other_active_ride(public.rides) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.cuba_tz(p_at timestamptz DEFAULT now()) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'America/Santo_Domingo'::text $$;
+
 \ir live-bodies.sql
 REVOKE ALL ON FUNCTION public.notify_driver_new_offer() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_assign_ride_to_driver(uuid, uuid, text) FROM PUBLIC, anon;
@@ -93,8 +102,8 @@ INSERT INTO public.driver_profiles (id, user_id) VALUES
 DO $md5$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_driver_new_offer()'::regprocedure) <> '568cb4184bc590ad7be287fcf4372b69'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure) <> '33fc7f1c5ee2cc4d9962381872afaad2' THEN
-    RAISE EXCEPTION 'scaffold: a live body is not the one 00781 leaves';
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure) <> '71499ed45801a9d1fa7f3140ef9b4691' THEN
+    RAISE EXCEPTION 'scaffold: a live body is not the one of production';
   END IF;
 END
 $md5$;

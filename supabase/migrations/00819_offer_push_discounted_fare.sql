@@ -28,13 +28,11 @@
 -- Two functions, patched in place from the live body, each behind its md5:
 --   notify_driver_new_offer()                       568cb4184bc590ad7be287fcf4372b69 (00781)
 --     -> c8b7037bf7291dec6742d84ac30cdcad
---   admin_assign_ride_to_driver(uuid,uuid,text)     33fc7f1c5ee2cc4d9962381872afaad2 (00781)
---     -> 37de627eec838b08ef95b7981a1ea77b
--- The expected bodies are not read from production: they are what 00356 + 00708 + 00781 leave for the
--- push, and 00628 + 00671 + 00677 + 00683 + 00753 + 00781 for the assignment (00781 is applied in
--- production since 2026-12-18 and needs 00753's body). If 00739 (scheduled rides) is already applied,
--- the assignment has its body (71499ed4) and this migration stops with nothing applied: redo the patch
--- from that body. Before applying, read the live bodies (read only):
+--   admin_assign_ride_to_driver(uuid,uuid,text)     71499ed45801a9d1fa7f3140ef9b4691 (00739 over 00781)
+--     -> 39971adb7473593ffd1e38b645745bbc
+-- Both bodies were read in production on 2026-12-23 (read only). They are what 00356 + 00708 + 00781
+-- leave for the push, and 00628 + 00671 + 00677 + 00683 + 00753 + 00781 + 00739 for the assignment.
+-- With any other body this migration stops with nothing applied. To read them again:
 --   SELECT p.oid::regprocedure, md5(replace(p.prosrc, chr(13), '')), p.proconfig
 --   FROM pg_proc p WHERE p.oid IN ('public.notify_driver_new_offer()'::regprocedure,
 --                                  'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure);
@@ -117,8 +115,10 @@ STABLE
 SET search_path = public, pg_catalog
 AS $fn$
 DECLARE
-  v_fare text := public._offer_push_fare(p_ride);
+  v_fare text;
 BEGIN
+  -- Here and not in DECLARE: the EXCEPTION of a block does not cover its declarations.
+  v_fare := public._offer_push_fare(p_ride);
   IF v_fare IS NULL THEN
     RETURN NULL;
   END IF;
@@ -138,8 +138,10 @@ STABLE
 SET search_path = public, pg_catalog
 AS $fn$
 DECLARE
-  v_fare text := public._offer_push_fare(p_ride);
+  v_fare text;
 BEGIN
+  -- Here and not in DECLARE: the EXCEPTION of a block does not cover its declarations.
+  v_fare := public._offer_push_fare(p_ride);
   IF v_fare IS NULL THEN
     RETURN NULL;
   END IF;
@@ -221,11 +223,11 @@ $p$    || ' · ' || v_fare_label;
 $p$);
 
 SELECT pg_temp.m00819_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
-  '33fc7f1c5ee2cc4d9962381872afaad2', '37de627eec838b08ef95b7981a1ea77b',
-$p$          'body', 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
+  '71499ed45801a9d1fa7f3140ef9b4691', '39971adb7473593ffd1e38b645745bbc',
+$p$                  || 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.',
 $p$,
-$p$          'body', COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819: the fare after the discount
+$p$                  || COALESCE(public._assign_push_discounted_body(v_ride),  -- 00819: the fare after the discount
                   'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.'),
 $p$);

@@ -123,6 +123,20 @@ SELECT pg_temp.check('T22b support, promo, long address: 100 characters with an 
   pg_temp.assign_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 500, 0, 0, true)),
   'Recogida: Calle Obispo Calle Ob… · 2,000 CUP · +500 CUP de promoción, los paga TriciGo. Abre la app.');
 
+-- A ride for later assigned before its hour: 00739's hour goes first, and stays.
+CREATE FUNCTION pg_temp.later(p_disc int, p_promo boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id uuid := pg_temp.ride('Calle 23 y L, Vedado', 2500, p_disc, 0, 0, p_promo); v_at timestamptz := now() + interval '1 hour';
+BEGIN
+  UPDATE public.rides SET is_scheduled = true, scheduled_at = v_at WHERE id = v_id;
+  RETURN replace(pg_temp.assign_body(v_id), to_char(v_at AT TIME ZONE 'America/Santo_Domingo', 'FMHH12:MI'), 'HH:MM');
+END $$;
+SELECT pg_temp.check('T29 support, a ride for later with a promo',
+  regexp_replace(pg_temp.later(500, true), ' [ap]\. m\. ', ' x. m. '),
+  'Para las HH:MM x. m. (hora de Cuba). Recogida: Calle 23 y L, Vedado · 2,000 CUP · +500 CUP de promoción, los paga TriciGo. Abre la app.');
+SELECT pg_temp.check('T30 support, a ride for later with no discount: today''s text',
+  regexp_replace(pg_temp.later(0, false), ' [ap]\. m\. ', ' x. m. '),
+  'Para las HH:MM x. m. (hora de Cuba). Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
+
 -- 7. Owner, grants, settings.
 SELECT pg_temp.check('T26 the push functions keep their search_path',
   (SELECT string_agg(array_to_string(proconfig, ','), '|' ORDER BY proname) FROM pg_proc
@@ -157,3 +171,16 @@ SELECT pg_temp.check('T24 support, broken text: today''s text',
   'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
 SELECT pg_temp.check('T25 offers made with the broken text',
   (SELECT count(*) FROM public.ride_offers)::text, '1');
+
+-- The fare itself fails, before the text is put together: the same.
+DO $broken$
+BEGIN
+  CREATE OR REPLACE FUNCTION public._offer_push_fare(p_ride public.rides) RETURNS text LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''broken''; END';
+END
+$broken$;
+SELECT pg_temp.check('T31 new offer, broken fare: today''s text',
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
+SELECT pg_temp.check('T32 support, broken fare: today''s text',
+  pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
+  'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
