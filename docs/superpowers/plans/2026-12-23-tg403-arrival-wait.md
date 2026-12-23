@@ -29,7 +29,14 @@ the server of today and the one with 00783 (not applied) both have to work.
   booked, the only one who can answer in the app. It uses the phones the trip already shows, with their rules.
 - **The sheet and the notice use the same words** (`arrivalWords`).
 
+- **On the server of today the passenger's question stays in its leg** (`riderArrivalPrompt`): a request of the
+  pickup is not asked during the ride, where its yes would let the driver mark the destination from anywhere.
+
 ## Not here
+
+On the server of today, a yes that crosses a second tap within milliseconds can be stored as earlier than it and
+is asked again. The server still takes the next «Llegué», and 00783 removes the case.
+
 
 The manual arrival still depends on 00783 and its switch. No push tells the driver of the answer: with the app
 closed he sees it when he opens it.

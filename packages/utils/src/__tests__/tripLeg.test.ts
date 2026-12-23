@@ -119,6 +119,20 @@ describe('measureLegAlongRoute — what is left along the navigation route', () 
     expect(measureLegAlongRoute(roadEnd, ROUTE, 120, {}, pin)!.distanceM).toBe(estimateLeg(roadEnd, pin)!.distanceM);
   });
 
+  it('off the road, on the way into the grounds of the pin, it only goes down', () => {
+    // He turns in 40 m before the end of the road, towards a pin 195 m from it.
+    const turnIn = { latitude: 23.13, longitude: -82.376 - 40 / (111_195 * Math.cos((23.13 * Math.PI) / 180)) };
+    const pin = { latitude: 23.13 + 195 / 111_195, longitude: -82.376 };
+    const on = (k: number) => ({ latitude: turnIn.latitude + (pin.latitude - turnIn.latitude) * k, longitude: turnIn.longitude + (pin.longitude - turnIn.longitude) * k });
+    const left = [0, 0.25, 0.5, 0.75, 1].map((k) => measureLegAlongRoute(on(k), ROUTE, 120, {}, pin)!.distanceM);
+    // It used to add the way back to the road and the way in again: 293, 370, 423, 468, 507.
+    for (let i = 1; i < left.length; i++) expect(left[i]!).toBeLessThan(left[i - 1]!);
+    expect(left.at(-1)).toBe(0);
+    [0, 0.25, 0.5, 0.75].forEach((k, i) => expect(left[i]!).toBeGreaterThanOrEqual(Math.floor(haversineDistance(on(k), pin))));
+    // With a stop still to make, the way goes back to the road first.
+    expect(measureLegAlongRoute(on(0.5), ROUTE, 120, {}, pin, false)!.distanceM).toBeGreaterThan(left[2]!);
+  });
+
   it('a route that ends at the pin, or a pin without numbers, adds nothing', () => {
     const driver = { latitude: 23.13, longitude: -82.379 };
     const plain = measureLegAlongRoute(driver, ROUTE, 240)!;

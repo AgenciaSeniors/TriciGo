@@ -1616,6 +1616,10 @@ export function useDriverRideActions() {
           // No distance here: the server's is a straight line, and the screen already gives the one of the road (TG-78).
           const shown = destinationConfirmationState(useDriverRideStore.getState().activeTrip, wait, null, null);
           if (shown.kind === 'waiting' || shown.kind === 'rejected') sayArrival(shown.kind, shown.target, activeTrip);
+          // The row on screen may still carry an earlier answer that ran out: this one is the server's word.
+          else if (shown.kind === 'none') {
+            sayArrival(wait.answer === 'rejected' ? 'rejected' : 'waiting', wait.target ?? (nextStatus === 'arrived_at_pickup' ? 'pickup' : 'destination'), activeTrip);
+          }
           // Don't update local trip status — wait for rider confirmation
           clearMyStep();
           release();

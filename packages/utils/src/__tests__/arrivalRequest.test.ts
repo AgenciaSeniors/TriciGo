@@ -48,6 +48,22 @@ describe('riderArrivalPrompt (TG-160)', () => {
   });
 });
 
+describe('the question on a server without 00783 stays in its leg (TG-403)', () => {
+  // Asked twice at the pickup, the first yes ran out, and the driver then arrived by himself.
+  const pickup = { gps_override_requested_at: '2026-12-18T10:07:00Z', gps_override_confirmed_at: '2026-12-18T10:01:00Z' };
+  it.each([
+    ['driver_en_route', null, 'legacy'],
+    ['arrived_at_pickup', null, 'none'],
+    ['in_progress', '2026-12-18T10:12:00Z', 'none'],
+    ['arrived_at_destination', '2026-12-18T10:12:00Z', 'none'],
+  ])('%s, started %s: %s', (status, pickup_at, kind) => {
+    expect(riderArrivalPrompt({ ...pickup, status, pickup_at })).toEqual({ kind });
+  });
+  it('and a request made during the ride is asked', () => {
+    expect(riderArrivalPrompt({ ...pickup, status: 'in_progress', pickup_at: '2026-12-18T10:05:00Z' })).toEqual({ kind: 'legacy' });
+  });
+});
+
 describe('rideWithArrivalAnswer', () => {
   const answer = { requestId: Q, target: 'destination' as const, answer: 'rejected' as const, rejectionId: R,
     confirmedAt: null, rejectedAt: '2026-12-18T05:43:25Z', rideVersion: 12 };

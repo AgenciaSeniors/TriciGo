@@ -82,6 +82,8 @@ function makeServer(version: Version, overrides: Partial<Ride> = {}) {
       id: RIDE_A, driver_id: A.driver, customer_id: '44444444-4444-4444-8444-444444444444', status: 'in_progress', version: 10,
       service_type: 'triciclo_basico', ride_mode: 'passenger', payment_method: 'cash', requester_rides_along: true,
       pickup_address: 'Calle 23', dropoff_address: 'Hotel Nacional', pickup_location: PICKUP, dropoff_location: DROPOFF,
+      // What a read of the ride brings: the app builds both locations from these.
+      pickup_lat: PICKUP.latitude, pickup_lng: PICKUP.longitude, dropoff_lat: DROPOFF.latitude, dropoff_lng: DROPOFF.longitude,
       estimated_distance_m: 3400, estimated_duration_s: 600, estimated_fare_cup: 2600, tip_amount: 0,
       created_at: ago(1500), accepted_at: ago(1400), pickup_at: ago(900), gps_override_requested_at: null, gps_override_confirmed_at: null,
       ...noRequest, ...overrides,
@@ -549,6 +551,46 @@ it('a stop still to make takes the step: the wait of the destination steps aside
   await settle();
   expect(queryAllButtons(text('action_arrived_destination'))).toHaveLength(1);
   expect(panelText()).toContain(text('arrival_waiting_no_distance'));
+});
+
+it.each(VERSIONS)('server %s: asked again after a yes that ran out, the notice is said even if the answer has no version', async (version) => {
+  await open(version);
+  await arrive();
+  server.yes();
+  await poll();
+  await advance(5 * 60_000);
+  vi.mocked(Toast.show).mockClear();
+  // Without update_ride_status_versioned (00731) nothing tells the row on screen is older than the answer.
+  for (const rpc of STEPS) {
+    backend.onPath(`/rest/v1/rpc/${rpc}`, async (req) => {
+      const { ride_version: _v, ...answer } = (await server.step(req).json()) as Record<string, unknown>;
+      return json(answer);
+    });
+  }
+  await press(getButton(text('action_arrived_destination')));
+  await settle();
+  expect(server.asked).toBe(2);
+  expect(saidWaiting()).toBe(1);
+});
+
+it('a yes is not promised farther than the server with 00783 takes it, and comes back nearer', async () => {
+  await open('with 00783');
+  await arrive();
+  server.yes();
+  await poll();
+  await moveTo(westOf(DROPOFF, 700));
+  expect(panel()).toBeNull();
+  expect(stepButton().getAttribute('data-testid')).toBe('trip-step-action-secondary');
+  await moveTo(westOf(DROPOFF, 300));
+  expect(panelText()).toContain(text('rider_confirmed_arrival_title'));
+});
+
+it('once the passenger agreed to go on without GPS, nobody is waited for', async () => {
+  await open('today');
+  await arrive();
+  server.write({ driver_gps_status: 'rider_consented' } as Partial<Ride>);
+  await poll();
+  expect(panel()).toBeNull();
 });
 
 // ---------------------------------------------------------------------------------------------

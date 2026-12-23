@@ -290,8 +290,9 @@ export function useInAppNavigation(
       route.coordinates,
       route.duration_s,
       routeWindow,
-      // The pin, not only the end of the road (TG-403).
+      // The pin, not only the end of the road (TG-403); its stops come first.
       destination,
+      waypointsRef.current.length === 0,
     );
   }, [route, driverLat, driverLng, routeWindow, destination]);
   const remainingDistance_m = progress?.distanceM ?? 0;
