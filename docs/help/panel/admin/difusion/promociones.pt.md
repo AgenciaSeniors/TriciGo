@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir uma promoção e analisar uma indicação pendente",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-offers"
@@ -13,7 +13,7 @@
 }
 ---
 
-1. Em **Promoções**, confira o **Código**, o desconto e os **Usos**. Se aparecer **Aguardando aprovação**, leia as condições antes de clicar em **Aprovar e ativar**. Se a versão mudou, confira os novos termos antes de decidir novamente.
+1. Em **Promoções**, confira o **Código**, o desconto, o estado e os **Usos**. **Programada** ainda não começou, **Vencida** já terminou e **Sem usos** esgotou os resgates. Se aparecer **Aguardando aprovação**, leia as condições antes de clicar em **Aprovar e ativar**. Se a versão mudou, confira os novos termos antes de decidir novamente.
 2. Em **Indicações**, selecione **Pendentes**. Confira quem fez o convite, quem o recebeu e o bônus da linha. Os indicadores do topo são calculados separadamente e mantêm o mesmo alcance quando você filtra a lista.
 3. Se a indicação for válida e o pagamento for devido, escolha **Premiar** e confira o valor antes de confirmar. **Invalidar** descarta a indicação de forma irreversível. Confira o estado após a atualização da lista.
 

@@ -5,12 +5,13 @@ import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
 import type { Promotion, PromotionType } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, promotionLinkStatus } from '@tricigo/utils';
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { StatusBadge } from '@/components/data/StatusBadge';
 import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { contentWindow } from '@/lib/contentWindow';
@@ -500,17 +501,14 @@ export default function PromotionsAdminPage() {
       {
         id: 'is_active',
         header: t('promotions.col_status', { defaultValue: 'Estado' }),
-        cell: (p) =>
-          p.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-              {t('promotions.status_active', { defaultValue: 'Activa' })}
-            </span>
-          ) : p.pending_approval ? (
+        // The dates and the uses count too: with the switch alone, one that has not started or has
+        // already ended read "Activa" (TG-142).
+        cell: (p) => {
+          const status = promotionLinkStatus(p);
+          return (
             <span className="flex flex-col items-start gap-1">
-              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
-                {t('promotions.status_pending', { defaultValue: 'Pendiente de aprobación' })}
-              </span>
-              {canWrite && (
+              <StatusBadge domain="promotion" status={status} labelOnly />
+              {status === 'pending' && canWrite && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -523,11 +521,8 @@ export default function PromotionsAdminPage() {
                 </button>
               )}
             </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-              {t('promotions.status_inactive', { defaultValue: 'Inactiva' })}
-            </span>
-          ),
+          );
+        },
         width: '170px',
       },
       {

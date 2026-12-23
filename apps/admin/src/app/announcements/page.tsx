@@ -60,6 +60,11 @@ function inputToIso(value: string): string | null {
   }
 }
 
+/** The name of a place on the list; an older destination has none. */
+function ctaTargetName(url: string): string | undefined {
+  return ANNOUNCEMENT_CTA_TARGETS.find((target) => target.value === url)?.labelEs;
+}
+
 /** A push to everyone only makes sense for an announcement the apps are showing. */
 function canAnnounce(a: HomeAnnouncement): boolean {
   return a.is_active && contentWindow(a.starts_at, a.ends_at) === 'open';
@@ -76,7 +81,8 @@ export default function AnnouncementsAdminPage() {
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // As it was when the editor opened: what the form did not change is not sent.
+  const [editing, setEditing] = useState<HomeAnnouncement | null>(null);
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
@@ -103,7 +109,7 @@ export default function AnnouncementsAdminPage() {
 
   const resetForm = () => {
     setForm({ ...emptyForm });
-    setEditingId(null);
+    setEditing(null);
     setShowForm(false);
   };
 
@@ -127,14 +133,6 @@ export default function AnnouncementsAdminPage() {
       showToast('error', t('announcements.error_title_required', { defaultValue: 'El título es obligatorio' }));
       return;
     }
-    // Guard: a cta_url that isn't a known in-app destination or an external URL
-    // would render the mobile client's 404 (+not-found). Block it at the source.
-    if (!isValidAnnouncementCta(form.cta_url)) {
-      showToast('error', t('announcements.error_cta_url_invalid', {
-        defaultValue: 'Destino del botón no válido. Elige uno de la lista o usa una URL externa (https://, tel:, mailto:).',
-      }));
-      return;
-    }
     // Block a second activation even before React renders the disabled controls.
     savingRef.current = true;
     setSaving(true);
@@ -146,26 +144,30 @@ export default function AnnouncementsAdminPage() {
         title_es: form.title_es.trim(),
         body_es: form.body_es.trim() || null,
         image_url: form.image_url.trim() || null,
-        cta_label_es: form.cta_label_es.trim() || null,
-        cta_url: form.cta_url.trim() || null,
         is_active: form.is_active,
         starts_at: inputToIso(form.starts_at),
         ends_at: inputToIso(form.ends_at),
         priority: Number.isFinite(form.priority) ? form.priority : 0,
         notify_on_publish: form.notify_on_publish,
       };
-      if (editingId) {
-        await announcementService.update(editingId, base);
-        showToast('success', t('announcements.toast_updated', { defaultValue: 'Anuncio actualizado' }));
-        const prev = items.find((i) => i.id === editingId);
-        offerNotifyOnPublish({
-          ...(prev as HomeAnnouncement),
+      const label = { cta_label_es: form.cta_label_es.trim() || null };
+      const destination = { cta_url: form.cta_url || null };
+      if (editing) {
+        // The button is sent only if this edit changed it: a destination saved before the list
+        // (an outside link, another route) stays exactly as it was (TG-142, decision D14).
+        const updates = {
           ...base,
-          id: editingId,
-          notified_at: prev?.notified_at ?? null,
-        });
+          ...(form.cta_label_es !== (editing.cta_label_es ?? '') ? label : {}),
+          ...(form.cta_url !== (editing.cta_url ?? '') ? destination : {}),
+        };
+        await announcementService.update(editing.id, updates);
+        showToast('success', t('announcements.toast_updated', { defaultValue: 'Anuncio actualizado' }));
+        const listed = items.find((i) => i.id === editing.id) ?? editing;
+        offerNotifyOnPublish({ ...listed, ...updates });
       } else {
-        const created = await announcementService.create({ ...base, city_id: null, notified_at: null });
+        const created = await announcementService.create({
+          ...base, ...label, ...destination, city_id: null, notified_at: null,
+        });
         showToast('success', t('announcements.toast_created', { defaultValue: 'Anuncio creado' }));
         offerNotifyOnPublish(created);
       }
@@ -192,7 +194,7 @@ export default function AnnouncementsAdminPage() {
       priority: a.priority,
       notify_on_publish: a.notify_on_publish,
     });
-    setEditingId(a.id);
+    setEditing(a);
     setShowForm(true);
   };
 
@@ -289,7 +291,7 @@ export default function AnnouncementsAdminPage() {
               {a.title_es || t('announcements.no_title', { defaultValue: '(sin título)' })}
             </span>
             {a.cta_url && (
-              <span className="truncate font-mono text-[11px] text-ink-muted">{a.cta_url}</span>
+              <span className="truncate text-[11px] text-ink-muted">{ctaTargetName(a.cta_url) ?? a.cta_url}</span>
             )}
           </span>
         ),
@@ -375,7 +377,7 @@ export default function AnnouncementsAdminPage() {
         <div aria-busy={saving} className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-              {editingId
+              {editing
                 ? t('announcements.editing', { defaultValue: 'Editando anuncio' })
                 : t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
             </p>
@@ -424,26 +426,26 @@ export default function AnnouncementsAdminPage() {
               />
             </Field>
             <Field label={t('announcements.field_cta_url', { defaultValue: 'Destino del botón' })}>
-              <input
+              <select
                 value={form.cta_url}
                 onChange={(e) => setForm({ ...form, cta_url: e.target.value })}
-                list="cta-url-options"
-                placeholder={t('announcements.placeholder_cta_url', { defaultValue: 'Elige un destino o pega una URL https://…' })}
                 className={inputCls}
-                aria-invalid={!isValidAnnouncementCta(form.cta_url)}
-              />
-              <datalist id="cta-url-options">
+              >
+                <option value="">{t('announcements.cta_none')}</option>
                 {ANNOUNCEMENT_CTA_TARGETS.map((target) => (
                   <option key={target.value} value={target.value}>
                     {target.labelEs}
                   </option>
                 ))}
-              </datalist>
+                {editing?.cta_url && !ctaTargetName(editing.cta_url) && (
+                  <option value={editing.cta_url}>
+                    {t('announcements.cta_current', { url: editing.cta_url })}
+                  </option>
+                )}
+              </select>
               {!isValidAnnouncementCta(form.cta_url) && (
-                <span className="font-mono text-[10px] text-red-500">
-                  {t('announcements.cta_url_invalid', {
-                    defaultValue: 'Ruta no válida en la app. Elige un destino de la lista o usa una URL externa (https://, tel:, mailto:).',
-                  })}
+                <span className="text-[11px] text-red-600 dark:text-red-400">
+                  {t('announcements.cta_url_invalid')}
                 </span>
               )}
             </Field>

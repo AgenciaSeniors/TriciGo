@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir quando uma missão começa e qual é a recompensa",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-quests"
@@ -12,7 +12,7 @@
 }
 ---
 
-Mantenha as missões desativadas. O valor exibido na tela não garante o pagamento ao motorista.
+As missões estão congeladas: você pode consultá-las e desativar as que continuarem ativas, mas não criar uma nova nem reativar outra. Ainda nada paga a recompensa, então o valor exibido na tela não garante o pagamento ao motorista.
 
 1. Em **Crescimento**, abra **Missões** e selecione **Todas**. Procure o título em espanhol. Se a lista não carregar, selecione **Tentar novamente**.
 2. Confira **Tipo** e **Meta** em conjunto. Por exemplo, se o tipo for **Número de viagens** e a meta for 10, o motorista precisa concluir 10 viagens. **Recompensa** mostra o valor em CUP.
@@ -21,4 +21,4 @@ Mantenha as missões desativadas. O valor exibido na tela não garante o pagamen
 
 No último dia, o painel pode mostrar **Expirada** enquanto o aplicativo do motorista ainda inclui a missão. Confira a data de encerramento antes de responder ao motorista.
 
-**Ativar** e **Desativar** alteram a missão assim que você seleciona a opção. Para conferir o estado, basta ler a linha. Ativar uma missão expirada mantém a data de encerramento.
+**Desativar** pede confirmação, porque por enquanto você não poderá reativar a missão. Ela deixa de aparecer no app do motorista e o progresso de cada motorista é mantido. Se aparecer **Essa missão não existe mais**, alguém a apagou nesse meio-tempo e a lista se atualiza sozinha. Para conferir o estado, basta ler a linha.

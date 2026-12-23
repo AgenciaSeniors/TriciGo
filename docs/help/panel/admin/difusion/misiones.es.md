@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comprobar cuándo empieza una misión y qué recompensa ofrece",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-quests"
@@ -12,7 +12,7 @@
 }
 ---
 
-Mantén las misiones desactivadas. El importe que muestra la pantalla no garantiza el pago al conductor.
+Las misiones están congeladas: puedes consultarlas y desactivar las que sigan activas, pero no crear una nueva ni volver a activar otra. Todavía nada paga la recompensa, así que el importe que muestra la pantalla no garantiza el pago al conductor.
 
 1. En **Crecimiento**, abre **Misiones** y selecciona **Todas**. Busca el título en español. Si la lista no carga, usa **Reintentar**.
 2. Compara **Tipo** con **Objetivo**. Por ejemplo, si el tipo es **Número de viajes** y el objetivo es 10, la meta es completar 10 viajes. **Recompensa** muestra el importe en CUP.
@@ -21,4 +21,4 @@ Mantén las misiones desactivadas. El importe que muestra la pantalla no garanti
 
 El último día de la misión, el panel puede mostrar **Expirada** mientras la app del conductor aún la incluye. Comprueba la fecha de cierre antes de responder al conductor.
 
-**Activar** y **Desactivar** cambian la misión al seleccionarlos. Para consultar el estado, basta con leer la fila. Activar una misión expirada deja intacta su fecha de cierre.
+**Desactivar** pide confirmación, porque por ahora no podrás activarla otra vez. La misión deja de verse en la app del conductor y el avance de cada conductor se conserva. Si lees **Esa misión ya no existe**, alguien la borró mientras tanto y la lista se actualiza sola. Para consultar el estado, basta con leer la fila.

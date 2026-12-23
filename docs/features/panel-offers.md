@@ -9,7 +9,10 @@ by promotions.write. Migration 00666 lets marketing publish directly.
 
 The promotions list uses 20 rows with lookahead. Activation through
 promotionService.approve checks the displayed revision. An intervening
-edit requires a fresh review. Fixed discounts use CUP. Percentage and
+edit requires a fresh review. The status is `promotionLinkStatus`
+(@tricigo/utils): the switch, the dates (start included, end excluded)
+and the uses left, the same checks as validate_promo_code. The code
+performance page shows it too. Fixed discounts use CUP. Percentage and
 bonus types use discount_percent against the fare. An empty use limit
 allows unlimited uses. The optional notification on publication opens
 a separate confirmation for eligible promotions. Manual announcement

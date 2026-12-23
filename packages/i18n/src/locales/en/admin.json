@@ -2836,7 +2836,15 @@
       "rewarded": "Rewarded",
       "invalidated": "Invalidated"
     },
-    "unknown": "No status"
+    "unknown": "No status",
+    "promotion": {
+      "active": "Active",
+      "scheduled": "Scheduled",
+      "expired": "Expired",
+      "exhausted": "No uses left",
+      "paused": "Inactive",
+      "pending": "Awaiting approval"
+    }
   },
   "validation": {
     "page_eyebrow": "Operation · validation",
@@ -2885,24 +2893,7 @@
     "state_active": "Active",
     "state_expired": "Expired",
     "state_inactive": "Inactive",
-    "new_quest": "New quest",
-    "cancel": "Cancel",
-    "form_title_es": "Title (ES)",
-    "form_title_en": "Title (EN)",
-    "form_desc_es": "Description (ES)",
-    "form_desc_en": "Description (EN)",
-    "form_type": "Type",
-    "form_target": "Target",
-    "form_reward": "Reward (CUP cents)",
-    "form_start": "Start",
-    "form_end": "End",
-    "creating": "Creating…",
-    "create": "Create quest",
-    "toast_created": "Quest created",
-    "create_error": "Could not create quest.",
-    "toast_activated": "Quest activated",
     "toast_deactivated": "Quest deactivated",
-    "toggle_error": "Could not change state.",
     "col_quest": "Quest",
     "col_type": "Type",
     "col_state": "State",
@@ -2910,9 +2901,13 @@
     "col_reward": "Reward",
     "col_period": "Period",
     "empty_title": "No quests",
-    "empty_body": "Create the first to motivate drivers with rewards.",
-    "action_activate": "Activate",
-    "action_deactivate": "Deactivate"
+    "empty_body": "There are no quests to review.",
+    "action_deactivate": "Deactivate",
+    "frozen_body": "You can't create quests or turn one back on for now: nothing pays the reward yet. You can turn off the ones still active. Drivers keep their progress.",
+    "deactivate_title": "Turn off quest",
+    "deactivate_confirm": "«{{title}}» stops showing in the driver app, and for now you won't be able to turn it back on. Drivers keep their progress.",
+    "deactivate_submit": "Yes, turn it off",
+    "toast_gone": "That quest no longer exists. We refreshed the list."
   },
   "content": {
     "page_eyebrow": "Content · CMS",
@@ -4113,7 +4108,10 @@
   "announcements": {
     "action_activate": "Activate",
     "action_deactivate": "Deactivate",
-    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm"
+    "notify_on_publish_help": "When you activate it, it says how many people it reaches and asks you to confirm",
+    "cta_none": "No button",
+    "cta_current": "Current destination: {{url}}",
+    "cta_url_invalid": "The app can't open this destination. Choose another one or “No button”."
   },
   "weather": {
     "enable_title": "Turn on the bad weather surcharge",

@@ -24,10 +24,18 @@ With a synthetic clock at noon UTC, check an enabled quest starting
 tomorrow and another ending today. The panel can show the first as active
 and the second as expired because a date-only end parses at midnight UTC.
 The driver's date filter excludes the first and includes the second.
-The row action calls `toggleQuest` immediately and only changes the flag.
-Inspect the dates and badge without triggering an action. This list does
-not establish a particular driver's progress or payout.
+This list does not establish a particular driver's progress or payout.
 
-TG-142 part B still needs a product decision on the payout path.
-Follow the interim advice in the passenger campaign audiences plan.
-Keep quests off and do not use the displayed amount as a payment receipt.
+## Frozen until something pays the reward
+
+Nothing in the server pays `reward_cup`, and the driver app shows it as
+"+N CUP". Eduardo decided on 2026-12-20 (TG-142, D09) that the panel
+neither creates a quest nor turns one on. The page has no form and no
+"Activate" action. The only write is `questService.deactivateQuest`,
+after a confirmation: it sets `is_active` to false, leaves
+`driver_quest_progress` alone and returns false when the row is gone, so
+the page reads the list again instead of announcing a success.
+
+Production had no quest and no progress row on 2026-12-23. To bring the
+form back, first build a payout in the server that writes the ledger once
+per driver and quest. Do not use the displayed amount as a payment receipt.
