@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { promotionService, rideService, type ActivePromotion } from '@tricigo/api';
 import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
-import { promoResultOf, useRideStore } from '@/stores/ride.store';
+import { promoResultOf, useRideStore, type FirstBookingProof } from '@/stores/ride.store';
 
 /**
  * The promotions and the last completed ride of the idle home, and the code its
@@ -17,7 +17,8 @@ import { promoResultOf, useRideStore } from '@/stores/ride.store';
  */
 export function useHomeBookingData(userId: string | undefined, onHome: boolean) {
   const [promos, setPromos] = useState<{ list: ActivePromotion[]; latest: boolean }>({ list: [], latest: false });
-  const [history, setHistory] = useState<{ userId: string; lastRide: Ride | null } | null>(null);
+  // `failed`: the last read did not return a list, so it proves nothing.
+  const [history, setHistory] = useState<{ userId: string; lastRide: Ride | null; failed?: boolean } | null>(null);
   const currentUserId = useRef(userId);
   currentUserId.current = userId;
   const reads = useRef({ promos: 0, history: 0 });
@@ -43,7 +44,7 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
 
     const historyRead = ++reads.current.history;
     // A completed ride stays one; "no rides yet" has to be proved again.
-    setHistory((known) => (known?.lastRide ? known : null));
+    setHistory((known) => (known?.lastRide && known.userId === userId ? known : null));
     if (!userId) return;
     // Reuse the return card's history read. Only a successful empty result
     // qualifies for the prefill. Keep that result when leaving home to book.
@@ -52,9 +53,16 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
       page: 0,
       pageSize: 1,
       status: ['completed'],
+      // An answer with no list (null, an empty body) is not "no rides".
+      requireList: true,
     }).then((rides) => {
       if (reads.current.history === historyRead && currentUserId.current === userId) setHistory({ userId, lastRide: rides[0] ?? null });
-    }).catch((error) => logger.warn('Failed to load last ride', { error: String(error) }));
+    }).catch((error) => {
+      logger.warn('Failed to load last ride', { error: String(error) });
+      if (reads.current.history === historyRead && currentUserId.current === userId) {
+        setHistory((known) => (known?.lastRide && known.userId === userId ? known : { userId, lastRide: null, failed: true }));
+      }
+    });
   }, [userId]);
 
   // The focus runs it at mount too, and again when the account or the home changes: one read each time.
@@ -65,7 +73,13 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
     return () => sub.remove();
   }, [onHome, readHome]);
 
-  const lastRide = history && history.userId === userId ? history.lastRide : undefined;
+  const own = history && history.userId === userId ? history : null;
+  const lastRide = own && !own.failed ? own.lastRide : undefined;
+  const proof: FirstBookingProof = !userId || !own ? 'pending' : own.lastRide ? 'completed' : own.failed ? 'failed' : 'empty';
+  // The booking reads the proof from the store: it stays while the rider is off the home.
+  useEffect(() => {
+    useRideStore.getState().setHomeHistory(userId ?? null, proof);
+  }, [userId, proof]);
   return {
     activePromos: promos.list,
     lastRide,
@@ -88,23 +102,25 @@ export function useHomePromo({
   validatingPromo: boolean;
   validatePromo: (opts?: { auto?: boolean }) => Promise<void>;
 }) {
-  const prefill = useRideStore((s) => s.homePromoPrefill);
+  const fromHome = useRideStore((s) => s.promoEntry.origin === 'home' && !!s.promoCode.trim());
+  const autoCheck = useRideStore((s) => s.promoEntry.autoCheck);
   const hasResult = useRideStore((s) => promoResultOf(s) !== null);
-  // The sign-up promotion goes first: nothing is filled in or checked until it is known.
+  // The sign-up promotion goes first, and only a proved first booking counts:
+  // nothing is filled in or checked until both are known.
   const signupKnown = useRideStore((s) => s.signupPromoKnown);
+  const proof = useRideStore((s) => s.homeHistory.proof);
 
   useEffect(() => {
-    if (code && eligible && readyToPrefill && signupKnown) useRideStore.getState().prefillHomePromo(code);
-  }, [code, eligible, readyToPrefill, signupKnown]);
+    if (code && eligible && readyToPrefill && signupKnown && proof === 'empty') useRideStore.getState().prefillHomePromo(code);
+  }, [code, eligible, readyToPrefill, signupKnown, proof]);
 
   useEffect(() => {
-    if (!prefill || prefill === 'dismissed') return;
-    const store = useRideStore.getState();
-    if (store.homePromoPrefill !== prefill || store.promoCode !== prefill.code) return;
-    if (!eligible) {
-      store.setPromoCode('');
-    } else if (signupKnown && fareCup > 0 && !validatingPromo && !hasResult) {
+    if (!fromHome) return;
+    // A completed ride, or a ride the home's code does not apply to, takes it out.
+    if (proof === 'completed' || !eligible) {
+      useRideStore.getState().removeHomePromo();
+    } else if (signupKnown && proof === 'empty' && autoCheck && fareCup > 0 && !validatingPromo && !hasResult) {
       void validatePromo({ auto: true });
     }
-  }, [prefill, eligible, signupKnown, fareCup, validatingPromo, hasResult, validatePromo]);
+  }, [fromHome, eligible, signupKnown, proof, autoCheck, fareCup, validatingPromo, hasResult, validatePromo]);
 }

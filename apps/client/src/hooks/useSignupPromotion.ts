@@ -24,10 +24,14 @@ export function useSignupPromotion(): void {
     void rideService.readMySignupPromotion().then((promo: SignupPromotion | null) => {
       if (cancelled) return;
       const store = useRideStore.getState();
-      const { promoCode, homePromoPrefill } = store;
-      const filledByHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
+      const { promoCode, promoEntry } = store;
+      const filledByHome = promoEntry.origin === 'home';
       const code = signupPromoPrefill(filledByHome ? '' : promoCode, promo?.code ?? null);
-      if (code) store.setPromoCode(code);
+      if (code && filledByHome && code.trim().toUpperCase() === promoCode.trim().toUpperCase()) {
+        // The same code: it becomes the sign-up's, and whatever the sheet learned about it stays
+        // (a check that failed still waits for a tap).
+        useRideStore.setState((s) => (s.promoEntry.origin === 'home' ? { promoEntry: { ...s.promoEntry, origin: 'signup' } } : s));
+      } else if (code) store.choosePromoCode(code, 'signup');
       store.setSignupPromo(promo, true);
     }, () => {
       if (!cancelled) useRideStore.getState().setSignupPromo(null, false);

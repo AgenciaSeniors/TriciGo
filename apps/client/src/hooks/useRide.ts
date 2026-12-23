@@ -14,7 +14,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, homePromoOnHold, isSelectedFarePending, pricedStops, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -257,9 +257,10 @@ export function useRideActions() {
       return;
     }
 
-    // Bug 22: Clear stale promo result on re-estimate so it doesn't carry over.
-    // Not on the 60 s re-price of the same route (keepPromo): see refreshEstimate.
-    if (opts?.keepPromo !== true) setPromoResult(null);
+    // Bug 22: a discount was for the previous fare and does not carry over. Not on the 60 s re-price
+    // of the same route (keepPromo): see refreshEstimate. A refusal answered for a fare holds at any
+    // fare and stays until the code changes (TG-84).
+    if (opts?.keepPromo !== true) useRideStore.getState().dropPromoDiscount();
     // Same reason, and it matters more here: the partner discount belongs to a
     // specific destination. Carrying it across a destination change would show
     // a discount the server will not apply.
@@ -377,25 +378,27 @@ export function useRideActions() {
   }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
-   * `opts.auto`: a promotion validated without a tap;
-   * not counted as `promo_applied`. Checked with `=== true` so a press event
-   * passed as the first argument can never count as one.
+   * `opts.auto`: a check nobody tapped for (the sign-up, home and carried codes); not counted as
+   * `promo_applied`. It goes only while the entry allows it (PromoEntry.autoCheck). `opts.recheck`:
+   * the 60 s re-price checks an accepted discount again on its new price. Both are checked with
+   * `=== true` so a press event passed as the first argument can never count as one.
    */
-  const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
-    const code = useRideStore.getState().promoCode.trim().toUpperCase();
-    if (!code || !user || useRideStore.getState().promoValidating) return;
-    // The home's code waits for the sign-up answer. A tap without it makes the code the rider's own.
-    if (homePromoOnHold(useRideStore.getState())) {
-      if (opts?.auto === true) return;
-      useRideStore.setState({ homePromoPrefill: 'dismissed' });
+  const validatePromo = useCallback(async (opts?: { auto?: boolean; recheck?: boolean }) => {
+    const start = useRideStore.getState();
+    const code = start.promoCode.trim().toUpperCase();
+    if (!code || !user || start.promoValidating) return;
+    const auto = opts?.auto === true;
+    const recheck = auto && opts?.recheck === true && !!start.promoResult?.valid;
+    if (auto && !recheck && !start.promoEntry.autoCheck) return;
+    // The home's code waits for the sign-up answer and the proof of a first booking. A tap makes it the rider's own.
+    if (promoCodeHeld(start)) {
+      if (auto) return;
+      useRideStore.getState().adoptPromoCode(start.promoEntry.id);
     }
     const state = useRideStore.getState();
-    const { promoCode, homePromoPrefill, promoBooking } = state;
-    const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' &&
-      homePromoPrefill.code.trim().toUpperCase() === code;
-    const autoHome = fromHome && opts?.auto === true;
-    // Signup, carried codes and fare refreshes can also trigger this validation.
-    if (autoHome && homePromoPrefill.awaitingManualRetry) return;
+    const { promoCode, promoBooking, promoEntry } = state;
+    // A home code the sheet checks by itself goes silently when refused: nobody asked for it.
+    const silent = auto && promoEntry.origin === 'home' && promoEntry.autoCheck;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -407,7 +410,7 @@ export function useRideActions() {
     // (fare × pct = 0) and the UI cheerfully announced "¡Descuento de 0
     // aplicado!". Ask for a destination first instead.
     if (fareCup <= 0) {
-      if (autoHome) return;
+      if (auto) return;
       setPromoResult({
         valid: false,
         discountAmount: 0,
@@ -418,14 +421,13 @@ export function useRideActions() {
       return;
     }
 
-    // The answer belongs to the code, the booking and the account it was asked for.
-    // For the home code its prefill is all three, and a rider edit too.
+    // The answer belongs to the entry (the code as it was written), the booking and the account it
+    // was asked for: a link with the same text, a replacement or a resumed booking is not this one.
     const isMine = () => {
       const now = useRideStore.getState();
       return now.promoBooking === promoBooking &&
-        now.promoCode.trim().toUpperCase() === code &&
-        useAuthStore.getState().user?.id === user.id &&
-        (!fromHome || now.homePromoPrefill === homePromoPrefill);
+        now.promoEntry.id === promoEntry.id &&
+        useAuthStore.getState().user?.id === user.id;
     };
 
     useRideStore.getState().setPromoValidating(true);
@@ -439,18 +441,15 @@ export function useRideActions() {
         if (!isMine()) return;
         const fareNow = promoFareOf(useRideStore.getState());
         if (!result.valid || fareNow === fareCup) break;
-        // Accepted for a price that is gone. The codes the sheet checks by itself (sign-up, home,
-        // carried) are checked again once the lock opens. A tap is answered here, on the price
-        // there is now: one more request for each price that changed under the previous one.
-        if (opts?.auto === true || fareNow <= 0) return;
+        // Accepted for a price that is gone. A code the sheet checks by itself is checked again
+        // once the lock opens. A tap is answered here, on the price there is now: one more request
+        // for each price that changed under the previous one.
+        if (auto || fareNow <= 0) return;
         fareCup = fareNow;
       }
-      if (autoHome && !result.valid) {
-        state.setPromoCode('');
+      if (silent && !result.valid) {
+        useRideStore.getState().removeHomePromo();
         return;
-      }
-      if (fromHome && homePromoPrefill.awaitingManualRetry) {
-        useRideStore.setState({ homePromoPrefill: { code: promoCode } });
       }
       // The service returns the RAW error key ('already_used', 'first_ride_only',
       // …) — untranslated it rendered literally in ReviewingView. Map to copy.
@@ -469,35 +468,29 @@ export function useRideActions() {
         fareCup,
         error: result.error ? (errorMsgs[result.error] ?? i18next.t('rider:ride.promo_invalid')) : undefined,
       });
-      if (result.valid && opts?.auto !== true) {
+      // An answer to a tap, and any refusal, end the checks by itself until the rider writes the field again.
+      if (!auto || !result.valid) useRideStore.getState().endPromoAutoCheck(promoEntry.id);
+      if (result.valid && !auto) {
         trackEvent('promo_applied', { code: promoCode.trim(), discount: result.discountAmount });
       }
     } catch {
-      const now = useRideStore.getState();
-      const failed = {
-        valid: false,
-        discountAmount: 0,
-        // The answer to a tap holds at any fare; a check nobody asked for is repeated on the next one.
-        fareCup: opts?.auto === true ? undefined : fareCup,
-        error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
-      };
-      if (fromHome) {
-        // Releasing the lock with no result would let useHomePromo ask again by itself, so the
-        // home code waits for a tap after any failure: also when the price changed meanwhile, and
-        // whoever asked. The prefill's identity says it is still the same code in the same booking.
-        // The discount of the previous answer goes too.
-        if (now.homePromoPrefill !== homePromoPrefill || useAuthStore.getState().user?.id !== user.id) return;
-        const inField = now.promoCode.trim().toUpperCase() === code;
-        useRideStore.setState({
-          homePromoPrefill: { code: homePromoPrefill.code, awaitingManualRetry: true },
-          ...(inField && { promoResult: autoHome ? null : failed }),
+      if (!isMine()) return;
+      if (auto) {
+        // A passing failure of a check nobody asked for: the code stays, with no message and no
+        // discount (the previous answer's goes too), and waits for a tap.
+        setPromoResult(null);
+      } else {
+        // The answer to a tap holds at any fare.
+        setPromoResult({
+          valid: false,
+          discountAmount: 0,
+          fareCup,
+          error: i18next.t('rider:ride.promo_error_generic'),
         });
-        return;
       }
-      // A code the sheet checks by itself is checked again on the new price: the old one's failure says nothing.
-      if (!isMine() || (opts?.auto === true && (isSelectedFarePending(now) || promoFareOf(now) !== fareCup))) return;
-      setPromoResult(failed);
+      useRideStore.getState().endPromoAutoCheck(promoEntry.id);
     } finally {
+      // The lock is the pending request's, across mounts, bookings and draft resets.
       useRideStore.getState().setPromoValidating(false);
     }
   }, [user, setPromoResult]);
@@ -518,7 +511,7 @@ export function useRideActions() {
       baseBefore,
       baseAfter: promoFareOf(after),
     })) {
-      void validatePromo({ auto: true });
+      void validatePromo({ auto: true, recheck: true });
     }
   }, [requestEstimate, validatePromo]);
 

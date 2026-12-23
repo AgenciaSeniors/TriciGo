@@ -3213,7 +3213,7 @@ function IdleView({ online, activePromos, lastRide }: {
                       // Prefill the promo into the booking flow (the booking
                       // promo field reads useRideStore.promoCode). Was wrongly
                       // routing to /profile/referral (unrelated to promos).
-                      useRideStore.getState().setPromoCode(promo.code);
+                      useRideStore.getState().choosePromoCode(promo.code, 'link');
                       triggerSelection();
                       Alert.alert(
                         t('home.promo_ready_title', { defaultValue: 'Código listo' }),
@@ -4085,7 +4085,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   // code: only on a passenger ride the rider pays. On a delivery or a company
   // ride it stays in the field for the rider to apply or not. It never clears a
   // result: one there came from the rider's own tap.
-  const carriedPromoCode = useRideStore((st) => st.carriedPromoCode);
+  const carriedPromoCode = useRideStore((st) => (st.promoEntry.origin === 'carried' ? st.promoCode : null));
   const carriedIsSignupCode = !!signupPromo && isSignupPromoCode(carriedPromoCode ?? '', signupPromo.code);
   useEffect(() => {
     // The signup code has its own effect, above. Checking it here too undid that
@@ -4351,7 +4351,7 @@ function SelectingView({ openPicker, homePromoCode }: {
     if (draft.paymentMethod !== prevPaymentRef.current) {
       prevPaymentRef.current = draft.paymentMethod;
       const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      store.dropPromoDiscount();
       const fe = store.fareEstimate;
       if (fe) requestEstimate();
     }
@@ -4370,8 +4370,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   useEffect(() => {
     if (promoFareKey !== prevServiceRef.current) {
       prevServiceRef.current = promoFareKey;
-      const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      useRideStore.getState().dropPromoDiscount();
     }
   }, [promoFareKey]);
 

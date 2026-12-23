@@ -432,9 +432,9 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
   // TG-84: leaving the replacement discards its form, and with it the memory that the rider had
   // removed the home's code from the booking that was waiting.
   it.each([
-    ['removed by the rider stays removed', 'removed', '', 'dismissed', 'Solicitar viaje Auto · 1,450 CUP'],
-    ['prefilled is checked again for the resumed trip', 'kept', 'HOLA20', { code: 'HOLA20' }, 'Solicitar viaje Auto · 1,305 CUP'],
-  ] as const)('a home code %s in the paused booking', async (_, outcome, code, prefill, request) => {
+    ['removed by the rider stays removed', 'removed', '', 'typed', 'Solicitar viaje Auto · 1,450 CUP'],
+    ['prefilled is checked again for the resumed trip', 'kept', 'HOLA20', 'home', 'Solicitar viaje Auto · 1,305 CUP'],
+  ] as const)('a home code %s in the paused booking', async (_, outcome, code, origin, request) => {
     backend.onPath('/rest/v1/rpc/get_active_promotions', () => json([{
       id: 'test-promo', code: 'HOLA20', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
       title_es: 'Promoción de prueba', body_es: null, image_url: null, valid_until: null,
@@ -445,8 +445,10 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     store.setDropoff('Paused destination', { latitude: 23.1406, longitude: -82.421 });
     store.setServiceType('auto_standard');
     store.setGuestContact({ name: 'Mara Prueba', phone: '+5350000100' });
-    // The booking that waits had its answer: no sign-up promotion. Only then does the home fill in its code.
+    // The booking that waits had its answers: no sign-up promotion and no completed ride. Only then
+    // does the home fill in its code.
     store.setSignupPromo(null, true);
+    store.setHomeHistory(RIDER.id, 'empty');
     store.prefillHomePromo('HOLA20');
     expect(useRideStore.getState().promoCode).toBe('HOLA20');
     if (outcome === 'removed') store.setPromoCode('');
@@ -467,7 +469,7 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     await waitFor(() => getButton(request));
     await sleep(50);
     getButton(request);
-    expect(useRideStore.getState().homePromoPrefill).toEqual(prefill);
+    expect(useRideStore.getState().promoEntry.origin).toBe(origin);
     expect(useRideStore.getState().promoCode).toBe(code);
     expect(checks()).toBe(outcome === 'removed' ? 0 : 1);
   });
@@ -696,7 +698,7 @@ describe('a promo code', () => {
     await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
     await waitFor(() => getByText('Buscando conductor cercano…'));
     await cancelTheSearch();
-    expect(useRideStore.getState().carriedPromoCode).toBe('VIGO10');
+    expect(useRideStore.getState()).toMatchObject({ promoCode: 'VIGO10', promoEntry: { origin: 'carried' } });
 
     const atNextBooking = checks();
     await chooseHotelNacional({ render: false });
@@ -720,7 +722,7 @@ describe('a promo code', () => {
     await waitFor(() => getByText('Buscando conductor cercano…'));
     await cancelTheSearch();
     expect(useRideStore.getState().promoCode).toBe('');
-    expect(useRideStore.getState().carriedPromoCode).toBeNull();
+    expect(useRideStore.getState().promoEntry.origin).not.toBe('carried');
   }, 30000);
 
   it('a ride already closed as canceled gave the use back: the code comes back', async () => {
@@ -793,7 +795,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     });
     const field = await openPromoField();
     expect(field.value).toBe('REVIEW25');
-    expect(useRideStore.getState().homePromoPrefill).toMatchObject({ code: 'REVIEW25' });
+    expect(useRideStore.getState().promoEntry).toMatchObject({ origin: 'home', autoCheck: false });
     expect(useRideStore.getState().promoResult).toBeNull();
     expect(isDisabled(getButton('Aplicar'))).toBe(false);
     expect(checks()).toBe(1);
@@ -808,9 +810,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       ? outage()
       : json({ valid: true, discount_amount: 150 }));
     await showHomePromos('REVIEW25');
-    await waitFor(() => expect(useRideStore.getState().homePromoPrefill).toEqual({
-      code: 'REVIEW25', awaitingManualRetry: true,
-    }));
+    await waitFor(() => expect(useRideStore.getState().promoEntry).toMatchObject({ origin: 'home', autoCheck: false }));
     expect(checks()).toBe(1);
 
     // Signup normally fills an empty field first. Reopening the sheet reloads
@@ -838,7 +838,8 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(requests('/rest/v1/rpc/validate_promo_code')[1]?.body).toMatchObject({
         p_code: 'REVIEW25', p_fare_amount: 1500,
       });
-      expect(useRideStore.getState().homePromoPrefill).toEqual({ code: 'REVIEW25' });
+      // The sign-up promotion with the same code made it its own, and kept the wait for a tap.
+      expect(useRideStore.getState().promoEntry.origin).toBe('signup');
     } finally {
       MIN_FARE.triciclo_basico = original;
     }
@@ -848,11 +849,10 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     const actions = await actionsFromNewMount();
-    // Keep the marker across both calls to exercise the guard independently
-    // of setPromoCode, which dismisses the prefill on a rider edit.
+    // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        homePromoPrefill: { code: 'REVIEW25', awaitingManualRetry: true },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false },
         promoCode: ' review25 ',
       });
     });
@@ -862,7 +862,8 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     expect(useRideStore.getState()).toBe(before);
 
     await act(async () => {
-      useRideStore.setState({ promoCode: 'OTRO10' });
+      // Writing the field is a new entry, which the sheet may check again.
+      useRideStore.getState().setPromoCode('OTRO10');
       await actions.validatePromo({ auto: true });
     });
     expect(checks()).toBe(1);
@@ -1147,7 +1148,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(isDisabled(button)).toBe(false);
       return button;
     });
-    expect(useRideStore.getState()).toMatchObject({ promoCode: '', promoResult: null, homePromoPrefill: 'dismissed' });
+    expect(useRideStore.getState()).toMatchObject({ promoCode: '', promoResult: null, promoEntry: { origin: 'home' } });
     expect(screenText()).not.toMatch(/Código (HOLA20|expirado|inválido)/);
     await press(request);
     await waitFor(() => expect(rideInserts()).toHaveLength(1));
@@ -1213,7 +1214,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
         estimated_fare_cup: 2000, promo_code_id: '44444444-4444-4444-8444-444444444444', scheduled_at: expect.any(String),
       });
       // The next booking starts clean: nothing of this one's code is left in the draft.
-      await waitFor(() => expect(useRideStore.getState()).toMatchObject({ flowStep: 'idle', promoCode: '', homePromoPrefill: null }));
+      await waitFor(() => expect(useRideStore.getState()).toMatchObject({ flowStep: 'idle', promoCode: '', promoEntry: { origin: null } }));
     } finally {
       MIN_FARE.triciclo_basico = original;
     }
@@ -1317,10 +1318,13 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(fares()).toEqual([1250, 1250]);
       expect(getField('Ingresa un código').value).toBe('HOME10');
       await tapAndCheck([1250, 1250, 1450], 'Solicitar viaje Auto · 1,305 CUP');
-      // The tap worked, so the code follows the price by itself again.
+      // An answer to a tap ends the checks the sheet makes by itself (TG-84 c2, B1): another
+      // vehicle has its own price and the code waits for the next tap.
       await press(card('Triciclo'));
-      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-      expect(fares()).toEqual([1250, 1250, 1450, 1250]);
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await sleep(50);
+      expect(fares()).toEqual([1250, 1250, 1450]);
+      expect(getField('Ingresa un código').value).toBe('HOME10');
     });
 
     it('does not reach the next booking: that one makes its own first check', async () => {

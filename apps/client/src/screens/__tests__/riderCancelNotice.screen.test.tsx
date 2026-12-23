@@ -357,7 +357,7 @@ describe('the rider cancels with a driver on the way', () => {
       expect(after.flowStep).toBe(step);
       expect(after.promoCode).toBe(code);
       expect(after.promoResult).toEqual(result);
-      expect(after.carriedPromoCode).toBeNull();
+      expect(after.promoEntry.origin).not.toBe('carried');
       expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);
     });
 
@@ -370,7 +370,7 @@ describe('the rider cancels with a driver on the way', () => {
       const after = useRideStore.getState();
       expect(after.flowStep).toBe('idle');
       expect(after.promoCode).toBe('OLD10');
-      expect(after.carriedPromoCode).toBe('OLD10');
+      expect(after.promoEntry.origin).toBe('carried');
       // The next booking validates it again.
       expect(after.promoResult).toBeNull();
       expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);

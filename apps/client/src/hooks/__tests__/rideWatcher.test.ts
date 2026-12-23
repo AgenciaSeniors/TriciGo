@@ -251,7 +251,7 @@ describe('startRideWatcher', () => {
     answer(withDriver(makeRide({ status: 'canceled', driver_id: null })));
     await settle();
 
-    expect(useRideStore.getState().carriedPromoCode).toBe('AMIGO10');
+    expect(useRideStore.getState().promoEntry.origin).toBe('carried');
     expect(useRideStore.getState().promoCode).toBe('AMIGO10');
   });
 
