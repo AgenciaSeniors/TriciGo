@@ -111,20 +111,19 @@ export const questService = {
     }
   },
 
-  async createQuest(
-    data: Omit<Quest, 'id' | 'created_at'>,
-  ): Promise<void> {
+  /**
+   * Turns a quest off. False when the row is no longer there: PostgREST answers an update of
+   * 0 rows without an error. There is no way to create one or turn one on until something pays
+   * reward_cup (TG-142, decision D09).
+   */
+  async deactivateQuest(questId: string): Promise<boolean> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.from('driver_quests').insert(data);
-    if (error) throw error;
-  },
-
-  async toggleQuest(questId: string, isActive: boolean): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('driver_quests')
-      .update({ is_active: isActive })
-      .eq('id', questId);
+      .update({ is_active: false })
+      .eq('id', questId)
+      .select('id');
     if (error) throw error;
+    return (data ?? []).length > 0;
   },
 };

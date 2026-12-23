@@ -1,7 +1,7 @@
 ---
 {
   "title": "Choose a segment and review a campaign before scheduling",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "panel-campaigns"
@@ -22,4 +22,6 @@ This guide uses the Spanish panel labels.
 
 To finish the review without scheduling anything, return to the form without confirming. The system recalculates the group at send time. With a marketing account, you can cancel only your own scheduled campaigns before sending begins.
 
-Leave **Código promocional (opcional)** empty. The offer may become unavailable before delivery. **Por provincia** in Segmentos and **Por ciudad** in Campañas both use a city. Do not rely on this selection to reach a whole province.
+**Código promocional (opcional)** lists only public, approved and active codes that can be used at the time of sending. The system checks the code again when you save and right before it sends. If the code no longer applies, the campaign goes out through no channel and the list shows **Falló** with the reason. While the campaign is scheduled, that code cannot be deleted. The code appears only in the email: for a push campaign, write it in the message.
+
+**Por provincia de recogida** groups passengers by the province where they requested their most recent ride. It may not be where they live. **Desconocida (sin pedidos)** covers people who never requested a ride and the few whose request was outside the 16 provinces.

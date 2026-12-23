@@ -123,7 +123,10 @@ function tables(): Record<string, unknown[]> {
       { id: USER, admin_id: USER, action: 'some_future_code', target_type: 'some_future_code', target_id: null, reason: null, created_at: AT },
     ],
     partner_places: [],
-    promotions: [{ id: ID, code: 'BIENVENIDA', type: 'percentage_discount', is_active: true }],
+    promotions: [{
+      id: ID, code: 'BIENVENIDA', type: 'percentage_discount', discount_percent: 25, is_active: true, is_public: true,
+      current_uses: 0, max_uses: null, valid_from: AT, valid_until: null,
+    }],
     campaigns: [{ id: ID, name: 'Regreso', segment_type: 'some_future_code', channel: 'push', status: 'sent', sent_count: 1, title: 'Hola', body: 'Hola', created_at: AT }],
     cities: [],
     notifications: [{ id: ID, user_id: USER, type: 'ride_matching', title: 'Aviso', body: 'Texto', data: null, read: false, created_at: AT }],
@@ -269,11 +272,11 @@ describe('panel pages show labels, not stored codes', () => {
     ]);
   });
 
-  it('/campaigns names the type of each promotion in the form', async () => {
+  it('/campaigns shows how much each code takes off, not its type', async () => {
     await show(CampaignsPage);
     await waitFor(() => expect(screenText()).toContain('Regreso'), PATIENCE_MS);
     await press(queryAllButtons(/nueva campaña/i)[0]!);
-    await expectLabels(['BIENVENIDA · Descuento en porcentaje'], ['percentage_discount']);
+    await expectLabels(['BIENVENIDA · 25%'], ['percentage_discount']);
   });
 
   it('/pois edits a place by name and saves the stored slug back', async () => {
