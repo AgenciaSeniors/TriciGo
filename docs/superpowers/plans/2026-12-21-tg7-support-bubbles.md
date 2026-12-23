@@ -38,19 +38,12 @@ node scripts/review-areas.mjs --base origin/master
 
 ## Visual comparison
 
-Each column is 360 CSS pixels. The top row uses Montserrat and the bottom
-row Inter. The offline Chromium samples use synthetic incoming messages,
-the actual palette helper, 20 px gutters, an 80% bubble width limit and
-14/12 px body and label text. The text was also tested at twice that size.
+![The support ticket's messages before and after, light and dark, at 100 % and 200 % text](../../qa/rider-round/ticket.png)
 
-| Text | Baseline | Token colors |
-| --- | --- | --- |
-| 100% | [Before](../../qa/tg7-bubbles/before.png) | [After](../../qa/tg7-bubbles/after.png) |
-| 200% | [Before](../../qa/tg7-bubbles/before-2x.png) | [After](../../qa/tg7-bubbles/after-2x.png) |
+The image is the rider app's web export at 360 px with an invented ticket.
 
 The minimum contrast measured from computed colors changed from 10.13:1 to
 14.10:1 for the body and from 6.38:1 to 8.32:1 for the visible support label.
 The warm tints follow the brand scale. Both text sizes fit without horizontal
-overflow. These images isolate colors and wrapping. The screen suites check
-the rendered support reply in each app. Native font scaling and device
-rendering still need a phone check.
+overflow. The screen suites check the rendered support reply in each app.
+Native font scaling and device rendering still need a phone check.
