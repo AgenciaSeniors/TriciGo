@@ -332,7 +332,7 @@ export default function DocumentsScreen() {
                       {isRejected && doc.rejection_reason && (
                         <View className="flex-row items-start mt-1.5">
                           <Ionicons name="alert-circle" size={12} color={midnightEmber.state.danger} style={{ marginTop: 2, marginRight: 4 }} />
-                          <Text variant="caption" color="error" className="flex-1">
+                          <Text variant="caption" color="errorOnLight" className="flex-1">
                             {t('verification.rejection_reason', { reason: doc.rejection_reason })}
                           </Text>
                         </View>

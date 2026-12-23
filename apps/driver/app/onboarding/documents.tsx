@@ -410,7 +410,7 @@ export default function DocumentsScreen() {
             className="flex-row items-center mb-4"
           >
             <Ionicons name="refresh" size={16} color={midnightEmber.state.danger} />
-            <Text variant="caption" color="error" className="ml-2">
+            <Text variant="caption" color="errorOnDark" className="ml-2">
               {t('onboarding.profile_setup_retry', { defaultValue: 'No pudimos preparar tu perfil. Toca para reintentar.' })}
             </Text>
           </Pressable>
@@ -450,7 +450,7 @@ export default function DocumentsScreen() {
                   )}
                 </View>
                 {pickErrors[doc.document_type] || doc.error ? (
-                  <Text variant="caption" color="error">{pickErrors[doc.document_type] || doc.error}</Text>
+                  <Text variant="caption" color="errorOnDark">{pickErrors[doc.document_type] || doc.error}</Text>
                 ) : doc.uploaded && doc.mimeType === 'application/pdf' ? (
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (

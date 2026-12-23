@@ -319,10 +319,9 @@ describe('the form to edit a fleet, with errors, in the dark theme', () => {
     const box = container.querySelector('input')!.parentElement!;
     expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
     expect(paints(box, 'borderColor', nw, 'dark')?.from).toBe('border-error');
-    const messages = textsIn(container).filter((el) => classesOf(el).includes('text-error'));
     // The name, the vehicle types and the line by the button.
-    expect(messages).toHaveLength(3);
-    for (const el of messages) {
+    for (const key of ['fleet.edit_name_required', 'fleet.edit_vehicle_types_required', 'fleet.add_driver_fix_fields']) {
+      const el = getByText(tr(key, { ns: 'driver' }));
       const m = worstContrast(el, nw);
       expect(m.ratio, `«${el.textContent}»: ${m.why}`).toBeGreaterThanOrEqual(4.5);
     }

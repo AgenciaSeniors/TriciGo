@@ -212,7 +212,7 @@ export function classesOf(el: Element): string[] {
 
 /** Every class recorded in a rendered tree, to compile them in one pass. */
 export function allClasses(root: Element): string[] {
-  return [root, ...root.querySelectorAll(`[${CLASS_ATTR}]`)].flatMap(classesOf);
+  return [root, ...Array.from(root.querySelectorAll(`[${CLASS_ATTR}]`))].flatMap(classesOf);
 }
 
 function inline(el: Element, prop: ColorProp): Rgba | null {

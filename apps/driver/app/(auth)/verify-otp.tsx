@@ -221,7 +221,7 @@ export default function VerifyOTPScreen() {
             />
 
             {error ? (
-              <Text variant="bodySmall" color="error" className="mb-2">
+              <Text variant="bodySmall" color="errorOnDark" className="mb-2">
                 {error}
               </Text>
             ) : null}

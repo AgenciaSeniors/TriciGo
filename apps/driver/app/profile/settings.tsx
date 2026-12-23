@@ -718,8 +718,8 @@ export default function DriverSettingsScreen() {
                   <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
                   <Text
                     variant="body"
+                    color="errorOnLight"
                     style={{
-                      color: midnightEmber.state.danger,
                       marginLeft: 8,
                       fontWeight: '600',
                     }}

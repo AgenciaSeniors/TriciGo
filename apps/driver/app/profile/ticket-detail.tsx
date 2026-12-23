@@ -259,7 +259,7 @@ export default function DriverTicketDetailScreen() {
               accessibilityLiveRegion="polite"
               accessibilityRole="alert"
             >
-              <Text variant="caption" color="error">
+              <Text variant="caption" color="errorOnLight">
                 {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>

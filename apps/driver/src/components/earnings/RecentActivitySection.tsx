@@ -189,7 +189,8 @@ export function RecentActivitySection({
                   </View>
                   <Text
                     variant="bodySmall"
-                    style={{ color: txColor, fontWeight: '600' }}
+                    color="errorOnLight"
+                    style={[{ fontWeight: '600' }, isCredit && { color: midnightEmber.state.success }]}
                   >
                     {signedAmount}
                   </Text>

@@ -95,7 +95,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
             })}
           </Text>
         </View>
-        <Text variant="body" className="font-semibold" style={{ color: midnightEmber.state.danger }}>
+        <Text variant="body" color="errorOnLight" className="font-semibold">
           -{formatCUP(item.amount)}
         </Text>
       </View>
@@ -135,7 +135,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
                 <Text variant="bodySmall" color="primary">
                   {t('penalties.total', { defaultValue: 'Total penalidades' })}
                 </Text>
-                <Text variant="h4" style={{ color: midnightEmber.state.danger }}>
+                <Text variant="h4" color="error">
                   -{formatCUP(totalAmount)}
                 </Text>
               </View>

@@ -170,8 +170,8 @@ export default function PendingScreen() {
             >
               <Text
                 variant="bodySmall"
+                color="errorOnDark"
                 className="text-center"
-                style={{ color: midnightEmber.state.danger }}
               >
                 {rejectionReason}
               </Text>

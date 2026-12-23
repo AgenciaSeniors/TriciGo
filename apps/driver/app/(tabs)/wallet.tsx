@@ -391,7 +391,7 @@ function WalletView({ userId }: { userId?: string }) {
               </Text>
             )}
           </View>
-          <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
+          <Text color="error" style={[{ fontWeight: '700', fontSize: 15, ...TABULAR }, isCredit && { color: colors.success.DEFAULT }]}>
             {amount}
           </Text>
         </View>

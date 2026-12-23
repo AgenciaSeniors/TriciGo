@@ -11,7 +11,12 @@ export interface TextProps extends RNTextProps {
     | 'displayXl' | 'displayLg' | 'displayMd'
     | 'accentItalic'
     | 'captionMono' | 'numberMono';
-  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'muted';
+  /**
+   * `error` follows the theme. On a surface that does not, use the one of the
+   * surface: `errorOnLight` (a card that stays white) or `errorOnDark` (a panel
+   * that is dark in both themes).
+   */
+  color?: 'primary' | 'secondary' | 'tertiary' | 'inverse' | 'accent' | 'error' | 'errorOnLight' | 'errorOnDark' | 'muted';
 }
 
 const variantClasses = {
@@ -70,7 +75,11 @@ const colorClasses = {
   tertiary: 'text-[#666666] dark:text-[#8a8a8a]',
   inverse: 'text-white',
   accent: 'text-primary-500',
-  error: 'text-error',
+  // The two inks of an error (TG-100). #EF4444 is for icons, borders and fills:
+  // as a text it was 3.76:1 on white and 3.65:1 on cream.
+  error: 'text-error-dark dark:text-error-light',
+  errorOnLight: 'text-error-dark',
+  errorOnDark: 'text-error-light',
   muted: 'text-neutral-500 dark:text-neutral-400',
 } as const;
 

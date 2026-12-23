@@ -459,7 +459,7 @@ export default function ReviewScreen() {
         </Card>
 
         {error ? (
-          <Text variant="bodySmall" color="error" className="mb-4 text-center">{error}</Text>
+          <Text variant="bodySmall" color="errorOnDark" className="mb-4 text-center">{error}</Text>
         ) : null}
 
         <Button

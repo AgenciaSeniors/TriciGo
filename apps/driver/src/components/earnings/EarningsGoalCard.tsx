@@ -258,7 +258,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           </Pressable>
         </View>
         {error && (
-          <Text variant="caption" accessibilityRole="alert" style={{ color: midnightEmber.state.danger, marginTop: 8 }}>
+          <Text variant="caption" color="errorOnLight" accessibilityRole="alert" style={{ marginTop: 8 }}>
             {error}
           </Text>
         )}
