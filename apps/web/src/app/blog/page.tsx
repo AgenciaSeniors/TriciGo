@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import BlogReadError from './BlogReadError';
+import { articleTitle } from '@/lib/articleTitle';
 import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
 // Server-rendered so crawlers get the full post list (titles, excerpts, links)
@@ -46,9 +48,17 @@ export async function generateMetadata({
   if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
+  const title = `Blog, página ${n}`;
+  const url = `https://tricigo.com/blog?page=${n}`;
   return {
-    title: `Blog, página ${n}`,
-    alternates: { canonical: `https://tricigo.com/blog?page=${n}` },
+    title,
+    alternates: { canonical: url },
+    // Without it, a shared page 2 showed the title and the address of /blog (TG-430).
+    ...pageShareMetadata({
+      title: `${title} | TriciGo`,
+      description: 'Noticias, consejos y actualizaciones sobre movilidad urbana.',
+      url,
+    }),
   };
 }
 
@@ -157,7 +167,7 @@ export default async function BlogPage({
             <Link
               key={post.id}
               href={`/blog/${post.slug}`}
-              aria-label={post.title_es?.trim() || post.excerpt_es?.trim() || post.slug}
+              aria-label={articleTitle(post)}
               style={{ textDecoration: 'none', color: 'inherit' }}
             >
               <article style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
@@ -165,7 +175,7 @@ export default async function BlogPage({
                   <div style={{ position: 'relative', width: '100%', height: 200 }}>
                     <Image
                       src={post.cover_image_url}
-                      alt={post.title_es || ''}
+                      alt={articleTitle(post)}
                       fill
                       sizes="(max-width: 800px) 100vw, 800px"
                       style={{ objectFit: 'cover' }}
@@ -195,7 +205,7 @@ export default async function BlogPage({
                 )}
                 <div style={panelPadding}>
                   <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                    {post.title_es}
+                    {articleTitle(post)}
                   </h2>
                   <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
                     {post.excerpt_es}

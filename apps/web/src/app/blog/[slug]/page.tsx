@@ -8,6 +8,7 @@ import { looksLikeHtml, parseTextBlocks } from '@/lib/textBlocks';
 import { TextBlocksView } from '@/components/TextBlocksView';
 import { BlogShareButton } from '@/components/BlogShareButton';
 import { cubaTimeZone } from '@tricigo/utils/date';
+import { articleTitle } from '@/lib/articleTitle';
 import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
 import { APP_STORE_CLIENT, PLAY_STORE_CLIENT } from '@/lib/storeLinks';
 import './article.css';
@@ -45,16 +46,17 @@ function formatDate(iso: string): string {
 
 export async function generateMetadata(): Promise<Metadata> {
   const { post } = await readBlogView<BlogPostView>();
+  const title = articleTitle(post);
   const url = `${SITE}/blog/${post.slug}`;
   return {
     // The blog layout adds "| TriciGo"; a title that already names TriciGo is
     // used as it is, so the brand does not show twice (TG-50).
-    title: /tricigo/i.test(post.title_es) ? { absolute: post.title_es } : post.title_es,
+    title: /tricigo/i.test(title) ? { absolute: title } : title,
     description: post.excerpt_es,
     alternates: { canonical: url },
     openGraph: {
       type: 'article',
-      title: post.title_es,
+      title,
       description: post.excerpt_es,
       url,
       siteName: 'TriciGo',
@@ -65,7 +67,7 @@ export async function generateMetadata(): Promise<Metadata> {
       // Every post now has a 1200x630 image: its cover_image_url when set,
       // otherwise the dynamic branded card from blog/[slug]/opengraph-image.tsx.
       card: 'summary_large_image',
-      title: post.title_es,
+      title,
       description: post.excerpt_es,
     },
   };
@@ -73,12 +75,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function BlogPostPage() {
   const { post, related } = await readBlogView<BlogPostView>();
+  const title = articleTitle(post);
   const url = `${SITE}/blog/${post.slug}`;
 
   const articleJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
-    headline: post.title_es,
+    headline: title,
     description: post.excerpt_es,
     image: articleImages(post),
     ...(post.published_at ? { datePublished: post.published_at } : {}),
@@ -94,7 +97,7 @@ export default async function BlogPostPage() {
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Inicio', item: SITE },
       { '@type': 'ListItem', position: 2, name: 'Blog', item: `${SITE}/blog` },
-      { '@type': 'ListItem', position: 3, name: post.title_es, item: url },
+      { '@type': 'ListItem', position: 3, name: title, item: url },
     ],
   };
 
@@ -111,14 +114,14 @@ export default async function BlogPostPage() {
         <span style={{ margin: '0 0.4rem' }}>/</span>
         <Link href="/blog" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Blog</Link>
         <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ display: 'inline-block', maxWidth: '100%', color: 'var(--text-secondary)' }}>{post.title_es}</span>
+        <span style={{ display: 'inline-block', maxWidth: '100%', color: 'var(--text-secondary)' }}>{title}</span>
       </nav>
 
       {post.cover_image_url && (
         <div style={{ position: 'relative', width: '100%', height: 300, marginBottom: '1.5rem' }}>
           <Image
             src={post.cover_image_url}
-            alt={post.title_es}
+            alt={title}
             fill
             style={{ objectFit: 'cover', borderRadius: '1rem' }}
             sizes="(max-width: 800px) 100vw, 800px"
@@ -127,7 +130,7 @@ export default async function BlogPostPage() {
         </div>
       )}
 
-      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, marginBottom: '0.5rem' }}>{post.title_es}</h1>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, marginBottom: '0.5rem' }}>{title}</h1>
 
       {post.published_at && (
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', marginBottom: '2rem' }}>
@@ -200,7 +203,7 @@ export default async function BlogPostPage() {
           </a>
         </div>
         <div style={{ marginTop: '1rem' }}>
-          <BlogShareButton url={url} title={post.title_es} />
+          <BlogShareButton url={url} title={title} />
         </div>
       </section>
 
@@ -226,7 +229,7 @@ export default async function BlogPostPage() {
                 }}
               >
                 <h3 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)', lineHeight: 1.35 }}>
-                  {r.title_es}
+                  {articleTitle(r)}
                 </h3>
                 <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-text)' }}>Leer &rarr;</span>
               </Link>
