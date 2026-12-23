@@ -119,15 +119,16 @@ export function OfflineBanner() {
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5" style={{ backgroundColor: bg.elevated }}>
-          <View
-            className="h-full"
-            accessibilityRole="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progressPct}
-            style={{ width: `${progressPct}%`, backgroundColor: accent }}
-          />
+        <View
+          className="h-0.5"
+          accessible
+          accessibilityRole="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPct}
+          style={{ backgroundColor: bg.elevated }}
+        >
+          <View className="h-full" style={{ width: `${progressPct}%`, backgroundColor: accent }} />
         </View>
       )}
 
