@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar tus notificaciones y encontrar las que te faltan por leer",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "notifications"
@@ -13,8 +13,12 @@
 }
 ---
 
-1. Toca la campana en la pantalla de inicio si está disponible. En la web, inicia sesión y abre **Notificaciones**.
-2. Selecciona **No leídas** para ver los avisos pendientes. Para consultar un aviso anterior, vuelve a **Todas** y baja por la lista. En la app puedes deslizar hacia abajo desde el inicio de la lista para actualizarla.
-3. Toca un aviso para abrirlo. Por ejemplo, un mensaje del conductor te lleva al chat y una respuesta de soporte al ticket correspondiente.
+1. Toca la campana en la pantalla de inicio. En la web, inicia sesión y abre **Notificaciones**.
+2. Elige **No leídas** para ver los que te faltan. Para buscar uno anterior, vuelve a **Todas** y baja por la lista. En la app, desliza hacia abajo desde arriba para actualizarla.
+3. Toca un aviso para abrirlo. Un mensaje del conductor te lleva al chat y una respuesta de soporte, a tu ticket.
 
-Si ya revisaste los avisos, puedes tocar **Marcar todo leído** en la app o **Marcar todas leídas** en la web. Esto incluye los que aún no ves en pantalla. Los avisos siguen en **Todas**. Esta acción no desactiva las notificaciones del teléfono.
+Para darlos todos por leídos, toca **Marcar todo leído** en la app o **Marcar todas leídas** en la web. Incluye los que todavía no ves en pantalla. Los avisos siguen en **Todas** durante 90 días.
+
+## Si no te llegan al teléfono
+
+Abre **Configuración** en tu perfil. Si dice que tu teléfono tiene las notificaciones desactivadas, toca **Activar notificaciones** o **Abrir Ajustes**, lo que aparezca.
