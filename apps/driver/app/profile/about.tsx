@@ -9,7 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { cubanLight, cubanDark, midnightEmber, spacing } from '@tricigo/theme';
 import Constants from 'expo-constants';
 
 // Read the version from the build instead of hardcoding it. This was
@@ -26,7 +26,7 @@ export default function AboutScreen() {
   const { t } = useTranslation('common');
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
-  const palette = isDark ? cubanDark : cubanLight;
+  const palette = isDark ? midnightEmber.map : midnightEmber.screen;
 
   const links: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; route: RoutePath; iconBg: 'primary' | 'info' | 'success' }[] = [
     { label: t('profile.terms_of_service'), icon: 'document-text-outline', route: '/profile/terms', iconBg: 'primary' },
@@ -35,55 +35,61 @@ export default function AboutScreen() {
   ];
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
-      <View className="pt-4">
-        <ProfileScreenHeader
-          title={t('profile.about_title')}
-          onBack={() => router.back()}
-          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-        />
+    <Screen
+      scroll
+      bg="cuban"
+      padded={false}
+      edges={SCREEN_EDGES_NO_BOTTOM}
+      style={{
+        backgroundColor: isDark ? cubanDark.bg.paper : cubanLight.bg.paper,
+        paddingHorizontal: spacing[5],
+        paddingTop: 14,
+        paddingBottom: insets.bottom,
+      }}
+    >
+      <ProfileScreenHeader
+        title={t('profile.about_title')}
+        onBack={() => router.back()}
+        backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
+      />
 
-        {/* App info */}
-        <View className="items-center mb-8">
-          <View className="mb-3 rounded-2xl overflow-hidden" style={{ elevation: 6 }}>
-            <Image
-              source={require('../../assets/icon.png')}
-              style={{ width: 80, height: 80, borderRadius: 16 }}
-            />
-          </View>
-          <Text variant="h4" color="primary">{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
-          <Text variant="bodySmall" color="secondary">
-            {t('profile.version', { version: APP_VERSION })}
-          </Text>
-        </View>
-
-        <View
-          className="rounded-2xl p-4 mb-6"
-          style={{
-            backgroundColor: palette.bg.elev1,
-            borderWidth: 1,
-            borderColor: isDark ? cubanDark.border : midnightEmber.screen.line.default,
-          }}
-        >
-          <Text variant="bodySmall" color="secondary" className="text-center">
-            {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
-          </Text>
-        </View>
-
-        {links.map((link, i) => (
-          <MenuRow
-            key={String(link.route)}
-            icon={link.icon}
-            label={link.label}
-            iconBg={link.iconBg}
-            onPress={() => router.push(link.route)}
-            showBorder={i < links.length - 1}
-
+      {/* App info */}
+      <View className="items-center mb-8">
+        <View className="mb-3 rounded-2xl overflow-hidden" style={{ elevation: 6 }}>
+          <Image
+            source={require('../../assets/icon.png')}
+            style={{ width: 80, height: 80, borderRadius: 16 }}
           />
-        ))}
+        </View>
+        <Text variant="h4" style={{ color: palette.text.primary }}>{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
+        <Text variant="bodySmall" style={{ color: palette.text.secondary }}>
+          {t('profile.version', { version: APP_VERSION })}
+        </Text>
       </View>
+
+      <View
+        className="rounded-2xl p-4 mb-6"
+        style={{
+          backgroundColor: palette.bg.surface,
+          borderWidth: 1,
+          borderColor: palette.line.default,
+        }}
+      >
+        <Text variant="bodySmall" style={{ color: palette.text.secondary }} className="text-center">
+          {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
+        </Text>
       </View>
+
+      {links.map((link, i) => (
+        <MenuRow
+          key={String(link.route)}
+          icon={link.icon}
+          label={link.label}
+          iconBg={link.iconBg}
+          onPress={() => router.push(link.route)}
+          showBorder={i < links.length - 1}
+        />
+      ))}
     </Screen>
   );
 }
