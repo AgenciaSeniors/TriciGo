@@ -281,6 +281,8 @@ export default function GiftsPage() {
           title: t('gifts.empty_title', { defaultValue: 'Sin regalos' }),
           body: t('gifts.empty_body', { defaultValue: 'Todavía nadie envió un regalo. Cuando suceda, vas a verlo aquí.' }),
         }}
+        filtered={filters.tab !== 'all'}
+        onClearFilters={() => filter({ tab: 'all' })}
         sort={sort}
         onSortChange={setSort}
         pagination={pagination}
