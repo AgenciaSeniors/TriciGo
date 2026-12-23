@@ -1667,17 +1667,20 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
           <NotificationBell />
         )}
 
-        {/* Online status pill */}
+        {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
+            360 dp (TG-389). The screen reader still says them. */}
         {noSignal ? (
           <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
-          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : [styles.statusPillOffline, styles.statusPillDotOnly]]}>
             <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-              {isOnline ? t('home.online') : t('home.offline')}
-            </RNText>
+            {isOnline && (
+              <RNText numberOfLines={1} style={[styles.statusPillText, { color: '#4ade80' }]}>
+                {t('home.online')}
+              </RNText>
+            )}
           </View>
         )}
       </View>
@@ -1795,6 +1798,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(14,14,26,0.9)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)',
+  },
+  // The height its words gave it: the language button's.
+  statusPillDotOnly: {
+    minHeight: 32,
   },
   statusDot: {
     width: 10,

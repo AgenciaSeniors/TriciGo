@@ -18,16 +18,22 @@ import { cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 import { advance, flush, getButton, isDisabled, press, queryAllByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import {
   allClasses, backgroundBehind, classesOf, compileNativewind, contrast, hex, over, paints, parseColor, type Rgba,
 } from './support/nativewindColors';
 
 const network = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 const look = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
-vi.mock('react-native', async (original) => ({
-  ...(await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>()),
-  useColorScheme: () => look.scheme,
-}));
+vi.mock('react-native', async (original) => {
+  const { createElement, forwardRef } = await import('react');
+  const rn = (await import('./support/nativewindColors')).classNameRecorder(await original<Record<string, unknown>>());
+  // react-native-web drops accessibilityRole="text"; data-role keeps what the phone receives.
+  const View = forwardRef<unknown, { accessibilityRole?: string; dataSet?: object }>((props, ref) => createElement(rn.View as string, {
+    ...props, ref, ...(props.accessibilityRole && { dataSet: { ...props.dataSet, role: props.accessibilityRole } }),
+  } as object));
+  return { ...rn, View, useColorScheme: () => look.scheme };
+});
 vi.mock('@react-native-community/netinfo', () => ({ default: {
   configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn((fn) => { network.listeners.add(fn); return () => network.listeners.delete(fn); }), fetch: vi.fn(async () => ({ isConnected: true })),
 } }));
@@ -333,7 +339,8 @@ describe('the header pill without signal', () => {
     const restored = document.querySelector(`[aria-label="${restoredName}"]`);
     expect(restored).not.toBeNull();
     expect(restored!.getAttribute('aria-live')).toBe('polite');
-    expect(restored!.textContent).toContain(restoredName);
+    // Off shift the name is only for the screen reader (TG-389).
+    expect(restored!.textContent).toBe(online ? restoredName : '');
     expect(reconnecting.isConnected).toBe(false);
     expect(restored).not.toBe(initial);
   });
@@ -349,6 +356,115 @@ describe('the header pill without signal', () => {
     expect(header).toHaveLength(1);
     await signal(true);
     expect(screenText()).toContain(tr('home.online', D));
+  });
+});
+
+describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, only the dot (TG-389)', (lang) => {
+  type State = 'online' | 'offline' | 'reconnecting';
+  const nameOf = (state: State) => {
+    const name = i18n.getResource(lang, 'driver', `home.${state}`) as string;
+    expect(name, `home.${state} in ${lang}`).toBeTruthy();
+    return name;
+  };
+  /** The sheet has its own status pill; the header's is the one that is a live region with a name. */
+  const pill = () => {
+    const found = document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]');
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  };
+  /** Straight to `state`: the signal goes first when it is lost, so «online» is never in between. */
+  const goTo = async (state: State) => {
+    if (state === 'reconnecting') await signal(false);
+    await act(async () => { useDriverStore.setState({ isOnline: state !== 'offline' }); });
+    if (state !== 'reconnecting') await signal(true);
+  };
+
+  function expectPill(state: State) {
+    const el = pill();
+    // The screen reader hears the same in the three states.
+    expect(el.getAttribute('aria-label')).toBe(nameOf(state));
+    expect(el.dataset.role).toBe('text');
+    expect(el.closest('button, a, [role="button"], [tabindex="0"]')).toBeNull();
+    // Words only on shift with signal.
+    expect(el.textContent).toBe(state === 'online' ? nameOf('online') : '');
+    const icon = el.querySelector('[data-icon]');
+    if (state === 'reconnecting') {
+      expect(el.children).toHaveLength(1);
+      expect(icon?.getAttribute('data-icon')).toBe('Ionicons:cloud-offline-outline');
+      return;
+    }
+    expect(icon).toBeNull();
+    expect(el.children).toHaveLength(state === 'online' ? 2 : 1);
+    const dot = getComputedStyle(el.children[0]!);
+    expect([dot.width, dot.height]).toEqual(['10px', '10px']);
+    expect(hex(parseColor(dot.backgroundColor)!)).toBe(state === 'online' ? '#22C55E' : '#737373');
+  }
+
+  beforeEach(async () => {
+    await i18n.changeLanguage(lang);
+    await backendFor(null).signIn({ id: USER });
+  });
+
+  it('off shift the header shows no words, with signal or without it', async () => {
+    useDriverStore.setState({ isOnline: false });
+    await renderScreen(HomeScreen);
+    expectPill('offline');
+    const header = pill().parentElement!.parentElement!;
+    expect(header.textContent).toContain(i18n.getResource(lang, 'driver', 'common.driver_label'));
+    expect(header.textContent).not.toContain(nameOf('offline'));
+    await signal(false);
+    expectPill('offline');
+    expect(header.textContent).not.toContain(nameOf('offline'));
+  });
+
+  it.each(['ios', 'android'] as const)('each change of state replaces the pill and is announced once (%s)', async (os) => {
+    const previousOS = Platform.OS;
+    const announce = vi.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    try {
+      (Platform as { OS: string }).OS = os;
+      await renderScreen(HomeScreen);
+      expectPill('online');
+      const path = ['offline', 'online', 'reconnecting', 'offline', 'reconnecting', 'online'] as const;
+      let before = pill();
+      for (const state of path) {
+        await goTo(state);
+        expectPill(state);
+        // Android reads the new live region; the old view is gone.
+        expect(before.isConnected).toBe(false);
+        before = pill();
+      }
+      expect(announce.mock.calls.map(([said]) => said)).toEqual(os === 'ios' ? path.map(nameOf) : []);
+    } finally {
+      (Platform as { OS: string }).OS = previousOS;
+      announce.mockRestore();
+    }
+  });
+});
+
+describe('the header pill off shift: its shape and its dot (TG-389)', () => {
+  beforeEach(async () => {
+    await backendFor(null).signIn({ id: USER });
+    useDriverStore.setState({ isOnline: false });
+    await renderScreen(HomeScreen);
+  });
+  const pill = () => document.querySelector<HTMLElement>(`[aria-live="polite"][aria-label="${tr('home.offline', D)}"]`)!;
+
+  it('without words it is as tall as the language button, with the dot in the middle', () => {
+    const box = getComputedStyle(pill());
+    expect(box.paddingLeft).toBe('12px');
+    expect(box.paddingRight).toBe(box.paddingLeft);
+    // The language button: a 16 dp line, 7 dp above and below, and its border.
+    const language = document.querySelector<HTMLElement>('[data-icon="Ionicons:globe-outline"]')!.parentElement!;
+    const lang = getComputedStyle(language);
+    const languageHeight = 16 + parseFloat(lang.paddingTop) + parseFloat(lang.paddingBottom) + parseFloat(lang.borderTopWidth) + parseFloat(lang.borderBottomWidth);
+    expect(box.minHeight).toBe(`${languageHeight}px`);
+    expect(box.alignItems).toBe('center');
+  });
+
+  it.each(['#000000', '#FFFFFF'])('the dot is seen on the pill over a %s map', (map) => {
+    const bg = over(parseColor(getComputedStyle(pill()).backgroundColor)!, parseColor(map)!);
+    const dot = parseColor(getComputedStyle(pill().children[0]!).backgroundColor)!;
+    expect(contrast(dot, bg)).toBeGreaterThanOrEqual(3);
   });
 });
 
