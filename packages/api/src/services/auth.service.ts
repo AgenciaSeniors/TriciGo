@@ -4,6 +4,7 @@
 // ============================================================
 
 import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@tricigo/types';
+import { logger } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { forgetOfflineQueueAccount } from '../lib/offlineQueue';
@@ -481,8 +482,11 @@ export const authService = {
       }
       throw error;
     }
-    // What this person wrote and never went out leaves the phone with the account.
-    await forgetOfflineQueueAccount(userId ?? undefined);
+    // What this person wrote and never went out leaves the phone with the account. The account is
+    // already gone, so a phone that cannot write does not stop the sign-out: the queue tries again.
+    if (!await forgetOfflineQueueAccount(userId ?? undefined)) {
+      logger.error('[deleteAccount] the phone could not drop the unsent work; it will be dropped later');
+    }
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
   },

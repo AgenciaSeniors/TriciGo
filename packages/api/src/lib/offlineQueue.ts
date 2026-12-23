@@ -41,6 +41,9 @@ type StorageAdapter = {
 };
 
 const QUEUE_KEY = '@tricigo/offline-queue';
+// Ids of entries of a deleted account that the phone could not take out of the queue.
+// They are dropped at the next start.
+const CLEANUP_KEY = '@tricigo/offline-queue-cleanup';
 const MAX_RETRIES = 3;
 // The queue is replayed on every online signal, not just on an offline->online
 // transition, so a mutation must serve a backoff between attempts. Without it a
@@ -69,6 +72,8 @@ let isOnline = true;
 // connection; deviceOnline does not, so the retry tick knows it may try again.
 let deviceOnline = true;
 let retryTimer: ReturnType<typeof setInterval> | null = null;
+// The phone did not take the last save: what it has stored is not this queue.
+let unsaved = false;
 let initialization: Promise<void> = Promise.resolve();
 
 // The signed-in account, as the app knows it. null: nobody, or not known yet.
@@ -135,6 +140,7 @@ export function initOfflineQueue(storageAdapter: StorageAdapter): Promise<void> 
   void initialization.then(() => {
     notifyListeners();
     if (isOnline) void processQueue();
+    void finishCleanup();
   });
   return initialization;
 }
@@ -164,14 +170,31 @@ export function setOfflineQueueAccount(userId: string | null) {
 /**
  * This account was deleted (by default, the one signed in): forget what it still
  * has on this phone, and what its requests that are still out would bring back.
+ * False when the phone kept it: it is taken out on the retry tick, or at the next start.
  */
-export async function forgetOfflineQueueAccount(userId: string | null = account): Promise<void> {
-  if (!userId) return;
+export async function forgetOfflineQueueAccount(userId: string | null = account): Promise<boolean> {
+  if (!userId) return true;
   deletedAccounts.add(userId);
   await initialization;
-  queue = queue.filter((m) => !isOfDeletedAccount(m));
-  await saveQueue();
+  const theirs = queue.filter(isOfDeletedAccount);
+  queue = queue.filter((m) => !theirs.includes(m));
+  const clean = await saveQueue() || await cleanFullPhone(theirs);
   notifyListeners();
+  return clean;
+}
+
+/** The phone refused the queue without these entries. True when they are off it anyway. */
+async function cleanFullPhone(entries: QueuedMutation[]): Promise<boolean> {
+  try {
+    // A phone without room can still delete. Not when it would take other people's work.
+    if (queue.length === 0) {
+      await storage?.removeItem(QUEUE_KEY);
+      unsaved = false;
+      return true;
+    }
+    await storage?.setItem(CLEANUP_KEY, JSON.stringify(entries.map((m) => m.id)));
+  } catch { /* the retry tick saves the queue again */ }
+  return false;
 }
 
 /** Show the change and try again now, unless the device itself reports no connection. */
@@ -206,18 +229,19 @@ function markRequestFailed() {
 }
 
 function syncRetryTimer() {
-  const waiting = queue.some(isWaiting);
-  if (waiting && !retryTimer) {
+  const needed = unsaved || queue.some(isWaiting);
+  if (needed && !retryTimer) {
     retryTimer = setInterval(retryTick, RETRY_TICK_MS);
     // Node (tests): do not keep the process alive for this timer.
     (retryTimer as { unref?: () => void }).unref?.();
-  } else if (!waiting && retryTimer) {
+  } else if (!needed && retryTimer) {
     clearInterval(retryTimer);
     retryTimer = null;
   }
 }
 
 function retryTick() {
+  if (unsaved) void saveQueue().then(syncRetryTimer);
   if (!deviceOnline) return;
   // Probe: if the network is still failing, the first request marks the queue
   // offline again until the next tick.
@@ -264,11 +288,18 @@ export async function retryFailedMutation(id: string): Promise<void> {
   probeNow();
 }
 
-/** The person read the notice and does not want to send it. */
-export async function discardFailedMutation(id: string): Promise<void> {
-  queue = queue.filter((m) => !(m.id === id && m.failedAt));
-  await saveQueue();
+/**
+ * The person read the notice and does not want to send it. False when the phone
+ * could not take it out: it is still there, and still shown.
+ */
+export async function discardFailedMutation(id: string): Promise<boolean> {
+  const mutation = queue.find((m) => m.id === id && m.failedAt);
+  if (!mutation) return true;
+  queue = queue.filter((m) => m !== mutation);
+  const saved = await saveQueue();
+  if (!saved && !isOfDeletedAccount(mutation)) queue = [mutation, ...queue];
   notifyListeners();
+  return saved;
 }
 
 /**
@@ -469,13 +500,30 @@ async function loadQueue() {
   }
 }
 
+/**
+ * Take out what a deleted account left behind when the phone could not (cleanFullPhone).
+ * Nobody waits for it: work of an account that is not signed in is not sent or shown.
+ */
+async function finishCleanup() {
+  try {
+    const raw = await storage?.getItem(CLEANUP_KEY);
+    if (!raw) return;
+    const ids: unknown[] = JSON.parse(raw);
+    queue = queue.filter((m) => !ids.includes(m.id));
+    if (await saveQueue()) await storage?.removeItem(CLEANUP_KEY);
+  } catch { /* the note stays for the next start */ }
+  syncRetryTimer();
+}
+
 /** False when the phone could not store the queue. */
 async function saveQueue(): Promise<boolean> {
   if (!storage) return false;
   try {
     await storage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    unsaved = false;
     return true;
   } catch {
+    unsaved = true;
     return false;
   }
 }
