@@ -83,8 +83,10 @@ it.each([
 });
 
 it('TG251 ignores a late response after navigation and clears private text on loss of access', async () => {
-  const first = Promise.withResolvers<typeof result>();
-  details.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+  // Not Promise.withResolvers: CI runs Node 20.
+  let answerFirst!: (value: typeof result) => void;
+  const first = new Promise<typeof result>(resolve => { answerFirst = resolve; });
+  details.mockReturnValueOnce(first).mockResolvedValueOnce({
     ...result, contact_name: 'Second contact', requires_invoice: null, comments: '<b>text</b>',
   });
   let refresh!: () => void;
@@ -97,7 +99,7 @@ it('TG251 ignores a late response after navigation and clears private text on lo
   await waitFor(() => expect(details).toHaveBeenCalledWith('qa'));
   await act(async () => { actor.id = 'second'; refresh(); });
   await waitFor(() => expect(screenText()).toContain('Second contact'));
-  await act(async () => { first.resolve(result); });
+  await act(async () => { answerFirst(result); });
   expect(screenText()).not.toContain('QA Contact');
   expect(screenText()).toContain('<b>text</b>');
   expect(document.querySelector('[data-testid="request-invoice"]')?.textContent).toBe('Sin especificar');
