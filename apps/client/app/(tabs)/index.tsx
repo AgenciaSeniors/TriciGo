@@ -25,7 +25,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs, isRideTooFarError, isServiceNotPricedError } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -875,10 +875,10 @@ function WebHomeScreen() {
     ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
     : '';
   routeKeyRef.current = routeKey;
-  // B1: what the rider confirms with «Solicitar»: the route, the service, the vehicle of a delivery, how
-  // it is paid and the hour (scheduleKey, TG-90, which has its own text).
+  // B1: what the rider confirms with «Solicitar»: the route with the addresses the driver will read, the
+  // service, the vehicle of a delivery, how it is paid and the hour (scheduleKey, TG-90, which has its own text).
   const confirmKey = [
-    routeKey, serviceType, serviceType === 'mensajeria' ? deliveryVehicle : '',
+    routeKey, pickupAddress, dropoffAddress, serviceType, serviceType === 'mensajeria' ? deliveryVehicle : '',
     paymentMethod, paymentMethod === 'mixed' ? walletRatio : '', scheduleKey,
   ].join('#');
   // B1 (cycle 2): a trip that changed and came back is not the one confirmed either: its price was asked
@@ -1161,6 +1161,12 @@ function WebHomeScreen() {
     paymentMethod,
   });
   useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm]);
+  // Who travels, or who receives the package: part of what is confirmed too (cycle 3, R1).
+  const peopleKey = JSON.stringify([
+    showGuestRideForm ? guest : null, deliveryName, deliveryPhone, deliveryCategory, deliveryInstructions, clientAccompanies,
+  ]);
+  const peopleKeyRef = useRef(peopleKey);
+  peopleKeyRef.current = peopleKey;
   useEffect(() => {
     setGuest(null);
     setFallbackGuestRequired(false);
@@ -1216,11 +1222,18 @@ function WebHomeScreen() {
     // the one that was confirmed: nothing is sent and the rider confirms again.
     const generation = estimateGeneration.current;
     const revision = confirmRevisionRef.current;
+    // Cycle 3 (B1): the round of prices it was confirmed with. A new one for the same trip (a Moto
+    // Deportiva that became available) may have taken the price away.
+    const round = estimateRequestRef.current;
     const stillConfirmed = () => {
-      if (confirmRevisionRef.current === revision && estimateGeneration.current === generation) return true;
+      const sameTrip = confirmRevisionRef.current === revision && estimateGeneration.current === generation
+        && peopleKeyRef.current === peopleKey;
+      if (sameTrip && estimateRequestRef.current === round) return true;
       setError(scheduleKeyRef.current !== scheduleKey
         ? t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
-        : t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
+        : sameTrip
+          ? t('home.web_prices_changed', { defaultValue: 'Los precios se actualizaron. Revisa y confirma de nuevo.' })
+          : t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
       return false;
     };
     try {
@@ -1254,7 +1267,17 @@ function WebHomeScreen() {
           setIsRequesting(false);
           return;
         }
-      } catch { /* proceed with original */ }
+      } catch (err) {
+        if (!stillConfirmed()) return;
+        // Cycle 3 (B2): the service has no price any more. As in a round without it: it stays chosen,
+        // says «No disponible» with the reason on the fare line, and nothing is sent.
+        if (isServiceNotPricedError(err) || isRideTooFarError(err)) {
+          setAllEstimates((prev) => ({ ...prev, [activeSlug]: null }));
+          return;
+        }
+        // A passing failure (network, server) says nothing about the price: the ride goes with the one the
+        // rider confirmed a moment ago, as before.
+      }
       if (!stillConfirmed()) return;
 
       const ride = await rideService.createRide({

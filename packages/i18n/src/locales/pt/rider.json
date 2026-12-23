@@ -227,6 +227,7 @@
     "web_live_search": "Busca em tempo real",
     "web_price_updated": "O preço mudou para {{amount}} CUP. Confira e confirme de novo.",
     "web_booking_changed": "Você mudou a viagem. Confira e confirme de novo.",
+    "web_prices_changed": "Os preços foram atualizados. Confira e confirme de novo.",
     "web_sign_in_required": "Você precisa entrar.",
     "web_outside_area": "Local fora da área de atendimento.",
     "web_cancel_failed": "Não foi possível cancelar a viagem. Verifique sua conexão e tente de novo.",

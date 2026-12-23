@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideTooFarError } from '../../errors';
+import { AppError, isRideTooFarError, isServiceNotPricedError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -143,6 +143,21 @@ describe('rideService.getLocalFareEstimate', () => {
     }).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
     expect(isRideTooFarError(err)).toBe(true);
+  });
+
+  // TG-100: a service with no active configuration is not a passing failure, and the app tells them apart.
+  it('refuses a service with no active price configuration with SERVICE_NOT_PRICED', async () => {
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue({ data: null, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'SERVICE_NOT_PRICED' });
+    expect(isServiceNotPricedError(err)).toBe(true);
+    expect(isRideTooFarError(err)).toBe(false);
+    expect(isServiceNotPricedError(new TypeError('Failed to fetch'))).toBe(false);
   });
 
   it('respects min_fare_cup for very short distances', async () => {

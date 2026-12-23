@@ -50,6 +50,7 @@ vi.mock('@/components/WebAddressInput', () => ({
 }));
 
 import { rideService } from '@tricigo/api/services/ride';
+import { AppError } from '@tricigo/api';
 import { useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -64,7 +65,7 @@ const CAPITOLIO = { address: 'El Capitolio', latitude: 23.1352, longitude: -82.3
 const NACIONAL = { address: 'Hotel Nacional', latitude: 23.1431, longitude: -82.3810 };
 const COPPELIA = { address: 'Coppelia', latitude: 23.1393, longitude: -82.3828 };
 
-interface Pending { service: string; resolve: (v: unknown) => void }
+interface Pending { service: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 let pending: Pending[] = [];
 const fare = (cup: number) => ({ estimated_fare_cup: cup, estimated_fare_trc: cup, estimated_duration_s: 600, estimated_distance_m: 3000 });
 /** Answers every pending request with `price(service)` (null = no price for that service). */
@@ -101,11 +102,13 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'busy', waiting: false }));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
+  useRideStore.setState({ guestRidesEnabled: false } as never);
+  useMotoDeportivaStore.setState({ status: null });
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
   pending = [];
   vi.spyOn(rideService, 'getLocalFareEstimate').mockImplementation(((params: { service_type: string }) =>
-    new Promise((resolve) => { pending.push({ service: params.service_type, resolve }); })) as never);
+    new Promise((resolve, reject) => { pending.push({ service: params.service_type, resolve, reject }); })) as never);
 });
 
 afterEach(() => {
@@ -206,7 +209,14 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
     await press(requestButton());
     await waitFor(() => expect(pending.map((p) => p.service)).toEqual(['auto_standard']), 5000);
     const asked = pending; pending = [];
-    return { createRide, answer: async (cup: number) => { pending = asked; await answerAll(() => cup); } };
+    return {
+      createRide,
+      answer: async (cup: number) => { pending = asked; await answerAll(() => cup); },
+      refuse: async (error: unknown) => {
+        await React.act(async () => { asked.forEach((p) => p.reject(error)); });
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    };
   }
 
   it('nothing changed: the ride is sent, and it is still the one confirmed', async () => {
@@ -292,6 +302,81 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
     let confirmed = true;
     await React.act(async () => { confirmed = stillConfirmed(); });
     expect(confirmed).toBe(false);
+  }, 30000);
+
+  // Cycle 3 (B1): the prices were asked again for the same two points. The confirmed one is gone with them.
+  const motoAvailable = () => React.act(async () => { useMotoDeportivaStore.getState().setStatus({ status: 'available', waiting: false }); });
+  /** Every card is priced again and Auto comes back with no price. */
+  async function newRoundWithoutAuto() {
+    await waitFor(() => expect(pending.length).toBeGreaterThan(1), 5000);
+    await answerAll((service) => (service === 'auto_standard' ? null : 260));
+  }
+  function expectAutoGone() {
+    expect(chosen(card('Auto')), 'Auto stays chosen').toBe(true);
+    expect(card('Auto').textContent).toContain(tr('home.web_not_available', { ns: 'rider' }));
+    expect(card('Auto').textContent).not.toContain('250');
+    expect(requestButton().disabled).toBe(true);
+  }
+
+  it('the prices were asked again for the same trip and Auto has none now: the old confirmation sends nothing and brings no price back', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await motoAvailable();
+    await newRoundWithoutAuto();
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expectAutoGone();
+    expect(screenText()).toContain(tr('home.web_prices_changed', { ns: 'rider' }));
+  }, 30000);
+
+  it('another address on the same point: the same', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await pick('dropoff', { ...NACIONAL, address: 'Calle 21 y O, Vedado' });
+    await newRoundWithoutAuto();
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expectAutoGone();
+    expect(screenText()).toContain(again());
+  }, 30000);
+
+  it('the prices asked again once the ride is on its way: it is no longer the one confirmed', async () => {
+    const { createRide, answer } = await confirmAuto();
+    createRide.mockImplementation(() => new Promise(() => {}));
+    await answer(250);
+    await waitFor(() => expect(createRide).toHaveBeenCalledTimes(1), 5000);
+    const { stillConfirmed } = createRide.mock.calls[0]?.[1] as SendOptions;
+    expect(stillConfirmed()).toBe(true);
+    await motoAvailable();
+    await newRoundWithoutAuto();
+    let confirmed = true;
+    await React.act(async () => { confirmed = stillConfirmed(); });
+    expect(confirmed).toBe(false);
+  }, 30000);
+
+  // Cycle 3 (B2): the price asked again is refused.
+  it('Auto lost its price configuration since the quote: it stays chosen, says so, and nothing is sent', async () => {
+    const { createRide, refuse } = await confirmAuto();
+    await refuse(new AppError('Service type config not found for auto_standard', 'SERVICE_NOT_PRICED', 404));
+    expect(createRide).not.toHaveBeenCalled();
+    expectAutoGone();
+    expect(screenText()).toContain(tr('home.web_service_unavailable_hint', { ns: 'rider' }));
+    expect(card('Moto').textContent, 'the others keep their price').toContain('250');
+  }, 30000);
+
+  it('a network failure is not a lost service: the ride goes with the price confirmed', async () => {
+    const { createRide, refuse } = await confirmAuto();
+    await refuse(new TypeError('Failed to fetch'));
+    expect(createRide).toHaveBeenCalledTimes(1);
+    expect(createRide.mock.calls[0]?.[0]).toMatchObject({ estimated_fare_cup: 250 });
+  }, 30000);
+
+  // Cycle 3 (R1): who travels and who receives are part of what was confirmed.
+  it('the passenger changed while the price is asked again: the ride is not sent with the person before', async () => {
+    useRideStore.setState({ guestRidesEnabled: true } as never);
+    const { createRide, answer } = await confirmAuto();
+    await press(textElement(tr('guest_ride.guest', { ns: 'rider' })));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
   }, 30000);
 
   it('the drop-off replaced once the ride is on its way to the server: it is no longer the one confirmed', async () => {
