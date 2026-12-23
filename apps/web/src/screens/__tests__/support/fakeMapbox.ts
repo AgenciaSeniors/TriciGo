@@ -31,7 +31,7 @@ export type LngLat = { lng: number; lat: number };
 type LngLatLike = [number, number] | LngLat;
 type Bounds = [[number, number], [number, number]];
 interface Padding { top: number; bottom: number; left: number; right: number }
-interface PaddingOptions { padding?: Partial<Padding>; retainPadding?: boolean }
+type PaddingOptions = { padding?: Partial<Padding>; retainPadding?: boolean };
 export interface LineData {
   type: string;
   features?: unknown[];
