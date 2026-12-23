@@ -45,7 +45,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 // The layout's font loader is a Next compiler feature.
-vi.mock('next/font/local', () => ({ default: () => ({ variable: 'font-montserrat', className: '' }) }));
+vi.mock('next/font/local', () => ({ default: () => ({ variable: 'font-inter', className: '' }) }));
 
 const RIDER = { id: '7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b01', phone: '+5355550199' };
 

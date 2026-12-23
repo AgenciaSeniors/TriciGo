@@ -349,11 +349,19 @@
 }
 
 body {
-  font-family: var(--font-montserrat), system-ui, sans-serif;
+  font-family: var(--font-inter), system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Browsers draw their own controls in another font unless told not to. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 /* ── Global Focus Styles ─────────────────────── */
@@ -2552,7 +2560,7 @@ a.bento-tile:hover {
 
 /* The two names and divider take 8.75rem in Montserrat (TG-314). */
 .footer-stores {
-  display: inline-block;
+  display: inline-block; /* 8.4rem in Inter */
   white-space: nowrap;
 }
 

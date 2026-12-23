@@ -7,6 +7,8 @@
 // stub that records what the page gives it.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { typeInto, getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -179,6 +181,20 @@ describe('web /book, the fare summary', () => {
   });
 });
 
+describe('web /book, the promo code field', () => {
+  it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
+    await renderScreen(BookPage);
+    const field = getField(tr('book.promo_question', { ns: 'web' }));
+    // jsdom has no layout; the widths were measured in Chrome (see the PR). The rules are read from the sheet.
+    const css = readFileSync(join(__dirname, '../../app/book/book.css'), 'utf8');
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+    expect(field.classList.contains('input-base')).toBe(true);
+    expect(field.parentElement!.classList.contains('book-promo')).toBe(true);
+    expect(rule('.book-promo')).toContain('flex-wrap: wrap;');
+    expect(rule('.book-promo .input-base')).toMatch(/flex: 1 1 9rem;[\s\S]*min-width: 0;/);
+  });
+});
+
 // 00559: the server takes the discount off by itself; the quote was higher than the charge (TG-36).
 describe('web /book, a partner place at the destination', () => {
   const partner = (body: unknown) => backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json(body));
@@ -235,7 +251,7 @@ describe('web /book, a partner place at the destination', () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 150 });
     await press(button);
     await waitFor(() => expect(screenText()).toBe('Pagas 850'));
-  });
+ });
 });
 
 describe('web /book, the minutes of each vehicle', () => {
