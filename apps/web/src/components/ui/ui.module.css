@@ -366,7 +366,7 @@
 .code {
   margin: 0;
   color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: clamp(1.25rem, 8vw, 1.75rem);
   font-weight: 700;
   letter-spacing: 0.12em;
