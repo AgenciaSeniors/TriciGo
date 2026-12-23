@@ -4,7 +4,7 @@
 // keyboardSheetLayout and the ornaments from the real placeMapOrnaments.
 import { describe, expect, it } from 'vitest';
 import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_STRIP, placeMapOrnaments } from '@tricigo/utils';
-import { KEYBOARD_SHEET_MIN, keyboardSheetLayout, keyboardSheetMaxHeight } from '../mapPadding';
+import { KEYBOARD_SHEET_MIN, bookingSheetMaxHeight, keyboardSheetLayout, keyboardSheetMaxHeight } from '../mapPadding';
 
 // Screens, keyboards (the real ones measured: 296 and 300 pt) and the address card's
 // bottom at text scale 1, 1.3 and 2 (88, 120, 168), with the status bar's inset.
@@ -44,5 +44,18 @@ describe('the booking sheet on the keyboard keeps the logo strip (TG8-03)', () =
     expect(keyboardSheetLayout({ mapHeight: 640, raised: 296, topInset: 24, topBarBottom: 120 })).toEqual({ maxHeight: 180, hideTopBar: false });
     // With large text (card to 168) the sheet would be 132 pt: the card gives its room.
     expect(keyboardSheetLayout({ mapHeight: 640, raised: 296, topInset: 24, topBarBottom: 168 })).toEqual({ maxHeight: 276, hideTopBar: true });
+  });
+});
+
+describe('the booking sheet with the keyboard closed keeps the logo strip (TG-8 sweep)', () => {
+  const rows = SCREENS.flatMap((h) => INSETS.flatMap((inset) => CARD_HEIGHTS.map((card) => ({ h, inset, cardBottom: inset + 8 + card }))));
+  it.each(rows)('$h pt, inset $inset, card to $cardBottom', ({ h, cardBottom }) => {
+    const max = bookingSheetMaxHeight(h, cardBottom);
+    const sheetTop = h - max;
+    const b = placeMapOrnaments({ mapHeight: h, top: cardBottom, bottom: max });
+    expect(h - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(cardBottom);
+    expect(h - b).toBeLessThanOrEqual(sheetTop);
+    expect(sheetTop - cardBottom).toBeGreaterThanOrEqual(MAP_ORNAMENT_STRIP);
+    expect(max).toBeLessThanOrEqual(h / 2);
   });
 });

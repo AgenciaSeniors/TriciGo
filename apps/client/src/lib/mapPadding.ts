@@ -37,6 +37,15 @@ export function bookingMapPadding(m: {
   return { top: Math.round(top), bottom: Math.round(bottom) };
 }
 
+/**
+ * The tallest the booking sheet may be with the keyboard closed: half the screen, and
+ * never into the Mapbox logo's 44 pt strip under the address card (TG-8 sweep: a 480 pt
+ * phone with large text). Its list scrolls.
+ */
+export function bookingSheetMaxHeight(mapHeight: number, topBarBottom: number): number {
+  return Math.max(0, Math.min(mapHeight / 2, mapHeight - topBarBottom - MAP_ORNAMENT_STRIP));
+}
+
 /** The tallest a delivery sheet may be and still leave the band for the trip. */
 export function deliverySheetMaxHeight(mapHeight: number, topReserved: number): number {
   return Math.max(0, mapHeight - topReserved - (MAP_BAND_MIN + 2 * MAP_PAD));

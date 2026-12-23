@@ -111,7 +111,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
-import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetLayout } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetMaxHeight, deliverySheetMaxHeight, keyboardSheetLayout } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -4561,6 +4561,8 @@ function SelectingView({ openPicker }: {
       ? keyboardLayout.maxHeight
       : isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
       ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+      : mapHeight != null && topBarBottom != null && !topBarHidden
+      ? bookingSheetMaxHeight(mapHeight, topBarBottom)
       : '50%';
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
