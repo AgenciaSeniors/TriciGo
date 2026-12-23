@@ -17,6 +17,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuth } from '@/lib/useAuth';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
+import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import type { DisputeReason } from '@tricigo/types';
 
@@ -35,6 +36,11 @@ const REASONS: DisputeReason[] = [
 
 const MAX_EVIDENCE_PHOTOS = 4;
 
+/** An 80 dp photo and the room its button takes over the top and the right side. */
+const EVIDENCE_TILE = { width: 92, height: 92, paddingTop: 12, paddingRight: 12 } as const;
+/** 44 dp to touch; the circle drawn in its centre is over the corner of the photo. */
+const EVIDENCE_REMOVE = { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
+
 export default function DisputeFormScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
@@ -42,6 +48,7 @@ export default function DisputeFormScreen() {
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
+  const tokens = useTokens();
 
   const [reason, setReason] = useState<DisputeReason | null>(null);
   const [description, setDescription] = useState('');
@@ -215,7 +222,7 @@ export default function DisputeFormScreen() {
         <TextInput
           className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-4 py-3 text-base min-h-[120px] mb-4"
           placeholder={t('dispute.description_placeholder')}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : '#999'}
+          placeholderTextColor={isDark ? darkColors.text.secondary : colors.neutral[600]}
           style={isDark ? { color: darkColors.text.primary, backgroundColor: darkColors.background.secondary } : undefined}
           value={description}
           onChangeText={setDescription}
@@ -232,9 +239,10 @@ export default function DisputeFormScreen() {
         </Text>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-6">
-          <View className="flex-row gap-2">
+          <View className="flex-row">
             {evidenceUris.map((uri, index) => (
-              <View key={uri} className="relative">
+              // The list cuts what is outside of it, so the room for the button is inside the tile.
+              <View key={uri} testID="evidence-tile" style={EVIDENCE_TILE}>
                 <Image
                   source={{ uri }}
                   transition={200}
@@ -244,11 +252,13 @@ export default function DisputeFormScreen() {
                 />
                 <Pressable
                   onPress={() => removeEvidence(index)}
-                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 items-center justify-center"
+                  style={EVIDENCE_REMOVE}
                   accessibilityRole="button"
-                  accessibilityLabel={t('common.delete', { defaultValue: 'Eliminar' })}
+                  accessibilityLabel={`${t('common.delete', { defaultValue: 'Eliminar' })}: ${t('dispute.evidence_photo', { defaultValue: 'Foto de evidencia {{n}}', n: index + 1 })}`}
                 >
-                  <Ionicons name="close" size={14} color="#fff" />
+                  <View style={{ width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: tokens.bg.paper, backgroundColor: tokens.ink.primary, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="close" size={16} color={tokens.bg.paper} />
+                  </View>
                 </Pressable>
               </View>
             ))}
@@ -256,6 +266,7 @@ export default function DisputeFormScreen() {
             {evidenceUris.length < MAX_EVIDENCE_PHOTOS && (
               <Pressable
                 onPress={pickImage}
+                style={evidenceUris.length > 0 ? { marginTop: EVIDENCE_TILE.paddingTop } : undefined}
                 className="w-20 h-20 rounded-lg border-2 border-dashed border-neutral-300 dark:border-neutral-600 items-center justify-center bg-neutral-50 dark:bg-neutral-800"
                 accessibilityRole="button"
                 accessibilityLabel={t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
