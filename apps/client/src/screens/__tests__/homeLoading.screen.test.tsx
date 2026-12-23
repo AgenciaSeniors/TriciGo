@@ -114,6 +114,15 @@ describe('rider home while it loads', () => {
     for (let i = 1; i < sections.length; i++) {
       expect(sections[i - 1]!.compareDocumentPosition(sections[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+    // Under the question, the search pill: one of the home's cards, with its icon and its text.
+    const [destination] = within(root, 'home-loading-destination');
+    const bars = within(destination!, 'home-loading-placeholder');
+    expect(bars, 'the question, and the icon and the text of the pill').toHaveLength(3);
+    const [question, icon, text] = bars;
+    const pill = icon!.parentElement!;
+    expect(hex(getComputedStyle(pill).backgroundColor)).toBe(cubanLight.bg.elev1);
+    expect(pill.contains(text!)).toBe(true);
+    expect(pill.contains(question!)).toBe(false);
     // The five service tiles of the home (Moto Deportiva only joins when visible).
     expect(within(root, 'home-loading-service')).toHaveLength(5);
 
