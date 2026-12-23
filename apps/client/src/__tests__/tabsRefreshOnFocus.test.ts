@@ -65,7 +65,10 @@ vi.mock('@tricigo/ui/Screen', async () => ({
   SCREEN_EDGES_NO_BOTTOM: ['top', 'left', 'right'],
 }));
 vi.mock('@tricigo/ui/Text', async () => ({ Text: (await import('./tabScreenStubs')).stub('span') }));
-vi.mock('@tricigo/ui/Button', async () => ({ Button: (await import('./tabScreenStubs')).ButtonStub }));
+vi.mock('@tricigo/ui/Button', async () => ({
+  Button: (await import('./tabScreenStubs')).ButtonStub,
+  buttonDisabledColors: { light: {}, dark: {} },
+}));
 vi.mock('@tricigo/ui/BottomSheet', async () => ({ BottomSheet: (await import('./tabScreenStubs')).BottomSheetStub }));
 vi.mock('@tricigo/ui/Input', async () => ({ Input: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/Skeleton', async () => ({ SkeletonListItem: (await import('./tabScreenStubs')).stub('div', 'skeleton') }));
