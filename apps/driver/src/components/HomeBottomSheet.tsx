@@ -9,7 +9,8 @@
  *  - Paleta midnightEmber → cubanLight/cubanDark dinámica (useColorScheme)
  *  - CTA "Conectarme" → LinearGradient orange→warm-gold + GLOW_CTA halo +
  *    spring scale + Inter_800ExtraBold 18pt
- *  - Today card: a single surface from the active palette.
+ *  - Hero earnings card → 3 capas LinearGradient (base + orange-glow radial
+ *    + content) con monto Inter_800ExtraBold 36pt tabular-nums
  *  - Status pill → alpha bg semántico + dot pulsing
  *  - Suggestion card → palette.bg.elev1 con accent border warm
  *  - Banners → bg alpha de su estado + Inter typography
@@ -259,7 +260,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
 type Palette = {
   bg: { paper: string; elev1: string; elev2: string };
   ink: { primary: string; secondary: string; subtle: string };
-  accent: { orange: string; warm: string; dusk: string };
+  accent: { orange: string; orangeGlow: string; warm: string; dusk: string };
   line: string;
   shadow: { card: string; hero: string };
 };
