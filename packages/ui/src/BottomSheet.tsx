@@ -227,8 +227,10 @@ export function BottomSheet({
             <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
           )}
           {/* Keep the same scroll parent with or without the IME. Adding it
-              on keyboardDidShow would remount the focused field (TG-405). */}
-          {Platform.OS === 'android' && avoidKeyboard && !hasFormScrollView(children) ? (
+              on keyboardDidShow would remount the focused field (TG-405). iOS too:
+              the panel is capped at 88 % there as well, and on a 375 x 667 iPhone
+              the button that sends a form was under its edge (review of #2096). */}
+          {Platform.OS !== 'web' && avoidKeyboard && !hasFormScrollView(children) ? (
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"
