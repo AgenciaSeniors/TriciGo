@@ -19,8 +19,11 @@ export default defineConfig({
           include: ['src/browser/*.browser.test.ts'],
           testTimeout: 60_000,
           hookTimeout: 120_000,
-          // Pages of one browser: they wait more than they work.
           maxConcurrency: 4,
+          // After `screens`, never beside it. In CI every package's suite starts at once on 4
+          // cores, and with Chromium there too, tests of packages/utils and packages/api went past
+          // their 5 s limit with nothing wrong. Run last, those two suites take about 30 % less.
+          sequence: { groupOrder: 1 },
         },
       },
     ],
