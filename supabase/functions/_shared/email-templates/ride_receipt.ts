@@ -4,8 +4,11 @@
 // Two senders:
 //   - send-ride-receipt (the "Email receipt" button) adds `fare`, `paid`, `stops` and the
 //     language of the app: the same lines, words and sum as the app, the web and the PDF (TG-36).
-//   - trg_send_ride_receipt (DB trigger on `rides` when a ride is completed) has none of them. It
-//     says what was charged, the tip and the total, and where the breakdown is.
+//   - trg_send_ride_receipt_at_commit (DB trigger on `rides` when a ride is completed) sends what
+//     the price is made of, and send-email turns it into the same (ride-receipt-charge.ts, 00814).
+//
+// Without `fare` (a ride older than its snapshots, or a breakdown that could not be read) it says
+// what was charged, the tip and the total, and where the breakdown is.
 //
 // Both payloads also carry base_fare, distance_charge, time_charge, surge_multiplier and
 // discount_amount. They are the generic rates of the service, not what was charged: they never
