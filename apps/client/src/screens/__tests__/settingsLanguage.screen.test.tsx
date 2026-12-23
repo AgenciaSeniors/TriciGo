@@ -1,6 +1,7 @@
 import { setOnlineStatus } from '@tricigo/api';
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppState } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { i18n } from '@tricigo/i18n';
 import { flush, getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -402,5 +403,207 @@ describe('TG-179 local persistence and reconnect', () => {
     expect(writes().map(w => w.body)).toEqual(['en', 'en', 'pt'].map(preferred_language => ({ preferred_language })));
     expect(useAuthStore.getState().user?.preferred_language).toBe('pt');
     await expectLocalChoice(pt);
+  });
+});
+
+describe('TG-462 a language the profile has not confirmed', () => {
+  const pendingKey = 'tricigo_language_pending';
+  const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
+  const languages = () => writes().map(write => (write.body as Partial<User>).preferred_language);
+  const profileLanguage = () => useAuthStore.getState().user?.preferred_language;
+  type Answer = { reply: (response: Response) => Promise<void>; cutOff: () => Promise<void> };
+  let held: Answer[] = [];
+
+  /** Each save gets the next answer; past the last one, the server stores what it receives. */
+  function savesAnswer(...answers: ('503' | 'held' | Language['code'])[]) {
+    backend.onPath(users, req => {
+      if (req.method !== 'PATCH') return json({ sms_notifications_enabled: false });
+      const answer = answers.shift();
+      if (answer === '503') return unavailable();
+      if (answer !== 'held') return json(Object.assign({}, rider, req.body, answer && { preferred_language: answer }));
+      return new Promise<Response>((resolve, reject) => {
+        const settle = async (finish: () => void) => { await act(async () => finish()); await flush(); };
+        held.push({
+          reply: response => settle(() => resolve(response)),
+          // What fetch does on a phone when the line drops before the answer.
+          cutOff: () => settle(() => reject(new TypeError('Network request failed'))),
+        });
+      });
+    });
+  }
+
+  /** The person leaves the app and opens it again. The network does not change. */
+  async function returnToApp() {
+    for (const state of ['hidden', 'visible']) {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState);
+      const before = writes().length;
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await flush();
+      if (state === 'hidden') expect(writes()).toHaveLength(before);
+    }
+  }
+
+  async function reconnect() {
+    await act(async () => { setOnlineStatus(false); setOnlineStatus(true); });
+    await flush();
+  }
+
+  async function choose(from: Language, to: Language) {
+    await press(getButton(from.row));
+    await press(option(to));
+  }
+
+  /** The app starts again: new memory, the same phone storage and the same server. */
+  async function nextStart() {
+    vi.resetModules();
+    vi.doMock('@react-native-async-storage/async-storage', () => ({ default: AsyncStorage }));
+    try {
+      const [api, preferences, auth] = await Promise.all([
+        import('@tricigo/api'), import('@/lib/profilePreferences'), import('@/stores/auth.store'),
+      ]);
+      api.setSupabaseClient(backend.client);
+      auth.useAuthStore.getState().setUser(rider);
+      const before = writes().length;
+      await preferences.resumeProfileLanguage(rider.id);
+      await flush();
+      return languages().slice(before);
+    } finally {
+      vi.doUnmock('@react-native-async-storage/async-storage');
+      vi.resetModules();
+    }
+  }
+
+  beforeEach(() => { held = []; });
+  afterEach(async () => {
+    // The module outlives the screen: leave it with no save open and nothing pending.
+    await act(async () => useAuthStore.getState().reset());
+    for (const answer of held) await answer.reply(unavailable());
+    vi.restoreAllMocks();
+  });
+
+  it('is sent again when the person returns to the app after a 503', async () => {
+    savesAnswer('503');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    expect(languages()).toEqual(['en']);
+    expect(profileLanguage()).toBe('es');
+
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en']);
+    expect(profileLanguage()).toBe('en');
+    await expectLocalChoice(en);
+
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en']);
+  });
+
+  it.each(['saved', '503'])('is sent once when the person returns twice quickly (%s)', async outcome => {
+    savesAnswer('503', 'held');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    await returnToApp();
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en']);
+
+    await held[0]!.reply(outcome === '503' ? unavailable() : json({ ...rider, preferred_language: 'en' }));
+    expect(languages()).toEqual(['en', 'en']);
+    expect(profileLanguage()).toBe(outcome === '503' ? 'es' : 'en');
+
+    // A server that said no keeps the choice waiting for the next return.
+    await returnToApp();
+    expect(languages()).toHaveLength(outcome === '503' ? 3 : 2);
+    expect(profileLanguage()).toBe('en');
+  });
+
+  it.each([
+    { signal: 'return', again: returnToApp },
+    { signal: 'reconnect', again: reconnect },
+  ])('is sent once more when the line dropped a save that was open during a $signal', async ({ again }) => {
+    savesAnswer('held', 'held');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    await again();
+    await again();
+    expect(languages()).toEqual(['en']);
+
+    await held[0]!.cutOff();
+    expect(languages()).toEqual(['en', 'en']);
+    // Nothing came back during this one, so it does not repeat by itself.
+    await held[1]!.cutOff();
+    expect(languages()).toEqual(['en', 'en']);
+
+    await again();
+    expect(profileLanguage()).toBe('en');
+  });
+
+  it('is dropped when the account changes while it is being sent again', async () => {
+    savesAnswer('503', 'held');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    await returnToApp();
+    const other = { ...rider, id: '22222222-2222-4222-8222-222222222222' };
+    await act(async () => useAuthStore.getState().setUser(other));
+
+    await held[0]!.reply(json({ ...rider, preferred_language: 'en' }));
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en']);
+    expect(useAuthStore.getState().user).toEqual(other);
+    expect(await AsyncStorage.getItem(pendingKey)).toBeNull();
+  });
+
+  it.each(['saved', '503', 'cut off'])('gives way to another language chosen while it is being sent again (%s)', async outcome => {
+    savesAnswer('503', 'held');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    await returnToApp();
+    await choose(en, pt);
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en']);
+
+    if (outcome === 'cut off') await held[0]!.cutOff();
+    else await held[0]!.reply(outcome === '503' ? unavailable() : json({ ...rider, preferred_language: 'en' }));
+    await returnToApp();
+    expect(languages()).toEqual(['en', 'en', 'pt']);
+    expect(backend.maxInFlight(`${users}?id=`)).toBe(1);
+    expect(profileLanguage()).toBe('pt');
+    await expectLocalChoice(pt);
+  });
+
+  it('is settled when the server answers with another one, and the phone keeps the choice', async () => {
+    savesAnswer('pt');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    expect(languages()).toEqual(['en']);
+    expect(await AsyncStorage.getItem(pendingKey)).toBeNull();
+    // The app stays in the language the person picked; the profile holds what the server has.
+    await expectLocalChoice(en);
+    expect(profileLanguage()).toBe('pt');
+
+    await returnToApp();
+    await reconnect();
+    expect(languages()).toEqual(['en']);
+    expect(await nextStart()).toEqual([]);
+    await expectLocalChoice(en);
+  });
+
+  it('waits for the next start after a 503', async () => {
+    savesAnswer('503');
+    await renderScreen(SettingsScreen);
+    await choose(es, en);
+    expect(await nextStart()).toEqual(['en']);
+    expect(await AsyncStorage.getItem(pendingKey)).toBeNull();
+    expect(await nextStart()).toEqual([]);
+  });
+
+  it('listens for the return to the app once, however many languages are chosen', async () => {
+    vi.resetModules();
+    const listen = vi.spyOn(AppState, 'addEventListener');
+    const { resumeProfileLanguage: resume, selectProfileLanguage: select } = await import('@/lib/profilePreferences');
+    await resume(rider.id);
+    select('en');
+    select('pt');
+    await resume(rider.id);
+    expect(listen.mock.calls.map(([event]) => event)).toEqual(['change']);
+    vi.resetModules();
   });
 });
