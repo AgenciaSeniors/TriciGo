@@ -189,10 +189,14 @@ another line of the account. So the words and the figures travel separately.
 - `check.ts` refuses the answer, whatever the sources contain, if the sentence has:
   1. a digit, a number written in words, a percentage or a currency amount;
   2. a deadline ("mañana te aprueban", "en unas horas"), in the language of the conversation;
-  3. an action that did not happen ("ya abrí el ticket", "te devolvimos el dinero");
+  3. an action that did not happen or a promise, in the past, the present, the future or the passive
+     ("ya abrí el ticket", "te devolvimos el dinero", "te lo van a devolver", "voy a avisar");
   4. a claim about the account that contradicts the field read in this turn, or that was not read:
-     approved, rejected, enough balance, connected, paused;
-  5. a link, an e-mail or a phone number, markup, or more than 700 characters.
+     approved, rejected, suspended, in review, missing documents, enough balance, frozen balance,
+     connected, paused;
+  5. a link, an e-mail or a phone number, or more than 700 characters (markup is taken away);
+  6. "soy una persona", or a way to charge outside the app or more than it says;
+  7. another language than the one of the app: none of the rules above would see it.
 - What the driver typed is never a source. Their figures cannot come back in the answer.
 - A refused answer gets one correction, if a call is left. If it fails again, the driver reads a
   fixed sentence ("Prefiero no darte un dato equivocado") with the facts that were read, made by

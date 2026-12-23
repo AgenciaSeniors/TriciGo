@@ -17,7 +17,8 @@ plan with every decision: `docs/superpowers/plans/2026-12-23-tg38-la-piquera.md`
 The model never writes a figure. It reads the account through four functions that take the driver
 from the session, and then says which facts to show, which official text to quote and which action
 to offer. The code draws the figures with their label and `check.ts` refuses a sentence with a
-figure, a deadline, a link, a promise or a claim that the account contradicts. The model gets one
+figure, a deadline, a link, a promise (money back, an approval, "voy a avisar"), a claim that the
+account contradicts, a way to charge outside the app, "soy una persona" or another language. The model gets one
 correction; after that a fixed sentence goes out with the facts and a ticket. The panel counts those
 as "Respuesta fija".
 
