@@ -53,21 +53,35 @@ export function tripSheetMapTopInset({ windowH, topInset }: Pick<TripSheetSizes,
   return Math.min(windowH, topInset + 96);
 }
 
+/** Between two heights that the footer pushes together: more than a touch on the handle moves the sheet. */
+const SNAP_STEP = 24;
+
 /**
- * The lowest snap point holds the handle and the whole pinned footer; the other two never go below
- * it either, so the footer is in view at every stop. Never more than the room below the header.
+ * The lowest snap point holds the handle and the whole pinned footer; the other two are always above it,
+ * so the footer is in view at every stop. Never more than the room below the header.
+ *
+ * The three are never the same height. gorhom keeps the driver's place as an index, and after moving it takes
+ * the first height equal to where it stopped: with the arrival wait in the footer the lowest one reached the
+ * middle, the place became the lowest, and once the passenger answered the sheet stayed down (TG-403).
  */
 export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 0 }: TripSheetSizes): (number | string)[] {
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
   const footer = Math.max(STEP_FOOTER_H + Math.max(0, bottomInset), Number.isFinite(footerH) ? Math.ceil(footerH) : 0);
   const needed = SHEET_HANDLE_H + footer;
-  const lowest = Math.max(Math.round(below * 0.2), below > 0 ? Math.min(needed, below) : needed);
+  // No room, or the window's height is not known yet.
+  if (below <= 2) return [needed, needed + SNAP_STEP, needed + 2 * SNAP_STEP];
   const middle = Math.round(below * 0.38);
   const top = Math.round(below * 0.9);
-  // A footer taller than 90% of the room (large text) lifts the top snap too. A footer taller than
-  // all the room below the header gets that room at every snap: the sheet never covers the header,
-  // and what does not fit stays below the screen edge.
-  return [lowest, middle > lowest ? '38%' : lowest, top > lowest ? '90%' : lowest];
+  // A footer taller than the room gets all of it but a pixel for each of the other two; what does not fit
+  // stays below the screen edge, and the sheet never covers the header.
+  const lowest = Math.min(Math.max(Math.round(below * 0.2), needed), below - 2);
+  // A tall footer (large text) lifts the top one too.
+  const highest = Math.min(below, Math.max(top, lowest + 2 * SNAP_STEP));
+  return [
+    lowest,
+    middle >= lowest + SNAP_STEP ? '38%' : Math.min(lowest + SNAP_STEP, Math.floor((lowest + highest) / 2)),
+    highest === top ? '90%' : highest,
+  ];
 }
 
 /**
@@ -83,7 +97,8 @@ export function arrivalPanelMaxHeight(
   if (!(windowH > 0)) return undefined;
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
   const footerPadding = STEP_FOOTER_H - STEP_ACTION_H + Math.max(0, bottomInset);
-  return Math.max(0, Math.floor(below - SHEET_HANDLE_H - footerPadding - ARRIVAL_PANEL_GAP - stepActionH));
+  // 2: what the lowest snap point leaves for the other two (tripSheetSnapPoints).
+  return Math.max(0, Math.floor(below - 2 - SHEET_HANDLE_H - footerPadding - ARRIVAL_PANEL_GAP - stepActionH));
 }
 
 /** Pixel height of a settled sheet, using the same snap points as the trip view. */

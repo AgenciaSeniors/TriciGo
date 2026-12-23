@@ -28,11 +28,11 @@ describe('a footer near the room below the header (TG-160 R2)', () => {
   const below = 720 - (84 + 96);
   const heights = (footerH: number) => tripSheetSnapPoints({ ...sizes, footerH })
     .map((_, i) => tripSheetHeight({ ...sizes, footerH }, i));
-  it.each([400, 460, 486, 490, 515])('every snap holds the handle and a %i px footer when it fits', (footerH) => {
+  it.each([400, 460, 486, 490, 514])('every snap holds the handle and a %i px footer when it fits', (footerH) => {
     for (const h of heights(footerH)) expect(h).toBeGreaterThanOrEqual(24 + footerH);
   });
-  it('a footer taller than the room gets all of it at every snap, never more', () => {
-    for (const h of heights(600)) expect(h).toBe(below);
+  it('a footer taller than the room gets all of it at every snap, but a pixel for each, and never more', () => {
+    expect(heights(600)).toEqual([below - 2, below - 1, below]);
   });
 });
 
@@ -46,8 +46,8 @@ describe('the arrival wait over the step action (TG-403)', () => {
     const wait = arrivalPanelMaxHeight(sizes, stepH)!;
     const footerH = STEP_FOOTER_H - STEP_ACTION_H + sizes.bottomInset + wait + ARRIVAL_PANEL_GAP + stepH;
     const below = sizes.windowH - tripSheetMapTopInset(sizes);
-    expect(footerH + SHEET_HANDLE_H).toBe(below);
-    for (let snap = 0; snap < 3; snap++) expect(tripSheetHeight({ ...sizes, footerH }, snap)).toBe(below);
+    expect(footerH + SHEET_HANDLE_H).toBe(below - 2);
+    for (let snap = 0; snap < 3; snap++) expect(tripSheetHeight({ ...sizes, footerH }, snap)).toBe(below - 2 + snap);
     // Room for the wait and its two buttons at 100 % (200 dp), and for its first lines on the smallest phone.
     expect(wait).toBeGreaterThanOrEqual(sizes.windowH === 568 ? 180 : 300);
   });
@@ -55,6 +55,49 @@ describe('the arrival wait over the step action (TG-403)', () => {
   it('is never negative, and there is no limit until the window has a height', () => {
     expect(arrivalPanelMaxHeight({ windowH: 300, topInset: 84, bottomInset: 48 }, 130)).toBe(0);
     expect(arrivalPanelMaxHeight({ windowH: 0, topInset: 84, bottomInset: 0 }, STEP_ACTION_H)).toBeUndefined();
+  });
+});
+
+// Seen on the emulator, 3 of 3: with the wait in the footer the lowest height reached the middle one, and once the
+// passenger answered the sheet stayed down, with only the button in view.
+describe('the driver\'s place on the sheet, before and after the arrival wait (TG-403)', () => {
+  const phones = [
+    { windowH: 800, topInset: 84, bottomInset: 0 },
+    { windowH: 800, topInset: 84, bottomInset: 48 },
+    { windowH: 720, topInset: 84, bottomInset: 24 },
+    { windowH: 568, topInset: 80, bottomInset: 0 },
+    { windowH: 932, topInset: 119, bottomInset: 34 },
+  ];
+  type Sizes = (typeof phones)[number];
+  const heights = (sizes: Sizes, footerH: number) => [0, 1, 2].map((i) => tripSheetHeight({ ...sizes, footerH }, i));
+  /** What @gorhom/bottom-sheet 5 does when the heights change: it goes to the one of its index, and then takes
+   *  as its index the first height equal to that one (animateToPosition, `detents.indexOf(position)`). */
+  const follow = (sizes: Sizes, index: number, footers: number[]) =>
+    footers.reduce((at, footerH) => { const all = heights(sizes, footerH); return all.indexOf(all[at]!); }, index);
+
+  it.each(phones)('no two heights are the same, whatever the footer holds, and none takes more than the room: %o', (sizes) => {
+    const below = sizes.windowH - tripSheetMapTopInset(sizes);
+    for (let footerH = 0; footerH <= below + 60; footerH++) {
+      const [low, middle, high] = heights(sizes, footerH) as [number, number, number];
+      expect(middle, `footer ${footerH}: ${low}, ${middle}, ${high}`).toBeGreaterThan(low);
+      expect(high, `footer ${footerH}: ${low}, ${middle}, ${high}`).toBeGreaterThan(middle);
+      expect(high).toBeLessThanOrEqual(below);
+    }
+  });
+
+  it.each(phones)('the wait comes, grows and goes, and the sheet is back where it was: %o', (sizes) => {
+    const step = STEP_FOOTER_H + sizes.bottomInset;
+    for (let wait = 80; wait <= 420; wait += 4) {
+      for (const index of [0, 1, 2]) {
+        expect(follow(sizes, index, [step, step + wait, step + wait + 56, step]), `${index}, a wait of ${wait}`).toBe(index);
+      }
+    }
+  });
+
+  it('while it waits the lowest and the middle are far enough apart for a touch not to change the place', () => {
+    // The wait at 100 % text: 170 dp and its gap, over the step action.
+    const [low, middle] = heights(phones[0]!, STEP_FOOTER_H + 178) as [number, number, number];
+    expect(middle - low).toBeGreaterThanOrEqual(24);
   });
 });
 

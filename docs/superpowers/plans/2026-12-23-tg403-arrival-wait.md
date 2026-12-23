@@ -12,7 +12,7 @@ the step button. The driver app tells the server by the columns the row already 
 |---|---|
 | Without 00783 (today) | The wait and the yes of before: it waits only from the answer of «Llegué» and while the row has no yes, which is when the passenger app of today asks. The yes is a notice, when its time changes on the row. |
 | With 00783 | The wait read from the row, the yes of that request on the sheet and told once, the step button leading again, and no promise past 5 minutes or 500 m. |
-| Both | Where the wait goes, its reason in words, the call, and the one distance. |
+| Both | New today too: the wait over the button, its reason in words, the call, and the one distance. |
 
 The passenger app and the web do not change here. A first version also waited on the server of today after a yes
 at the pickup. The passenger app of today does not ask in that case, so nobody could answer (review B1).
@@ -39,6 +39,9 @@ at the pickup. The passenger app of today does not ask in that case, so nobody c
   punto». Showing it would put two numbers on the screen again.
 - **The step action never moves.** The footer hangs from the bottom: what comes and goes is over it. Past the
   room left (`arrivalPanelMaxHeight`) the wait scrolls inside itself.
+- **The sheet keeps the driver's place.** Its three heights are never the same (`tripSheetSnapPoints`): gorhom keeps
+  an index and takes the first height equal to where it stopped, so with two equal ones the sheet stayed down after
+  the passenger's answer (seen on the emulator, 3 of 3). While it waits, the middle one is 24 dp over the lowest.
 - **The call is a labelled, neutral button in the panel.** An icon like the rider card's saves 56 dp but says
   less at the moment the driver needs it; orange is for the step. On a ride for someone else it calls who
   booked, the only one who can answer in the app. It uses the phones the trip already shows, with their rules.

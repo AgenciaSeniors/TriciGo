@@ -175,6 +175,7 @@ Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of tod
 | Trip sheet | No way to call the passenger from the wait | Fixed, device pending |
 | Notice of the yes | Lost when the app coming back was the first to read it | Fixed with 00783, device pending |
 | Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Fixed with 00783, device pending |
+| Trip sheet, seen on the emulator (3 of 3) | Once the passenger confirmed, the sheet went down to the button and stayed there | Fixed, to see again on the emulator |
 | Server of today | A yes at the pickup opens the destination for 5 minutes; after that, nobody asks the passenger again | Server, closed by 00783 |
 | Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Fixed, device pending |
 
