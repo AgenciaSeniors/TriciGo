@@ -323,6 +323,7 @@
     "gift_opened_title": "Te regalaron TriciCoin",
     "gift_opened_reversed": "Este regalo se revirtió después.",
     "gift_opened_driver": "Este regalo está en tu saldo de conductor: lo ves en la app TriciGo Conductor.",
+    "gift_opened_failed": "No pudimos mostrar el regalo que abriste",
     "available_balance": "Saldo disponible",
     "held_balance": "En retención",
     "load_more": "Cargar más",

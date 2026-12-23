@@ -323,6 +323,7 @@
     "gift_opened_title": "You received TriciCoin as a gift",
     "gift_opened_reversed": "This gift was reversed later.",
     "gift_opened_driver": "This gift is in your driver balance: you can see it in the TriciGo Conductor app.",
+    "gift_opened_failed": "We couldn't show the gift you opened",
     "available_balance": "Available balance",
     "held_balance": "On hold",
     "load_more": "Load more",

@@ -905,4 +905,92 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
     await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
     expect(screenText()).not.toContain(TITLE);
   });
+
+  describe.each(['android', 'web'])('when it cannot be read, on %s', (os) => {
+    const FAILED = 'No pudimos mostrar el regalo que abriste';
+    const before = Platform.OS;
+    /** Answers the question about the gift; the history always answers. */
+    let answer: () => Response | Promise<Response>;
+    const found = () => json([gift('g', 'Feliz cumple', 600)]);
+    const down = () => json({ message: 'upstream unavailable' }, { status: 503 });
+    const questions = () => backend.requests.filter((r) => (r.body as { p_gift_transfer_id?: string } | undefined)?.p_gift_transfer_id).length;
+    beforeEach(() => {
+      Object.assign(Platform, { OS: os });
+      answer = down;
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? answer() : json([RIDE_PAYMENT])));
+      setSearchParams({ gift: TRANSFER, opened: '1' });
+    });
+    afterEach(() => { Object.assign(Platform, { OS: before }); });
+
+    it('shows it at once when the server answers', async () => {
+      answer = found;
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('+600 TriciCoin'));
+      expect(screenText()).toContain('Feliz cumple');
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it('says so, and Reintentar brings it with one question for two taps', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      const retry = getButton('Reintentar');
+      expect(parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
+      await press(retry);
+      await press(retry);
+      expect(questions()).toBe(2);
+      await act(async () => release(found()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('asks again on coming back to the tab, and not once it was seen', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+      await act(async () => { refocusScreens(); });
+      await flush();
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again when the connection returns', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await connectionDropsAndReturns();
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again by itself when the connection returned while the question was failing', async () => {
+      let fail!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { fail = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      await connectionDropsAndReturns();
+      answer = found;
+      await act(async () => fail(down()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('an answer for the account that left does not reach the next one', async () => {
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      const late = release;
+      answer = () => json([]);
+      await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never); });
+      await waitFor(() => expect(questions()).toBe(2));
+      await act(async () => late(found()));
+      await flush();
+      expect(screenText()).not.toContain(TITLE);
+    });
+  });
 });
