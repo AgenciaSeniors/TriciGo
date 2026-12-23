@@ -38,6 +38,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const WAIT_MS = 2000;
 
@@ -281,7 +282,7 @@ describe('web /book, delivery vehicles', () => {
     );
     await renderScreen(BookPage);
     const request = await waitFor(() => {
-      const button = getButton('Solicitar viaje ahora');
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, WAIT_MS);

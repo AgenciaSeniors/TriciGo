@@ -284,10 +284,6 @@
     border-bottom-color: var(--bg-card);
   }
   :root:not([data-theme]) .booking-estimate-card { background: rgba(255, 77, 0, 0.08); }
-  :root:not([data-theme]) .booking-cta-fixed {
-    background: var(--bg-card);
-    border-top-color: var(--border);
-  }
   :root:not([data-theme]) .btn-store {
     background: #f5f5f5;
     color: #111;
@@ -334,11 +330,6 @@
 
 [data-theme="dark"] .booking-estimate-card {
   background: rgba(255, 77, 0, 0.08);
-}
-
-[data-theme="dark"] .booking-cta-fixed {
-  background: var(--bg-card);
-  border-top-color: var(--border);
 }
 
 [data-theme="dark"] .wallet-tx-item {
@@ -1423,11 +1414,8 @@ a.bento-tile:hover {
 
 .booking-payment-methods {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-.booking-cta-fixed {
-  display: none;
 }
 
 .booking-map-canvas {
@@ -1893,29 +1881,6 @@ a.bento-tile:hover {
     min-width: 110px;
   }
 
-  /* Booking: the fixed bar below is the only request button on a phone */
-  .booking-cta-inline {
-    display: none;
-  }
-
-  /* Booking: fixed bottom CTA when estimate is shown */
-  .booking-cta-fixed {
-    display: block;
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 0.75rem 1rem;
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-    background: white;
-    border-top: 1px solid var(--border-light);
-    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
-    z-index: 100;
-  }
-
-  .booking-cta-fixed button {
-    width: 100%;
-  }
 
   /* Rides: full-width cards, better touch targets */
   .ride-card {
@@ -2527,10 +2492,6 @@ a.bento-tile:hover {
     gap: 0.35rem;
   }
 
-  .booking-payment-methods {
-    flex-direction: column;
-  }
-
   .wallet-balance-card {
     padding: 1rem;
   }
@@ -2569,9 +2530,9 @@ a.bento-tile:hover {
 /* ── Smooth scroll ── */
 html {
   scroll-behavior: smooth;
-  /* Offset anchor jumps (e.g. /#conductores) so the sticky header
-     doesn't cover the target section's heading. */
-  scroll-padding-top: 80px;
+  /* Offset anchor jumps (e.g. /#conductores) and the keyboard focus so the sticky header
+     doesn't cover them. In rem: the header grows with the text. */
+  scroll-padding-top: 5rem;
 }
 
 /* ── Selection color ── */

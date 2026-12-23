@@ -9,7 +9,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getByText, getButton, getField, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, getField, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const navigation = vi.hoisted(() => ({
@@ -36,6 +36,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const TRICICLO_CONFIG = {
   id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5b',
@@ -98,7 +99,7 @@ describe('web /book with a stored Plus code far from every preset (TG-105)', () 
       expect(screenText()).not.toContain('4JG2+X45');
       await press(getByText(shown));
       const request = await waitFor(() => {
-        const button = getButton('Solicitar viaje ahora');
+        const button = getRequestButton();
         expect(isDisabled(button)).toBe(false);
         return button;
       }, 8000);

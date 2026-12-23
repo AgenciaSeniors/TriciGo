@@ -34,6 +34,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const WAIT = 15_000;
 // 300 + 18 km x 120 + 25 min x 10, on the neutral route above.
@@ -84,7 +85,7 @@ it('an Auto from the airport pays the minimum and names the zone; a delivery in 
   await renderScreen(BookPage);
   const auto = await waitFor(() => {
     const found = getButton(/^Auto.*24,500/);
-    expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+    expect(isDisabled(getRequestButton())).toBe(false);
     return found;
   }, WAIT);
   await press(auto);
@@ -102,7 +103,7 @@ it('an Auto from the airport pays the minimum and names the zone; a delivery in 
   await typeInto(getField('¿Qué envías?'), 'Un sobre con papeles');
   await typeInto(getField('Nombre completo'), 'Ana Pérez');
   await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), '55551234');
-  await press(getButton('Solicitar viaje ahora'));
+  await press(getRequestButton());
   const sent = await waitFor(() => {
     const call = backend.requests.find((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     if (!call) throw new Error('not requested yet');
@@ -131,10 +132,10 @@ it.each([
     await waitFor(() => {
       expect(card()).toContain(`${vehicle.price} CUP`);
       expect(card()).toContain(NOTE);
-      expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+      expect(isDisabled(getRequestButton())).toBe(false);
     }, WAIT);
   }
-  await press(getButton('Solicitar viaje ahora'));
+  await press(getRequestButton());
   await waitFor(() => {
     const rides = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
     expect(rides).toHaveLength(1);

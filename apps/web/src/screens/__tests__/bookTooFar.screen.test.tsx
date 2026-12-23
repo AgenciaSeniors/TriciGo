@@ -33,6 +33,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const WAIT = 15_000;
 const NOTICE: Record<string, string> = {
@@ -97,28 +98,29 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
     await press(await waitFor(() => getByText('Hotel Nacional'), WAIT));
     await waitFor(() => {
       expect(screenText()).not.toContain(NOTICE.es);
-      expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+      expect(isDisabled(getRequestButton())).toBe(false);
     }, WAIT);
     expect(screenText()).toMatch(/\d[\d,]* CUP/);
   }, 60_000);
 
-  it.each(['es', 'en', 'pt'])('in %s, correcting pickup restores both request bars without changing language', async (lng) => {
+  it.each(['es', 'en', 'pt'])('in %s, correcting pickup restores the request bar without changing language', async (lng) => {
     localStorage.setItem('tricigo_recent_addresses', JSON.stringify([
       { address: 'Avenida 1ra y Calle 56, Varadero', place_name: 'Parque Josone', latitude: 23.1477, longitude: -81.2530 },
     ]));
     await i18n.changeLanguage(lng);
     await renderScreen(BookPage);
 
-    // A page-wide assertion can pass even when the phone's fixed bar has no warning.
+    // A page-wide assertion can pass even when the warning is far from the button. There is one bar for
+    // every width: two copies in the page were two buttons for a screen reader to find.
     const requestBars = () => {
-      const bars = Array.from(document.querySelectorAll('.booking-cta-inline, .booking-cta-fixed'));
-      expect(bars).toHaveLength(2);
+      const bars = Array.from(document.querySelectorAll('.booking-cta'));
+      expect(bars).toHaveLength(1);
       return bars;
     };
     await waitFor(() => {
       for (const bar of requestBars()) {
         expect(bar.querySelector('[role="alert"]')?.textContent).toBe(NOTICE[lng]);
-        expect(bar.querySelector('button')?.disabled).toBe(true);
+        expect(bar.querySelector<HTMLButtonElement>('.booking-cta-button')?.disabled).toBe(true);
       }
     }, WAIT);
 
@@ -132,7 +134,7 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
     await waitFor(() => {
       for (const bar of requestBars()) {
         expect(bar.querySelector('[role="alert"]')).toBeNull();
-        const button = bar.querySelector('button');
+        const button = bar.querySelector<HTMLButtonElement>('.booking-cta-button');
         expect(button?.disabled).toBe(false);
         expect(button?.textContent).toMatch(/\d[\d,]* CUP/);
       }

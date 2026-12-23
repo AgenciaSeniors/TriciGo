@@ -11,7 +11,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -39,6 +39,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 // TG-126: a request waits up to 3 s (COMPLETION_WAIT_MS) for the street lines of its ends.
 const WAIT_MS = 5000;
@@ -116,7 +117,7 @@ afterEach(() => {
 async function deliveryForm(fields: { description?: string; name?: string; phone?: string; weight?: string; length?: string }) {
   await renderScreen(BookPage);
   const request = await waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);

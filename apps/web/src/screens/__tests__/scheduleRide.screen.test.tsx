@@ -38,6 +38,7 @@ vi.mock('@/app/providers', () => ({
 
 import BookPage from '@/app/book/page';
 import RideDetailPage from '@/app/rides/[id]/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT_MS = 8000;
@@ -94,13 +95,13 @@ describe('web /book, a ride for later', () => {
       expect(label).toBeTruthy();
       return label!.querySelector('input')!;
     }, WAIT_MS);
-    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT_MS);
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
     await press(checkbox);
   });
 
   /** The button that books the ride for later, once it has a price. */
   const bookButton = () => waitFor(() => {
-    const button = getButton(/^Programar viaje$/);
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);
@@ -204,7 +205,7 @@ describe('web /book, the switch changed while the final price is asked', () => {
   it('a ride for now, then "Programar viaje" on and the hour emptied: nothing is booked', async () => {
     await checkbox();
     const now = await waitFor(() => {
-      const b = getButton('Solicitar viaje ahora');
+      const b = getRequestButton();
       expect(isDisabled(b)).toBe(false);
       return b;
     }, WAIT_MS);
@@ -224,7 +225,7 @@ describe('web /book, the switch changed while the final price is asked', () => {
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
     const later = await waitFor(() => {
-      const b = getButton(/^Programar viaje$/);
+      const b = getRequestButton();
       expect(isDisabled(b)).toBe(false);
       return b;
     }, WAIT_MS);

@@ -1,7 +1,10 @@
 'use client';
 
 import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, isValidContactPhone, normalizeGuestRideName, type GuestRideContact } from '@tricigo/utils';
-import { GuestRideForm } from '@/components/GuestRideForm';
+import { GuestRideForm, GuestRideUnavailable, GUEST_RIDE_IDS } from '@/components/GuestRideForm';
+import { FieldError, FormMessage } from '@/components/FormField';
+import { ChoiceMark } from '@/components/ui/ChoiceMark';
+import { Wordmark } from '@/components/ui/Wordmark';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -31,6 +34,10 @@ import { serverNowMs } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
+import { EndpointCard } from './EndpointCard';
+import { RequestBar } from './RequestBar';
+import { PreferencesIcon, SeatsIcon } from './icons';
+import './book.css';
 
 /* Dynamic import — Mapbox GL JS requires `window` */
 function MapLoadingFallback() {
@@ -45,7 +52,7 @@ function MapLoadingFallback() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#1a1a2e',
+        background: 'var(--bg-hover)',
         color: 'var(--text-secondary)',
         fontSize: 'var(--text-base)',
         boxShadow: 'var(--shadow-md)',
@@ -92,6 +99,17 @@ const DELIVERY_FIELD_IDS: Record<DeliveryErrorField, string> = {
   vehicle: 'delivery-vehicle',
 };
 const DELIVERY_ERROR_ID = 'delivery-field-error';
+
+/** The blocks of the form the request bar takes the rider to. */
+const DELIVERY_BLOCK_ID = 'book-delivery';
+const PAYMENT_BLOCK_ID = 'book-payment';
+
+/** Puts the field to fix in sight, with the focus. */
+function revealField(id: string) {
+  const field = document.getElementById(id);
+  field?.focus({ preventScroll: true });
+  field?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
 
 /** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
 const CARGO_CAPS_MAX_AGE_MS = 60_000;
@@ -149,6 +167,9 @@ export default function BookPage() {
 
   /* ─── Location state ─── */
   const [pickup, setPickup] = useState<LocationPreset | null>(null);
+  // The pickup that came from this device's position. Someone else may leave from another place (TG-10).
+  const [herePickup, setHerePickup] = useState<LocationPreset | null>(null);
+  const pickupIsHere = !!pickup && pickup === herePickup;
   const [dropoff, setDropoff] = useState<LocationPreset | null>(null);
   // 00578: notes for the driver at each endpoint (parity with the mobile
   // client's AddressDetailsSheet). Sent as pickup_notes / dropoff_notes.
@@ -428,10 +449,7 @@ export default function BookPage() {
   // Fixing anything in the form clears it.
   useEffect(() => { setDeliveryError(null); }, [deliveryDetails, deliveryVehicle, serviceType]);
   useEffect(() => {
-    if (!deliveryError) return;
-    const field = document.getElementById(DELIVERY_FIELD_IDS[deliveryError.field]);
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    if (deliveryError) revealField(DELIVERY_FIELD_IDS[deliveryError.field]);
   }, [deliveryError]);
 
   /* ─── Nearby vehicles state ─── */
@@ -658,12 +676,14 @@ export default function BookPage() {
       try {
         const address = await reverseGeocode(fix.latitude, fix.longitude);
         if (!address || gen !== locationGenRef.current) return;
-        handleSetPickup({
+        const here: LocationPreset = {
           label: address,
           address: address,
           latitude: fix.latitude,
           longitude: fix.longitude,
-        });
+        };
+        handleSetPickup(here);
+        setHerePickup(here);
       } catch { /* ignore — user can set manually */ }
     })();
   }, [userLat, userLng, pickup]);
@@ -909,6 +929,7 @@ export default function BookPage() {
       };
       if (selectionStep === 'pickup') {
         handleSetPickup(preset);
+        setHerePickup(preset);
       } else if (selectionStep === 'dropoff') {
         handleSetDropoff(preset);
       }
@@ -1025,6 +1046,16 @@ export default function BookPage() {
     }
   }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
 
+  // The trip was priced and this vehicle has no price: offline, or an error of the server. Before, the
+  // card said "—" and the request button stayed off without a reason or a way to try again.
+  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && Object.keys(allEstimates).length > 0;
+  useEffect(() => {
+    if (!faresFailed) return;
+    const retry = () => { void handleEstimateAll(); };
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [faresFailed, handleEstimateAll]);
+
   /* ─── Auto-fetch estimates when both locations set ─── */
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
@@ -1140,6 +1171,7 @@ export default function BookPage() {
     const problem = contact && guestRideContactError(contact);
     if (problem && currentGuest) {
       setGuestDraft({ ...currentGuest, issue: problem });
+      revealField(problem === 'invalid_name' ? GUEST_RIDE_IDS.name : GUEST_RIDE_IDS.phone);
       return;
     }
     if (!pickup || !dropoff || !selectedEstimate) return;
@@ -1162,7 +1194,7 @@ export default function BookPage() {
     // and ask them to re-confirm at the fresh price.
     const estimatedAt = fareEstimatedAtRef.current;
     if (!estimatedAt || Date.now() - estimatedAt > RIDE_CONFIG.FARE_ESTIMATE_TTL_MS) {
-      setError(t('book.estimate_expired', { defaultValue: 'El precio expiró por inactividad. Actualizamos la tarifa — revisa y confirma de nuevo.' }));
+      setError(t('book.estimate_expired', { defaultValue: 'Pasó un rato desde que viste el precio, así que lo actualizamos. Revísalo y vuelve a solicitar.' }));
       handleEstimateAll();
       return;
     }
@@ -1173,7 +1205,7 @@ export default function BookPage() {
       { latitude: dropoff.latitude, longitude: dropoff.longitude },
     );
     if (confirmDist < RIDE_CONFIG.MIN_DISTANCE_M) {
-      setError(t('book.too_close', { defaultValue: 'El destino está a menos de 200m del punto de recogida. Selecciona un destino más lejano.' }));
+      setError(t('book.too_close', { defaultValue: 'El destino está a menos de 200 m del punto de recogida. Elige un destino más lejano.' }));
       return;
     }
 
@@ -1511,36 +1543,28 @@ export default function BookPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <h1 className="sr-only">{t('book.title')}</h1>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: '#00C853' }}>Go</span>
-          </div>
+          <Wordmark />
         </div>
       </div>
     );
   }
 
-  // By the request button, inline and in the bar fixed on a phone: an error in
-  // the middle of the page was hidden behind that bar (F32).
+  // By the request button (F32). What is wrong with a field is said next to that field instead.
   // TG-357: shown while the route on screen is the one refused, in the current language.
   const tooFarText = tooFarRoute && tooFarRoute.route === routeKeyRef.current
     ? getErrorMessage(tooFarRoute.err, t)
     : null;
   const requestNotices = (
     <>
-      {tooFarText && (
-        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
-          {tooFarText}
-        </p>
-      )}
-      {error && error !== tooFarText && (
-        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
-          {error}
-        </p>
-      )}
-      {currentGuest?.issue && (
-        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
-          {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
-        </p>
+      {tooFarText && <FormMessage tone="error">{tooFarText}</FormMessage>}
+      {error && error !== tooFarText && <FormMessage tone="error">{error}</FormMessage>}
+      {faresFailed && !tooFarText && (
+        <div>
+          <FormMessage tone="error">{t('book.error_estimate')}</FormMessage>
+          <button type="button" className="book-secondary" style={{ marginTop: '0.5rem' }} onClick={() => { void handleEstimateAll(); }}>
+            {t('common:retry', { defaultValue: 'Reintentar' })}
+          </button>
+        </div>
       )}
       {walletShort && (
         <WalletShortNotice onRecharge={() => router.push('/wallet')} onPayCash={() => setPaymentMethod('cash')} />
@@ -1548,13 +1572,54 @@ export default function BookPage() {
     </>
   );
 
+  // What is about to be asked for, by the request button: who it is for and how it is paid.
+  // The price is on the button itself.
+  const recipientName = deliveryDetails.recipient_name.trim();
+  const guestName = currentGuest ? normalizeGuestRideName(currentGuest.contact.name) : null;
+  const companyName = corporateAccounts.find((account) => account.id === selectedCorporateId)?.name ?? '';
+  const mixedWalletCup = Math.round(displayFareCup * walletRatio);
+  const requestFor = serviceType === 'mensajeria'
+    ? { target: DELIVERY_BLOCK_ID, text: recipientName ? t('book.summary_delivery_for', { name: recipientName }) : t('book.summary_delivery_missing') }
+    : guestRidesEnabled
+      ? {
+        target: GUEST_RIDE_IDS.block,
+        text: !currentGuest ? t('book.summary_ride_self')
+          : guestName ? t('book.summary_ride_for', { name: guestName })
+          : t('guest_ride.guest_ride'),
+      }
+      : null;
+  const requestPayment = selectedEstimate ? {
+    target: PAYMENT_BLOCK_ID,
+    text: selectedCorporateId ? t('book.summary_pay_company', { company: companyName })
+      : paymentMethod === 'tricicoin' ? t('book.payment_tricicoin')
+      : paymentMethod === 'mixed' ? t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })
+      : t('book.payment_cash'),
+  } : null;
+  const activePreferences = [
+    ridePrefs.quiet_mode && t('book.pref_quiet', { defaultValue: 'Silencio' }),
+    ridePrefs.temperature === 'cool' && t('book.pref_cool', { defaultValue: 'AC fresco' }),
+    ridePrefs.temperature === 'warm' && t('book.pref_warm', { defaultValue: 'Cálido' }),
+    ridePrefs.conversation_ok && t('book.pref_conversation', { defaultValue: 'Conversación' }),
+    ridePrefs.luggage_trunk && t('book.pref_trunk', { defaultValue: 'Maletero' }),
+    (ridePrefs.accessibility_needs?.length ?? 0) > 0 && t('book.pref_accessibility'),
+  ].filter((label): label is string => !!label);
+  const requestPrice = { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc) };
+  const requestLabel = isRequesting ? t('book.requesting')
+    : !selectedEstimate ? t('book.request_ride', { defaultValue: 'Solicitar viaje' })
+    : isScheduled ? t('common:schedule.request_service', { ...requestPrice, defaultValue: 'Programar {{service}} · {{price}}' })
+    : t('rider:home.web_request_service', { ...requestPrice, defaultValue: 'Solicitar {{service}} · {{price}}' });
+  const requestMissing = isRequesting || selectedEstimate ? null
+    : !pickup || !dropoff ? t('book.see_estimate_hint')
+    : estimateLoading ? t('book.fares_loading')
+    : null;
+
   return (
     <main className="page-main">
       <div className="page-container page-container--book">
         <Link
           href="/"
+          className="book-back"
           aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })}
-          style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
           {t('book.back')}
         </Link>
@@ -1563,7 +1628,7 @@ export default function BookPage() {
           style={{
             fontSize: 'clamp(1.5rem, 4vw, 2rem)',
             fontWeight: 800,
-            marginTop: '1rem',
+            marginTop: '0.25rem',
             marginBottom: '0.5rem',
           }}
         >
@@ -1572,7 +1637,7 @@ export default function BookPage() {
         <p style={{ color: 'var(--text-tertiary)', marginBottom: '1.5rem' }}>{t('book.subtitle')}</p>
 
         {readyPromo && promoCode === readyPromo && !promoResult && (
-          <p role="status" style={{ margin: '0 0 1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid var(--primary)', background: 'var(--bg-card)', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+          <p role="status" style={{ margin: '0 0 1rem', padding: '0.75rem', borderRadius: '0.75rem', border: '1px solid var(--border)', background: 'var(--bg-card)', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
             {t('book.promo_ready', { code: readyPromo })}
           </p>
         )}
@@ -1587,7 +1652,7 @@ export default function BookPage() {
         <div className="book-addresses" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
           <AddressAutocomplete
             label={t('web.address_origin', { defaultValue: 'Origen' })}
-            placeholder={t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
+            placeholder={currentGuest ? t('book.pickup_placeholder_guest') : t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
             value={pickupEditing ? undefined : shownAddress(pickupAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
@@ -1598,37 +1663,21 @@ export default function BookPage() {
             onClear={() => handleClearEndpoint('pickup')}
           />
 
-          {/* Swap button */}
-            <div style={{ display: 'flex', justifyContent: 'center', margin: '-0.25rem 0', opacity: pickup && dropoff ? 1 : 0.3, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
-              <button
-                type="button"
-                onClick={handleSwapLocations}
-                aria-label={t('book.swap_aria', { defaultValue: 'Intercambiar origen y destino' })}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: 32,
-                  height: 32,
-                  borderRadius: '50%',
-                  border: '1px solid var(--border)',
-                  background: 'var(--card-bg)',
-                  cursor: 'pointer',
-                  color: 'var(--text-secondary)',
-                  fontSize: '1rem',
-                  transition: 'all 0.15s',
-                  zIndex: 1,
-                }}
-                onMouseOver={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'var(--on-primary)'; e.currentTarget.style.borderColor = 'var(--primary)'; }}
-                onMouseOut={(e) => { e.currentTarget.style.background = 'var(--card-bg)'; e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
-              >
-                ↕
-              </button>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'center', margin: '-0.5rem 0' }}>
+            <button
+              type="button"
+              className="book-mark"
+              onClick={handleSwapLocations}
+              disabled={!pickup || !dropoff}
+              aria-label={t('book.swap_aria', { defaultValue: 'Intercambiar origen y destino' })}
+            >
+              <span aria-hidden="true">↕</span>
+            </button>
+          </div>
 
           <AddressAutocomplete
             label={t('web.address_destination', { defaultValue: 'Destino' })}
-            placeholder={t('book.dropoff_placeholder', { defaultValue: '¿A dónde vas?' })}
+            placeholder={currentGuest ? t('book.dropoff_placeholder_guest') : t('book.dropoff_placeholder', { defaultValue: '¿A dónde vas?' })}
             value={dropoffEditing ? undefined : shownAddress(dropoffAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
@@ -1677,21 +1726,11 @@ export default function BookPage() {
         {/* ═══ Reset button ═══ */}
           {!mapUnavailable && <button
             type="button"
+            className="book-secondary"
             onClick={handleResetMap}
             disabled={!pickup && !dropoff}
             aria-label={t('book.map_reset_aria', { defaultValue: 'Reiniciar selección de mapa' })}
-            style={{
-              width: '100%',
-              marginTop: '0.5rem',
-              padding: '0.5rem',
-              borderRadius: '0.5rem',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-card)',
-              cursor: pickup || dropoff ? 'pointer' : 'not-allowed',
-              fontSize: '0.8rem',
-              color: 'var(--text-secondary)',
-              opacity: pickup || dropoff ? 1 : 0.3,
-            }}
+            style={{ marginTop: '0.5rem' }}
           >
             {t('book.map_reset')}
           </button>}
@@ -1701,154 +1740,66 @@ export default function BookPage() {
         <div className="book-details">
         {/* ═══ Selected locations summary ═══ */}
         {(pickup || dropoff) && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.5rem',
-              marginTop: '1rem',
-            }}
-          >
+          <div className="book-endpoints">
             {pickup && (
-              <div
-                style={{
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '0.5rem',
-                  background: 'rgba(34,197,94,0.12)',
-                  border: '1px solid rgba(34,197,94,0.3)',
-                  fontSize: '0.85rem',
-                }}
+              <EndpointCard
+                side="pickup"
+                label={t('book.map_pickup_label')}
+                name={shownName(pickup.label)}
+                address={shownAddress(pickupAddress)}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: '50%',
-                      background: 'var(--success)',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span style={{ fontWeight: 600 }}>{t('book.map_pickup_label')}:</span>
-                  <span style={{ color: 'var(--text-secondary)' }}>{shownName(pickup.label)}</span>
-                </div>
-                {pickupAddress && (
-                  <p style={{ margin: '0.25rem 0 0 1.375rem', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                    {shownAddress(pickupAddress)}
-                  </p>
-                )}
                 <input
                   type="text"
+                  className="input-base"
                   value={pickupNotes}
                   maxLength={200}
                   onChange={(e) => setPickupNotes(e.target.value)}
                   placeholder={t('book.pickup_notes_placeholder', { defaultValue: 'Detalles para el conductor: #302 apto 4, edificio azul…' })}
                   aria-label={t('book.pickup_notes_label', { defaultValue: 'Detalles de recogida para el conductor' })}
-                  style={{ marginTop: '0.5rem', width: '100%', padding: '0.5rem 0.6rem', borderRadius: '0.4rem', border: '1px solid var(--border)', fontSize: '0.8rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box' }}
                 />
-              </div>
+              </EndpointCard>
             )}
             {dropoff && (
-              <div
-                style={{
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '0.5rem',
-                  background: 'rgba(239,68,68,0.12)',
-                  border: '1px solid rgba(239,68,68,0.3)',
-                  fontSize: '0.85rem',
-                }}
+              <EndpointCard
+                side="dropoff"
+                label={t('book.map_dropoff_label')}
+                name={shownName(dropoff.label)}
+                address={shownAddress(dropoffAddress)}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: '50%',
-                      background: 'var(--error)',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span style={{ fontWeight: 600 }}>{t('book.map_dropoff_label')}:</span>
-                  <span style={{ color: 'var(--text-secondary)' }}>{shownName(dropoff.label)}</span>
-                </div>
-                {dropoffAddress && (
-                  <p style={{ margin: '0.25rem 0 0 1.375rem', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                    {shownAddress(dropoffAddress)}
-                  </p>
-                )}
                 <input
                   type="text"
+                  className="input-base"
                   value={dropoffNotes}
                   maxLength={200}
                   onChange={(e) => setDropoffNotes(e.target.value)}
                   placeholder={t('book.dropoff_notes_placeholder', { defaultValue: 'Detalles para el conductor: local 3, portón verde…' })}
                   aria-label={t('book.dropoff_notes_label', { defaultValue: 'Detalles del destino para el conductor' })}
-                  style={{ marginTop: '0.5rem', width: '100%', padding: '0.5rem 0.6rem', borderRadius: '0.4rem', border: '1px solid var(--border)', fontSize: '0.8rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box' }}
                 />
-              </div>
+              </EndpointCard>
             )}
             {/* ═══ Waypoints (W1.1) ═══ */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: pickup && dropoff ? 1 : 0.4, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
-                {waypoints.map((wp, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '0.5rem 0.75rem',
-                      borderRadius: '0.5rem',
-                      background: 'rgba(245,158,11,0.12)',
-                      border: '1px solid rgba(245,158,11,0.3)',
-                      fontSize: '0.85rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '50%',
-                          background: '#f59e0b',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ fontWeight: 600 }}>{t('book.stop_number', { defaultValue: 'Parada {{n}}:', n: idx + 1 })}</span>
-                      <span style={{ color: 'var(--text-secondary)' }}>{shownName(wp.label)}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => { setWaypoints((prev) => prev.filter((_, i) => i !== idx)); setAllEstimates({}); }}
-                      aria-label={t('book.remove_stop_aria', { defaultValue: 'Eliminar parada {{n}}', n: idx + 1 })}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        color: 'var(--error)',
-                        fontSize: '1rem',
-                        fontWeight: 700,
-                        padding: '0 0.25rem',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-                {waypoints.length < 3 && !addingWaypoint && (
+            {waypoints.map((wp, idx) => (
+              <EndpointCard
+                key={idx}
+                side="stop"
+                label={t('book.stop_number', { defaultValue: 'Parada {{n}}', n: idx + 1 })}
+                name={shownName(wp.label)}
+                action={(
                   <button
                     type="button"
-                    onClick={() => setAddingWaypoint(true)}
-                    style={{
-                      padding: '0.5rem 0.75rem',
-                      borderRadius: '0.5rem',
-                      border: '1px dashed var(--border)',
-                      background: 'var(--bg-card)',
-                      cursor: 'pointer',
-                      fontSize: '0.8rem',
-                      color: 'var(--text-secondary)',
-                      fontWeight: 600,
-                    }}
+                    className="book-mark book-mark--plain"
+                    onClick={() => { setWaypoints((prev) => prev.filter((_, i) => i !== idx)); setAllEstimates({}); }}
+                    aria-label={t('book.remove_stop_aria', { defaultValue: 'Eliminar parada {{n}}', n: idx + 1 })}
                   >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                )}
+              />
+            ))}
+            {pickup && dropoff && (
+              <>
+                {waypoints.length < 3 && !addingWaypoint && (
+                  <button type="button" className="book-secondary book-secondary--dashed" onClick={() => setAddingWaypoint(true)}>
                     + {t('book.add_stop', { defaultValue: 'Agregar parada' })} ({waypoints.length}/3)
                   </button>
                 )}
@@ -1876,41 +1827,23 @@ export default function BookPage() {
                     </div>
                     <button
                       type="button"
+                      className="book-mark"
                       onClick={() => setAddingWaypoint(false)}
-                      style={{
-                        marginTop: 28,
-                        padding: '0.5rem',
-                        borderRadius: '0.5rem',
-                        border: '1px solid var(--border)',
-                        background: 'var(--bg-card)',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem',
-                        color: 'var(--text-tertiary)',
-                      }}
+                      style={{ marginTop: 28 }}
                       aria-label={t('common.cancel', { defaultValue: 'Cancelar' })}
                     >
-                      ✕
+                      <span aria-hidden="true">×</span>
                     </button>
                   </div>
                 )}
-              </div>
+              </>
+            )}
 
             {routeInfo && (
-              <div
-                style={{
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '0.5rem',
-                  background: 'var(--bg-accent, rgba(255,77,0,0.05))',
-                  border: '1px solid var(--primary)',
-                  fontSize: '0.8rem',
-                  color: 'var(--primary-text)',
-                  fontWeight: 600,
-                  textAlign: 'center',
-                }}
-              >
+              <p className="book-route-distance">
                 {/* No minutes: these are a car's, and each vehicle says its own below. */}
                 {t('book.route_distance', { distance: (routeInfo.distance_m / 1000).toFixed(1) })}
-              </div>
+              </p>
             )}
           </div>
         )}
@@ -1919,147 +1852,111 @@ export default function BookPage() {
           style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1.5rem' }}
         >
           {/* ═══ Service cards with prices ═══ */}
-            <div style={{ marginBottom: '1rem' }}>
-              <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-                {t('book.choose_service', { defaultValue: 'Elige tu servicio' })}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: pickup && dropoff ? 1 : 0.5, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
-                {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
-                  const isMensajeria = svc.slug === 'mensajeria';
-                  const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
-                  const isSelected = serviceType === svc.slug;
-                  const isLoading = estimateLoading && !est;
-                  const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
-                  // Moto Deportiva has one rider: the nearest moto is someone else's.
-                  const pickupEta = vt && svc.slug !== 'moto_deportiva' ? etaByType[vt] : null;
-                  const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+          <div role="group" aria-labelledby="book-services-label">
+            <span id="book-services-label" className="book-label">
+              {t('book.choose_service', { defaultValue: 'Elige tu servicio' })}
+            </span>
+            <div className="book-services">
+              {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
+                const isMensajeria = svc.slug === 'mensajeria';
+                const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
+                const isSelected = serviceType === svc.slug;
+                const isLoading = estimateLoading && !est;
+                const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
+                // Moto Deportiva has one rider: the nearest moto is someone else's.
+                const pickupEta = vt && svc.slug !== 'moto_deportiva' ? etaByType[vt] : null;
+                const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
 
-                  return (
+                return (
+                  <div key={svc.slug} className="book-service" data-selected={isSelected || undefined}>
                     <button
-                      key={svc.slug}
                       type="button"
+                      className="book-service-pick"
                       onClick={() => { if (!motoLocked) setServiceType(svc.slug); }}
-                      aria-disabled={motoLocked}
-                      style={{
-                        opacity: motoLocked ? 0.55 : 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '0.85rem 1rem',
-                        borderRadius: 12,
-                        border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        background: isSelected ? 'rgba(var(--primary-rgb, 255,77,0), 0.06)' : 'var(--card-bg)',
-                        cursor: motoLocked ? 'default' : 'pointer',
-                        transition: 'all 0.15s',
-                        textAlign: 'left',
-                      }}
+                      aria-pressed={isSelected}
+                      aria-disabled={motoLocked || undefined}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <img
-                          src={svc.icon}
-                          alt={t(svc.labelKey, { defaultValue: svc.defaultLabel })}
-                          style={{ width: 40, height: 40, objectFit: 'contain' }}
-                        />
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                            {t(svc.labelKey, { defaultValue: svc.defaultLabel })}
-                          </div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                            {isMensajeria
-                              ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
-                              : t(svc.descKey, { defaultValue: svc.defaultDesc })}
-                            {pickupEta != null && (
-                              <span style={{ color: '#16a34a', fontWeight: 600, marginLeft: 6 }}>
-                                · {t('book.pickup_eta', { min: pickupEta })}
-                              </span>
-                            )}
-                          </div>
+                      <img src={svc.icon} alt="" className="book-service-icon" style={motoLocked ? { opacity: 0.5 } : undefined} />
+                      <div className="book-service-text">
+                        <div className="book-service-name">{t(svc.labelKey, { defaultValue: svc.defaultLabel })}</div>
+                        <div className="book-service-note">
+                          {motoLocked
+                            ? motoModeBlocked && motoCard.requestable
+                              ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+                              : motoCard.reason === 'busy'
+                              ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+                              : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })
+                            : isMensajeria
+                            ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
+                            : t(svc.descKey, { defaultValue: svc.defaultDesc })}
                         </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        {motoLocked ? (
-                          <>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
-                              {motoModeBlocked && motoCard.requestable
-                                ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                                : motoCard.reason === 'busy'
-                                ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                                : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
-                            </div>
-                            {motoCard.waitlist !== 'none' && (
-                              <span
-                                role="button"
-                                onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
-                                style={{ display: 'inline-block', marginTop: 4, fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary-text)', cursor: 'pointer' }}
-                              >
-                                {motoCard.waitlist === 'join'
-                                  ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
-                                  : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
-                              </span>
-                            )}
-                          </>
-                        ) : isLoading ? (
-                          <div style={{ width: 60, height: 14, borderRadius: 4, background: 'var(--border-light)', animation: 'pulse 1.5s ease-in-out infinite' }} />
-                        ) : est ? (
-                          <>
-                            <div style={{ fontWeight: 700, fontSize: '1rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem' }}>
-                              {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 32, height: 32 }} />}
-                              {formatPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
-                            </div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
-                              {t('book.trip_duration', { min: Math.ceil((est.estimated_duration_s || 0) / 60) })}
-                            </div>
-                          </>
-                        ) : (
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{'\u2014'}</div>
+                        {pickupEta != null && (
+                          <div className="book-service-eta">{t('book.pickup_eta', { min: pickupEta })}</div>
                         )}
                       </div>
+                      {/* No price is said while there is no trip to price. */}
+                      {!motoLocked && pickup && dropoff && (
+                        <div className="book-service-price">
+                          {isLoading ? (
+                            <div style={{ width: 60, height: 14, borderRadius: 4, background: 'var(--border-light)', animation: 'pulse 1.5s ease-in-out infinite' }} />
+                          ) : est ? (
+                            <>
+                              <div className="book-service-amount">
+                                {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="" style={{ width: 24, height: 24 }} />}
+                                {formatPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
+                              </div>
+                              <div className="book-service-note">
+                                {t('book.trip_duration', { min: Math.ceil((est.estimated_duration_s || 0) / 60) })}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="book-service-note">{t('book.no_price')}</div>
+                          )}
+                        </div>
+                      )}
                     </button>
-                  );
-                })}
-              </div>
+                    {motoLocked && motoCard.waitlist !== 'none' && (
+                      <button
+                        type="button"
+                        className="book-service-action"
+                        aria-pressed={motoCard.waitlist !== 'join'}
+                        onClick={() => { void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
+                      >
+                        {motoCard.waitlist === 'join'
+                          ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
+                          : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-
+          </div>
 
           {/* ═══ Delivery form (when mensajeria selected) ═══ */}
           {serviceType === 'mensajeria' && (() => {
-            const nameEmpty = !deliveryDetails.recipient_name.trim();
             const phoneInvalid = deliveryDetails.recipient_phone.trim().length > 0 && !isValidRecipientPhone(deliveryDetails.recipient_phone);
-            const inputBase = {
-              width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
-              fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
-              transition: 'border-color 0.15s',
-              background: 'var(--bg-card)', color: 'var(--text-primary)',
-            };
-            const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
             const CATS = [
-              { value: 'documentos', icon: '📄', label: t('book.delivery_cat_documentos', { defaultValue: 'Documentos' }) },
-              { value: 'comida', icon: '🍔', label: t('book.delivery_cat_comida', { defaultValue: 'Comida' }) },
-              { value: 'paquete_pequeno', icon: '📦', label: t('book.delivery_cat_paquete_pequeno', { defaultValue: 'Pequeño' }) },
-              { value: 'paquete_grande', icon: '📫', label: t('book.delivery_cat_paquete_grande', { defaultValue: 'Grande' }) },
-              { value: 'fragil', icon: '⚠️', label: t('book.delivery_cat_fragil', { defaultValue: 'Frágil' }) },
+              { value: 'documentos', label: t('book.delivery_cat_documentos', { defaultValue: 'Documentos' }) },
+              { value: 'comida', label: t('book.delivery_cat_comida', { defaultValue: 'Comida' }) },
+              { value: 'paquete_pequeno', label: t('book.delivery_cat_paquete_pequeno', { defaultValue: 'Pequeño' }) },
+              { value: 'paquete_grande', label: t('book.delivery_cat_paquete_grande', { defaultValue: 'Grande' }) },
+              { value: 'fragil', label: t('book.delivery_cat_fragil', { defaultValue: 'Frágil' }) },
             ];
             const errorAt = (field: DeliveryErrorField) => deliveryError?.field === field;
-            const borderAt = (field: DeliveryErrorField, bad = false) => ({ border: bad || errorAt(field) ? '2px solid #ef4444' : '1px solid var(--border)' });
             const invalidAt = (field: DeliveryErrorField) => (errorAt(field) ? { 'aria-invalid': true, 'aria-describedby': DELIVERY_ERROR_ID } : {});
             const fieldError = (field: DeliveryErrorField) => errorAt(field) && (
-              <p id={DELIVERY_ERROR_ID} role="alert" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', fontWeight: 600, color: '#dc2626' }}>{deliveryError?.message}</p>
+              <FieldError id={DELIVERY_ERROR_ID}>{deliveryError?.message}</FieldError>
             );
             return (
-            <div style={{
-              marginBottom: '1rem', padding: '1.25rem', borderRadius: '0.85rem',
-              border: '2px solid var(--primary)', background: 'linear-gradient(135deg, rgba(255,77,0,0.03) 0%, rgba(255,77,0,0.08) 100%)',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                <span style={{ fontSize: '1.25rem' }}>📦</span>
-                <div>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('book.delivery_title', { defaultValue: 'Detalles del envío' })}</div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>{t('book.delivery_subtitle', { defaultValue: 'Completa los datos del destinatario' })}</div>
-                </div>
+            <div id={DELIVERY_BLOCK_ID} tabIndex={-1} role="group" aria-labelledby="book-delivery-label" className="book-delivery">
+              <div>
+                <span id="book-delivery-label" style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('book.delivery_title', { defaultValue: 'Detalles del envío' })}</span>
+                <p className="book-hint" style={{ marginTop: 0 }}>{t('book.delivery_subtitle', { defaultValue: 'Completa los datos del destinatario' })}</p>
               </div>
               {/* Vehicle selector for delivery */}
-              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem' }}>
-                <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} role="group" aria-labelledby="book-delivery-vehicle-label">
+                <span id="book-delivery-vehicle-label" className="book-label">{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</span>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
                   onSelect={setDeliveryVehicle}
@@ -2073,144 +1970,116 @@ export default function BookPage() {
                 />
                 {fieldError('vehicle')}
                 {cargoCapsFailed && cargoCaps === null && (
-                  <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t('book.delivery_caps_unknown')}</p>
+                  <p role="status" className="book-hint">{t('book.delivery_caps_unknown')}</p>
                 )}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <>
                 {/* Recipient row */}
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor="delivery-recipient-name" style={labelStyle}>{t('book.delivery_recipient_name', { defaultValue: 'Nombre destinatario' })} *</label>
-                    <input id="delivery-recipient-name" type="text" value={deliveryDetails.recipient_name} maxLength={DELIVERY_MAX_RECIPIENT_NAME}
+                <div className="book-pair">
+                  <div>
+                    <label htmlFor="delivery-recipient-name" className="book-label">{t('book.delivery_recipient_name', { defaultValue: 'Nombre del destinatario' })} *</label>
+                    <input id="delivery-recipient-name" type="text" className="input-base" value={deliveryDetails.recipient_name} maxLength={DELIVERY_MAX_RECIPIENT_NAME}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_name: e.target.value }))}
                       placeholder={t('book.delivery_recipient_name_ph', { defaultValue: 'Nombre completo' })}
                       {...invalidAt('recipient_name')}
-                      style={{ ...inputBase, ...borderAt('recipient_name', nameEmpty && !!deliveryDetails.recipient_phone) }}
                     />
                     {fieldError('recipient_name')}
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor="delivery-recipient-phone" style={labelStyle}>{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono destinatario' })} *</label>
-                    <input id="delivery-recipient-phone" type="tel" value={deliveryDetails.recipient_phone}
+                  <div>
+                    <label htmlFor="delivery-recipient-phone" className="book-label">{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono del destinatario' })} *</label>
+                    <input id="delivery-recipient-phone" type="tel" className="input-base" value={deliveryDetails.recipient_phone}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_phone: e.target.value }))}
                       placeholder={t('book.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                       {...invalidAt('recipient_phone')}
-                      style={{ ...inputBase, ...borderAt('recipient_phone', phoneInvalid) }}
                     />
                     {fieldError('recipient_phone')}
-                    {phoneInvalid && !errorAt('recipient_phone') && <span style={{ fontSize: '0.65rem', color: '#ef4444' }}>{t('book.delivery_phone_invalid_short', { defaultValue: 'Número inválido' })}</span>}
+                    {phoneInvalid && !errorAt('recipient_phone') && <p className="book-hint">{t('book.delivery_phone_invalid_short', { defaultValue: 'Número inválido' })}</p>}
                   </div>
                 </div>
                 {/* Package category chips */}
-                <div>
-                  <label style={labelStyle}>{t('book.delivery_category', { defaultValue: 'Tipo de paquete' })}</label>
-                  <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
+                <div role="group" aria-labelledby="book-delivery-category-label">
+                  <span id="book-delivery-category-label" className="book-label">{t('book.delivery_category', { defaultValue: 'Tipo de paquete' })}</span>
+                  <div className="book-choices">
                     {CATS.map(c => (
-                      <button key={c.value} type="button"
+                      <button key={c.value} type="button" className="book-choice"
+                        aria-pressed={deliveryDetails.package_category === c.value}
                         onClick={() => setDeliveryDetails(d => ({ ...d, package_category: c.value }))}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '0.3rem',
-                          padding: '0.4rem 0.7rem', borderRadius: '2rem', fontSize: '0.75rem', fontWeight: 600,
-                          border: deliveryDetails.package_category === c.value ? '2px solid var(--primary)' : '1px solid var(--border)',
-                          background: deliveryDetails.package_category === c.value ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                          color: deliveryDetails.package_category === c.value ? 'var(--primary-text)' : 'var(--text-secondary)',
-                          cursor: 'pointer', transition: 'all 0.15s',
-                        }}
-                      >{c.icon} {c.label}</button>
+                      >
+                        {deliveryDetails.package_category === c.value && <ChoiceMark />}
+                        {c.label}
+                      </button>
                     ))}
                   </div>
                 </div>
                 {/* Description + Weight row */}
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <div style={{ flex: 2 }}>
-                    <label htmlFor="delivery-description" style={labelStyle}>{t('book.delivery_description', { defaultValue: 'Descripción' })} *</label>
-                    <input id="delivery-description" type="text" value={deliveryDetails.package_description} maxLength={DELIVERY_MAX_DESCRIPTION}
+                <div className="book-pair">
+                  <div>
+                    <label htmlFor="delivery-description" className="book-label">{t('book.delivery_description', { defaultValue: 'Descripción' })} *</label>
+                    <input id="delivery-description" type="text" className="input-base" value={deliveryDetails.package_description} maxLength={DELIVERY_MAX_DESCRIPTION}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_description: e.target.value }))}
                       placeholder={t('book.delivery_description_ph', { defaultValue: '¿Qué envías?' })}
                       {...invalidAt('description')}
-                      style={{ ...inputBase, ...borderAt('description') }}
                     />
                     {fieldError('description')}
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor="delivery-weight" style={labelStyle}>{t('book.delivery_weight', { defaultValue: 'Peso (kg)' })}</label>
-                    <input id="delivery-weight" type="number" value={deliveryDetails.estimated_weight_kg}
+                  <div>
+                    <label htmlFor="delivery-weight" className="book-label">{t('book.delivery_weight', { defaultValue: 'Peso (kg)' })}</label>
+                    <input id="delivery-weight" type="number" inputMode="decimal" className="input-base" value={deliveryDetails.estimated_weight_kg}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, estimated_weight_kg: e.target.value }))}
                       placeholder="0.5" min="0.1" step="0.1"
                       {...invalidAt('weight')}
-                      style={{ ...inputBase, ...borderAt('weight') }}
                     />
                     {fieldError('weight')}
                   </div>
                 </div>
                 {/* Package dimensions (cm) — optional */}
-                <div>
-                  <label style={labelStyle}>{t('book.delivery_dimensions', { defaultValue: 'Dimensiones (cm) — opcional' })}</label>
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
-                    <input id={DELIVERY_FIELD_IDS.measures} type="number" value={deliveryDetails.package_length_cm}
+                <div role="group" aria-labelledby="book-delivery-measures-label">
+                  <span id="book-delivery-measures-label" className="book-label">{t('book.delivery_dimensions', { defaultValue: 'Dimensiones en cm (opcional)' })}</span>
+                  <div className="book-measures">
+                    <input id={DELIVERY_FIELD_IDS.measures} type="number" inputMode="numeric" className="input-base" value={deliveryDetails.package_length_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_length_cm: e.target.value }))}
                       placeholder={t('rider:delivery.length', { defaultValue: 'Largo' })} min="1" step="1" aria-label={t('book.delivery_length_aria', { defaultValue: 'Largo en cm' })}
                       {...invalidAt('measures')}
-                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
-                    <input type="number" value={deliveryDetails.package_width_cm}
+                    <input type="number" inputMode="numeric" className="input-base" value={deliveryDetails.package_width_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_width_cm: e.target.value }))}
                       placeholder={t('rider:delivery.width', { defaultValue: 'Ancho' })} min="1" step="1" aria-label={t('book.delivery_width_aria', { defaultValue: 'Ancho en cm' })}
-                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
+                      {...invalidAt('measures')}
                     />
-                    <input type="number" value={deliveryDetails.package_height_cm}
+                    <input type="number" inputMode="numeric" className="input-base" value={deliveryDetails.package_height_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_height_cm: e.target.value }))}
                       placeholder={t('rider:delivery.height', { defaultValue: 'Alto' })} min="1" step="1" aria-label={t('book.delivery_height_aria', { defaultValue: 'Alto en cm' })}
-                      style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
+                      {...invalidAt('measures')}
                     />
                   </div>
                   {fieldError('measures')}
                 </div>
                 {/* Instructions */}
                 <div>
-                  <label htmlFor="delivery-instructions" style={labelStyle}>{t('rider:ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}</label>
-                  <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions} maxLength={DELIVERY_MAX_INSTRUCTIONS}
+                  <label htmlFor="delivery-instructions" className="book-label">{t('rider:ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}</label>
+                  <input id="delivery-instructions" type="text" className="input-base" value={deliveryDetails.special_instructions} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     onChange={(e) => setDeliveryDetails(d => ({ ...d, special_instructions: e.target.value }))}
                     placeholder={t('book.delivery_instructions_ph', { defaultValue: 'Ej: Tocar timbre, preguntar por Juan...' })}
-                    style={{ ...inputBase, border: '1px solid var(--border)' }}
                   />
                 </div>
                 {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
                 {deliveryVehicle !== 'bicicleta_envio' && (
-                <button type="button"
+                <button type="button" className="book-option"
                   aria-pressed={deliveryDetails.client_accompanies}
                   onClick={() => setDeliveryDetails(d => ({ ...d, client_accompanies: !d.client_accompanies }))}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '0.75rem',
-                    padding: '0.75rem', borderRadius: '0.75rem', width: '100%',
-                    border: deliveryDetails.client_accompanies ? '2px solid var(--primary)' : '1px solid var(--border)',
-                    background: deliveryDetails.client_accompanies ? 'rgba(255,77,0,0.06)' : 'var(--bg-card)',
-                    cursor: 'pointer', transition: 'all 0.15s', textAlign: 'left',
-                  }}
                 >
-                  <div style={{
-                    width: 40, height: 22, borderRadius: 11, position: 'relative',
-                    background: deliveryDetails.client_accompanies ? 'var(--primary)' : 'var(--switch-off)',
-                    transition: 'background 0.2s', flexShrink: 0,
-                  }}>
-                    <div style={{
-                      width: 18, height: 18, borderRadius: '50%', background: 'white',
-                      position: 'absolute', top: 2,
-                      left: deliveryDetails.client_accompanies ? 20 : 2,
-                      transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-                    }} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <span className="book-option-text">
+                    <span className="book-option-title" style={{ display: 'block' }}>
                       {t('book.delivery_accompany_title', { defaultValue: 'Voy con el envío' })}
-                    </div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
+                    </span>
+                    <span className="book-hint" style={{ display: 'block', marginTop: 2 }}>
                       {t('book.delivery_accompany_desc', { defaultValue: 'Acompaña tu paquete sin costo adicional' })}
-                    </div>
-                  </div>
+                    </span>
+                  </span>
+                  <span className="book-switch" aria-hidden="true" />
                 </button>
                 )}
-              </div>
+              </>
             </div>
             );
           })()}
@@ -2218,34 +2087,20 @@ export default function BookPage() {
           {/* ═══ Fare estimate card ═══ */}
             <div
               className="booking-estimate-card"
-              style={{
-                padding: '1.25rem',
-                borderRadius: '0.75rem',
-                border: selectedEstimate ? '2px solid var(--primary)' : '1px solid var(--border)',
-                background: selectedEstimate ? 'var(--bg-accent, rgba(255,77,0,0.05))' : 'var(--card-bg)',
-                opacity: selectedEstimate ? 1 : 0.6,
-              }}
             >
               {!selectedEstimate && (
-                <div style={{ textAlign: 'center', padding: '0.5rem 0', fontSize: '0.85rem', color: 'var(--text-tertiary)' }}>
-                  {t('book.see_estimate_hint')}
-                </div>
+                <p style={{ textAlign: 'center', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                  {requestMissing ?? t('book.no_price')}
+                </p>
               )}
               {selectedEstimate && (
               <>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '0.75rem',
-                }}
-              >
+              <div className="book-fare-total">
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   {t('book.estimated_fare')}
                 </span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                  {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                  {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="" style={{ width: 36, height: 36 }} />}
                   {/* The price of the Solicitar button: discounts already off. */}
                   {formatPrice(displayFareCup, displayFareTrc)}
                 </span>
@@ -2264,17 +2119,14 @@ export default function BookPage() {
                     ...(promoRowCup > 0 ? [{ label: t('book.discount_row'), value: `-${formatPrice(promoRowCup)}` }] : []),
                     ...(shareRowCup > 0 ? [{ label: t('book.share_row'), value: `-${formatPrice(shareRowCup)}` }] : []),
                   ].map((row) => (
-                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
+                    <div key={row.label} className="book-fare-row">
                       <dt>{row.label}</dt>
                       <dd style={{ margin: 0 }}>{row.value}</dd>
                     </div>
                   ))}
                 </dl>
               )}
-              <div
-                className="booking-fare-details"
-                style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}
-              >
+              <div className="booking-fare-details">
                 <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
                 <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
                 {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
@@ -2283,12 +2135,13 @@ export default function BookPage() {
                 {(selectedEstimate.surge_multiplier ?? 0) > 1 && (
                   <span
                     style={{
-                      color: 'var(--on-primary)',
-                      background: 'var(--primary)',
+                      color: 'var(--warning-text)',
+                      background: 'var(--warning-bg)',
+                      border: '1px solid var(--warning-border)',
                       fontWeight: 700,
                       padding: '0.125rem 0.5rem',
                       borderRadius: '1rem',
-                      fontSize: '0.7rem',
+                      fontSize: '0.8rem',
                     }}
                   >
                     {selectedEstimate.surge_multiplier.toFixed(1)}x {t('book.surge_active', { defaultValue: 'mal tiempo' })}
@@ -2298,22 +2151,18 @@ export default function BookPage() {
 
               {/* Corporate account selector */}
               {corporateAccounts.length > 0 && (
-                <div style={{ marginTop: '1rem' }}>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.5rem' }}>
+                <div role="group" aria-labelledby="book-company-label" id={selectedCorporateId ? PAYMENT_BLOCK_ID : undefined} tabIndex={-1} style={{ marginTop: '1rem' }}>
+                  <span id="book-company-label" className="book-label">
                     {t('book.charge_to', { defaultValue: 'Cobrar a' })}
-                  </label>
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  </span>
+                  <div className="book-choices">
                     <button
                       type="button"
+                      className="book-choice"
                       onClick={() => { setSelectedCorporateId(null); setPaymentMethod('cash'); }}
                       aria-pressed={!selectedCorporateId}
-                      style={{
-                        flex: 1, minWidth: 80, padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-                        border: !selectedCorporateId ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        background: !selectedCorporateId ? 'var(--primary-alpha-10)' : 'var(--bg-card)',
-                        cursor: 'pointer', fontSize: '0.8rem', fontWeight: !selectedCorporateId ? 700 : 400,
-                      }}
                     >
+                      {!selectedCorporateId && <ChoiceMark />}
                       {t('book.personal', { defaultValue: 'Personal' })}
                     </button>
                     {corporateAccounts.map((acc) => {
@@ -2323,132 +2172,81 @@ export default function BookPage() {
                         <button
                           key={acc.id}
                           type="button"
+                          className="book-choice"
                           onClick={() => { setSelectedCorporateId(acc.id); setPaymentMethod('corporate' as PaymentMethod); }}
                           aria-pressed={isSelected}
-                          style={{
-                            flex: 1, minWidth: 80, padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-                            border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
-                            background: isSelected ? 'var(--primary-alpha-10)' : 'var(--bg-card)',
-                            cursor: 'pointer', fontSize: '0.8rem', fontWeight: isSelected ? 700 : 400,
-                            textAlign: 'center',
-                          }}
                         >
-                          <span style={{ display: 'block' }}>{acc.name}</span>
-                          {remaining !== null && (
-                            <span style={{ display: 'block', fontSize: '0.65rem', color: isSelected ? 'var(--primary-text)' : 'var(--text-tertiary)', marginTop: 2 }}>
-                              {formatTRC(remaining)} {t('book.remaining', { defaultValue: 'disp.' })}
-                            </span>
-                          )}
+                          {isSelected && <ChoiceMark />}
+                          <span>
+                            <span style={{ display: 'block' }}>{acc.name}</span>
+                            {remaining !== null && (
+                              <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
+                                {formatTRC(remaining)} {t('book.remaining', { defaultValue: 'disp.' })}
+                              </span>
+                            )}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
                   {selectedCorporateId && (
-                    <div style={{ marginTop: '0.5rem', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.5rem 0.75rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--primary-text)', fontWeight: 500 }}>
-                        {t('book.riding_as_corporate', {
-                          defaultValue: 'Viaje a cargo de {{company}}',
-                          company: corporateAccounts.find((a) => a.id === selectedCorporateId)?.name ?? '',
-                        })}
-                      </span>
-                    </div>
+                    <p className="book-hint">
+                      {t('book.riding_as_corporate', {
+                        defaultValue: 'Viaje a cargo de {{company}}',
+                        company: companyName,
+                      })}
+                    </p>
                   )}
                 </div>
               )}
 
               {/* Payment method — hidden when corporate selected */}
               {!selectedCorporateId && (
-              <div style={{ marginTop: '1rem' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    marginBottom: '0.5rem',
-                  }}
-                >
+              <div role="group" aria-labelledby="book-payment-label" id={PAYMENT_BLOCK_ID} tabIndex={-1} style={{ marginTop: '1rem' }}>
+                <span id="book-payment-label" className="book-label">
                   {t('book.payment_method')}
-                </label>
-                <div className="booking-payment-methods" style={{ display: 'flex', gap: '0.5rem' }}>
+                </span>
+                <div className="booking-payment-methods">
                   <button
                     type="button"
+                    className="book-choice"
                     onClick={() => setPaymentMethod('cash')}
                     aria-label={t('book.wallet_short_pay_cash', { defaultValue: 'Pagar en efectivo' })}
                     aria-pressed={paymentMethod === 'cash'}
-                    style={{
-                      flex: 1,
-                      minHeight: 44,
-                      padding: '0.5rem',
-                      borderRadius: '0.5rem',
-                      border:
-                        paymentMethod === 'cash'
-                          ? '2px solid var(--primary)'
-                          : '1px solid var(--border)',
-                      background: paymentMethod === 'cash' ? 'var(--primary-alpha-10)' : 'var(--bg-card)',
-                      cursor: 'pointer',
-                      fontSize: '0.8rem',
-                      fontWeight: paymentMethod === 'cash' ? 700 : 400,
-                    }}
                   >
+                    {paymentMethod === 'cash' && <ChoiceMark />}
                     {t('book.payment_cash')}
                   </button>
                   <button
                     type="button"
+                    className="book-choice"
                     onClick={() => setPaymentMethod('tricicoin')}
                     aria-label={t('book.pay_tricicoin_aria', { defaultValue: 'Pagar con TriciCoin' })}
                     aria-pressed={paymentMethod === 'tricicoin'}
-                    style={{
-                      flex: 1,
-                      minHeight: 44,
-                      padding: '0.5rem',
-                      borderRadius: '0.5rem',
-                      border:
-                        paymentMethod === 'tricicoin'
-                          ? '2px solid var(--primary)'
-                          : '1px solid var(--border)',
-                      background: paymentMethod === 'tricicoin' ? 'var(--primary-alpha-10)' : 'var(--bg-card)',
-                      cursor: 'pointer',
-                      fontSize: '0.8rem',
-                      fontWeight: paymentMethod === 'tricicoin' ? 700 : 400,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.35rem',
-                    }}
                   >
+                    {paymentMethod === 'tricicoin' && <ChoiceMark />}
                     <img src="/images/coins/tricoin-small.png" alt="" style={{ width: 24, height: 24 }} />
                     {t('book.payment_tricicoin')}
                   </button>
                   <button
                     type="button"
+                    className="book-choice"
                     onClick={() => setPaymentMethod('mixed' as PaymentMethod)}
                     aria-label={t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
                     aria-pressed={paymentMethod === 'mixed'}
-                    style={{
-                      flex: 1,
-                      minHeight: 44,
-                      padding: '0.5rem',
-                      borderRadius: '0.5rem',
-                      border:
-                        paymentMethod === 'mixed'
-                          ? '2px solid var(--primary)'
-                          : '1px solid var(--border)',
-                      background: paymentMethod === 'mixed' ? 'var(--primary-alpha-10)' : 'var(--bg-card)',
-                      cursor: 'pointer',
-                      fontSize: '0.8rem',
-                      fontWeight: paymentMethod === 'mixed' ? 700 : 400,
-                    }}
                   >
+                    {paymentMethod === 'mixed' && <ChoiceMark />}
                     {t('book.payment_mixed', { defaultValue: 'Mixto' })}
                   </button>
                 </div>
                 {/* Mixed payment slider */}
                 {paymentMethod === 'mixed' && selectedEstimate && (
                   <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--bg-light)', borderRadius: '0.5rem' }}>
-                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    <label htmlFor="book-wallet-share" className="book-label" style={{ marginBottom: 0 }}>
                       {t('book.wallet_percentage', { defaultValue: 'Porcentaje desde la billetera' })}
                     </label>
                     <input
+                      id="book-wallet-share"
                       type="range"
                       min={0}
                       max={100}
@@ -2461,20 +2259,16 @@ export default function BookPage() {
                         const raw = parseInt(e.target.value, 10) / 100;
                         setWalletRatio(Math.min(raw, maxRatio));
                       }}
-                      style={{ width: '100%', accentColor: 'var(--primary)' }}
+                      aria-valuetext={`${Math.round(walletRatio * 100)} %`}
+                      style={{ width: '100%', height: 44, accentColor: 'var(--primary)' }}
                     />
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textAlign: 'center', margin: '0.35rem 0 0' }}>
-                      {(() => {
-                        // The split is of what the ride costs: discounts already off.
-                        const totalFare = displayFareCup;
-                        const walletPart = Math.round(totalFare * walletRatio);
-                        const cashPart = totalFare - walletPart;
-                        return t('book.mixed_breakdown', {
-                          wallet: formatCUP(walletPart),
-                          cash: formatCUP(cashPart),
-                          total: formatCUP(totalFare),
-                        });
-                      })()}
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', textAlign: 'center', margin: 0 }}>
+                      {/* The split is of what the ride costs: discounts already off. */}
+                      {t('book.mixed_breakdown', {
+                        wallet: formatCUP(mixedWalletCup),
+                        cash: formatCUP(displayFareCup - mixedWalletCup),
+                        total: formatCUP(displayFareCup),
+                      })}
                     </p>
                   </div>
                 )}
@@ -2485,28 +2279,21 @@ export default function BookPage() {
             </div>
 
           {/* ═══ Promo code (W1.3) ═══ */}
-          <div style={{ marginTop: '0.75rem' }}>
-            <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+          <div>
+            <label htmlFor="book-promo" className="book-label">
               {t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+            <div className="book-promo">
               <input
+                id="book-promo"
                 type="text"
+                className="input-base"
                 value={promoCode}
                 onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); promoReqRef.current++; setPromoResult(null); }}
                 placeholder={t('book.promo_placeholder', { defaultValue: 'Ingresa tu código' })}
-                aria-label={t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
-                style={{
-                  flex: 1,
-                  padding: '0.5rem',
-                  borderRadius: '0.5rem',
-                  border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',
-                  background: promoResult?.valid ? 'rgba(34,197,94,0.05)' : 'var(--bg-card)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.85rem',
-                  boxSizing: 'border-box',
-                }}
+                aria-invalid={promoResult?.valid === false || undefined}
+                aria-describedby={promoResult ? 'book-promo-result' : undefined}
               />
               {/* The signup code has no "Quitar": the server would apply it
                   again. Typing another code replaces it, and removing a typed
@@ -2514,35 +2301,17 @@ export default function BookPage() {
               {promoResult?.valid ? (showsSignupPromo ? null : (
                 <button
                   type="button"
+                  className="book-secondary"
                   onClick={() => { setPromoCode(signupPromo?.code ?? ''); promoReqRef.current++; setPromoResult(null); }}
-                  style={{
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: '0.5rem',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg-card)',
-                    fontSize: '0.8rem',
-                    cursor: 'pointer',
-                    color: 'var(--text-secondary)',
-                  }}
                 >
                   {t('book.promo_remove', { defaultValue: 'Quitar' })}
                 </button>
               )) : (
                 <button
                   type="button"
+                  className="book-secondary"
                   onClick={() => handleApplyPromo()}
                   disabled={!promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked}
-                  style={{
-                    padding: '0.5rem 1rem',
-                    borderRadius: '0.5rem',
-                    border: 'none',
-                    background: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--border)' : 'var(--primary)',
-                    color: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'var(--text-tertiary)' : 'var(--on-primary)',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: !promoCode.trim() || !selectedEstimate || promoValidating || signupPromoBlocked ? 'not-allowed' : 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
                 >
                   {promoValidating
                     ? t('book.promo_validating', { defaultValue: 'Validando...' })
@@ -2550,24 +2319,23 @@ export default function BookPage() {
                 </button>
               )}
             </div>
-            {promoResult && (
-              <p style={{ fontSize: '0.75rem', marginTop: '0.25rem', color: promoResult.valid ? '#22c55e' : '#ef4444' }}>
-                {promoResult.valid
-                  ? (signupPromo && showsSignupPromo
-                      ? t('book.signup_promo_applied', {
-                          code: signupPromo.signupCode,
-                          amount: formatPrice(promoResult.discount),
-                          defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
-                        })
-                      : t('book.promo_applied', {
-                          amount: formatPrice(promoResult.discount),
-                          defaultValue: 'Descuento aplicado: -{{amount}}',
-                        }))
-                  : promoResult.error}
+            {promoResult && !promoResult.valid && <FieldError id="book-promo-result">{promoResult.error}</FieldError>}
+            {promoResult?.valid && (
+              <p id="book-promo-result" role="status" className="book-hint book-hint--ok">
+                {signupPromo && showsSignupPromo
+                  ? t('book.signup_promo_applied', {
+                      code: signupPromo.signupCode,
+                      amount: formatPrice(promoResult.discount),
+                      defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
+                    })
+                  : t('book.promo_applied', {
+                      amount: formatPrice(promoResult.discount),
+                      defaultValue: 'Descuento aplicado: -{{amount}}',
+                    })}
               </p>
             )}
             {signupPromo && signupPromoBlocked && (
-              <p style={{ fontSize: '0.75rem', marginTop: '0.25rem', color: 'var(--text-tertiary)' }}>
+              <p className="book-hint">
                 {t('book.signup_promo_not_eligible', {
                   code: signupPromo.signupCode,
                   defaultValue: 'El descuento de tu código {{code}} no aplica a envíos ni a viajes pagados por una empresa.',
@@ -2577,157 +2345,90 @@ export default function BookPage() {
           </div>
 
           {/* ═══ Trip options — parity con app móvil ═══ */}
-          {selectedEstimate && (() => {
-            // Use the component-level shared-ride values (single source of truth,
-            // also read by the confirm-button price below).
-            const shareOcc = shareOccSeats;
-            const sectionLabel = { fontSize: '0.85rem', fontWeight: 600 as const, color: 'var(--text-secondary)' };
-            const rowStyle = (active: boolean) => ({
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              padding: '0.75rem', borderRadius: '0.6rem', width: '100%', textAlign: 'left' as const,
-              border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
-              background: active ? 'rgba(255,77,0,0.06)' : 'var(--bg-card)', cursor: 'pointer',
-            });
-            const stepBtn = {
-              width: 32, height: 32, borderRadius: 16, border: '1px solid var(--border)',
-              background: 'var(--bg-card)', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 700,
-              color: 'var(--text-secondary)', lineHeight: 1,
-            };
-            const Toggle = ({ on }: { on: boolean }) => (
-              <div style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
-                <div style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', position: 'absolute', top: 2, left: on ? 20 : 2, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-              </div>
-            );
-            return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-                {/* Compartir viaje (solo triciclo) */}
-                {serviceType === 'triciclo_basico' && (
-                  <div>
-                    <button type="button" onClick={() => setShareRide((v) => !v)} aria-pressed={shareRide} style={rowStyle(shareRide)}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <span style={{ fontSize: '1.1rem' }}>👥</span>
-                        <div>
-                          <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {t('book.share_ride', { defaultValue: 'Compartir viaje' })}
-                          </div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-                            {shareRide && shareFreeSeats > 0
-                              ? t('book.share_ride_savings', { amount: formatCUP(shareDiscountCup), count: shareFreeSeats })
-                              : t('book.share_ride_desc', { defaultValue: 'El conductor puede recoger otros pasajeros' })}
-                          </div>
-                        </div>
+          {selectedEstimate && (serviceType === 'triciclo_basico' || ridePreferencesEnabled) && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {/* Compartir viaje (solo triciclo) */}
+              {serviceType === 'triciclo_basico' && (
+                <div>
+                  <button type="button" className="book-option" onClick={() => setShareRide((v) => !v)} aria-pressed={shareRide}>
+                    <SeatsIcon />
+                    <span className="book-option-text">
+                      <span className="book-option-title" style={{ display: 'block' }}>
+                        {t('book.share_ride', { defaultValue: 'Compartir viaje' })}
+                      </span>
+                      <span className="book-hint" style={{ display: 'block', marginTop: 2 }}>
+                        {shareRide && shareFreeSeats > 0
+                          ? t('book.share_ride_savings', { amount: formatCUP(shareDiscountCup), count: shareFreeSeats })
+                          : t('book.share_ride_desc', { defaultValue: 'El conductor puede recoger otros pasajeros' })}
+                      </span>
+                    </span>
+                    <span className="book-switch" aria-hidden="true" />
+                  </button>
+                  {shareRide && (
+                    <div className="book-seats" role="group" aria-labelledby="book-seats-label">
+                      <span id="book-seats-label" className="book-label" style={{ margin: 0 }}>{t('book.seats_you_use', { defaultValue: 'Asientos que ocupas' })}</span>
+                      {/* Component-level shared-ride values: the ones the price reads. */}
+                      <div>
+                        <button type="button" className="book-mark" disabled={shareOccSeats <= 1} onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })}>−</button>
+                        <span role="status" style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOccSeats}</span>
+                        <button type="button" className="book-mark" disabled={shareOccSeats >= 3} onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })}>+</button>
                       </div>
-                      <Toggle on={shareRide} />
-                    </button>
-                    {shareRide && (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem', padding: '0 0.25rem' }}>
-                        <span style={sectionLabel}>{t('book.seats_you_use', { defaultValue: 'Asientos que ocupas' })}</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })} style={stepBtn}>−</button>
-                          <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOcc}</span>
-                          <button type="button" onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  )}
+                </div>
+              )}
 
-                {/* Preferencias de viaje (espejo del chip móvil — index.tsx).
-                    Las preferencias se editan en /profile/ride-preferences y
-                    se envían como rider_preferences en createRide. */}
-                {ridePreferencesEnabled && (() => {
-                  const hasActive = Object.values(ridePrefs).some(Boolean);
-                  const pillStyle = {
-                    fontSize: '0.68rem', fontWeight: 600 as const, color: 'var(--primary-text)',
-                    background: 'rgba(255,77,0,0.12)', padding: '0.15rem 0.5rem', borderRadius: '999px',
-                  };
-                  return (
-                    <Link
-                      href="/profile/ride-preferences"
-                      aria-label={t('book.preferences_button', { defaultValue: 'Preferencias de viaje' })}
-                      style={{ ...rowStyle(hasActive), textDecoration: 'none' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1 }}>
-                        <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>🎚️</span>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {t('book.preferences_button', { defaultValue: 'Preferencias de viaje' })}
-                          </div>
-                          {hasActive ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.3rem' }}>
-                              {ridePrefs.quiet_mode && (
-                                <span style={pillStyle}>{t('book.pref_quiet', { defaultValue: 'Silencio' })}</span>
-                              )}
-                              {ridePrefs.temperature === 'cool' && (
-                                <span style={pillStyle}>{t('book.pref_cool', { defaultValue: 'AC fresco' })}</span>
-                              )}
-                              {ridePrefs.temperature === 'warm' && (
-                                <span style={pillStyle}>{t('book.pref_warm', { defaultValue: 'Cálido' })}</span>
-                              )}
-                              {ridePrefs.conversation_ok && (
-                                <span style={pillStyle}>{t('book.pref_conversation', { defaultValue: 'Conversación' })}</span>
-                              )}
-                              {ridePrefs.luggage_trunk && (
-                                <span style={pillStyle}>{t('book.pref_trunk', { defaultValue: 'Maletero' })}</span>
-                              )}
-                              {(ridePrefs.accessibility_needs?.length ?? 0) > 0 && (
-                                <span style={pillStyle}>♿ {ridePrefs.accessibility_needs?.length}</span>
-                              )}
-                            </div>
-                          ) : (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-                              {t('book.preferences_hint', { defaultValue: 'Silencio, A/C, equipaje, accesibilidad' })}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <span aria-hidden="true" style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>›</span>
-                    </Link>
-                  );
-                })()}
-              </div>
-            );
-          })()}
+              {/* Preferencias de viaje (espejo del chip móvil — index.tsx).
+                  Las preferencias se editan en /profile/ride-preferences y
+                  se envían como rider_preferences en createRide. */}
+              {ridePreferencesEnabled && (
+                <Link href="/profile/ride-preferences" className="book-option" data-active={activePreferences.length > 0 || undefined}>
+                  <PreferencesIcon />
+                  <span className="book-option-text">
+                    <span className="book-option-title" style={{ display: 'block' }}>
+                      {t('book.preferences_button', { defaultValue: 'Preferencias de viaje' })}
+                    </span>
+                    <span className="book-hint" style={{ display: 'block', marginTop: 2 }}>
+                      {activePreferences.length > 0
+                        ? activePreferences.join(' · ')
+                        : t('book.preferences_hint', { defaultValue: 'Silencio, A/C, equipaje, accesibilidad' })}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" style={{ color: 'var(--text-tertiary)' }}>›</span>
+                </Link>
+              )}
+            </div>
+          )}
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
             <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
           )}
 
-          {showGuestRideForm && (
-            <GuestRideForm value={currentGuest?.contact ?? null} onChange={handleGuestChange} disabled={isRequesting} />
-          )}
+          {showGuestRideForm ? (
+            <GuestRideForm
+              value={currentGuest?.contact ?? null}
+              onChange={handleGuestChange}
+              disabled={isRequesting}
+              problem={currentGuest?.issue}
+              payer={!selectedEstimate ? undefined : paymentMethod === 'tricicoin'
+                ? t('guest_ride.payer_wallet')
+                : t('guest_ride.payer_cash', { price: formatPrice(displayFareCup, displayFareTrc) })}
+              devicePickup={pickupIsHere ? shownAddress(pickupAddress) : null}
+              onChangePickup={() => document.querySelector<HTMLInputElement>('.book-addresses input')?.focus()}
+            />
+          ) : guestRidesEnabled && serviceType !== 'mensajeria' && <GuestRideUnavailable />}
 
-          {/* A phone shows the bar fixed at the bottom instead (I24). */}
-          <div className="booking-cta-inline">
-          {requestNotices}
-
-          {/* Request button with price */}
-            <button
-              onClick={handleRequest}
-              disabled={isRequesting || !selectedEstimate}
-              aria-label={isScheduled ? t('common:schedule.toggle', { defaultValue: 'Programar viaje' }) : t('book.request_now_aria', { defaultValue: 'Solicitar viaje ahora' })}
-              style={{
-                width: '100%',
-                padding: '1rem',
-                borderRadius: '0.75rem',
-                border: 'none',
-                background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-                color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
-                fontSize: '1rem',
-                fontWeight: 700,
-                cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
-                marginTop: '0.75rem',
-              }}
-            >
-              {isRequesting
-                ? t('book.requesting')
-                : selectedEstimate
-                  ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
-                  : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
-              }
-            </button>
-          </div>
+          <RequestBar
+            notices={requestNotices}
+            who={selectedEstimate ? requestFor : null}
+            payment={requestPayment}
+            missing={requestMissing}
+            label={requestLabel}
+            disabled={isRequesting || !selectedEstimate}
+            busy={isRequesting}
+            onRequest={() => { void handleRequest(); }}
+          />
         </div>
 
         {/* Home dashboard (parity con el home móvil NativeHomeScreen): re-pedir
@@ -2759,36 +2460,7 @@ export default function BookPage() {
         </div>
         </div>
 
-        {/* Spacer for fixed bottom CTA on mobile */}
-        <div style={{ height: '5rem' }} className="booking-cta-spacer" />
       </div>
-
-      {/* Fixed bottom CTA on mobile */}
-        <div className="booking-cta-fixed">
-          {requestNotices}
-          <button
-            onClick={handleRequest}
-            disabled={isRequesting || !selectedEstimate}
-            style={{
-              width: '100%',
-              padding: '1rem',
-              borderRadius: '0.75rem',
-              border: 'none',
-              background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-              color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
-              fontSize: '1rem',
-              fontWeight: 700,
-              cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {isRequesting
-              ? t('book.requesting')
-              : selectedEstimate
-                ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
-                : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
-            }
-          </button>
-        </div>
     </main>
   );
 }

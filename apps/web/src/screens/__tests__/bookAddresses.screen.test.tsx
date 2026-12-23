@@ -95,6 +95,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6d';
 const TRICICLO = {
@@ -198,7 +199,7 @@ async function pick(key: string, query: string, result: { place_name: string; ad
 async function requestButton() {
   await press(getButton(/^Triciclo/));
   return waitFor(() => {
-    const button = getButton(bookText('request_now_aria'));
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, 8000);
@@ -275,12 +276,12 @@ describe('B09: editing an endpoint drops its point', { timeout: 30_000 }, () => 
     const button = await requestButton();
     await typeInto(field('dropoff_placeholder'), 'Teatro Martí');
     await press(button);
-    await press(getButton(bookText('request_now_aria')));
+    await press(getRequestButton());
     await new Promise((r) => setTimeout(r, 500));
     await flush();
     expect(rides()).toHaveLength(0);
     expect(field('dropoff_placeholder').value).toBe('Teatro Martí');
-    expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+    expect(isDisabled(getRequestButton())).toBe(true);
   });
 });
 
@@ -484,7 +485,7 @@ describe('review round 2: B09 an edit while the request waits cancels it', { tim
       await new Promise((r) => setTimeout(r, 600));
       await flush();
       expect(rides()).toHaveLength(0);
-      expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+      expect(isDisabled(getRequestButton())).toBe(true);
       // A new confirmed pick books the new route, priced again.
       await pick(`${side}_placeholder`, 'Teatro Martí', C);
       await press(await requestButton());

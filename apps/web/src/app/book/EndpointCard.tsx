@@ -1,0 +1,35 @@
+import type { ReactNode } from 'react';
+
+/** The place and its address, each thing once: an address often starts with the name of the place. */
+export function endpointLines(name: string, address?: string | null): { name: string; line: string | null } {
+  if (!address || name === address || name.startsWith(`${address},`)) return { name, line: null };
+  return { name, line: address.startsWith(`${name}, `) ? address.slice(name.length + 2) : address };
+}
+
+interface EndpointCardProps {
+  side: 'pickup' | 'dropoff' | 'stop';
+  label: string;
+  name: string;
+  address?: string | null;
+  action?: ReactNode;
+  children?: ReactNode;
+}
+
+/** Where the ride starts, stops or ends, with the note for the driver below. */
+export function EndpointCard({ side, label, name, address, action, children }: EndpointCardProps) {
+  const lines = endpointLines(name, address);
+  return (
+    <div className="book-endpoint">
+      <div className="book-endpoint-head">
+        <span aria-hidden="true" className={`book-endpoint-dot book-endpoint-dot--${side}`} />
+        <div>
+          <span className="book-endpoint-label">{label}</span>
+          <p className="book-endpoint-name">{lines.name}</p>
+          {lines.line && <p className="book-endpoint-line">{lines.line}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}

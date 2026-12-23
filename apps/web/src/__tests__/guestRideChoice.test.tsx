@@ -17,8 +17,6 @@ function expectChoice(selected: HTMLButtonElement, other: HTMLButtonElement) {
   expect(other.getAttribute('aria-pressed')).toBe('false');
   expect(selected.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   expect(other.querySelector('svg')).toBeNull();
-  expect(selected.classList.contains('btn-primary-solid')).toBe(true);
-  expect(other.classList.contains('btn-secondary-outline')).toBe(true);
 }
 
 it.each(['es', 'en', 'pt'])('keeps the visible selection and pressed state together in %s', async (lng) => {

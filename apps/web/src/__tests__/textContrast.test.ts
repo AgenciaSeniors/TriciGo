@@ -1052,6 +1052,7 @@ const NO_TEXT_FILLS: Record<string, string> = {
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
+  '[aria-pressed="true"] > .book-switch': 'the track of a switch that is on, an empty span',
 };
 
 /**
@@ -1164,7 +1165,7 @@ describe('dark mode before the theme script runs (TG-17)', () => {
       whiteStore: read('btn-store btn-store--white'),
       corporate: read('bento-tile bento-tile--dark'),
       estimate: read('booking-estimate-card'),
-      mobileBar: env.width === 360 ? read('booking-cta-fixed') : null,
+      mobileBar: env.width === 360 ? read('booking-cta') : null,
       vehicle: read('ride-vehicle-icon'),
       completed: read('ride-status-badge ride-status-badge--completed'),
       canceled: read('ride-status-badge ride-status-badge--canceled'),

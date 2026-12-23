@@ -60,6 +60,7 @@ import { CookieConsent } from '@/components/CookieConsent';
 import { CONSENT_STORAGE_KEY, clearConsent } from '@/lib/cookieConsent';
 import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 import { trackPromoApplied, trackRideCanceled, trackRideRated, trackRideRequested } from '@/lib/rideEvents';
+import { getRequestButton } from './requestButton';
 
 // The whole /book page, over several requests: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -117,7 +118,7 @@ async function openMotoRide() {
   }));
   await renderScreen(BookWithBanner);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);
