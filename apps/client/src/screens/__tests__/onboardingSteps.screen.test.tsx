@@ -57,11 +57,11 @@ async function modalShown() {
   });
 }
 
-async function back() {
+async function back(wait = 1000) {
   await act(async () => {
     document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }));
   });
-  await settle();
+  await settle(wait);
 }
 
 describe('the welcome tour, one step per tap', () => {
@@ -97,6 +97,17 @@ describe('the back button in the tour', () => {
     expect(complete).not.toHaveBeenCalled();
     await back();
     expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([60, 200, 380])('two presses %i ms apart go back one step and do not close the tour', async (gap) => {
+    const complete = vi.fn();
+    await renderScreen(() => <OnboardingOverlay onComplete={complete} />);
+    await modalShown();
+    await goTo(2);
+    await back(gap);
+    await back();
+    expect(complete).not.toHaveBeenCalled();
+    expect(screenText()).toContain(label('slide1_title'));
   });
 });
 

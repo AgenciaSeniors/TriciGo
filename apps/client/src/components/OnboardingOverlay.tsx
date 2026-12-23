@@ -129,6 +129,14 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
     onComplete();
   }, [onComplete]);
 
+  // Android's back button, which did nothing: one step back, and out from the
+  // first one. Two quick presses are one, or the second would close the tour.
+  const handleBack = useCallback(() => {
+    if (changing.current) return;
+    if (currentStep > 0) handlePrev();
+    else onComplete();
+  }, [currentStep, handlePrev, onComplete]);
+
   // Refs to always have latest handlers for PanResponder
   const handleNextRef = useRef(handleNext);
   handleNextRef.current = handleNext;
@@ -163,8 +171,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
       transparent
       animationType="fade"
       statusBarTranslucent
-      // Android's back button did nothing: one step back, and out from the first one.
-      onRequestClose={currentStep > 0 ? handlePrev : handleSkip}
+      onRequestClose={handleBack}
     >
       <ScrollView
         ref={scroll}
