@@ -25,6 +25,7 @@ import { FLOATING_HEADER_H, tripMapPadding, tripSheetHeight, tripSheetTopInset }
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
 import { useReduceMotion } from '@/lib/useReduceMotion';
 import { MapRoundButton } from './MapRoundButton';
+import { MAP_MARKER_IMAGES } from './mapMarkerImages';
 import { DriverCamera, goToStop, useCameraStop, type DriverCameraProps, type DriverCameraRef } from './map/DriverCamera';
 import { MapCover, type MapStop } from './map/MapCover';
 import { DROPOFF_IMAGE, DemandCount, PopularPlace, RiderMarker } from './map/MapMarkers';
@@ -157,19 +158,6 @@ interface RideMapViewProps {
   /** Where rides usually start and end (last 90 days). Off by default; the home screen has a toggle. */
   popularLocations?: PopularLocation[];
 }
-
-const vehicleMarkerImages: Record<string, any> = {
-  triciclo: require('../../assets/vehicles/markers/triciclo.png'),
-  moto: require('../../assets/vehicles/markers/moto.png'),
-  // BUG-218: "auto" service is the Cuban classic almendrón, NOT the modern
-  // comfort sedan. The previous auto.png was a generic modern car which
-  // looked identical to confort.png on the map. auto_clasico.png is the
-  // 1950s vintage car that visually identifies the standard auto service.
-  auto: require('../../assets/vehicles/markers/auto_clasico.png'),
-  confort: require('../../assets/vehicles/markers/confort.png'),
-  mensajeria: require('../../assets/vehicles/markers/mensajeria.png'),
-  bicicleta: require('../../assets/vehicles/markers/bicicleta.png'),
-};
 
 const STEP_KEYS: Record<string, string> = {
   accepted: 'trip.step_accepted',
@@ -367,16 +355,7 @@ function RideMapViewInner(
         <DemandZones zones={demandHotspots} theme={theme} />
         <RouteLine route={route} tracker={tracker} theme={theme} />
         <TripPlaces pickup={pickup} dropoff={dropoff} theme={theme} />
-        <MapboxGL.Images
-          images={{
-            'marker-triciclo': vehicleMarkerImages.triciclo,
-            'marker-moto': vehicleMarkerImages.moto,
-            'marker-auto': vehicleMarkerImages.auto,
-            'marker-confort': vehicleMarkerImages.confort,
-            'marker-mensajeria': vehicleMarkerImages.mensajeria,
-            'marker-bicicleta': vehicleMarkerImages.bicicleta,
-          }}
-        />
+        <MapboxGL.Images images={MAP_MARKER_IMAGES} />
         <NearbyVehicles vehicles={nearbyDrivers} />
         <OwnVehicle tracker={tracker} type={vehicleType} theme={theme} still={still} />
         {marks.map(({ key, id, at, view }) => <MapAnnotation key={key} id={id} at={at}>{view}</MapAnnotation>)}
@@ -420,10 +399,7 @@ function RideMapViewInner(
 /** The marker images, at the size they have on the phone. */
 async function addWebImages(map: any) {
   const { Asset } = require('expo-asset');
-  const images = {
-    [DROPOFF_PIN.image]: DROPOFF_IMAGE,
-    ...Object.fromEntries(Object.entries(vehicleMarkerImages).map(([type, image]) => [`marker-${type}`, image])),
-  };
+  const images = { ...MAP_MARKER_IMAGES, [DROPOFF_PIN.image]: DROPOFF_IMAGE };
   await Promise.all(Object.entries(images).map(async ([name, image]) => {
     const { uri, width } = Asset.fromModule(image);
     const loaded = await new Promise<{ width: number }>((resolve, reject) => {

@@ -12,12 +12,16 @@ import {
   MAP_THEME,
   VEHICLE_ARTWORK_LENGTH,
   VEHICLE_MARKER_LENGTH,
+  isMapVehicle,
   routeDashArray,
   vehicleIconSize,
+  vehicleMarkerImage,
   vehicleMarkerRotationOffset,
   type GeoPoint,
   type MapThemeName,
+  type MapVehicle,
   type RouteStroke,
+  type VehicleMarkerImage,
 } from '@tricigo/utils';
 import type { DemandHotspot, NearbyVehicle } from '@tricigo/types';
 import type { MeasuredRoute, RouteKind } from './routeGeometry';
@@ -117,24 +121,21 @@ export const DROPOFF_LAYER: MapLayer = {
 
 // ── Vehicles ─────────────────────────────────────────────────
 
-/** The artwork a type is drawn with, where the image is not named after the type. */
-const ARTWORK: Record<string, string> = { auto: 'auto_clasico' };
 /** A cargo box has no front: it does not turn. */
-const WITHOUT_FRONT = new Set(['mensajeria']);
+const WITHOUT_FRONT = new Set<MapVehicle>(['mensajeria']);
 
 export interface VehicleIcon {
-  icon: string;
+  icon: VehicleMarkerImage;
   size: number;
   heading: number;
 }
 
 /** What a vehicle layer needs to draw a type, or null for one the map has no image of. */
 export function vehicleIcon(type: string | null | undefined, length: number, heading: number): VehicleIcon | null {
-  const artwork = type ? VEHICLE_ARTWORK_LENGTH[ARTWORK[type] ?? type] : undefined;
-  if (!type || !artwork) return null;
+  if (!isMapVehicle(type)) return null;
   return {
-    icon: `marker-${type}`,
-    size: vehicleIconSize(length, artwork),
+    icon: vehicleMarkerImage(type),
+    size: vehicleIconSize(length, VEHICLE_ARTWORK_LENGTH[type]!),
     heading: WITHOUT_FRONT.has(type) ? 0 : (heading + vehicleMarkerRotationOffset(type) + 360) % 360,
   };
 }
@@ -280,16 +281,17 @@ export function ownVehicleShape(
 
 /**
  * The other drivers in line. Who stops sends no heading: `lastHeading` keeps them as they were
- * instead of all facing north.
+ * instead of all facing north. A type this version does not know is drawn as a car, so the
+ * driver still counts who is around.
  */
 export function nearbyShape(vehicles: readonly NearbyVehicle[], lastHeading: Map<string, number>) {
   return {
     type: 'FeatureCollection' as const,
-    features: vehicles.flatMap((vehicle) => {
+    features: vehicles.map((vehicle) => {
       const id = vehicle.driver_profile_id;
       if (vehicle.heading !== null) lastHeading.set(id, vehicle.heading);
-      const icon = vehicleIcon(vehicle.vehicle_type, VEHICLE_MARKER_LENGTH.nearby, lastHeading.get(id) ?? 0);
-      return icon ? [pointShape(vehicle, icon)] : [];
+      const type = isMapVehicle(vehicle.vehicle_type) ? vehicle.vehicle_type : 'auto';
+      return pointShape(vehicle, vehicleIcon(type, VEHICLE_MARKER_LENGTH.nearby, lastHeading.get(id) ?? 0)!);
     }),
   };
 }
