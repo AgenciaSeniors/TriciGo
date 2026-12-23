@@ -23,7 +23,8 @@ const BUTTON_UNDER_FIELD = 92;
  * TG-463: a sheet that has not started to open is asked to, once a second. After OFFER_AT quiet
  * seconds the button that brings it back shows; at REMOUNT_AT it is mounted again, REMOUNTS times at
  * most. An opening under way is left alone, and after OPENING_MAX seconds the button shows: on a slow
- * phone a good one ended 5 to 13 s after the first drawing.
+ * phone a good one ended 5 to 13 s after the first drawing. The button counts every second, also the
+ * late ones of a busy phone: it takes nothing away. Mounting again waits for quiet seconds on time.
  */
 const OPEN_CHECK_MS = 1000;
 const OFFER_AT = 2;
@@ -176,6 +177,7 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
   useEffect(() => {
     if (Platform.OS === 'web' || indexRef.current < 0) return undefined;
     let quiet = 0;
+    let asked = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
       const due = Date.now() + OPEN_CHECK_MS;
@@ -183,10 +185,12 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
         timer = undefined;
         if (opened.current) return;
         // A second that came late says nothing: the JS thread was stuck, or the app in the
-        // background, and what the sheet had to say may be waiting right behind.
+        // background, and what the sheet had to say may be waiting right behind. So it does not bring
+        // a new mount nearer. The button cannot wait for that: on a phone where every second is late
+        // it would never come back.
         const late = Date.now() - due > OPEN_CHECK_MS / 2;
         if (opening.current) {
-          if (!late) openingFor.current += 1;
+          openingFor.current += 1;
           if (openingFor.current >= OPENING_MAX) offer.current?.(true);
           else wait();
           return;
@@ -196,7 +200,8 @@ function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialInd
           if (mount < REMOUNTS) again();
           return;
         }
-        if (quiet >= OFFER_AT) offer.current?.(true);
+        asked += 1;
+        if (asked >= OFFER_AT) offer.current?.(true);
         // Also in a late second: the library leaves when its layout is not measured yet.
         ref.current?.snapToIndex(indexRef.current);
         wait();

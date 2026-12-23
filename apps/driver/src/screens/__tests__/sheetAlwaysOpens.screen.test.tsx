@@ -139,16 +139,48 @@ describe('DraggableSheet always opens', () => {
     expect(sheet.mounts).toBe(2);
   });
 
-  it('does not count a second in which the JS thread was stuck, but asks in it too', async () => {
+  /** `n` seconds of a phone so busy that each check comes 600 ms late. */
+  async function lateSeconds(n: number) {
+    for (let i = 0; i < n; i += 1) {
+      vi.setSystemTime(Date.now() + 600);
+      await advance(1_000);
+    }
+  }
+
+  it('a second in which the JS thread was stuck does not bring a new mount nearer, but asks in it too', async () => {
     sheet.opens = 'never';
     await show();
     vi.setSystemTime(Date.now() + 5_000);
-    await advance(2_100);
-    // Two seconds were looked at and the first came 5 s late: one quiet second.
-    expect(sheet.asked).toEqual([1, 1]);
-    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await advance(4_100);
+    // Four seconds were looked at and the first came 5 s late: three quiet seconds.
+    expect(sheet.asked).toEqual([1, 1, 1, 1]);
+    expect(sheet.mounts).toBe(1);
     await advance(1_000);
+    expect(sheet.mounts).toBe(2);
+  });
+
+  // Third review of #2093: with every second late nothing was counted, and the button never came.
+  it('on a phone where every second is late the button comes all the same, and nothing is mounted again', async () => {
+    sheet.opens = 'never';
+    await show();
+    await lateSeconds(1);
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await lateSeconds(1);
     expect(screenText()).toContain(SHOW_AGAIN());
+    await lateSeconds(28);
+    expect(screenText()).toContain(SHOW_AGAIN());
+    expect(sheet.mounts).toBe(1);
+  });
+
+  it('an opening that does not end gives the button back also when every second is late', async () => {
+    sheet.opens = 'never';
+    await show();
+    await act(async () => { sheet.start(); });
+    await lateSeconds(14);
+    expect(screenText()).not.toContain(SHOW_AGAIN());
+    await lateSeconds(1);
+    expect(screenText()).toContain(SHOW_AGAIN());
+    expect(sheet.mounts).toBe(1);
   });
 
   it('mounts it again when asking is not enough', async () => {
