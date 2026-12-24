@@ -2181,7 +2181,7 @@ function WebHomeScreen() {
                 )}
               </div>
               {promoResult && (
-                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'light' : 'dark'] }}>
+                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'onDark' : 'dark'] }}>
                   {promoResult.valid
                     ? t('home.web_promo_discount', {
                         defaultValue: 'Descuento: -{{amount}}',

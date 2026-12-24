@@ -91,7 +91,7 @@ const PAGES: Rgba[] = [parseColor(cubanDark.bg.paper)!, parseColor('#171717')!];
 
 // The text colors of @tricigo/ui's Text. `inverse` is white for dark-on-light
 // use and is not listed: it reads even better.
-const TEXT_COLORS: NonNullable<TextProps['color']>[] = ['primary', 'secondary', 'tertiary', 'muted', 'accent', 'error'];
+const TEXT_COLORS: NonNullable<TextProps['color']>[] = ['primary', 'secondary', 'tertiary', 'muted', 'accent', 'error', 'success'];
 
 async function compiled(root: Element): Promise<NativewindResolver> {
   return compileNativewind(allClasses(root));

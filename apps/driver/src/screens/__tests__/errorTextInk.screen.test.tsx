@@ -5,7 +5,8 @@
 // <Text color="error"> follows the theme (text-error-dark, dark:text-error-on-dark).
 // The login, code and onboarding screens are Screen bg="dark" in either theme,
 // so their errors keep the light red; the failed ticket message sits on a
-// white bar in either theme, so it keeps the dark red.
+// white bar in either theme, so it keeps the dark red, and so do the errors of
+// the two always-white cards of Regalar.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +31,7 @@ import LoginScreen from '../../../app/(auth)/login';
 import DocumentsScreen from '../../../app/onboarding/documents';
 import ReviewScreen from '../../../app/onboarding/review';
 import TicketDetailScreen from '../../../app/profile/ticket-detail';
+import GiftScreen from '../../../app/wallet/gift';
 import {
   allClasses,
   backgroundBehind,
@@ -48,6 +50,8 @@ vi.mock('react-native', async (importOriginal) => ({
   ...(await import('./support/nativewindColors')).classNameRecorder(await importOriginal<Record<string, unknown>>()),
   useColorScheme: () => theme.scheme,
 }));
+
+vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
 
 vi.mock('nativewind', () => ({
   useColorScheme: () => ({ colorScheme: theme.scheme, setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
@@ -141,6 +145,24 @@ describe.each(SCHEMES)('error texts in the %s theme (TG-100)', { timeout: 30_000
     const m = await measure(tr('errors.generic', { ns: 'driver' }), scheme, SCREEN_DARK);
     expect(m.ink, m.why).toBe(hex(parseColor('#FCA5A5')!));
     expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('driver gift: the balance and the code that did not load read on their always-white cards', async () => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'Conductor Prueba', role: 'driver', is_active: true };
+    const boom = () => json({ message: 'boom' }, { status: 500 });
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/wallet_accounts', boom);
+    backend.onPath('/rest/v1/rpc/get_or_create_referral_code', boom);
+    useAuthStore.getState().setUser(user as never);
+    await backend.signIn(user);
+    await renderScreen(GiftScreen);
+    for (const key of ['gift.balance_load_error', 'gift.code_load_error']) {
+      await waitFor(() => getByText(tr(key, { ns: 'common' })));
+      const m = await measure(tr(key, { ns: 'common' }), scheme, SCREEN_DARK);
+      expect(m.ink, m.why).toBe(hex(parseColor(colors.error.dark)!));
+      expect(m.why).toContain('on #FFFFFF');
+      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('driver ticket: the failed message reads on its always-white bar', async () => {
