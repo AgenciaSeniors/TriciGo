@@ -177,7 +177,7 @@ export default function RecurringRidesScreen() {
       ) : rides.length === 0 ? (
         <View className="flex-1 items-center justify-center px-6">
           <Ionicons name="repeat-outline" size={48} color={isDark ? darkColors.text.tertiary : colors.neutral[300]} />
-          <Text className="text-lg font-semibold text-neutral-500 dark:text-neutral-400 mt-4">{t('recurring.empty')}</Text>
+          <Text className="text-lg font-semibold text-neutral-600 dark:text-neutral-400 mt-4">{t('recurring.empty')}</Text>
           <Text className="text-sm text-neutral-400 dark:text-neutral-500 mt-1 text-center">{t('recurring.empty_description')}</Text>
           <Button
             title={t('recurring.create')}

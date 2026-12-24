@@ -31,7 +31,7 @@ export function SourceAttribution({ source, isDark, className }: SourceAttributi
     source === 'mapbox' ? '© Mapbox' :
     'Powered by Google + © Mapbox';
 
-  const textColor = isDark ? 'text-neutral-400' : 'text-neutral-500';
+  const textColor = isDark ? 'text-neutral-400' : 'text-neutral-600';
 
   return (
     <View className={`px-3 py-1.5 ${className ?? ''}`}>

@@ -1008,7 +1008,7 @@ function RideMapViewInner({
           borderRadius: 12,
         }}
       >
-        <Text style={{ color: isDark ? darkColors.text.secondary : colors.neutral[500] }} accessibilityRole="alert">{t('map.unavailable')}</Text>
+        <Text style={{ color: isDark ? darkColors.text.secondary : colors.neutral[600] }} accessibilityRole="alert">{t('map.unavailable')}</Text>
       </View>
     );
   }

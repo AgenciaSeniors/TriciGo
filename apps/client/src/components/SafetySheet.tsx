@@ -199,7 +199,7 @@ export function SafetySheet({
       </View>
 
       {/* ═══ TIER 2 — PRECAUTION ═══ */}
-      <Text variant="bodySmall" className="text-neutral-500 dark:text-neutral-400 mb-2">
+      <Text variant="bodySmall" className="text-neutral-600 dark:text-neutral-400 mb-2">
         {tr('ride.other_options')}
       </Text>
 

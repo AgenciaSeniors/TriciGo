@@ -35,49 +35,58 @@
 // on white, and the subtle grey of the dark theme. Nobody uses them as a text on a surface that is always dark
 // except the few the guard lists. The steps in between (parentheses, `as`, `!`) are read through, and a class
 // counts whatever its family of greys, also with the hex written in it, unless one of its variants is `dark:`.
+// Cycle 5 (B2): one measure for a token, a class and a hex: 4.5:1 on the darkest of our light surfaces, because the
+// source does not say which one the text sits on. White is the ink of a coloured surface, never a grey. A class is
+// read behind any variant (`min-[320px]:`, `data-[active=true]:`), and the index like the rest of the path.
+// Not read: `rgb()`, an opacity, a colour that comes from a variable.
 
 import ts from 'typescript';
-import { colors, subtleText } from '@tricigo/theme';
+import { colors, cubanLight, subtleText } from '@tricigo/theme';
 
-/** Greys that fail on our light surfaces and the rule below lets through: 4.7:1 on white, less on cream or tinted. */
-const LISTED = /^#737373$/i;
 /** A grey: its channels are this close. #6B7F8F (36) and #94a3b8 (36) are; a colour of the brand is not. */
 const GREY_SPREAD = 40;
-/** Lighter than this on white, it is an ink for dark or coloured surfaces (#fff, #f0f0f0, #e5e7eb), not a grey text. */
-const LIGHTEST = 1.4;
+/** The darkest light surfaces a text sits on: a field and the outer frame. */
+const SURFACES = [colors.neutral[100], cubanLight.bg.elev2];
 
-/** The contrast of a grey on white; undefined for a colour that is not a grey, or not a hex. */
-function greyOnWhite(text: string): number | undefined {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
-  if (!m) return undefined;
-  const hex = m[1]!.length === 3 ? m[1]!.replace(/./g, '$&$&') : m[1]!;
-  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD) return undefined;
-  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-  return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
+/** The surface where a text reads worst is the darkest one. */
+const DARKEST = Math.min(...SURFACES.map(luminance));
 
-/** A hex written in the code that is a grey below 4.5:1 on white. */
+/** A hex that is a grey below 4.5:1 there. A lighter one is lower still, up to white, which is not a grey. */
 function isLowHex(text: string): boolean {
-  const onWhite = greyOnWhite(text);
-  return LISTED.test(text) || (onWhite !== undefined && onWhite >= LIGHTEST && onWhite < 4.5);
+  if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) return false;
+  const hex = text.length === 4 ? text.replace(/[0-9a-f]/gi, '$&$&') : text;
+  const rgb = channels(hex);
+  if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD || Math.min(...rgb) === 255) return false;
+  const ink = luminance(hex);
+  return ink > DARKEST || (DARKEST + 0.05) / (ink + 0.05) < 4.5;
 }
 
-/** `colors.neutral.400`, `neutral.400` and `subtleText.dark`: a grey of the palette below 4.5:1 on white. */
+/** `colors.neutral.400`, `neutral.400` and `subtleText.dark`: a grey of the palette that fails the same way. */
 function isLowToken(path: string): boolean {
   const m = /^(?:colors\.)?(neutral|gray)\.(\d+)$/.exec(path);
   // There is no `colors.gray`: read as the neutral of the same step.
   const value = m ? colors.neutral[Number(m[2]) as keyof typeof colors.neutral]
     : /^subtleText\.(?:light|dark)$/.test(path) ? subtleText[path.slice('subtleText.'.length) as keyof typeof subtleText] : undefined;
-  return value !== undefined && (greyOnWhite(value) ?? Infinity) < 4.5;
+  return value !== undefined && isLowHex(value);
 }
 /** Keys whose value is a text colour. */
 const TEXT_KEYS = /^(?:color|text(?:Subtle|Faint|Muted)|placeholderTextColor)$/;
 /** A DOM field: its example text has no colour of ours unless the field asks for it. */
 const DOM_FIELD = /^(?:input|textarea)$/;
-/** A text colour class with its variants: a step of a family of greys below 4.5:1, or a hex. */
-const CLASS = /(?<![\w:-])((?:[\w-]+:)*)text-(?:(?:neutral|gray|slate|zinc|stone)-(?:50|100|200|300|400)(?!\d)|\[(#[0-9a-fA-F]+)\])/g;
-const isLowClass = (m: RegExpMatchArray) => !m[1]!.split(':').includes('dark') && (m[2] === undefined || isLowHex(m[2]));
+/** What Tailwind takes between brackets, with one more pair inside (`[&:not([data-open])]`). */
+const BRACKETS = String.raw`\[(?:[^\[\]\s]|\[[^\[\]\s]*\])*\]`;
+/** A text or placeholder colour with its variants: a step of a family of greys that fails, or a hex. */
+const CLASS = new RegExp(
+  String.raw`(?<![^\s"'\`])((?:(?:[^\s"'\`:\[\]]|${BRACKETS})*:)*)!?(?:text|placeholder)-`
+  + String.raw`(?:(?:neutral|gray|slate|zinc|stone)-(?:50|100|200|300|400|500)(?!\d)|\[(?:color:)?(#[0-9a-fA-F]+)\])`, 'g');
+/** `dark` is a variant of its own, not a word inside the brackets of another. */
+const isDarkClass = (variants: string) => variants.replace(new RegExp(BRACKETS, 'g'), '').split(':').includes('dark');
+const isLowClass = (m: RegExpMatchArray) => !isDarkClass(m[1]!) && (m[2] === undefined || isLowHex(m[2]));
 
 export interface Hit {
   index: number;
@@ -131,6 +140,9 @@ function themeOf(cond: ts.Expression): Sides {
     return both(themeWord(nameOf(e), FLAG));
   }
   const op = e.operatorToken.kind;
+  // Both sides hold when `&&` is true, and neither when `||` is false; the other way round nobody knows which.
+  if (op === ts.SyntaxKind.AmpersandAmpersandToken) return { yes: themeOf(e.left).yes ?? themeOf(e.right).yes, no: null };
+  if (op === ts.SyntaxKind.BarBarToken) return { yes: null, no: themeOf(e.left).no ?? themeOf(e.right).no };
   const eq = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
   const ne = op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken;
   if (!eq && !ne) return NOTHING;
@@ -178,7 +190,7 @@ function pathOf(node: ts.Expression): string | undefined {
   const from = (e: ts.Expression, step: string) => { const base = pathOf(e); return base && `${base}.${step}`; };
   if (ts.isPropertyAccessExpression(node)) return from(node.expression, node.name.text);
   if (ts.isElementAccessExpression(node)) {
-    const arg = node.argumentExpression;
+    const arg = unwrap(node.argumentExpression);
     return ts.isNumericLiteral(arg) || ts.isStringLiteralLike(arg) ? from(node.expression, arg.text) : undefined;
   }
   return undefined;

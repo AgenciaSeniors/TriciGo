@@ -425,7 +425,7 @@ function WebSearchingState({
                 </div>
                 <div style={{ flex: 1, textAlign: 'left' as const }}>
                   <div style={{ fontWeight: 700, fontSize: 14, color: '#1a1a1a' }}>{acceptedDriver.name}</div>
-                  <div style={{ fontSize: 12, color: '#6b7280' }}>
+                  <div style={{ fontSize: 12, color: colors.neutral[600] }}>
                     {formatRating(acceptedDriver.rating, t('common:rating_new', { defaultValue: 'Nuevo' }))}
                   </div>
                 </div>
@@ -5202,7 +5202,7 @@ function SelectingView({ openPicker }: {
                         <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                         {/* TG-106: what each vehicle costs for this delivery. */}
                         {vehicleEst && !tooClose ? (
-                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.subtle : colors.neutral[500]) }}>
+                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.subtle : colors.neutral[600]) }}>
                             {formatFare(vehicleEst.estimated_fare_cup, vehicleEst.estimated_fare_trc)}
                           </Text>
                         ) : null}
@@ -5419,9 +5419,9 @@ function SelectingView({ openPicker }: {
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
                   <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[500] }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[600] }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );

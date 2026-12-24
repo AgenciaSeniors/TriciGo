@@ -44,7 +44,7 @@ function DefaultErrorScreen({ labels, onRetry }: { labels?: ErrorBoundaryLabels;
       <Text className="text-lg font-semibold text-neutral-900 dark:text-neutral-50 mt-2">
         {title}
       </Text>
-      <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-2 text-center">
+      <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-2 text-center">
         {message}
       </Text>
       <Pressable

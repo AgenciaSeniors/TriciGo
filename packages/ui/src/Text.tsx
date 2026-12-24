@@ -71,7 +71,8 @@ const colorClasses = {
   inverse: 'text-white',
   accent: 'text-primary-500',
   error: 'text-error',
-  muted: 'text-neutral-500 dark:text-neutral-400',
+  // As tertiary in the light theme: neutral-500 was 4.2:1 on a field (TG-100).
+  muted: 'text-[#666666] dark:text-neutral-400',
 } as const;
 
 export function Text({

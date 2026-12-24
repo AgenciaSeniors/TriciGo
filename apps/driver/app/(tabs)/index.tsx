@@ -2001,7 +2001,7 @@ const styles = StyleSheet.create({
   },
   statCardLabel: {
     fontSize: 11,
-    color: '#6b7280',
+    color: '#9ca3af',
     fontFamily: 'Inter',
     fontWeight: '500',
     marginTop: 6,
