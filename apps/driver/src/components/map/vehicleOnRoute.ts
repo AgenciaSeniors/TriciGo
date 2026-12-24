@@ -34,8 +34,8 @@ const FASTEST_MPS = 40;
 const SILENCE_MS = 10_000;
 /** What a car covers in town, to say how far along the route it may be after a silence. */
 const TOWN_MPS = 20;
-/** A route is asked for from where the driver is: this close to its first point, it has just begun. */
-const JUST_BEGUN_M = 15;
+/** A route is asked for from where the driver is: this close to its first point, it has just begun. As far as the GPS may be from the line. */
+const JUST_BEGUN_M = ON_ROUTE_M;
 /** How long a fix that is not believed waits for another one to say otherwise. */
 export const DOUBT_MS = 3000;
 
@@ -93,6 +93,8 @@ interface Reached {
   alongM: number;
   direction: 1 | -1;
   unseenM: number;
+  /** Further ahead than this nobody gets since it was last on the line: the same street, on a later pass. */
+  mostM: number;
 }
 
 /** Of the vehicle on its own route. Null while its pass is not known: 0 metres is not something it drove. */
@@ -101,7 +103,8 @@ function reachedBy(vehicle: Vehicle, at: number): Reached | null {
   const silentMs = at - vehicle.onRouteAt;
   // 0 while the fixes arrive one after the other.
   const unseenM = silentMs > SILENCE_MS ? (silentMs / 1000) * TOWN_MPS : 0;
-  return { alongM: vehicle.drivenM, direction: vehicle.direction, unseenM };
+  const mostM = JUMP_M + (FASTEST_MPS * Math.max(0, silentMs)) / 1000;
+  return { alongM: vehicle.drivenM, direction: vehicle.direction, unseenM, mostM };
 }
 
 /**
@@ -113,7 +116,9 @@ function reachedBy(vehicle: Vehicle, at: number): Reached | null {
  *   that it had time to drive hardly counts: with ten minutes without GPS, what it had driven
  *   before kept it on the wrong arm of a U.
  * - On a route it has not driven, the closest one that goes where the vehicle does. Only where
- *   the route begins is its start more likely than a later pass of the same street.
+ *   the route begins is its start more likely than a later pass of the same street. If the
+ *   vehicle is before that start, it is not on the route yet: null, and not the later pass, which
+ *   would take off the map a stop that nobody has been to.
  */
 function locate(route: MeasuredRoute, position: GeoPoint, heading: number | null, reached: Reached | null): number | null {
   const kx = METRES_PER_DEGREE * Math.cos((position.latitude * Math.PI) / 180);
@@ -121,6 +126,7 @@ function locate(route: MeasuredRoute, position: GeoPoint, heading: number | null
   let place: number | null = null;
   let cheapest = Infinity;
   let justBegun = false;
+  let notYetOnIt = false;
   for (let i = 0; i < points.length - 1; i += 1) {
     const ax = (points[i]!.longitude - position.longitude) * kx;
     const ay = (points[i]!.latitude - position.latitude) * METRES_PER_DEGREE;
@@ -129,28 +135,36 @@ function locate(route: MeasuredRoute, position: GeoPoint, heading: number | null
     const dy = (points[i + 1]!.latitude - position.latitude) * METRES_PER_DEGREE - ay;
     const square = dx * dx + dy * dy;
     if (square === 0) continue;
-    const t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / square));
-    const asideM = Math.hypot(ax + dx * t, ay + dy * t);
-    const tip = (i === 0 && t === 0) || (i === points.length - 2 && t === 1);
-    if (asideM > (tip ? PAST_THE_END_M : ON_ROUTE_M)) continue;
+    const share = -(ax * dx + ay * dy) / square;
+    const t = Math.min(1, Math.max(0, share));
+    let asideM = Math.hypot(ax + dx * t, ay + dy * t);
+    // Metres before the first point of the line, or after the last one, along it.
+    const beyondM = (i === 0 && share < 0) || (i === points.length - 2 && share > 1) ? Math.abs(share - t) * Math.sqrt(square) : 0;
+    const past = beyondM > PAST_THE_END_M;
+    const beforeStart = i === 0 && share < 0 && justBegun && !reached;
+    if (asideM > ON_ROUTE_M || (past && !beforeStart)) continue;
+    // Both passes of a street are as far to the side, however far before the start the GPS puts it.
+    if (beforeStart) asideM = Math.sqrt(Math.max(0, asideM * asideM - beyondM * beyondM));
     const alongM = atM[i]! + t * (atM[i + 1]! - atM[i]!);
     const turned = heading === null ? 0 : apart(heading, (Math.atan2(dx, dy) * 180) / Math.PI);
     let cost = asideM;
     if (reached) {
       const aheadM = (alongM - reached.alongM) * reached.direction;
+      if (aheadM > reached.mostM) continue;
       cost += aheadM < 0 ? -0.2 * aheadM : 0.1 * Math.max(0, aheadM - reached.unseenM) + 0.002 * Math.min(aheadM, reached.unseenM);
       if (turned > 120) cost += 10;
     } else {
       // As far as the GPS goes wrong. And between two that are the same, the first one.
       cost += (20 * turned) / 180 + alongM * 1e-4;
-      if (justBegun && alongM > 2 * JUST_BEGUN_M) cost += 25;
+      if (justBegun && alongM > JUST_BEGUN_M) cost += 25;
     }
     if (cost < cheapest) {
       cheapest = cost;
       place = alongM;
+      notYetOnIt = beforeStart && past;
     }
   }
-  return place;
+  return notYetOnIt ? null : place;
 }
 
 /** Metres the place is behind the vehicle, in the direction it drives. */
@@ -286,7 +300,7 @@ function startOn(to: Vehicle, from: VehicleFrame): number | null {
   if (!to.route) return null;
   if (from.route === to.route) return from.drivenM;
   // On another line until now: of the places beside it, the one the vehicle comes from.
-  return locate(to.route, from.coordinate, from.heading, { alongM: to.drivenM, direction: 1, unseenM: 0 });
+  return locate(to.route, from.coordinate, from.heading, { alongM: to.drivenM, direction: 1, unseenM: 0, mostM: Infinity });
 }
 
 /** Metres a glide draws. Along the line: the two arms of a U are 100 m apart, and 2 km of street. */

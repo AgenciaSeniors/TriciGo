@@ -339,6 +339,39 @@ describe('on a line it has not driven yet', () => {
     const [opened] = drive([fixAt(north(along(200), 6), 90)], added);
     expect(opened!.drivenM).toBeCloseTo(0, 0);
   });
+
+  // Review of #2052: with the GPS to the side of the street, the way to the stop was taken for driven.
+  describe('with the stop behind and the GPS off the street', () => {
+    const added = measureRoute([along(200), MALECON, GALIANO, REINA], 'navigation')!;
+    const around = [-28, -25, -20, -15, 0, 15, 20, 25, 28].flatMap((aside) => [-20, -8, 0, 8, 20].map((ahead) => [aside, ahead] as const))
+      .filter(([aside, ahead]) => Math.hypot(aside, ahead) <= 30);
+
+    it.each([90, 100, 70, null])('all the way to the stop stays on the map, with the car facing %s', (heading) => {
+      for (const [aside, ahead] of around) {
+        const [waiting] = drive([fixAt(north(east(along(200), ahead), aside), heading)]);
+        const next = nextVehicle(waiting!, waiting!.fix, added);
+        // 20 m the other way it would be on its way to the stop.
+        expect(next.drivenM, `${aside} m aside, ${ahead} m ahead`).toBeLessThanOrEqual(Math.max(0, -ahead) + 1);
+        const [opened] = drive([waiting!.fix], added);
+        expect(opened!.drivenM, `opened, ${aside} m aside, ${ahead} m ahead`).toBeLessThanOrEqual(Math.max(0, -ahead) + 1);
+      }
+    });
+
+    it.each([0, 20])('and while the driver goes on to find where to turn, %i m aside', (aside) => {
+      const [waiting] = drive([fixAt(north(along(200), aside), 90)]);
+      let vehicle = nextVehicle(waiting!, waiting!.fix, added);
+      for (const metres of [6, 14, 22, 30, 38, 46]) {
+        vehicle = nextVehicle(vehicle, fixAt(north(east(along(200), metres), aside), 90), added);
+        expect(vehicle.drivenM, `${metres} m on`).toBeLessThan(1);
+      }
+      // It turned, and goes to the stop.
+      for (const metres of [30, 12, -10, -30, -50]) vehicle = nextVehicle(vehicle, fixAt(east(along(200), metres), 270), added);
+      expect(vehicle.onRoute).toBe(true);
+      expect(vehicle.drivenM).toBeCloseTo(50, 0);
+      expect(vehicle.direction).toBe(1);
+      expect(vehicle.heading).toBeCloseTo(270, 0);
+    });
+  });
 });
 
 describe('a frame between two fixes', () => {
