@@ -75,7 +75,7 @@ beforeAll(() => {
 describe('wallet copy (R8-01)', () => {
   it('reads the keys of the native wallet and the recharge sheet', () => {
     expect(names(usedKeys(nativeWallet, 'common'))).toEqual(
-      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.filter_all']),
+      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.txn_recharge']),
     );
   });
 
@@ -107,7 +107,7 @@ describe('ride history copy (R8-01)', () => {
   it('names every service of the history filter in es, en and pt', () => {
     const list = rides.match(/const HISTORY_SERVICE_TYPES = \[([^\]]+)\]/)?.[1] ?? '';
     const services = [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]!);
-    expect(services).toEqual(['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria']);
+    expect(services).toEqual(['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria', 'bicicleta_envio']);
     expect(missing(services.map((service) => ({ ns: 'rider', key: `service_type.${service}` })))).toEqual([]);
   });
 
@@ -125,7 +125,7 @@ describe('ride detail copy (R8-01)', () => {
 
   it('reads the keys of the ride detail', () => {
     expect(names(keys)).toEqual(
-      expect.arrayContaining(['rider:ride.trip_fare', 'rider:delivery.otp_copy', 'common:copy_ride_id']),
+      expect.arrayContaining(['common:fare_detail.total_charged', 'rider:delivery.otp_copy', 'common:copy_ride_id']),
     );
   });
 

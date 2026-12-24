@@ -199,20 +199,21 @@ export default function LostFoundPage() {
                 type="button"
                 onClick={() => handleSelect(item)}
                 aria-current={active ? 'true' : undefined}
-                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
+                className={`flex w-full items-start gap-[12px] px-[16px] py-3 text-left transition-colors ${
                   active ? 'bg-primary-500/[0.08]' : 'hover:bg-surface-sunken'
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Icon className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {categoryLabel(item.category, t)} · {item.description.slice(0, 48)}
                       {item.description.length > 48 ? '…' : ''}
                     </span>
@@ -299,6 +300,21 @@ export default function LostFoundPage() {
   );
 }
 
+// Reporters supply this field. Only link to objects on this project's Storage.
+function photoHref(value: string): string | null {
+  const project = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!project) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (url.origin !== new URL(project).origin || url.username || url.password) return null;
+    if (!/^\/storage\/v1\/object\/(public|sign|authenticated)\/[^/]+\/[^/]+/.test(url.pathname)) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function ItemDetail({
   item,
   adminNotes,
@@ -322,6 +338,9 @@ function ItemDetail({
 }) {
   const { t } = useTranslation('admin');
   const Icon = CATEGORY_ICON[item.category] ?? Package;
+  const photos = (item.photo_urls ?? []).filter((entry): entry is string =>
+    typeof entry === 'string' && entry.trim() !== '',
+  );
   const showClose = item.status !== 'returned' && item.status !== 'closed';
   // Marketing's view has no place or notes: show the card only when there is something in it.
   const showReturn = (item.status === 'return_arranged' || item.status === 'returned')
@@ -365,19 +384,24 @@ function ItemDetail({
         </h3>
         <div className="rounded-xl border border-line bg-surface-sunken p-4">
           <p className="text-[13px] text-ink">{item.description}</p>
-          {item.photo_urls.length > 0 && (
+          {photos.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {item.photo_urls.map((url, i) => (
-                <a
-                  key={i}
-                  href={url}
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
-                >
-                  {t('lost_found.photo_label', { defaultValue: 'Foto' })} {i + 1}
-                </a>
-              ))}
+              {photos.map((value, i) => {
+                const href = photoHref(value);
+                const label = `${t('lost_found.photo_label', { defaultValue: 'Foto' })} ${i + 1}`;
+                if (!href) return <span key={i} className="text-[11px] text-ink-muted">{label}</span>;
+                return (
+                  <a
+                    key={i}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                  >
+                    {label}
+                  </a>
+                );
+              })}
             </div>
           )}
         </div>

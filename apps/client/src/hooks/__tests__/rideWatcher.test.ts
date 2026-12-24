@@ -32,6 +32,7 @@ vi.mock('@tricigo/utils', () => ({
   trackEvent: vi.fn(),
   deliveryVehicleToSlug: (v: string) => v,
   RIDE_CONFIG: { MAX_WAYPOINTS: 3 },
+  isWaitingForItsTime: () => false,
 }));
 
 const fireRideStatusEffects = vi.fn();
@@ -52,6 +53,7 @@ vi.mock('@tricigo/api', () => ({
 }));
 
 import { useRideStore } from '@/stores/ride.store';
+import { useAuthStore } from '@/stores/auth.store';
 import { startRideWatcher } from '../rideWatcher';
 import type { Ride } from '@tricigo/types';
 
@@ -89,6 +91,8 @@ describe('startRideWatcher', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-16T15:44:00Z'));
     useRideStore.setState(INITIAL_STATE, true);
+    // The watcher only runs with a signed-in rider (useRideInit starts it with user.id).
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
     getActiveRide.mockReset();
     getRideWithDriver.mockReset();
     fireRideStatusEffects.mockReset();
@@ -198,7 +202,7 @@ describe('startRideWatcher', () => {
 
     stop = startRideWatcher('rider-1');
     await settle();
-    useRideStore.getState().setFlowStep('reviewing');
+    useRideStore.getState().setFlowStep('selecting');
     useRideStore.getState().setLoading(true);
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -287,6 +291,23 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().activeRide?.finish_confirmed_at).toBe('2026-11-21T16:17:00Z');
   });
 
+  // TG-160 (00783): a saved refusal keeps the status and the request time. The card
+  // follows the request UUID and its refusal UUID, so the poll has to bring them.
+  it('brings a saved arrival refusal and a new request with no status change', async () => {
+    const asked = makeRide({ status: 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00Z',
+      gps_override_request_id: 'q-1', gps_override_target: 'destination', gps_override_rejection_id: null } as Partial<Ride>);
+    const refused = { ...asked, gps_override_rejection_id: 'r-1', gps_override_rejected_at: '2026-12-18T05:43:25Z' } as Ride;
+    getActiveRide.mockResolvedValueOnce(asked).mockResolvedValue(refused);
+    getRideWithDriver.mockResolvedValue(withDriver(asked));
+
+    stop = startRideWatcher('rider-1');
+    await settle();
+    expect(useRideStore.getState().activeRide?.gps_override_rejection_id ?? null).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useRideStore.getState().activeRide?.gps_override_rejection_id).toBe('r-1');
+  });
+
   // QA R9-01: an invite made outside the sheet (the web, or another device)
   // sets is_split with no status change. The ride screen listens to the splits
   // channel and reads the list only once the store has is_split.
@@ -349,6 +370,7 @@ describe('startRideWatcher', () => {
 
 describe('TG-65 authoritative redispatch snapshots', () => {
   beforeEach(() => { vi.useFakeTimers(); useRideStore.setState(INITIAL_STATE, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
     getActiveRide.mockReset(); getRideWithDriver.mockReset(); fireRideStatusEffects.mockReset(); });
   afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
   const oldAt = '2026-12-12T18:00:00.000Z';

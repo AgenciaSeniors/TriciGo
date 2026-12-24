@@ -3,8 +3,9 @@
 import { useTranslation } from '@tricigo/i18n/web';
 import { INCOMPATIBILITY_REASON_LABELS, deliveryAmount, type DeliveryVehicleOption, type PackageSpecs } from '@tricigo/utils';
 import type { PackageCategory, ServiceTypeSlug, VehicleType } from '@tricigo/types';
+import './booking-fields.css';
 
-/** The four vehicles a web delivery can go in, with the slug it is priced at
+/** The vehicles a web delivery can go in (the picker shows the ones in `options`), with the slug it is priced at
  *  and the key of its name (web namespace) with its Spanish default. */
 export const DELIVERY_VEHICLE_CHOICES: ReadonlyArray<{
   slug: ServiceTypeSlug;
@@ -13,6 +14,7 @@ export const DELIVERY_VEHICLE_CHOICES: ReadonlyArray<{
   labelKey: string;
   defaultLabel: string;
 }> = [
+  { slug: 'bicicleta_envio', type: 'bicicleta', icon: '/images/vehicles/bicicleta.png', labelKey: 'book.vehicle_bicicleta', defaultLabel: 'Bicicleta' },
   { slug: 'moto_standard', type: 'moto', icon: '/images/vehicles/moto.png', labelKey: 'book.vehicle_moto', defaultLabel: 'Moto' },
   { slug: 'triciclo_basico', type: 'triciclo', icon: '/images/vehicles/triciclo.png', labelKey: 'book.vehicle_triciclo', defaultLabel: 'Triciclo' },
   { slug: 'auto_standard', type: 'auto', icon: '/images/vehicles/auto.png', labelKey: 'book.vehicle_auto', defaultLabel: 'Auto' },
@@ -74,47 +76,36 @@ interface Props {
 export function DeliveryVehiclePicker({ selected, onSelect, options, lang, priceFor, noVehicleFitsText }: Props) {
   const { t } = useTranslation('web');
   const labelOf = (v: (typeof DELIVERY_VEHICLE_CHOICES)[number]) => t(v.labelKey, { defaultValue: v.defaultLabel });
-  const blocked = DELIVERY_VEHICLE_CHOICES.flatMap((v) => {
+  const choices = DELIVERY_VEHICLE_CHOICES.filter((v) => options.some((o) => o.type === v.type));
+  const blocked = choices.flatMap((v) => {
     const reason = blockedReason(options.find((o) => o.type === v.type), lang);
     return reason ? [`${labelOf(v)}: ${reason.toLowerCase()}`] : [];
   });
   const note = blocked.length === 0
     ? null
-    : blocked.length === DELIVERY_VEHICLE_CHOICES.length ? noVehicleFitsText : blocked.join(' · ');
+    : blocked.length === choices.length ? noVehicleFitsText : blocked.join(' · ');
 
   return (
     <>
-      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
-        {DELIVERY_VEHICLE_CHOICES.map((v) => {
+      <div className="delivery-vehicles">
+        {choices.map((v) => {
           const reason = blockedReason(options.find((o) => o.type === v.type), lang);
-          const isSel = selected === v.slug;
           const price = priceFor(v.slug);
           return (
-            <button key={v.slug} type="button"
+            <button key={v.slug} type="button" className="delivery-vehicle"
               disabled={!!reason}
-              aria-pressed={isSel}
+              aria-pressed={selected === v.slug}
               aria-label={reason ? `${labelOf(v)}: ${reason}` : undefined}
               title={reason ?? undefined}
               onClick={() => onSelect(v.slug)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.35rem',
-                padding: '0.45rem 0.7rem', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600,
-                border: isSel ? '2px solid var(--primary)' : '1px solid var(--border)',
-                background: isSel ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                color: isSel ? 'var(--primary-text)' : 'var(--text-secondary)',
-                cursor: reason ? 'not-allowed' : 'pointer', opacity: reason ? 0.45 : 1, transition: 'all 0.15s',
-              }}
             >
-              <img src={v.icon} alt="" style={{ width: 22, height: 22, objectFit: 'contain' }} />
-              {labelOf(v)}
-              {price && <span style={{ fontSize: '0.65rem', opacity: 0.8 }}>{price}</span>}
+              <img src={v.icon} alt="" />
+              <span>{labelOf(v)}{price && <> <small>{price}</small></>}</span>
             </button>
           );
         })}
       </div>
-      {note && (
-        <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>{note}</p>
-      )}
+      {note && <p role="status" className="schedule-note">{note}</p>}
     </>
   );
 }

@@ -5,24 +5,29 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
+import { AIRPORT_FARE_TEXT, buildRouteFares, routePriceLine } from '@/lib/public-fares';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
-// Hourly, like the list of published posts it reads (lib/blog-server.ts).
-export const revalidate = 3600;
+const PAGE_TITLE = 'Taxi del aeropuerto de La Habana: rutas y distancias';
+
+// Every 10 minutes, like the prices it shows (lib/public-fares-server.ts).
+export const revalidate = 600;
 
 export const metadata: Metadata = {
-  title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
+  title: PAGE_TITLE,
   description:
-    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Pide con TriciGo y mira el precio en CUP antes de subir.',
+    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este en taxi. Consulta el estimado en CUP antes de confirmar.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
   ...pageShareMetadata({
-    title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
+    title: PAGE_TITLE,
     description:
-      'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Precio en CUP antes de subir, sin sobrecobro.',
+      'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Consulta el estimado en CUP antes de confirmar.',
     url: `${SITE}${AIRPORT.hubPath}`,
   }),
 };
@@ -35,7 +40,9 @@ const GUIDES = [
 
 export default async function AirportHubPage() {
   // The guides are linked only while they are published (TG-16).
-  const published = await getPublishedSlugsServer();
+  const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
+  // No price at all when they could not be read: the distances stay.
+  const prices = AIRPORT_ROUTES.map((r) => (fares.ok ? buildRouteFares(fares.data, r.trip) : null));
   const guides = GUIDES.filter((g) => published.includes(g.slug));
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -48,31 +55,24 @@ export default async function AirportHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main className="transport-hub" style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Aeropuerto de La Habana</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana' }]} />
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Taxi del aeropuerto de La Habana
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2rem' }}>
-        Salir del <strong>Aeropuerto Internacional José Martí</strong> es donde más se intenta el sobrecobro al recién llegado.
-        Elige tu destino y mira cómo llegar pagando lo justo, con el precio en CUP claro antes de subir —sin tarifa de turista
-        ni cobros en divisa.
+        ¿Sales del <strong>Aeropuerto Internacional José Martí</strong>?
+        Elige tu destino para ver la distancia y el tiempo aproximado del viaje.
       </p>
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Rutas desde el aeropuerto
       </h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem' }}>
-        {AIRPORT_ROUTES.map((r) => (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr))', gap: '0.75rem' }}>
+        {AIRPORT_ROUTES.map((r, i) => (
           <Link
             key={r.slug}
             href={`${AIRPORT.hubPath}/${r.slug}`}
@@ -88,20 +88,44 @@ export default async function AirportHubPage() {
               fontSize: '0.95rem',
             }}
           >
-            Al {r.destino}
+            {r.destino}
             <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
               {r.distancia}
             </span>
+            {prices[i] && (
+              <span data-route-price style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
+                {routePriceLine(prices[i])}
+              </span>
+            )}
           </Link>
         ))}
       </div>
+      {prices.some(Boolean) && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: '0.75rem 0 0' }}>
+          {AIRPORT_FARE_TEXT.hub_note}
+        </p>
+      )}
 
-      <div style={{ marginTop: '2.5rem' }}>
+      <section aria-labelledby="airport-pickup" style={{ marginTop: '2rem' }}>
+        <h2 id="airport-pickup" style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem' }}>
+          Cómo encontrarte con el conductor
+        </h2>
+        <ol style={{ paddingLeft: '1.5rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          <li>Comprueba en qué terminal estás antes de pedir el viaje.</li>
+          <li>Marca el punto de recogida en el mapa. Si un conductor acepta, indícale por el chat en qué salida estás.</li>
+          <li>Antes de subir, verifica que la matrícula coincida con la que aparece en la app.</li>
+        </ol>
+      </section>
+
+      <div style={{ marginTop: '1.5rem' }}>
+        <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
+          {AIRPORT.bookingNote}
+        </p>
         <Link
           href="/book"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            padding: '0.85rem min(5vw, 1.75rem)',
             background: 'var(--primary)',
             color: 'var(--on-primary)',
             borderRadius: '0.75rem',

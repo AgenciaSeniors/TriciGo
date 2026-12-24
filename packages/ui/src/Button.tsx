@@ -32,6 +32,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
    * stays, and put layout such as `flex-1` on a parent, not in `className`.
    */
   disabledReason?: string;
+  /** The label and the spinner over a background given in `style`, when the variant's color does not read on it. */
+  labelColor?: string;
 }
 
 /**
@@ -95,6 +97,7 @@ export function Button({
   forceDark = false,
   forceLight = false,
   disabledReason,
+  labelColor,
   disabled,
   className,
   style,
@@ -127,7 +130,7 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={loading ? { disabled: isDisabled, busy: true } : { disabled: isDisabled }}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={`
         flex-row items-center justify-center
         ${s.container} ${v.container}
@@ -141,14 +144,14 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === 'outline' || variant === 'ghost' ? colors.brand.orange : colors.brand.white}
+          color={labelColor ?? (variant === 'outline' || variant === 'ghost' ? colors.brand.orange : colors.brand.white)}
           size="small"
           className="mr-2"
         />
       ) : null}
       <Text
         className={`${s.text} ${v.text} text-center`}
-        style={looksDisabled ? { color: dc.label } : undefined}
+        style={looksDisabled ? { color: dc.label } : labelColor ? { color: labelColor } : undefined}
       >
         {title}
       </Text>

@@ -338,6 +338,10 @@ describe('formatCurrency (deprecated)', () => {
 // serviceTypeToVehicleType
 // ============================================================
 describe('serviceTypeToVehicleType', () => {
+  it('maps the bicycle delivery slug to bicicleta', () => {
+    expect(serviceTypeToVehicleType('bicicleta_envio')).toBe('bicicleta');
+  });
+
   it('maps triciclo types', () => {
     expect(serviceTypeToVehicleType('triciclo_basico')).toBe('triciclo');
     expect(serviceTypeToVehicleType('triciclo_premium')).toBe('triciclo');
@@ -472,6 +476,14 @@ describe('walletUsdBreakdown', () => {
       .toBeNull();
   });
 
+  it('an anchor that rounds to $0.00 protects nothing (TG-122)', () => {
+    for (const anchorUsdCents of [0, 0.3, 0.49]) {
+      const b = walletUsdBreakdown({ balanceCup: 4249, usdCupRate: 500, anchorUsdCents, unbackedCup: 0 });
+      expect(b).toEqual({ equivalentUsd: 4249 / 500, protectedUsd: null, allProtected: false });
+    }
+    expect(walletUsdBreakdown({ balanceCup: 4249, usdCupRate: 500, anchorUsdCents: 1, unbackedCup: 0 }).protectedUsd).toBe(0.01);
+  });
+
   it('everything anchored: says so without a second amount', () => {
     const b = walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: 0 });
     expect(b.allProtected).toBe(true);
@@ -488,5 +500,27 @@ describe('walletUsdBreakdown', () => {
     expect(b.protectedUsd).toBeNull();
     expect(b.allProtected).toBe(false);
     expect(b.equivalentUsd).toBeCloseTo(-0.2, 6);
+  });
+});
+
+// ── TG-122: signed movement amounts ───────────────────────────────────────────────────────────
+import { formatSignedCUP, formatSignedTriciCoin } from '../currency';
+
+describe('signed movement formatters (TG-122)', () => {
+  it('prefix a credit once and keep a debit negative', () => {
+    expect(formatSignedCUP(5000)).toBe('+5,000 CUP');
+    expect(formatSignedCUP(-1)).toBe('-1 CUP');
+    expect(formatSignedTriciCoin(-150)).toBe('-150 TriciCoin');
+    expect(formatSignedTriciCoin(250)).toBe('+250 TriciCoin');
+  });
+
+  it('never render a missing amount as zero', () => {
+    expect(formatSignedCUP(null)).toBe('');
+    expect(formatSignedCUP(Number.NaN)).toBe('');
+    expect(formatSignedTriciCoin(undefined)).toBe('');
+  });
+
+  it('a zero stays without a sign', () => {
+    expect(formatSignedCUP(0)).toBe('0 CUP');
   });
 });

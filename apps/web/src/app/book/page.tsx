@@ -1,29 +1,36 @@
 'use client';
 
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, isValidContactPhone, normalizeGuestRideName, type GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { bookSignedOutTarget } from '@/lib/bookSignedOutRedirect';
+import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
+import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
-import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
+import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
 import { fetchRoute, reverseGeocode } from '../../services/geoService';
 import { useAuth } from '../providers';
-import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
+import { FareLines } from '@/components/FareLines';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { ScheduleRideField } from '@/components/ScheduleRideField';
+import { serverNowMs } from '@tricigo/api';
+import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 
@@ -71,7 +78,7 @@ const SERVICE_TYPE_KEYS: {
   { slug: 'moto_deportiva', abbr: 'MD', labelKey: 'rider:service_type.moto_deportiva', defaultLabel: 'Moto Deportiva', descKey: 'rider:service_desc.moto_deportiva', defaultDesc: 'Exclusiva', icon: '/images/vehicles/moto_deportiva.png' },
   { slug: 'auto_standard', abbr: 'AT', labelKey: 'book.service_auto', defaultLabel: 'Auto', descKey: 'book.service_auto_desc', defaultDesc: 'C\u00f3modo', icon: '/images/vehicles/auto.png' },
   { slug: 'auto_confort', abbr: 'CF', labelKey: 'book.service_confort', defaultLabel: 'Confort', descKey: 'book.service_confort_desc', defaultDesc: 'Premium', icon: '/images/vehicles/confort.png' },
-  { slug: 'mensajeria', abbr: 'DL', labelKey: 'book.service_mensajeria', defaultLabel: 'Env\u00edo', descKey: 'book.service_mensajeria_desc', defaultDesc: 'Delivery', icon: '/images/vehicles/mensajeria.png' },
+  { slug: 'mensajeria', abbr: 'DL', labelKey: 'book.service_mensajeria', defaultLabel: 'Mensajer\u00eda', descKey: 'book.service_mensajeria_desc', defaultDesc: 'Paquetes', icon: '/images/vehicles/mensajeria.png' },
 ];
 
 type SelectionStep = 'pickup' | 'dropoff' | 'done';
@@ -90,6 +97,12 @@ const DELIVERY_ERROR_ID = 'delivery-field-error';
 
 /** How old the delivery vehicle capabilities can be before the tab re-reads them on focus. */
 const CARGO_CAPS_MAX_AGE_MS = 60_000;
+
+/** The points of a route, in order: what a price was computed for. */
+function routeKey(pickup: LocationPreset | null, dropoff: LocationPreset | null, waypoints: readonly LocationPreset[]): string {
+  if (!pickup || !dropoff) return '';
+  return [pickup, ...waypoints, dropoff].map((p) => `${p.latitude},${p.longitude}`).join('|');
+}
 
 export default function BookPage() {
   const router = useRouter();
@@ -144,7 +157,11 @@ export default function BookPage() {
   const [pickupNotes, setPickupNotes] = useState('');
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
-  const [mapCenter, setMapCenter] = useState({ latitude: 23.1136, longitude: -82.3666 });
+  // TG-126 (F25): the page and the map start from the same point (La Habana in
+  // production, the demo city in demo mode), and the map then reports where it
+  // settled.
+  const [initialMapCenter] = useState(() => getMapFallbackLatLng());
+  const [mapCenter, setMapCenter] = useState(initialMapCenter);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
 
@@ -173,24 +190,34 @@ export default function BookPage() {
   const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
     && !walletCoversFare(walletBalance, selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup);
 
-  // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
-  // it (announcementCtaWebHref maps "Enviar paquete" → /book?service=mensajeria)
-  // and it makes the booking link shareable with a service preselected.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const param = new URLSearchParams(window.location.search).get('service');
-    if (param && SERVICE_TYPE_KEYS.some((s) => s.slug === param)) {
-      setServiceType(param as ServiceTypeSlug);
-    }
-  }, []);
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // TG-357: the route the pricing refused as longer than the longest ride, with the
+  // refusal. It belongs to the route, not to `error`: changing the vehicle, a request
+  // that failed or a cleared error leave it, and only another route removes it.
+  const [tooFarRoute, setTooFarRoute] = useState<{ route: string; err: unknown } | null>(null);
 
   /* ─── Route & address state ─── */
-  const [pickupAddress, setPickupAddress] = useState<string | null>(null);
-  const [dropoffAddress, setDropoffAddress] = useState<string | null>(null);
+  // TG-126 review round 1 (B10): each endpoint is one pick (name, original
+  // address, point) plus the street line of its point when it arrives. The
+  // field, the map and the request all read the same composed text.
+  const [pickupLine, setPickupLine] = useState<StreetLine | null>(null);
+  const [dropoffLine, setDropoffLine] = useState<StreetLine | null>(null);
+  const pickupAddress = pickup ? presetLabel(pickup, pickupLine) : null;
+  const dropoffAddress = dropoff ? presetLabel(dropoff, dropoffLine) : null;
+  // The line a request waits for, by endpoint generation (bounded, completeLine).
+  const pickupCompletionRef = useRef<Promise<StreetLine | null>>(Promise.resolve(null));
+  const dropoffCompletionRef = useRef<Promise<StreetLine | null>>(Promise.resolve(null));
+  // Lines of the stops, by stop (never by index).
+  const stopCompletionRef = useRef(new WeakMap<LocationPreset, Promise<StreetLine | null>>());
+  // B09: while the rider types in a field, it shows the text, not the old pick.
+  const [pickupEditing, setPickupEditing] = useState(false);
+  const [dropoffEditing, setDropoffEditing] = useState(false);
+  // B07: any choice of the rider (a pick, a confirm, a pan, a clear, a swap, a
+  // reset, a restored draft) ends the GPS fills still in flight.
+  const locationGenRef = useRef(0);
   const { shownAddress, shownName } = useShownAddress();
   const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -199,12 +226,20 @@ export default function BookPage() {
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
+  // The point centerAddress was looked up for (also when the lookup failed).
+  const [centerAddressPoint, setCenterAddressPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const pickupGeoIdRef = useRef(0); // Race condition guard for pickup reverse geocode
   const dropoffGeoIdRef = useRef(0); // Race condition guard for dropoff reverse geocode
   const [flyToTarget, setFlyToTarget] = useState<{ latitude: number; longitude: number } | null>(null);
 
   /* ─── Waypoints state (W1.1) ─── */
   const [waypoints, setWaypoints] = useState<LocationPreset[]>([]);
+  // The route priced last; estimates of another route are dropped (B09).
+  const routeKeyRef = useRef('');
+  routeKeyRef.current = routeKey(pickup, dropoff, waypoints);
+  // Review round 2 (B10): the stops list a request was made with (by identity).
+  const waypointsRef = useRef(waypoints);
+  waypointsRef.current = waypoints;
   const [addingWaypoint, setAddingWaypoint] = useState(false);
 
   /* ─── Promo code state (W1.3) ─── */
@@ -234,14 +269,10 @@ export default function BookPage() {
   /* ─── Shared ride (triciclo only) + passenger count ─── */
   const [shareRide, setShareRide] = useState(false);
   const [passengerCount, setPassengerCount] = useState(1);
-  // Shared-ride per-seat discount % (admin-configurable; fallback 7). Read once
-  // so the displayed price matches what the server trigger (00347) applies.
-  const [sharePct, setSharePct] = useState(7);
-  useEffect(() => {
-    walletService.getConfigValue('shared_ride_discount_per_seat_pct')
-      .then((v) => { const n = v != null ? parseFloat(v) : NaN; if (Number.isFinite(n) && n > 0) setSharePct(n); })
-      .catch(() => { /* keep fallback 7% */ });
-  }, []);
+  // The terms the server uses (00559), read from it like the app does. Without them nothing is
+  // taken off: the rider sees at most what the server charges.
+  const [shareTerms, setShareTerms] = useState<ShareRideTerms | null>(null);
+  useEffect(() => { void rideService.getShareRideTerms().then(setShareTerms); }, []);
   // A code the rider brought (a link, or a promotion tapped below the form). It
   // only applies once there is a price, so the top of the page says it is there (F38).
   const [readyPromo, setReadyPromo] = useState<string | null>(null);
@@ -276,26 +307,39 @@ export default function BookPage() {
     };
   }, [user?.id]);
   const showsSignupPromo = !!signupPromo && isSignupPromoCode(promoCode, signupPromo.code);
-  // Shared-ride discount (triciclo only) + the price the rider actually pays =
-  // estimate − promo − shareDiscount. The server trigger (00347) applies the
-  // same shared discount to discount_amount_cup, so this mirrors the real total.
-  const shareOccSeats = Math.min(Math.max(passengerCount, 1), 3);
-  const shareFreeSeats = (serviceType === 'triciclo_basico' && shareRide) ? (4 - shareOccSeats) : 0;
-  const shareDiscountCup = selectedEstimate && shareFreeSeats > 0
-    // The server discounts the fare without the stops (00633).
-    ? Math.floor(discountBaseCup(selectedEstimate) * shareFreeSeats * (sharePct / 100))
-    : 0;
+  // The server discounts the fare without the stops (00633).
+  const discountBase = discountBaseCup(selectedEstimate);
+  const sharePreview = serviceType === 'triciclo_basico' && shareRide && shareTerms
+    ? shareRideDiscount({ base: discountBase, occupied: passengerCount, terms: shareTerms })
+    : null;
+  const shareDiscountCup = sharePreview?.discount ?? 0;
+  const shareFreeSeats = sharePreview?.freeSeats ?? 0;
+  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
+  const shareOccSeats = Math.min(Math.max(passengerCount, 1), shareMaxOccupied);
   const promoDiscountCup = promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : 0;
-  const displayFareCup = Math.max((selectedEstimate?.estimated_fare_cup ?? 0) - promoDiscountCup - shareDiscountCup, 0);
-  // The rows of the fare summary: they add up to displayFareCup.
-  const fullFareCup = selectedEstimate?.estimated_fare_cup ?? 0;
-  const promoRowCup = Math.min(promoDiscountCup, fullFareCup);
-  const shareRowCup = Math.min(shareDiscountCup, fullFareCup - promoRowCup);
-  const displayFareTrc = (promoDiscountCup > 0 || shareDiscountCup > 0) ? undefined : (selectedEstimate?.estimated_fare_trc ?? undefined);
+  // A partner place at the destination and a code do not add up: the server takes the larger
+  // (00559). For a company its limit is the company's own commission, which the preview does not
+  // know, so there nothing is promised.
+  const partnerDiscount = usePartnerDiscount(selectedCorporateId ? null : dropoff, discountBase, serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
+  // The price of the button and its rows come from the same place, so they add up (TG-36).
+  const fare = selectedEstimate
+    ? quoteFareBreakdown(selectedEstimate, { promoCup: Math.max(promoDiscountCup, partnerDiscountCup), shareCup: shareDiscountCup })
+    : null;
+  const displayFareCup = fare?.totalCup ?? 0;
+  const displayFareTrc = selectedEstimate && displayFareCup === selectedEstimate.estimated_fare_cup
+    ? selectedEstimate.estimated_fare_trc ?? undefined
+    : undefined;
 
   /* ─── Schedule a future ride (parity con app móvil) ─── */
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
+  // The field is Cuba's clock, not the browser's (TG-90). The hour picks the price band.
+  const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
+  // TG-90 B3: what a price or a request belongs to is the switch and the field as the rider left
+  // them, counted on every edit. An hour for now and "for later" with the field emptied both give
+  // no ISO, so the ISO alone let a quote for now book while the screen said "Programar".
+  const scheduleGenRef = useRef(0);
 
   /* ─── Estimate freshness (X1.3: reject stale > FARE_ESTIMATE_TTL_MS) ─── */
   const fareEstimatedAtRef = useRef<number | null>(null);
@@ -358,10 +402,31 @@ export default function BookPage() {
       document.removeEventListener('visibilitychange', again);
     };
   }, [serviceType]);
+  // TG-4: whether this account can send by bicycle. Null until it is known.
+  const [bicycleAvailable, setBicycleAvailable] = useState<boolean | null>(null);
+  const bicycleUserId = user?.id;
+  useEffect(() => {
+    if (!bicycleUserId) { setBicycleAvailable(null); return; }
+    let alive = true;
+    deliveryService.canOrderBicycle(bicycleUserId)
+      .then((available) => { if (alive) setBicycleAvailable(available); })
+      .catch(() => { /* unknown: the bicycle is not shown; asked again on focus */ });
+    return () => { alive = false; };
+  }, [bicycleUserId, cargoCapsTick]);
   const deliveryOptions = useMemo(
-    () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails)),
-    [cargoCaps, deliveryDetails],
+    () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails), { includeBicycle: bicycleAvailable === true }),
+    [cargoCaps, deliveryDetails, bicycleAvailable],
   );
+  useEffect(() => {
+    if (bicycleAvailable === false && deliveryVehicle === 'bicicleta_envio') setDeliveryVehicle('moto_standard');
+  }, [bicycleAvailable, deliveryVehicle]);
+  // A bicycle carries no one: choosing it clears "Voy con el envío", so going back to the moto does
+  // not bring it back unasked (TG-4, Codex review of #1551). An effect, so a choice made by code too.
+  useEffect(() => {
+    if (deliveryVehicle === 'bicicleta_envio' && deliveryDetails.client_accompanies) {
+      setDeliveryDetails((d) => ({ ...d, client_accompanies: false }));
+    }
+  }, [deliveryVehicle, deliveryDetails.client_accompanies]);
   const deliveryLang = reasonLang(i18n.language);
 
   const [deliveryError, setDeliveryError] = useState<{ field: DeliveryErrorField; message: string } | null>(null);
@@ -384,13 +449,16 @@ export default function BookPage() {
     moto: null,
     auto: null,
     confort: null,
+    bicicleta: null,
   });
 
   /* ─── Fetch nearby vehicles when pickup changes ─── */
+  // TG-4: find_nearby_vehicles leaves bicycles out unless asked for them, so a bicycle delivery asks.
+  const mapBicycles = serviceType === 'mensajeria' && deliveryVehicle === 'bicicleta_envio';
   useEffect(() => {
     if (!pickup) {
       setNearbyVehicles([]);
-      setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+      setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
       return;
     }
 
@@ -402,7 +470,7 @@ export default function BookPage() {
         const vehicles = await nearbyService.findNearbyVehicles({
           lat: pickup!.latitude,
           lng: pickup!.longitude,
-          vehicleType: null,
+          vehicleType: mapBicycles ? 'bicicleta' : null,
           // Match the mobile client's useNearbyVehicles (5km / 30) for parity.
           radiusM: 5000,
           limit: 30,
@@ -411,7 +479,7 @@ export default function BookPage() {
         setNearbyVehicles(vehicles);
 
         // Calculate ETA per vehicle type (closest driver of each type)
-        const typeGroups: Record<VehicleType, NearbyVehicle | null> = { triciclo: null, moto: null, auto: null, confort: null };
+        const typeGroups: Record<VehicleType, NearbyVehicle | null> = { triciclo: null, moto: null, auto: null, confort: null, bicicleta: null };
         for (const v of vehicles) {
           const vt = v.vehicle_type as VehicleType;
           if (vt && !typeGroups[vt]) {
@@ -419,7 +487,8 @@ export default function BookPage() {
           }
         }
 
-        const closestPerType = (['triciclo', 'moto', 'auto', 'confort'] as VehicleType[])
+        const etaTypes: VehicleType[] = mapBicycles ? ['bicicleta'] : ['triciclo', 'moto', 'auto', 'confort'];
+        const closestPerType = etaTypes
           .map((vt) => typeGroups[vt])
           .filter(Boolean) as NearbyVehicle[];
 
@@ -431,10 +500,11 @@ export default function BookPage() {
           if (!cancelled) {
             const VT_TO_SERVICE: Record<VehicleType, ServiceTypeSlug> = {
               triciclo: 'triciclo_basico', moto: 'moto_standard', auto: 'auto_standard', confort: 'auto_confort',
+              bicicleta: 'bicicleta_envio',
             };
-            const newEtas: Record<VehicleType, number | null> = { triciclo: null, moto: null, auto: null, confort: null };
+            const newEtas: Record<VehicleType, number | null> = { triciclo: null, moto: null, auto: null, confort: null, bicicleta: null };
             let idx = 0;
-            for (const vt of ['triciclo', 'moto', 'auto', 'confort'] as VehicleType[]) {
+            for (const vt of etaTypes) {
               if (typeGroups[vt]) {
                 const etaResult = etas[idx];
                 if (etaResult) {
@@ -447,13 +517,13 @@ export default function BookPage() {
             setEtaByType(newEtas);
           }
         } else if (!cancelled) {
-          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
         }
       } catch (err) {
         console.warn('Failed to fetch nearby vehicles:', err);
         if (!cancelled) {
           setNearbyVehicles([]);
-          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
         }
       } finally {
         if (!cancelled) setVehiclesLoading(false);
@@ -462,26 +532,34 @@ export default function BookPage() {
 
     fetchVehicles();
     return () => { cancelled = true; };
-  }, [pickup]);
+  }, [pickup, mapBicycles]);
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {
     if (selectionStep === 'done' || mapUnavailable) {
       setCenterAddress(null);
+      setCenterAddressPoint(null);
       return;
     }
+    // TG-126 (F25): the text of the previous point goes at once.
+    setCenterAddress(null);
+    setCenterAddressPoint(null);
     setCenterAddressLoading(true);
+    const point = { latitude: mapCenter.latitude, longitude: mapCenter.longitude };
     // Set when the map moves, the step changes or the page closes: a lookup
     // already out then writes nothing.
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
-        const addr = await reverseGeocode(mapCenter.latitude, mapCenter.longitude);
+        const addr = await reverseGeocode(point.latitude, point.longitude);
         if (!cancelled) setCenterAddress(addr);
       } catch {
         if (!cancelled) setCenterAddress(null);
       } finally {
-        if (!cancelled) setCenterAddressLoading(false);
+        if (!cancelled) {
+          setCenterAddressPoint(point);
+          setCenterAddressLoading(false);
+        }
       }
     }, 400);
     return () => {
@@ -499,6 +577,22 @@ export default function BookPage() {
     requestLocation,
   } = useGeolocation({ enabled: !authLoading && isAuthenticated });  // TG-59: not before the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
+  // B03: the search boxes look around the map's center while there is a map.
+  // Without one, the pickup is searched around a usable GPS fix and the
+  // destination around the pickup, or nationally when there is neither.
+  const autoPosition = usableAutoPosition(userLat, userLng, DEMO_MODE);
+  const pickupSearchOrigin = useMemo(
+    () => (mapUnavailable ? autoPosition ?? undefined : mapCenter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mapUnavailable, mapCenter, autoPosition?.latitude, autoPosition?.longitude],
+  );
+  const dropoffSearchOrigin = useMemo(
+    () => (mapUnavailable
+      ? (pickup ? { latitude: pickup.latitude, longitude: pickup.longitude } : autoPosition ?? undefined)
+      : mapCenter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mapUnavailable, mapCenter, pickup?.latitude, pickup?.longitude, autoPosition?.latitude, autoPosition?.longitude],
+  );
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
   const { predictions: destinationPredictions } = useDestinationPredictions(user?.id);
@@ -525,9 +619,12 @@ export default function BookPage() {
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
 
-  // Coming back from "Cambiar a Moto" (track page): restore the same trip with
-  // the regular moto preselected.
+  // A supported campaign link takes priority over the previous trip's
+  // motorcycle preference. Both can use the same saved endpoints.
   useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('service');
+    const requested = SERVICE_TYPE_KEYS.find(service => service.slug === param);
+    if (requested) setServiceType(requested.slug);
     try {
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
@@ -535,32 +632,42 @@ export default function BookPage() {
       const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug };
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
       // TG-105: the texts of a ride are stored text; send what the server resolves.
-      const kept = (l: LocationPreset): LocationPreset => ({ ...l, address: usableStoredAddress(l.address, l) });
+      // TG-126: a draft's text is the ride's address, never a separate name.
+      const kept = (l: LocationPreset): LocationPreset => {
+        const address = usableStoredAddress(l.address, l);
+        return { ...l, label: address, address };
+      };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
-      if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
+      if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (autoSetPickupRef.current) return; // Only once
-    if (!userLat || !userLng || pickup) return; // Need coords + no pickup yet
+    if (userLat == null || userLng == null || pickup) return; // Need coords + no pickup yet
+    // B08: only a real point, and in production a point in Cuba, fills the
+    // pickup by itself. A later valid fix may still do it.
+    const fix = usableAutoPosition(userLat, userLng, DEMO_MODE);
+    if (!fix) return;
 
     autoSetPickupRef.current = true;
+    // B07: a choice of the rider made while this runs wins.
+    const gen = ++locationGenRef.current;
 
     // Fly map to user's location immediately (before reverse geocode resolves)
-    setFlyToTarget({ latitude: userLat, longitude: userLng });
+    setFlyToTarget(fix);
 
     (async () => {
       try {
-        const address = await reverseGeocode(userLat, userLng);
-        if (!address) return;
+        const address = await reverseGeocode(fix.latitude, fix.longitude);
+        if (!address || gen !== locationGenRef.current) return;
         handleSetPickup({
           label: address,
           address: address,
-          latitude: userLat,
-          longitude: userLng,
+          latitude: fix.latitude,
+          longitude: fix.longitude,
         });
       } catch { /* ignore — user can set manually */ }
     })();
@@ -624,46 +731,112 @@ export default function BookPage() {
   }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
 
   /* ─── Map handlers ─── */
-  function handleSetPickup(loc: LocationPreset) {
+  /**
+   * Start (or end, with no pick) the street line of an endpoint, under its
+   * generation: an answer for a previous pick, a swap or a clear is dropped.
+   * TG-105: the line only adds its corner to the picked address.
+   */
+  function startCompletion(side: 'pickup' | 'dropoff', loc: LocationPreset | null, known: StreetLine | null = null) {
+    const genRef = side === 'pickup' ? pickupGeoIdRef : dropoffGeoIdRef;
+    const completionRef = side === 'pickup' ? pickupCompletionRef : dropoffCompletionRef;
+    const setLine = side === 'pickup' ? setPickupLine : setDropoffLine;
+    const gen = ++genRef.current;
+    setLine(known);
+    if (!loc || known || saysItsBlock(loc)) {
+      completionRef.current = Promise.resolve(known);
+      return;
+    }
+    const pending = completeLine(loc.latitude, loc.longitude);
+    completionRef.current = pending;
+    pending.then((line) => {
+      if (gen === genRef.current && line) setLine(line);
+    });
+  }
+
+  /** A new pick for an endpoint replaces its point, its line and its note. */
+  /**
+   * Review round 2 (B07): the rider's first gesture on the pickup or the map
+   * (typing, clearing, panning, confirming, swapping, using the location) ends
+   * the automatic fill for good, even before the browser's first position.
+   */
+  function endPickupAutofill() {
+    autoSetPickupRef.current = true;
+  }
+
+  function handleSetPickup(loc: LocationPreset, details: string | null = null) {
+    ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(loc);
+    setPickupEditing(false);
+    setPickupNotes(details ?? '');
     setEstimate(null);
     setAllEstimates({});
     setSelectionStep(dropoff ? 'done' : 'dropoff');
-    // If address already contains cross-streets (from Cuban search), use it directly
-    if (loc.address && loc.address.includes('e/')) {
-      setPickupAddress(loc.address);
-    } else {
-      setPickupAddress(null);
-      const geoId = ++pickupGeoIdRef.current;
-      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
-        if (geoId !== pickupGeoIdRef.current) return; // Discard stale result
-        // TG-105: the street line adds its corner to the picked address; it
-        // never takes its place.
-        if (line) setPickupAddress(completeAddress(loc.address || loc.label, line));
-      });
-    }
+    startCompletion('pickup', loc);
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
   }
 
-  function handleSetDropoff(loc: LocationPreset) {
+  function handleSetDropoff(loc: LocationPreset, details: string | null = null) {
+    ++locationGenRef.current;
     setDropoff(loc);
+    setDropoffEditing(false);
+    setDropoffNotes(details ?? '');
     setEstimate(null);
     setAllEstimates({});
     setSelectionStep(pickup ? 'done' : 'pickup');
-    // If address already contains cross-streets (from Cuban search), use it directly
-    if (loc.address && loc.address.includes('e/')) {
-      setDropoffAddress(loc.address);
-    } else {
-      setDropoffAddress(null);
-      const geoId = ++dropoffGeoIdRef.current;
-      reverseGeocodeStructured(loc.latitude, loc.longitude).then((line) => {
-        if (geoId !== dropoffGeoIdRef.current) return; // Discard stale result
-        // TG-105: the street line adds its corner to the picked address; it
-        // never takes its place.
-        if (line) setDropoffAddress(completeAddress(loc.address || loc.label, line));
-      });
-    }
+    startCompletion('dropoff', loc);
     setFlyToTarget({ latitude: loc.latitude, longitude: loc.longitude });
+  }
+
+  /** A pick from a search box: the public place, and a saved place's details for this endpoint's note. */
+  function presetFromPick(r: PickedAddressResult): LocationPreset {
+    // A display fallback ("Punto en el mapa") is never sent as a name.
+    const name = r.displayName ?? r.place_name;
+    return { label: name || r.address, address: r.address, latitude: r.latitude, longitude: r.longitude };
+  }
+
+  /**
+   * B09: the rider edits an endpoint's text. Its point, line and prices go
+   * at once, so nothing is requested until a new pick; the typed text stays.
+   */
+  function handleEditEndpoint(side: 'pickup' | 'dropoff') {
+    ++locationGenRef.current;
+    if (side === 'pickup') {
+      endPickupAutofill();
+      setPickupEditing(true);
+      if (!pickup) return;
+      setPickup(null);
+      setSelectionStep('pickup');
+    } else {
+      setDropoffEditing(true);
+      if (!dropoff) return;
+      setDropoff(null);
+      setSelectionStep('dropoff');
+    }
+    startCompletion(side, null);
+    setEstimate(null);
+    setAllEstimates({});
+  }
+
+  function handleClearEndpoint(side: 'pickup' | 'dropoff') {
+    ++locationGenRef.current;
+    if (side === 'pickup') {
+      endPickupAutofill();
+      setPickup(null);
+      setPickupEditing(false);
+      setPickupNotes('');
+      setSelectionStep('pickup');
+    } else {
+      setDropoff(null);
+      setDropoffEditing(false);
+      setDropoffNotes('');
+      setSelectionStep('dropoff');
+    }
+    startCompletion(side, null);
+    setEstimate(null);
+    // allEstimates feeds selectedEstimate — without clearing it the old fare
+    // card stayed visible and the CTA was enabled but dead.
+    setAllEstimates({});
   }
 
   function handleConfirmLocation(loc: LocationPreset) {
@@ -675,12 +848,16 @@ export default function BookPage() {
   }
 
   function handleResetMap() {
+    ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(null);
     setDropoff(null);
+    setPickupEditing(false);
+    setDropoffEditing(false);
     setEstimate(null);
     setAllEstimates({});
-    setPickupAddress(null);
-    setDropoffAddress(null);
+    startCompletion('pickup', null);
+    startCompletion('dropoff', null);
     setSelectionStep('pickup');
     setWaypoints([]);
     // 00665: the server applies the signup promotion anyway, so it goes back in
@@ -697,21 +874,37 @@ export default function BookPage() {
   }
 
   function handleSwapLocations() {
+    ++locationGenRef.current;
+    endPickupAutofill();
     const tempPickup = pickup;
-    const tempPickupAddr = pickupAddress;
+    const tempPickupLine = pickupLine;
+    const tempPickupNotes = pickupNotes;
     setPickup(dropoff);
-    setPickupAddress(dropoffAddress);
     setDropoff(tempPickup);
-    setDropoffAddress(tempPickupAddr);
+    // The lines and the notes go with their points; unfinished lines start again for their new side.
+    startCompletion('pickup', dropoff, dropoffLine);
+    startCompletion('dropoff', tempPickup, tempPickupLine);
+    setPickupNotes(dropoffNotes);
+    setDropoffNotes(tempPickupNotes);
+    setPickupEditing(false);
+    setDropoffEditing(false);
     setEstimate(null);
     setAllEstimates({});
   }
 
   async function handleUseMyLocation() {
+    const gen = ++locationGenRef.current;
+    // The explicit action still fills the field; the automatic one is over.
+    endPickupAutofill();
     try {
-      const coords = await requestLocation();
+      const requested = await requestLocation();
+      // B08: a fix outside Cuba (in production) or an invalid one is not a place to start from.
+      const coords = usableAutoPosition(requested.latitude, requested.longitude, DEMO_MODE);
+      if (!coords || gen !== locationGenRef.current) return;
       // Always use reverse geocoding for accurate street address with cross streets
       const address = await reverseGeocode(coords.latitude, coords.longitude);
+      // B07: the rider chose something else while the position was looked up.
+      if (gen !== locationGenRef.current) return;
       const label = address || `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`;
       const preset: LocationPreset = {
         label,
@@ -739,6 +932,7 @@ export default function BookPage() {
     if (!pickup || !dropoff) return;
     setIsEstimating(true);
     setError(null);
+    const gen = scheduleGenRef.current;
     try {
       const result = await rideService.getLocalFareEstimate({
         service_type: serviceType,
@@ -750,10 +944,14 @@ export default function BookPage() {
         // web omitted them everywhere, so the shown price ignored up to 3
         // stops while the server charged the real multi-stop route).
         waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+        scheduled_at: scheduledIso,
       });
+      if (gen !== scheduleGenRef.current) return;
       setEstimate(result);
     } catch (err) {
-      setError(t('book.error_estimate'));
+      // TG-357: a trip over the longest ride priced: a notice of the route, not "try again".
+      if (isRideTooFarError(err)) setTooFarRoute({ route: routeKeyRef.current, err });
+      else setError(t('book.error_estimate'));
       console.error(err);
     } finally {
       setIsEstimating(false);
@@ -764,10 +962,14 @@ export default function BookPage() {
     if (!pickup || !dropoff || estimateLoading) return;
     setEstimateLoading(true);
     setAllEstimates({});
+    // B09: prices for a route the rider has since changed are dropped.
+    const route = routeKey(pickup, dropoff, waypoints);
+    const gen = scheduleGenRef.current;
 
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
     // Moto Deportiva is priced only while it can be requested.
     if (isMotoDeportivaRequestable()) serviceTypes.splice(2, 0, 'moto_deportiva');
+    if (bicycleAvailable) serviceTypes.push('bicicleta_envio');
 
     try {
       const results = await Promise.allSettled(
@@ -779,6 +981,7 @@ export default function BookPage() {
             dropoff_lng: dropoff.longitude,
             service_type: st,
             waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+            scheduled_at: scheduledIso,
           })
         )
       );
@@ -788,6 +991,15 @@ export default function BookPage() {
         const r = results[i];
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
+      if (route !== routeKeyRef.current) return;
+      // Another hour was chosen meanwhile: these are the prices of the old one, and
+      // the effect below asks again.
+      if (gen !== scheduleGenRef.current) return;
+      // TG-357: a trip over the longest ride priced has no price for any vehicle, and
+      // trying again cannot change that: say to change the pickup or the destination.
+      // The notice is kept for this route; another route never shows it (see tooFarText).
+      const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
+      setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -795,15 +1007,37 @@ export default function BookPage() {
     } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading, waypoints]);
+  }, [pickup, dropoff, estimateLoading, waypoints, scheduledIso, bicycleAvailable]);
+
+  /* ─── Another hour, another price band: no price of the previous one stays (TG-90) ─── */
+  function handleScheduleChange(scheduled: boolean, value: string) {
+    scheduleGenRef.current++;
+    setIsScheduled(scheduled);
+    setScheduleDate(value);
+    setEstimate(null);
+    setAllEstimates({});
+    // A discount was computed on the previous price.
+    promoReqRef.current++;
+    setPromoResult(null);
+    setError(null);
+  }
+
+  // The bicycle became available after the prices were read: read them again.
+  useEffect(() => {
+    if (bicycleAvailable && pickup && dropoff && !estimateLoading
+      && Object.keys(allEstimates).length > 0 && !('bicicleta_envio' in allEstimates)) {
+      void handleEstimateAll();
+    }
+  }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
 
   /* ─── Auto-fetch estimates when both locations set ─── */
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
       handleEstimateAll();
     }
+    // estimateLoading: a run dropped for an old route leaves the current one to price.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, isScheduled, scheduleDate, estimateLoading]);
 
   /* ─── Promo code validation ─── */
   async function handleApplyPromo(opts?: { auto?: boolean }) {
@@ -876,7 +1110,11 @@ export default function BookPage() {
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
-  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const [guestDraft, setGuestDraft] = useState<{
+    owner: string | undefined;
+    contact: GuestRideContact;
+    issue: ReturnType<typeof guestRideContactError>;
+  } | null>(null);
   const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
     cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
     scheduled: isScheduled,
@@ -884,20 +1122,44 @@ export default function BookPage() {
     corporate: !!selectedCorporateId,
     paymentMethod,
   });
-  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
-  useEffect(() => setGuest(null), [user?.id]);
+  const currentGuest = showGuestRideForm && guestDraft?.owner === user?.id ? guestDraft : null;
+  useEffect(() => {
+    if (!showGuestRideForm) setGuestDraft(null);
+  }, [showGuestRideForm]);
+  useEffect(() => setGuestDraft(null), [user?.id]);
+
+  function handleGuestChange(next: GuestRideContact | null) {
+    if (!next) {
+      setGuestDraft(null);
+      return;
+    }
+    // Retire only the submitted field's issue. A different field waits for the next submit.
+    let issue = currentGuest?.issue ?? null;
+    if (issue === 'invalid_name' && normalizeGuestRideName(next.name)) issue = null;
+    if (issue === 'invalid_phone' && isValidContactPhone(next.phone)) issue = null;
+    setGuestDraft({ owner: user?.id, contact: next, issue });
+  }
 
   async function handleRequest() {
-    const contact = showGuestRideForm ? guest : null;
+    const contact = currentGuest?.contact ?? null;
     const problem = contact && guestRideContactError(contact);
-    if (problem) {
-      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+    if (problem && currentGuest) {
+      setGuestDraft({ ...currentGuest, issue: problem });
       return;
     }
     if (!pickup || !dropoff || !selectedEstimate) return;
 
     // Double-submit guard — sync refs (state updates are async). Mirrors client useRide.
     if (isSubmittingRef.current || pendingRequestIdRef.current !== null) return;
+
+    // A ride for later: the hour may be missing, or have come too close (TG-90).
+    if (isScheduled) {
+      const problem = scheduleProblem(scheduleFromField(scheduleDate), serverNowMs());
+      if (problem) {
+        setError(t(`common:schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] }));
+        return;
+      }
+    }
 
     // Reject a stale fare estimate (>FARE_ESTIMATE_TTL_MS, 5 min). Mirrors the
     // client's X1.3 guard (useRide.ts:424-432): a rider who left the tab open
@@ -974,6 +1236,43 @@ export default function BookPage() {
     setError(null);
 
     try {
+      // B10: the street lines of both ends and of the stops, waited for at most
+      // COMPLETION_WAIT_MS from each pick. A pick changed meanwhile cancels the
+      // request: the rider asked for the previous one.
+      // Review round 2 (B09, B10): the request belongs to the route it was made
+      // for: both picks, the stops list and their points. After every wait it
+      // is checked again, and an edit of any of them (an endpoint, a stop
+      // added, removed or replaced) cancels it until the rider confirms the new
+      // route.
+      const pickupGen = pickupGeoIdRef.current;
+      const dropoffGen = dropoffGeoIdRef.current;
+      const requestedRoute = routeKeyRef.current;
+      const requestedStops = waypoints;
+      // TG-90: also the hour (and whether it is for later) the rider confirmed. A change while
+      // the final price is asked cancels the request until the new one is confirmed.
+      const requestedSchedule = scheduleGenRef.current;
+      const stillCurrent = () =>
+        pickupGen === pickupGeoIdRef.current
+        && dropoffGen === dropoffGeoIdRef.current
+        && requestedRoute === routeKeyRef.current
+        && requestedStops === waypointsRef.current
+        && requestedSchedule === scheduleGenRef.current;
+      const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
+        pickupCompletionRef.current,
+        dropoffCompletionRef.current,
+        Promise.all(waypoints.map((wp) => stopCompletionRef.current.get(wp) ?? Promise.resolve(null))),
+      ]);
+      if (!stillCurrent()) return;
+      const pickupText = presetLabel(pickup, pickupLineNow);
+      const dropoffText = presetLabel(dropoff, dropoffLineNow);
+      const stopTexts = waypoints.map((wp, i) => presetLabel(wp, stopLines[i]));
+      // Review v2 (B13): a name or a number is never cut to fit; an address
+      // whose own text is too long is refused here, in the rider's language.
+      if ([pickupText, dropoffText, ...stopTexts].some(addressTooLong)) {
+        setError(t('book.address_too_long', { max: ADDRESS_MAX_LENGTH }));
+        return;
+      }
+
       const activeSlug = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
       const isDelivery = serviceType === 'mensajeria';
 
@@ -983,6 +1282,7 @@ export default function BookPage() {
         try {
           const bal = await walletService.getBalance(user!.id);
           available = bal.available;
+          if (!stillCurrent()) return;
         } catch {
           setError(t('book.balance_check_failed', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
           return;
@@ -1008,6 +1308,7 @@ export default function BookPage() {
       if (paymentMethod === 'corporate' && selectedCorporateId) {
         try {
           const fresh = await corporateService.getAccount(selectedCorporateId);
+          if (!stillCurrent()) return;
           // monthly_budget_trc = 0 means UNLIMITED (schema default; the
           // server validator only enforces when budget > 0) — the old check
           // blocked every ride for unlimited-budget accounts.
@@ -1033,7 +1334,10 @@ export default function BookPage() {
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
           waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
+          scheduled_at: scheduledIso,
         });
+        // The price of a route already edited is never published (B09).
+        if (!stillCurrent()) return;
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
         // A delivery keeps its vehicle's price, without the zone minimum (00725).
@@ -1050,6 +1354,8 @@ export default function BookPage() {
       } catch {
         // If re-estimation fails, proceed with original estimate.
       }
+      // Right before creating the ride: still the route the rider confirmed.
+      if (!stillCurrent()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1058,11 +1364,11 @@ export default function BookPage() {
         payment_method: paymentMethod,
         pickup_latitude: pickup.latitude,
         pickup_longitude: pickup.longitude,
-        pickup_address: pickup.address || pickup.label,
+        pickup_address: pickupText,
         pickup_notes: trimNotes(pickupNotes),
         dropoff_latitude: dropoff.latitude,
         dropoff_longitude: dropoff.longitude,
-        dropoff_address: dropoff.address || dropoff.label,
+        dropoff_address: dropoffText,
         dropoff_notes: trimNotes(dropoffNotes),
         estimated_fare_cup: freshEstimate.estimated_fare_cup,
         estimated_distance_m: freshEstimate.estimated_distance_m,
@@ -1085,7 +1391,7 @@ export default function BookPage() {
             sort_order: i + 1,
             latitude: wp.latitude,
             longitude: wp.longitude,
-            address: wp.address || wp.label,
+            address: stopTexts[i]!,
           })),
         }),
         ...(selectedCorporateId && { corporate_account_id: selectedCorporateId }),
@@ -1101,9 +1407,8 @@ export default function BookPage() {
         // ride defaults to wallet_ratio=0 → wallet portion 0 → charged all as
         // cash and the split never shows. Only for 'mixed'; ignored otherwise.
         wallet_ratio: paymentMethod === 'mixed' ? walletRatio : undefined,
-        // Schedule a future ride — only when the toggle is on AND a date is
-        // picked. The spread keeps scheduled_at absent for on-demand rides.
-        ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
+        // Absent for a ride for now.
+        ...(scheduledIso && { scheduled_at: scheduledIso }),
         // TG-117: the package details go with the ride, in one request
         // (create_ride_with_delivery, 00733). As a second request, a lost answer
         // to the first one left a delivery no driver is ever offered.
@@ -1121,11 +1426,25 @@ export default function BookPage() {
             package_length_cm: deliveryAmount(deliveryDetails.package_length_cm, 'measure'),
             package_width_cm: deliveryAmount(deliveryDetails.package_width_cm, 'measure'),
             package_height_cm: deliveryAmount(deliveryDetails.package_height_cm, 'measure'),
-            client_accompanies: deliveryDetails.client_accompanies,
+            // A bicycle has no seat (TG-4).
+            client_accompanies: deliveryVehicle === 'bicicleta_envio' ? false : deliveryDetails.client_accompanies,
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
-      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
+      }, {
+        recoverResponse: guestRidesEnabled,
+        expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
+        // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: an edit made
+        // meanwhile sends nothing, and a changed schedule asks to confirm again
+        // (cross-review pr1434-tg90-v6, B1).
+        stillConfirmed: () => {
+          if (stillCurrent()) return true;
+          if (requestedSchedule !== scheduleGenRef.current) {
+            setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
+          }
+          return false;
+        },
+      });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
       // details included, and a delivery as 'mensajeria', not its vehicle.
@@ -1144,7 +1463,10 @@ export default function BookPage() {
       const msg = err instanceof Error ? err.message : String(err);
 
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'GUEST_RIDES_DISABLED') {
+      if (code === 'BOOKING_CHANGED') {
+        // Nothing was sent; stillConfirmed already asked the rider to confirm again when the
+        // schedule changed. The form stays as the rider left it.
+      } else if (code === 'GUEST_RIDES_DISABLED') {
         setError(t('guest_ride.unavailable'));
       } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
         const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
@@ -1158,6 +1480,9 @@ export default function BookPage() {
         // The two-request fallback (no 00733): the details were not saved and
         // the ride was cancelled, or not.
         setError(t('book.delivery_details_failed', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' }));
+      } else if (code === 'CITY_NOT_ACTIVE') {
+        // TG-247: the city exists but has no rides yet (00238). The draft stays.
+        setError(t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' }));
       } else if (code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => refreshMotoDeportivaStatus(st));
@@ -1182,7 +1507,7 @@ export default function BookPage() {
   /* ─── Auth gate (after all hooks) ─── */
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace(BOOK_SIGNED_OUT_TARGET);
+      router.replace(bookSignedOutTarget(window.location.search));
     }
   }, [authLoading, isAuthenticated, router]);
 
@@ -1201,11 +1526,25 @@ export default function BookPage() {
 
   // By the request button, inline and in the bar fixed on a phone: an error in
   // the middle of the page was hidden behind that bar (F32).
+  // TG-357: shown while the route on screen is the one refused, in the current language.
+  const tooFarText = tooFarRoute && tooFarRoute.route === routeKeyRef.current
+    ? getErrorMessage(tooFarRoute.err, t)
+    : null;
   const requestNotices = (
     <>
-      {error && (
+      {tooFarText && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {tooFarText}
+        </p>
+      )}
+      {error && error !== tooFarText && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {error}
+        </p>
+      )}
+      {currentGuest?.issue && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
         </p>
       )}
       {walletShort && (
@@ -1254,24 +1593,14 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_origin', { defaultValue: 'Origen' })}
             placeholder={t('book.pickup_placeholder', { defaultValue: '¿Dónde te recogemos?' })}
-            value={shownAddress(pickupAddress)}
+            value={pickupEditing ? undefined : shownAddress(pickupAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
-            proximity={mapCenter}
+            proximity={pickupSearchOrigin}
             enrichAddress={enrichWithCrossStreets}
-            onSelect={(r) => {
-              const loc = { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude };
-              handleSetPickup(loc);
-            }}
-            onClear={() => {
-              setPickup(null);
-              setPickupAddress(null);
-              setSelectionStep('pickup');
-              setEstimate(null);
-              // allEstimates feeds selectedEstimate — without clearing it the
-              // old fare card stayed visible and the CTA was enabled but dead.
-              setAllEstimates({});
-            }}
+            onSelect={(r) => handleSetPickup(presetFromPick(r), r.details ?? null)}
+            onEdit={() => handleEditEndpoint('pickup')}
+            onClear={() => handleClearEndpoint('pickup')}
           />
 
           {/* Swap button */}
@@ -1305,25 +1634,15 @@ export default function BookPage() {
           <AddressAutocomplete
             label={t('web.address_destination', { defaultValue: 'Destino' })}
             placeholder={t('book.dropoff_placeholder', { defaultValue: '¿A dónde vas?' })}
-            value={shownAddress(dropoffAddress)}
+            value={dropoffEditing ? undefined : shownAddress(dropoffAddress)}
             mapboxToken={mapboxToken}
             savedLocations={savedLocations}
             predictions={destinationPredictions}
-            proximity={mapCenter}
+            proximity={dropoffSearchOrigin}
             enrichAddress={enrichWithCrossStreets}
-            onSelect={(r) => {
-              const loc = { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude };
-              handleSetDropoff(loc);
-            }}
-            onClear={() => {
-              setDropoff(null);
-              setDropoffAddress(null);
-              setSelectionStep('dropoff');
-              setEstimate(null);
-              // Same as pickup's onClear: selectedEstimate derives from
-              // allEstimates, so the stale card survived the clear.
-              setAllEstimates({});
-            }}
+            onSelect={(r) => handleSetDropoff(presetFromPick(r), r.details ?? null)}
+            onEdit={() => handleEditEndpoint('dropoff')}
+            onClear={() => handleClearEndpoint('dropoff')}
           />
         </div>
 
@@ -1349,8 +1668,11 @@ export default function BookPage() {
           routeLoading={routeLoading}
           nearbyVehicles={nearbyVehicles}
           selectedServiceType={serviceType}
+          initialCenter={initialMapCenter}
           onMapCenterChange={setMapCenter}
+          onUserMove={() => { ++locationGenRef.current; endPickupAutofill(); }}
           centerAddress={centerAddress}
+          centerAddressPoint={centerAddressPoint}
           centerAddressLoading={centerAddressLoading}
           onConfirmLocation={handleConfirmLocation}
           onMapUnavailable={handleMapUnavailable}
@@ -1542,14 +1864,14 @@ export default function BookPage() {
                         label={t('book.stop_address', { defaultValue: 'Parada' })}
                         placeholder={t('book.stop_placeholder', { defaultValue: 'Dirección de la parada' })}
                         mapboxToken={mapboxToken}
-                        proximity={mapCenter}
+                        proximity={dropoffSearchOrigin}
                         enrichAddress={enrichWithCrossStreets}
                         savedLocations={savedLocations}
                         onSelect={(r) => {
-                          setWaypoints((prev) => [
-                            ...prev,
-                            { label: r.place_name, address: r.address, latitude: r.latitude, longitude: r.longitude },
-                          ]);
+                          const stop = presetFromPick(r);
+                          // B10: the stop's line is looked up for this stop, never by index.
+                          if (!saysItsBlock(stop)) stopCompletionRef.current.set(stop, completeLine(stop.latitude, stop.longitude));
+                          setWaypoints((prev) => [...prev, stop]);
                           // Invalidate the fares so the auto-estimate effect
                           // recomputes them over the multi-stop route.
                           setAllEstimates({});
@@ -1711,7 +2033,7 @@ export default function BookPage() {
             const inputBase = {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
               fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
-              outline: 'none', transition: 'border-color 0.15s',
+              transition: 'border-color 0.15s',
               background: 'var(--bg-card)', color: 'var(--text-primary)',
             };
             const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
@@ -1741,7 +2063,7 @@ export default function BookPage() {
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
-              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
@@ -1858,8 +2180,10 @@ export default function BookPage() {
                     style={{ ...inputBase, border: '1px solid var(--border)' }}
                   />
                 </div>
-                {/* Client accompanies toggle */}
+                {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
+                {deliveryVehicle !== 'bicicleta_envio' && (
                 <button type="button"
+                  aria-pressed={deliveryDetails.client_accompanies}
                   onClick={() => setDeliveryDetails(d => ({ ...d, client_accompanies: !d.client_accompanies }))}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '0.75rem',
@@ -1890,6 +2214,7 @@ export default function BookPage() {
                     </div>
                   </div>
                 </button>
+                )}
               </div>
             </div>
             );
@@ -1911,69 +2236,42 @@ export default function BookPage() {
                   {t('book.see_estimate_hint')}
                 </div>
               )}
-              {selectedEstimate && (
+              {selectedEstimate && fare && (
               <>
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  marginBottom: '0.75rem',
+                  marginBottom: '0.15rem',
                 }}
               >
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   {t('book.estimated_fare')}
                 </span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                <span aria-live="polite" style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                   {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
                   {/* The price of the Solicitar button: discounts already off. */}
                   {formatPrice(displayFareCup, displayFareTrc)}
                 </span>
               </div>
-              {/* 00725: a zone minimum (the airport) set this price: say so. */}
-              {selectedEstimate.pricing_zone_name && (
-                <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {t('book.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
-                </p>
-              )}
-              {/* With a discount, the rows that lead to that price (D14). */}
-              {(promoRowCup > 0 || shareRowCup > 0) && (
-                <dl style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  {[
-                    { label: t('book.fare_row'), value: formatPrice(fullFareCup) },
-                    ...(promoRowCup > 0 ? [{ label: t('book.discount_row'), value: `-${formatPrice(promoRowCup)}` }] : []),
-                    ...(shareRowCup > 0 ? [{ label: t('book.share_row'), value: `-${formatPrice(shareRowCup)}` }] : []),
-                  ].map((row) => (
-                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
-                      <dt>{row.label}</dt>
-                      <dd style={{ margin: 0 }}>{row.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              <div
-                className="booking-fare-details"
-                style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}
-              >
-                <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
-                <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
-                {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
-                  <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
-                )}
-                {(selectedEstimate.surge_multiplier ?? 0) > 1 && (
-                  <span
-                    style={{
-                      color: 'var(--on-primary)',
-                      background: 'var(--primary)',
-                      fontWeight: 700,
-                      padding: '0.125rem 0.5rem',
-                      borderRadius: '1rem',
-                      fontSize: '0.7rem',
-                    }}
-                  >
-                    {selectedEstimate.surge_multiplier.toFixed(1)}x {t('book.surge_active', { defaultValue: 'mal tiempo' })}
-                  </span>
-                )}
+              <p className="booking-fare-details" style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                {[
+                  `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                  `~${Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60)} min`,
+                  isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~${formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)}` : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
+              {/* TG-36: what the price is made of and why, in the words of the receipt (D14, 00725). */}
+              <div>
+                <FareLines
+                  fare={fare}
+                  tricicoin={paymentMethod === 'tricicoin'}
+                  discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                    : signupPromo && showsSignupPromo ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                  waitTerms={selectedEstimate.wait_terms}
+                  scheduled={isScheduled}
+                />
               </div>
 
               {/* Corporate account selector */}
@@ -2169,7 +2467,7 @@ export default function BookPage() {
             <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               {t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem' }}>
               <input
                 type="text"
                 value={promoCode}
@@ -2178,7 +2476,8 @@ export default function BookPage() {
                 aria-label={t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 style={{
-                  flex: 1,
+                  // Beside the button; above it when the text is enlarged.
+                  flex: '1 1 8rem', minWidth: 0,
                   padding: '0.5rem',
                   borderRadius: '0.5rem',
                   border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',
@@ -2305,7 +2604,7 @@ export default function BookPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })} style={stepBtn}>−</button>
                           <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOcc}</span>
-                          <button type="button" onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
+                          <button type="button" onClick={() => setPassengerCount(Math.min(shareMaxOccupied, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
                         </div>
                       </div>
                     )}
@@ -2371,45 +2670,11 @@ export default function BookPage() {
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={isScheduled}
-                  onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }}
-                />
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  {t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-                </span>
-              </label>
-              {isScheduled && (
-                <input
-                  type="datetime-local"
-                  value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  // datetime-local is read in the browser's LOCAL zone — build min
-                  // in local time, not UTC, so near-future times aren't blocked for
-                  // Cuba (UTC−4/−5; toISOString() min was ~4-5h ahead of local now).
-                  min={(() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); })()}
-                  aria-label={t('book.schedule_toggle', { defaultValue: 'Programar viaje' })}
-                  style={{
-                    width: '100%',
-                    marginTop: '0.5rem',
-                    padding: '0.5rem',
-                    borderRadius: '0.5rem',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg-page)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.85rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              )}
-            </div>
+            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
           )}
 
           {showGuestRideForm && (
-            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
+            <GuestRideForm value={currentGuest?.contact ?? null} onChange={handleGuestChange} disabled={isRequesting} />
           )}
 
           {/* A phone shows the bar fixed at the bottom instead (I24). */}
@@ -2420,7 +2685,7 @@ export default function BookPage() {
             <button
               onClick={handleRequest}
               disabled={isRequesting || !selectedEstimate}
-              aria-label={t('book.request_now_aria', { defaultValue: 'Solicitar viaje ahora' })}
+              aria-label={isScheduled ? t('common:schedule.toggle', { defaultValue: 'Programar viaje' }) : t('book.request_now_aria', { defaultValue: 'Solicitar viaje ahora' })}
               style={{
                 width: '100%',
                 padding: '1rem',
@@ -2437,7 +2702,7 @@ export default function BookPage() {
               {isRequesting
                 ? t('book.requesting')
                 : selectedEstimate
-                  ? t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' })
+                  ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
               }
             </button>
@@ -2498,7 +2763,7 @@ export default function BookPage() {
             {isRequesting
               ? t('book.requesting')
               : selectedEstimate
-                ? t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' })
+                ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
                 : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
             }
           </button>

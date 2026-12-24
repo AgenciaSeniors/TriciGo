@@ -1,21 +1,25 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
+import { AppError, corporateService, paymentService, invoiceService, walletService, type CorporateRequestOutcome } from '@tricigo/api';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { corporateRequests, requestResultKeys } from '@/lib/corporateRequests';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { useSessionUserId } from '@/lib/useSessionUserId';
+import { DISABLED_BUTTON_STYLE, TIME_INPUT_STYLE } from '@/components/FormField';
 
 // Keys of the web namespace, translated where the services render (serviceLabel).
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
-  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
   triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
   moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
   auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
@@ -26,6 +30,25 @@ const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }>
 type AccountWithMeta = CorporateAccount & {
   role: CorporateEmployeeRole | null;
 };
+const NO_ACCOUNTS: AccountWithMeta[] = [];
+type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
+
+/** `lastKnown`: a newer read failed after this one, and the page says so. */
+type CompanyBalance = { amount: number | null; lastKnown: boolean };
+
+/**
+ * The company's balance, or null when it could not be read: never a balance of
+ * 0 (TG-454). corporateService.getCorporateBalance answers 0 on any error, so
+ * this reads it with walletService's, which throws. A 0 from here is real.
+ */
+async function readCompanyBalance(accountId: string): Promise<number | null> {
+  try {
+    return (await walletService.getCorporateBalance(accountId)).available;
+  } catch (err) {
+    console.warn('Failed to load company balance:', err);
+    return null;
+  }
+}
 
 export default function CorporatePage() {
   const router = useRouter();
@@ -34,9 +57,33 @@ export default function CorporatePage() {
     const label = SERVICE_LABELS[svc];
     return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
   };
+  const { confirm, dialog } = useConfirmDialog();
+  // The account signed in now, followed when the session changes (TG-273).
+  // The page itself stays on the first account it loaded (a draft typed for it
+  // is refused after a session change, never sent); a request result is shown
+  // and confirmed only while its owner is the live session.
+  const { userId: sessionUserId, loading: sessionLoading } = useSessionUserId();
   const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
+  useEffect(() => {
+    if (!userId && sessionUserId) setUserId(sessionUserId);
+  }, [userId, sessionUserId]);
+  const authLoading = sessionLoading || (!userId && !!sessionUserId);
+  // Everything the page read was read for userId. It is shown only while that
+  // account is the live session: after a sign out or another account signs
+  // in, the previous account's companies, request and confirmation are never
+  // shown, and they come back if it signs in again (TG-273 B1).
+  const pageLive = !!userId && userId === sessionUserId;
+  // What the page showed while its account was live. After the session
+  // changes only a request form stays (its draft keeps its owner and the
+  // service refuses to send it); everything read for the account is hidden.
+  const lastLiveBranch = useRef<RequestBranch>('loading');
+  // Each read keeps the account it was read for, so a late answer of a
+  // previous account is never shown as the current one's.
+  const [accountsRead, setAccountsRead] = useState<{ ownerId: string; list: AccountWithMeta[] } | null>(null);
+  const accounts = pageLive && accountsRead?.ownerId === sessionUserId ? accountsRead.list : NO_ACCOUNTS;
+  const setAccounts = useCallback((update: (prev: AccountWithMeta[]) => AccountWithMeta[]) => {
+    setAccountsRead((prev) => (prev ? { ...prev, list: update(prev.list) } : prev));
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +107,13 @@ export default function CorporatePage() {
   const [rechargeAccountId, setRechargeAccountId] = useState<string | null>(null);
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [recharging, setRecharging] = useState(false);
-  const [corporateBalances, setCorporateBalances] = useState<Record<string, number>>({});
+  // An amount of null: the read failed, and the page says so with a retry instead of 0.
+  // undefined: being read. The list can show a company before its balance
+  // arrives (an approval found while the page is open, TG-273).
+  const [corporateBalances, setCorporateBalances] = useState<Record<string, CompanyBalance | undefined>>({});
+  // Balance reads per company: how many started, the newest one that decided what is shown and
+  // the newest one that failed.
+  const balanceReadsRef = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
 
   // Billing summary + recent rides (parity with the client "Facturación" card)
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
@@ -105,9 +158,20 @@ export default function CorporatePage() {
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
 
   // Onboarding (non-members): most recent request (pending/rejected/none).
-  const [requestStatus, setRequestStatus] = useState<CorporateAccount | null>(null);
+  const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
+  const requestOwn = pageLive && requestRead?.ownerId === sessionUserId ? requestRead : null;
+  const requestStatus = requestOwn?.row ?? null;
+  const requestReadFailed = requestOwn?.failed ?? false;
   const [requestLoading, setRequestLoading] = useState(true);
   const [requestVersion, setRequestVersion] = useState(0);
+  // A request the form sent or recovered (TG-273). Shown here until the status
+  // read shows that same account, and its stored pointer is dropped only then:
+  // a failed status read never turns it back into an empty form.
+  const [confirmed, setConfirmed] = useState<CorporateRequestOutcome | null>(null);
+  const onRequestSubmitted = useCallback((outcome: CorporateRequestOutcome) => {
+    setConfirmed(outcome);
+    setRequestVersion((v) => v + 1);
+  }, []);
 
   // Employee management state (admin)
   const [employeesAccountId, setEmployeesAccountId] = useState<string | null>(null);
@@ -118,11 +182,28 @@ export default function CorporatePage() {
   const [newEmpRole, setNewEmpRole] = useState<CorporateEmployeeRole>('employee');
   const [addingEmployee, setAddingEmployee] = useState(false);
 
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
+
+  // Every read of a company balance goes through here, because they overlap: the
+  // list is read again when an approval arrives, "Reintentar", a credited
+  // payment. An answer never replaces the one of a read that started later.
+  // `outdated`: the balance on screen is known to be old (a credit just came
+  // in), so a failure takes it away. Otherwise a failure keeps it as the last one known,
+  // and so does the answer of a read from before that failure.
+  const readBalance = useCallback(async (accountId: string, { outdated = false } = {}) => {
+    const reads = (balanceReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
+    const mine = ++reads.started;
+    const amount = await readCompanyBalance(accountId);
+    if (amount === null) reads.failed = Math.max(reads.failed, mine);
+    if (mine < reads.shown) return;
+    if (amount !== null || outdated) {
+      reads.shown = mine;
+      setCorporateBalances((prev) => ({ ...prev, [accountId]: { amount, lastKnown: amount !== null && mine < reads.failed } }));
+    } else if (mine === reads.started) {
+      setCorporateBalances((prev) => {
+        const kept = prev[accountId]?.amount ?? null;
+        return { ...prev, [accountId]: { amount: kept, lastKnown: kept !== null } };
+      });
+    }
   }, []);
 
   const loadAccounts = useCallback(async (uid: string) => {
@@ -134,26 +215,26 @@ export default function CorporatePage() {
           return { ...acc, role };
         }),
       );
-      setAccounts(withRoles);
-      // Load balances for admin accounts
-      const balances: Record<string, number> = {};
-      await Promise.all(
-        withRoles.filter((a) => a.role === 'admin').map(async (acc) => {
-          balances[acc.id] = await corporateService.getCorporateBalance(acc.id);
-        }),
-      );
-      setCorporateBalances(balances);
+      setAccountsRead({ ownerId: uid, list: withRoles });
+      // The balances arrive on their own: a slow one does not hide the companies.
+      withRoles.filter((a) => a.role === 'admin').forEach((acc) => { void readBalance(acc.id); });
     } catch {
       setError(t('corporate_load_error', { defaultValue: 'No se pudieron cargar las cuentas corporativas' }));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, readBalance]);
 
   useEffect(() => {
     if (!userId) return;
     loadAccounts(userId);
   }, [userId, loadAccounts]);
+
+  // "Reintentar" under a company balance that could not be read.
+  const retryBalance = (accountId: string) => {
+    setCorporateBalances((prev) => ({ ...prev, [accountId]: undefined }));
+    void readBalance(accountId);
+  };
 
   // Most recent corporate request — drives the empty-state UI (form / "in
   // review" / "rejected — resubmit"), parity con el client.
@@ -162,11 +243,37 @@ export default function CorporatePage() {
     let cancelled = false;
     setRequestLoading(true);
     corporateService.getRequestStatus(userId)
-      .then((data) => { if (!cancelled) setRequestStatus(data); })
-      .catch(() => { if (!cancelled) setRequestStatus(null); })
+      .then((data) => { if (!cancelled) setRequestRead({ ownerId: userId, row: data, failed: false }); })
+      .catch(() => { if (!cancelled) setRequestRead({ ownerId: userId, row: null, failed: true }); })
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
+
+  // TG-273. The confirmation is the signed-in account's only: a previous
+  // account's confirmation is never shown to, or confirmed by, the next one.
+  const ownConfirmed = pageLive && confirmed && confirmed.ownerId === sessionUserId ? confirmed : null;
+  // The server's current version of that request, when the status read has it.
+  const confirmedStatus = ownConfirmed && requestStatus?.id === ownConfirmed.accountId ? requestStatus : null;
+  // An approved request shows as its account in the list. Until the list has
+  // it, the confirmation stays (with the approved status) and the pointer
+  // stays: an approved request is never offered as a new empty form.
+  const confirmedInList = !!ownConfirmed && accounts.some((a) => a.id === ownConfirmed.accountId);
+  const confirmedPresented = !!ownConfirmed
+    && (confirmedInList || (!!confirmedStatus && confirmedStatus.status !== 'approved'));
+  useEffect(() => {
+    if (sessionUserId && ownConfirmed && confirmedPresented) {
+      void corporateRequests.confirm(sessionUserId, ownConfirmed);
+    }
+  }, [sessionUserId, ownConfirmed, confirmedPresented]);
+  // Approved but not in the list yet: read the list again.
+  const approvedNotListed = requestStatus?.status === 'approved' && !accounts.some((a) => a.id === requestStatus.id);
+  useEffect(() => {
+    if (userId && approvedNotListed) void loadAccounts(userId);
+  }, [userId, approvedNotListed, requestStatus, loadAccounts]);
+  const refreshRequest = () => {
+    setRequestVersion((v) => v + 1);
+    if (userId) void loadAccounts(userId);
+  };
 
   // ─── Employee management (admin) ───
   const loadEmployees = useCallback(async (accountId: string) => {
@@ -215,7 +322,13 @@ export default function CorporatePage() {
   };
 
   const handleRemoveEmployee = async (accountId: string, empUserId: string) => {
-    if (!window.confirm(t('corporate_remove_employee_confirm', { defaultValue: '¿Quitar a este empleado?' }))) return;
+    // A dialog on the page, not the browser's confirm() (TG-135).
+    const ok = await confirm({
+      title: t('corporate_remove_employee_confirm', { defaultValue: '¿Quitar a este empleado?' }),
+      confirmLabel: t('common:delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await corporateService.removeEmployee(accountId, empUserId);
@@ -340,9 +453,8 @@ export default function CorporatePage() {
       (async () => {
         const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
         if (!accountId) return;
-        const newBalance = await corporateService.getCorporateBalance(accountId);
+        await readBalance(accountId, { outdated: true });
         if (cancelled) return;
-        setCorporateBalances((prev) => ({ ...prev, [accountId]: newBalance }));
         setRechargeSuccess(accountId);
         setRechargeAmount('');
       })().catch(() => { /* the balance shows on the next load */ });
@@ -464,6 +576,25 @@ export default function CorporatePage() {
     return null;
   }
 
+  const liveBranch: RequestBranch = loading
+    ? 'loading'
+    : accounts.length > 0
+      ? 'list'
+      : requestLoading
+        ? 'loading'
+        : ownConfirmed && !confirmedPresented
+          ? 'confirmed'
+          : requestStatus?.status === 'approved'
+            ? 'approved'
+            : requestStatus?.status === 'pending'
+              ? 'pending'
+              : requestStatus?.status === 'rejected'
+                ? 'rejected'
+                : 'form';
+  if (pageLive) lastLiveBranch.current = liveBranch;
+  const kept = lastLiveBranch.current;
+  const branch: RequestBranch = pageLive ? liveBranch : kept === 'form' || kept === 'rejected' ? kept : 'hidden';
+
   const statusColor = (status: string) => {
     if (status === 'approved') return { bg: '#f0fdf4', color: '#16a34a', border: '#bbf7d0' };
     if (status === 'suspended') return { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
@@ -493,6 +624,7 @@ export default function CorporatePage() {
 
   return (
     <main style={{ maxWidth: 600, margin: '0 auto', padding: '2rem 1rem', minHeight: '100vh' }}>
+      {dialog}
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '2rem' }}>
         <Link href="/profile" aria-label={t('back_to_profile', { defaultValue: 'Volver al perfil' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
@@ -519,12 +651,31 @@ export default function CorporatePage() {
         </div>
       )}
 
-      {loading ? (
+      {!pageLive && (
+        <div role="status" style={{ border: '1px solid var(--border)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem' }}>
+          <p style={{ margin: 0, fontSize: '0.9rem' }}>{t('corporate_request.page_session_changed')}</p>
+        </div>
+      )}
+
+      {branch === 'hidden' ? null : branch === 'loading' && loading ? (
         <WebSkeletonList count={2} />
-      ) : accounts.length === 0 ? (
-        requestLoading ? (
+      ) : branch !== 'list' ? (
+        branch === 'loading' ? (
           <WebSkeletonList count={1} />
-        ) : requestStatus?.status === 'pending' ? (
+        ) : branch === 'confirmed' && ownConfirmed ? (
+          <ConfirmedRequest
+            outcome={confirmedStatus ? { ...ownConfirmed, status: confirmedStatus.status, name: confirmedStatus.name ?? ownConfirmed.name } : ownConfirmed}
+            statusUnavailable={requestReadFailed || !confirmedStatus}
+            onRefresh={refreshRequest}
+          />
+        ) : branch === 'approved' && requestOwn && requestStatus ? (
+          /* Approved, the account is not in the list yet: never a new form. */
+          <ConfirmedRequest
+            outcome={{ ownerId: requestOwn!.ownerId, requestId: '', accountId: requestStatus.id, status: 'approved', name: requestStatus.name ?? null, kind: 'accepted' }}
+            statusUnavailable={false}
+            onRefresh={refreshRequest}
+          />
+        ) : branch === 'pending' && requestStatus ? (
           /* In review */
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
@@ -545,10 +696,10 @@ export default function CorporatePage() {
               )}
             </div>
           </div>
-        ) : requestStatus?.status === 'rejected' ? (
+        ) : branch === 'rejected' ? (
           /* Rejected — allow resubmit */
           <>
-            <div style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '1rem', padding: '1.25rem', marginBottom: '0.5rem' }}>
+            {requestStatus && <div style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '1rem', padding: '1.25rem', marginBottom: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
                 <span aria-hidden="true" style={{ fontSize: '1.2rem' }}>⚠️</span>
                 <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#dc2626' }}>
@@ -568,12 +719,12 @@ export default function CorporatePage() {
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0' }}>
                 {t('corporate_request_resubmit', { defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.' })}
               </p>
-            </div>
-            <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
+            </div>}
+            <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
           </>
         ) : (
           /* No request yet — show the form */
-          <CorporateRequestForm userId={userId} onSubmitted={() => setRequestVersion((v) => v + 1)} />
+          <CorporateRequestForm userId={userId} onSubmitted={onRequestSubmitted} />
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -584,6 +735,7 @@ export default function CorporatePage() {
               ? Math.max(0, Math.min(100, (budgetRemaining / acc.monthly_budget_trc) * 100))
               : 0;
             const isAdmin = acc.role === 'admin';
+            const companyBalance = corporateBalances[acc.id];
             const isEditing = editingId === acc.id;
             const justSaved = saveSuccess === acc.id;
             const justRecharged = rechargeSuccess === acc.id;
@@ -640,10 +792,35 @@ export default function CorporatePage() {
                 {isAdmin && (
                   <div style={{ marginBottom: '0.75rem' }}>
                     <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {formatTRC(corporateBalances[acc.id] ?? 0)}
-                      </p>
+                    {/* The focus moves here with "Reintentar": its button goes away. */}
+                    <div tabIndex={-1} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.75rem', outline: 'none' }}>
+                      {companyBalance === undefined ? (
+                        <p role="status" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                          {t('wallet.loading_balance')}
+                        </p>
+                      ) : companyBalance.amount === null ? (
+                        <>
+                          {/* On a line of its own, so the two buttons below are level. */}
+                          <p role="alert" style={{ flexBasis: '100%', margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                            {t('corporate_balance_load_error')}
+                          </p>
+                          <button
+                            type="button"
+                            aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
+                            onClick={(e) => {
+                              e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                              retryBalance(acc.id);
+                            }}
+                            style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+                          >
+                            {t('corporate_balance_retry')}
+                          </button>
+                        </>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {formatTRC(companyBalance.amount)}
+                        </p>
+                      )}
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
                         style={{
@@ -655,6 +832,11 @@ export default function CorporatePage() {
                         {t('corporate_recharge_btn', { defaultValue: 'Recargar' })}
                       </button>
                     </div>
+                    {companyBalance?.lastKnown && (
+                      <p role="status" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {t('rider:home.balance_last_known')}
+                      </p>
+                    )}
                     {rechargeAccountId === acc.id && (
                       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem', alignItems: 'center' }}>
                         <input
@@ -733,7 +915,13 @@ export default function CorporatePage() {
                                   </div>
                                   <div style={{ textAlign: 'right' }}>
                                     <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
-                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{formatTRC(corporateBalances[acc.id] ?? 0)}</p>
+                                    <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                      {companyBalance === undefined
+                                        ? t('wallet.loading_balance')
+                                        : companyBalance.amount === null
+                                          ? t('corporate_balance_load_error')
+                                          : formatTRC(companyBalance.amount)}
+                                    </p>
                                   </div>
                                 </div>
                               </div>
@@ -896,16 +1084,18 @@ export default function CorporatePage() {
                       <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                         <input
                           type="time"
+                          aria-label={t('corporate_hours_from', { defaultValue: 'Desde' })}
                           value={policyForm.allowed_hours_start}
                           onChange={(e) => setPolicyForm((p) => ({ ...p, allowed_hours_start: e.target.value }))}
-                          style={{ ...inputStyle, width: 'auto', flex: 1 }}
+                          style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
                         />
                         <span style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>—</span>
                         <input
                           type="time"
+                          aria-label={t('corporate_hours_to', { defaultValue: 'Hasta' })}
                           value={policyForm.allowed_hours_end}
                           onChange={(e) => setPolicyForm((p) => ({ ...p, allowed_hours_end: e.target.value }))}
-                          style={{ ...inputStyle, width: 'auto', flex: 1 }}
+                          style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
                         />
                       </div>
                       <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
@@ -1061,10 +1251,11 @@ export default function CorporatePage() {
                                 onClick={() => handleAddEmployee(acc.id)}
                                 disabled={addingEmployee || !newEmpPhone.trim()}
                                 style={{
-                                  flex: 1, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
+                                  flex: 1, minHeight: 44, padding: '0.6rem', background: 'var(--primary)', color: 'var(--on-primary)',
                                   border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
-                                  cursor: addingEmployee || !newEmpPhone.trim() ? 'not-allowed' : 'pointer',
-                                  opacity: addingEmployee || !newEmpPhone.trim() ? 0.6 : 1,
+                                  cursor: 'pointer',
+                                  // Readable while disabled, not faded to 0.6 (TG-135).
+                                  ...(addingEmployee || !newEmpPhone.trim() ? DISABLED_BUTTON_STYLE : {}),
                                 }}
                               >
                                 {addingEmployee ? t('corporate_adding', { defaultValue: 'Agregando...' }) : t('corporate_add_employee', { defaultValue: 'Agregar empleado' })}
@@ -1221,5 +1412,39 @@ export default function CorporatePage() {
         </div>
       )}
     </main>
+  );
+}
+
+/** A request the server has, shown until the status read catches up (TG-273). */
+function ConfirmedRequest({ outcome, statusUnavailable, onRefresh }: {
+  outcome: CorporateRequestOutcome;
+  statusUnavailable: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation('web');
+  const keys = requestResultKeys(outcome);
+  return (
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '1rem', padding: '1.5rem' }}>
+      <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t(keys.titleKey)}</h2>
+      {outcome.name && (
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.5rem' }}>
+          {t('corporate_request.result_name', { name: outcome.name })}
+        </p>
+      )}
+      {keys.noteKey && <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t(keys.noteKey)}</p>}
+      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>{t(keys.descKey)}</p>
+      {statusUnavailable && (
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+          {t('corporate_request.result_status_unavailable')}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={onRefresh}
+        style={{ padding: '0.55rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border-light)', background: 'transparent', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}
+      >
+        {t('corporate_request.result_refresh')}
+      </button>
+    </div>
   );
 }

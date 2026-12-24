@@ -59,6 +59,24 @@ beforeEach(async () => {
   await backend.signIn({ id: '99999999-9999-4999-8999-999999999999', phone: '+5350000009' });
 });
 
+/** Adjusts the balance with the record's next read still on its way, and opens the window again. */
+async function adjustTwice(open: () => Promise<void>, table: string) {
+  rpc('admin_adjust_wallet', () => ({ new_balance: 1500 }));
+  await open();
+  await press(getButton(/Ajustar saldo TriciCoin$/));
+  backend.onPath(`/rest/v1/${table}`, () => new Promise<Response>(() => {}));
+  await typeInto(document.querySelector<HTMLInputElement>('[role=dialog] input[type=number]')!, '1500');
+  await typeInto(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!, 'cobro repetido');
+  await press(getButton('Confirmar ajuste'));
+  await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
+  expect(sent('admin_adjust_wallet')).toHaveLength(1);
+  await press(getButton(/Ajustar saldo TriciCoin$/));
+  // The slow read belongs to the first adjustment: it does not hold the second one.
+  expect(isDisabled(getButton('Cancelar'))).toBe(false);
+  await press(getButton('Cancelar'));
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+}
+
 // ── /drivers/[id] ─────────────────────────────────────────────
 describe('driver page', () => {
   const driver = (extra: Record<string, unknown>) => ({
@@ -76,6 +94,11 @@ describe('driver page', () => {
     await renderScreen(withToasts(DriverDetailPage));
     await waitFor(() => expect(screenText()).toContain('Pedro Chofer'));
   };
+
+  it('a balance adjusted does not hold the window while the record is read again', async () => {
+    serve();
+    await adjustTwice(open, 'driver_profiles');
+  });
 
   it('approves a suspended driver again without the five documents, and says they are missing', async () => {
     serve({ status: 'suspended', is_online: false });
@@ -196,6 +219,11 @@ describe('user page', () => {
     await press(getButton('Más acciones'));
     await press(getButton('Bloquear usuario'));
   };
+
+  it('a balance adjusted does not hold the window while the record is read again', async () => {
+    serve(true);
+    await adjustTwice(open, 'users');
+  });
 
   it('shows a blocked account in those words, with who, why, and asks for a reason to unblock', async () => {
     serve(false);
@@ -333,13 +361,14 @@ describe('assisting a ride', () => {
   let status: string;
   let isTest: boolean;
   let offers: unknown[];
+  let rideExtra: Record<string, unknown>;
   const serve = (candidates: unknown[], testIds: string[] = []) => {
     rpc('admin_ride_assist_context', () => ({
       ride: {
         id: ID, code: 'ABC', status, service_type: 'triciclo_basico', ride_mode: 'passenger', estimated_fare_cup: 1250,
         discount_amount_cup: 0, payment_method: 'cash', passenger_count: 1, shared_ride: false, is_corporate: false, has_waypoints: false,
         pickup_address: 'Capitolio', dropoff_address: 'Vedado', created_at: ago(100), wait_s: 100, customer_id: USER_ID,
-        customer_name: 'Rita', customer_phone: null, customer_is_test: isTest,
+        customer_name: 'Rita', customer_phone: null, customer_is_test: isTest, ...rideExtra,
       },
       help_requested_at: null, offers, proposal: null, owner: null,
     }));
@@ -358,6 +387,38 @@ describe('assisting a ride', () => {
     status = 'searching';
     isTest = false;
     offers = [];
+    rideExtra = {};
+  });
+
+  it('a scheduled ride for later says its hour, and offering or assigning it says first that the driver is busy until then', async () => {
+    const hour = new Date(Date.now() + 90 * 60_000).toISOString();
+    rideExtra = { scheduled_at: hour, search_open: false, support_from: ago(10 * 60) };
+    rpc('admin_assign_ride_to_driver', () => ({ success: true, ride_id: ID, driver_profile_id: 'd-1' }));
+    serve([candidate('d-1', 'Con Señal')]);
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(screenText()).toContain('Con Señal'));
+    expect(screenText()).toContain('Viaje programado para el');
+
+    await press(inRow('Con Señal', 'Enviar oferta'));
+    expect(sent('admin_offer_ride_to_driver')).toHaveLength(0);
+    expect(screenText()).toContain('no para ahora');
+    expect(screenText()).toContain('queda ocupado con él hasta esa hora');
+    await press(getButton('Enviar de todos modos'));
+    await waitFor(() => expect(sent('admin_offer_ride_to_driver')).toHaveLength(1));
+
+    await press(inRow('Con Señal', 'Asignar directo'));
+    expect(screenText()).toContain('no para ahora');
+    expect(sent('admin_assign_ride_to_driver')).toHaveLength(0);
+  });
+
+  it('a ride for now asks nothing more than before', async () => {
+    serve([candidate('d-1', 'Con Señal')]);
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(screenText()).toContain('Con Señal'));
+    expect(screenText()).not.toContain('Viaje programado para el');
+    await press(inRow('Con Señal', 'Enviar oferta'));
+    await waitFor(() => expect(sent('admin_offer_ride_to_driver')).toHaveLength(1));
+    expect(screenText()).not.toContain('no para ahora');
   });
 
   it('an online driver without signal says so, cannot be assigned, and an offer asks first', async () => {
@@ -392,6 +453,19 @@ describe('assisting a ride', () => {
     await press(getButton('Cancelar'));
     await press(inRow('Chofer Real', 'Asignar directo'));
     expect(screenText()).toContain('Chofer Real es un conductor real');
+  });
+
+  it('marks a driver on "Solo mensajería" and does not let support send them a passenger ride (TG-4)', async () => {
+    serve([candidate('d-1', 'Con Viajes'), candidate('d-2', 'Solo Paquetes')]);
+    backend.onPath('/rest/v1/driver_profiles', (req) =>
+      json(['d-1', 'd-2'].map((id) => (req.path.includes('cargo_only') ? { id, cargo_only: id === 'd-2' } : { id, users: { is_test: false } }))),
+    );
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(row('Solo Paquetes')?.textContent).toContain('Solo mensajería'));
+    expect(isDisabled(inRow('Solo Paquetes', 'Enviar oferta'))).toBe(true);
+    expect(isDisabled(inRow('Solo Paquetes', 'Asignar directo'))).toBe(true);
+    expect(row('Con Viajes').textContent).not.toContain('Solo mensajería');
+    expect(isDisabled(inRow('Con Viajes', 'Enviar oferta'))).toBe(false);
   });
 
   it('takes a driver it could not check for a real one', async () => {

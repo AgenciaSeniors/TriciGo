@@ -1,9 +1,12 @@
-import React, { useEffect } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import React, { useEffect, useId } from 'react';
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 import { Text } from '@tricigo/ui/Text';
 import { useTokens } from '@/hooks/useTokens';
 import { allowsGuestRide, type GuestRideContact } from '@tricigo/utils';
+import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 
 export function NativeGuestRideForm() {
@@ -29,31 +32,56 @@ export function GuestRideForm({ value, onChange, required = false }: {
 }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
-  const inputStyle = {
-    color: tokens.ink.primary, backgroundColor: tokens.bg.elev1,
-    borderColor: tokens.line, borderWidth: 1, borderRadius: 8, padding: 10,
+  const isDark = useThemeStore((state) => state.resolvedScheme === 'dark');
+  const selectedColor = isDark ? tokens.accent.orange : colors.link.onLight;
+  const box = {
+    minHeight: 44, borderRadius: 8, borderWidth: 1, padding: 10,
+    borderColor: tokens.line, backgroundColor: tokens.bg.elev1,
+  };
+  // The dot of the chosen option tells it apart without color (TG-426). The
+  // border takes its extra width from the padding, so nothing moves on a change.
+  const option = (selected: boolean, label: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
+      style={{ ...box, flexDirection: 'row', alignItems: 'center', gap: 8, ...(selected && { borderColor: selectedColor, borderWidth: 2, padding: 9 }) }}>
+      <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={18} color={selected ? selectedColor : tokens.ink.subtle} />
+      <Text color="secondary" style={[{ flexShrink: 1 }, selected && { color: selectedColor }]}>{label}</Text>
+    </Pressable>
+  );
+  // The border of the delivery fields: without a placeholder inside, an empty
+  // field on the light sheet is only its outline.
+  const field = {
+    style: { ...box, borderColor: isDark ? tokens.line : colors.neutral[200], color: tokens.ink.primary },
+    nameColor: tokens.ink.secondary,
   };
   return (
     <View style={{ paddingVertical: 10, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {!required && <Pressable accessibilityRole="button" accessibilityState={{ selected: !value }}
-          onPress={() => onChange(null)} style={inputStyle}>
-          <Text color={value ? 'secondary' : 'accent'}>{t('guest_ride.self')}</Text>
-        </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: !!value }}
-          onPress={() => { if (!value) onChange({ name: '', phone: '' }); }} style={inputStyle}>
-          <Text color={value ? 'accent' : 'secondary'}>{t('guest_ride.guest')}</Text>
-        </Pressable>
+        {!required && option(!value, t('guest_ride.self'), () => onChange(null))}
+        {option(!!value, t('guest_ride.guest'), () => { if (!value) onChange({ name: '', phone: '' }); })}
       </View>
       {value && <>
-        <TextInput style={inputStyle} accessibilityLabel={t('guest_ride.name')}
-          placeholderTextColor={tokens.ink.subtle} placeholder={t('guest_ride.name')}
+        <NamedField {...field} name={t('guest_ride.name')}
           value={value.name} onChangeText={(name) => onChange({ ...value, name })} />
-        <TextInput style={inputStyle} accessibilityLabel={t('guest_ride.phone')}
-          placeholderTextColor={tokens.ink.subtle} placeholder={t('guest_ride.phone')}
+        <NamedField {...field} name={t('guest_ride.phone')}
           keyboardType="phone-pad" value={value.phone} onChangeText={(phone) => onChange({ ...value, phone })} />
         <Text color="secondary">{t('guest_ride.payer')}</Text>
       </>}
+    </View>
+  );
+}
+
+/**
+ * A field with its name above, as in the delivery form of the same sheet. As a
+ * placeholder the name was cut with large text and gone once the rider typed.
+ * Android reads the text of a filled field instead of its label, so the field
+ * is linked to the name (TG-315).
+ */
+function NamedField({ name, nameColor, ...props }: TextInputProps & { name: string; nameColor: string }) {
+  const nameId = useId();
+  return (
+    <View>
+      <Text nativeID={nameId} variant="caption" style={{ color: nameColor, marginBottom: 2 }}>{name}</Text>
+      <TextInput accessibilityLabel={name} accessibilityLabelledBy={nameId} {...props} />
     </View>
   );
 }

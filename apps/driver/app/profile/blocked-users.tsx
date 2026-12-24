@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Alert, ScrollView, RefreshControl, Image, useColorScheme, ActivityIndicator } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl, Image, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -18,7 +19,7 @@ import type { BlockedUser } from '@tricigo/types';
 export default function BlockedUsersScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);
@@ -76,12 +77,23 @@ export default function BlockedUsersScreen() {
     );
   };
 
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
-    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return (
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />
+        </View>
+      </Screen>
+    );
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
           title={t('block.blocked_users', { defaultValue: 'Usuarios bloqueados' })}

@@ -2,9 +2,11 @@ export * from './currency';
 export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
+export * from './vehicleRequirements';
 export * from './ride-config';
 export * from './cuba-geo';
 export * from './geo';
+export * from './rideLength';
 // Pure turn-by-turn helpers (spoken instructions + maneuver arc-length),
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
@@ -13,6 +15,7 @@ export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
 export * from './signupPromo';
+export * from './campaignCode';
 export { initAnalytics, trackEvent, identifyUser, resetAnalytics } from './analytics';
 export type { AnalyticsEvent } from './analytics';
 export {
@@ -85,7 +88,7 @@ export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
 export { trimNotes, ADDRESS_NOTES_MAX } from './addressNotes';
-export { resolveFixedPlaces, savedPlaceLabel } from './savedPlaces';
+export { resolveFixedPlaces, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from './savedPlaces';
 export type { FixedPlaceKind, FixedPlaces } from './savedPlaces';
 export type { PinConfidence, ScreenPoint } from './mapPicker';
 export type {
@@ -131,7 +134,7 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
@@ -146,19 +149,28 @@ export {
 } from './announcementCta';
 export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcementCta';
 export { translateNetopiaError } from './netopia-errors';
-export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
+export { deliveryVehicleToSlug, isCargoRide, isDeliveryForCargoOnly, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, BICYCLE_MAX_WEIGHT_KG, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
 export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
 export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuestRideName } from './guestRide';
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
 export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
+export {
+  riderArrivalPrompt,
+  riderArrivalPromptKey,
+  rideWithArrivalAnswer,
+  hasArrivalRequestColumns,
+  isArrivalTarget,
+  ARRIVAL_REQUEST_STATUS,
+} from './arrivalRequest';
+export type { ArrivalTarget, ArrivalRequestRide, RiderArrivalPrompt, ArrivalAnswerResult } from './arrivalRequest';
 export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
@@ -167,7 +179,13 @@ export type { OverlayStepInput, OverlayStep } from './overlayPermission';
 export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
+export { maxSharedOccupied, shareRideDiscount, type ShareRideTerms, type ShareRideDiscount } from './sharedRideDiscount';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export {
+  MAP_THEME, MAP_ROUTE, MAP_PICKUP_SIZE, VEHICLE_MARKER_LENGTH, VEHICLE_ARTWORK_LENGTH,
+  mapStyleFor, mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,
+} from './mapBrand';
+export type { MapThemeName, MapThemeTokens, MapLayerPaint, RouteStroke } from './mapBrand';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
@@ -175,29 +193,15 @@ export { POI_SOURCE_ID, POI_SOURCE_LAYER, POI_LAYER_ID, POI_MAKI_HIDDEN, POI_FAL
 // BUG-295: per-vehicle-type rotation offset for misaligned marker assets.
 export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset, MOTO_DEPORTIVA_MARKER, serviceMarkerType, rideDriverMarkerType, driverMarkerLook } from './markers';
 export type { DriverMarkerLook } from './markers';
+// TG-8: the one list of vehicles a map can draw, and the names of their images.
+export { MAP_VEHICLES, vehicleMarkerImage, isMapVehicle } from './markers';
+export type { MapVehicle, VehicleMarkerImage } from './markers';
 // BUG-296: POI category → visual group mapping (9 restrained groups).
 export { POI_VISUAL_GROUPS, POI_OTHER_GROUP, poiVisualGroup } from './poiCategories';
 export type { PoiVisualGroup } from './poiCategories';
 // Pre-launch preview: synthetic moving vehicles for map QA (dev/demo only).
 export { TEST_VEHICLE_TYPES, generateTestVehicles, stepTestVehicles } from './test-vehicles';
 export type { TestVehicle } from './test-vehicles';
-// Dynamic offline map regions: grid-cell snapping + tile budgeting + LRU
-// eviction for nationwide offline coverage under Mapbox's per-device limit.
-export {
-  OFFLINE_GRID_DEG,
-  OFFLINE_MAX_TILES,
-  OFFLINE_PACK_MIN_ZOOM,
-  OFFLINE_PACK_MAX_ZOOM,
-  OFFLINE_RERESOLVE_M,
-  gridCellKey,
-  cellBounds,
-  estimateTileCount,
-  planEviction,
-  shouldReresolve,
-  packNeedsRefresh,
-  estimatePackTileCount,
-} from './offlineRegion';
-export type { RegionBounds, OfflinePackMeta, LatLng } from './offlineRegion';
 
 /**
  * Extract initials from a name (e.g. "Carlos Garcia" → "CG").
@@ -224,6 +228,28 @@ export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutco
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
+  SCHEDULE_MIN_ADVANCE_MIN,
+  SCHEDULE_MAX_ADVANCE_DAYS,
+  SCHEDULE_PROBLEM_TEXT,
+  scheduleProblem,
+  defaultScheduleAt,
+  scheduleLimits,
+  scheduleFromField,
+  scheduleToField,
+  scheduleDayToCalendar,
+  scheduleFromPicker,
+  scheduleToPicker,
+  scheduleWithDay,
+  SCHEDULE_PICKER_TIME_ZONE,
+  formatScheduledAt,
+  isWaitingForItsTime,
+  isScheduledRideLive,
+  scheduledRideMayMove,
+  SCHEDULED_DETAIL_REFRESH_MS,
+  waitStartsAt,
+} from './scheduleRide';
+export type { ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';
+export {
   SEARCH_TYPICAL_WAIT_S,
   SEARCH_LONG_WAIT_S,
   searchWaitStage,
@@ -231,6 +257,7 @@ export {
   searchHelpAvailable,
   searchingDriverCount,
   searchElapsedSeconds,
+  searchStartedAtMs,
   searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,

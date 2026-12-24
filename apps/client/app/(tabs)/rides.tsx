@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -37,6 +37,8 @@ import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 
 import { Platform, useColorScheme } from 'react-native';
+
+const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
 
 const PAGE_SIZE = 20;
 
@@ -75,6 +77,7 @@ const WEB_SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: strin
   auto_standard: { labelKey: 'rider:service_type.auto_standard', defaultLabel: 'Auto' },
   auto_confort: { labelKey: 'rider:service_type.auto_confort', defaultLabel: 'Confort' },
   mensajeria: { labelKey: 'rider:delivery_trip.list_label', defaultLabel: 'Envío' },
+    bicicleta_envio: { labelKey: 'rider:service_type.bicicleta_envio', defaultLabel: 'Bicicleta' },
 };
 
 const WEB_PAYMENT_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -99,7 +102,7 @@ function webGroupRidesByDate(
 }
 
 /** Services the history filter offers, in the order the booking screen shows them. */
-const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
+const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria', 'bicicleta_envio'] as const;
 
 function WebRidesScreen() {
   const guestRidesEnabled = useGuestRidesEnabled();
@@ -332,16 +335,11 @@ function WebRidesScreen() {
                     // method. Previously fell back to TRC fields and showed
                     // "0 TRC" for cash rides where only *_fare_cup is set.
                     const rShowTrc = ride.payment_method === 'tricicoin';
-                    // BUG-fare-display-parity: incluir tip en "Total cobrado".
-                    // El RPC no suma tip al final_fare_cup pero el wallet sí
-                    // debita final + tip. Sin esto, la lista muestra menos
-                    // de lo que el rider pagó cuando hay propina.
-                    const rTrc = riderChargedTotalTrc(ride);
-                    const rCup = riderChargedTotal(ride);
-                    const fareLabel =
-                      rShowTrc && rTrc != null
-                        ? formatTRC(rTrc)
-                        : formatCUP(rCup ?? 0);
+                    // TG-123: the status decides what was charged (with the tip).
+                    const rCharge = rideCharge(ride);
+                    const fareLabel = rCharge.kind === 'not_charged'
+                      ? t('common:ride_charge.not_charged')
+                      : rShowTrc ? formatTRC(rCharge.cup) : formatCUP(rCharge.cup);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -445,7 +443,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc && rTrc != null ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -711,23 +709,17 @@ function NativeRidesScreen() {
     // Previously formatted all rides as TRC, even cash ones whose only
     // populated field is estimated_fare_cup.
     const showTrc = item.payment_method === 'tricicoin';
-    // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
-    // suma tip al final_fare_cup pero el wallet sí debita final + tip.
-    const iTrc = riderChargedTotalTrc(item);
+    // TG-123: the status decides what was charged (with the tip), as in the detail.
     const charge = rideCharge(item);
-    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
+    const iCup = charge.cup;
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    const fareLabel = isCanceled ? formatCUP(charge.cup) :
-      showTrc && iTrc != null
-        ? formatTRC(iTrc)
-        : formatCUP(iCup ?? 0);
+    const fareLabel = showTrc && !isCanceled ? formatTRC(iCup) : formatCUP(iCup);
     // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Desde
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
-    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
-    // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
+    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico.
     const rate = item.exchange_rate_usd_cup;
-    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup ?? 0, rate) : null;
+    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup, rate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
@@ -857,7 +849,7 @@ function NativeRidesScreen() {
               </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
+                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
                 </Text>
               )}
             </View>
@@ -900,21 +892,27 @@ function NativeRidesScreen() {
           {rides.length > 0 && (
             <Pressable
               onPress={handleExportCSV}
-              style={({ pressed }) => [
-                {
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  backgroundColor: tokens.bg.elev2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                },
-                pressed && { transform: [{ scale: 0.94 }] },
-              ]}
+              // TG-336: a style function lost its box on the phone (18 x 18.5 dp).
+              // The Pressable is a plain 44 dp area; the 40 dp tile is inside.
+              style={EXPORT_TOUCH}
               accessibilityRole="button"
               accessibilityLabel={t('rides_history.export_csv', { defaultValue: 'Exportar CSV' })}
             >
-              <Ionicons name="download-outline" size={18} color={tokens.ink.secondary} />
+              {({ pressed }) => (
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: tokens.bg.elev2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transform: [{ scale: pressed ? 0.94 : 1 }],
+                  }}
+                >
+                  <Ionicons name="download-outline" size={18} color={tokens.ink.secondary} />
+                </View>
+              )}
             </Pressable>
           )}
         </View>
@@ -975,7 +973,8 @@ function NativeRidesScreen() {
                       <View className="flex-1">
                         <Text
                           variant="bodySmall"
-                          style={{ color: tokens.accent.orange, fontWeight: '600' }}
+                          // TG-399: brand orange is 3.33:1 on white; light uses the link orange (TG-371).
+                          style={{ color: isDark ? tokens.accent.orange : colors.link.onLight, fontWeight: '600' }}
                         >
                           {ride.scheduled_at
                             ? formatTimestamp(ride.scheduled_at, 'absolute')

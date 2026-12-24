@@ -5,9 +5,9 @@
  * CMS and have their own updated_at.
  */
 export const LEGAL_UPDATED = {
-  '/refunds': '2026-05-30',
-  '/delivery-policy': '2026-06-10',
-  '/aml': '2026-05-30',
+  '/refunds': '2026-12-18',
+  '/delivery-policy': '2026-12-18',
+  '/aml': '2026-12-18',
   '/cookies': '2026-12-10',
 } as const;
 

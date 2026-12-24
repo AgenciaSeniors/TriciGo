@@ -393,6 +393,7 @@ describe('one read of a post at a time', () => {
 });
 
 describe('the copy of every post', () => {
+  // /blog?page=0 is a first answer that reads nothing: only the copy reads.
   it.each([
     ['before', 1000, 3000],
     ['after', 4950, 5000],
@@ -403,7 +404,7 @@ describe('the copy of every post', () => {
       await new Promise((next) => setTimeout(next, arrives));
       return rows(posts(1))();
     });
-    await ask('/blog');
+    await ask('/blog?page=0');
     let to: string | undefined;
     const visit = ask('/blog/post-0').then((answer) => { to = answer.to; });
     await vi.advanceTimersByTimeAsync(ends - 100);
@@ -418,16 +419,16 @@ describe('the copy of every post', () => {
   it('is tried again by the next visit when the backend does not answer in 10 s', async () => {
     vi.useFakeTimers();
     network.mockImplementation(hangs);
-    await ask('/blog');
+    await ask('/blog?page=0');
     await vi.advanceTimersByTimeAsync(9000);
-    await ask('/blog');
+    await ask('/blog?page=0');
     expect(copiesRead()).toBe(1);
     expect(signals.at(-1)?.aborted).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(signals.at(-1)?.aborted, 'the request is let go').toBe(true);
     network.mockImplementation(rows(posts(2)));
-    await ask('/blog');
+    await ask('/blog?page=0');
     await vi.advanceTimersByTimeAsync(0);
     expect(copiesRead()).toBe(2);
     network.mockImplementation(hangs);
@@ -436,12 +437,21 @@ describe('the copy of every post', () => {
 });
 
 describe('/blog?page=', () => {
-  it('leaves page 1 to the page, without reading the list', async () => {
+  // Page 1 always exists, but the browser must not keep it when its list could
+  // not be read: only this file can say so in the answer (TG-361).
+  it('reads page 1 once and hands it to the page', async () => {
     network.mockImplementation(rows(posts(1)));
     for (const path of ['/blog', '/blog?page=', '/blog?page=1', '/blog?q=nada']) {
-      expect(await ask(path), path).toEqual({ to: 'nothing', cacheControl: null });
+      expect(await ask(path), path).toEqual({ to: 'page', cacheControl: null });
     }
-    expect(listsRead()).toBe(0);
+    expect(listsRead()).toBe(4);
+  });
+
+  it('has the browser keep neither page 1 nor its search when the list read fails', async () => {
+    network.mockImplementation(async () => new Response('upstream connect error', { status: 503 }));
+    for (const path of ['/blog', '/blog?page=1', '/blog?q=moto']) {
+      expect(await ask(path), path).toEqual({ to: 'nothing', cacheControl: 'no-store' });
+    }
   });
 
   it('is missing for a page number that is not one, without reading the list', async () => {
@@ -456,6 +466,36 @@ describe('/blog?page=', () => {
     network.mockImplementation(rows(posts(BLOG_PAGE_SIZE + 1)));
     expect((await ask('/blog?q=post&page=2')).to).toBe('missing');
     expect((await ask('/blog?q=resumen&page=2')).to).toBe('page');
+  });
+
+  // R3 (TG-128 review round 1): the bodies are read only to search them.
+  it('reads the list without the bodies when there is no search', async () => {
+    network.mockImplementation(rows(posts(BLOG_PAGE_SIZE + 1)));
+    for (const path of ['/blog', '/blog?q=%20', '/blog?page=2', '/blog?q=%20&page=2']) {
+      expect((await ask(path)).to, path).toBe('page');
+    }
+    const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
+    expect(selects.filter((s) => s !== '*').length).toBeGreaterThan(0);
+    for (const s of selects.filter((s) => s !== '*')) expect(s).not.toContain('body_es');
+  });
+
+  it('reads the bodies for a search, and finds a word that is only in a body', async () => {
+    const withBodies = posts(BLOG_PAGE_SIZE * 2).map((p, i) => ({ ...p, body_es: i < BLOG_PAGE_SIZE + 1 ? 'Paga en efectivo.' : 'Nada.' }));
+    network.mockImplementation(rows(withBodies));
+    expect((await ask('/blog?q=efectivo&page=2')).to).toBe('page');
+    const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
+    expect(selects.some((s) => s.includes('body_es'))).toBe(true);
+  });
+
+  it('searches every post for page 1, and does not hand the bodies to the page', async () => {
+    const withBodies = posts(BLOG_PAGE_SIZE * 2).map((p, i) => ({ ...p, body_es: i === 20 ? 'Paga en efectivo.' : 'Nada.' }));
+    network.mockImplementation(rows(withBodies));
+    const { middleware } = await load();
+    const { BLOG_VIEW_HEADER } = await import('../lib/blogView');
+    const response = await middleware(new NextRequest('http://localhost:3003/blog?q=efectivo'), { waitUntil: () => {} } as unknown as NextFetchEvent);
+    const view = JSON.parse(decodeURIComponent(response.headers.get(`x-middleware-request-${BLOG_VIEW_HEADER}`)!));
+    expect(view.items.map((p: { slug: string }) => p.slug)).toEqual(['post-20']);
+    expect(JSON.stringify(view)).not.toContain('efectivo');
   });
 
   it('waits 10 s for a backend that hangs', async () => {

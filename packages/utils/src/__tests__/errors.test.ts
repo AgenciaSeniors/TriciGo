@@ -160,4 +160,37 @@ describe('getErrorMessage', () => {
       expect(getErrorMessage('Algo salió mal')).toBe('Algo salió mal');
     });
   });
+
+  describe('a city that is not active (TG-247)', () => {
+    const cityRefusal = { code: 'CITY_NOT_ACTIVE', statusCode: 400, message: 'city_not_active' };
+
+    it('reads as a sentence, never the raw server reason', () => {
+      expect(getErrorMessage(cityRefusal)).toBe('Todavía no hay viajes en esta ciudad.');
+    });
+
+    it('uses the translator when given one', () => {
+      const t = (key: string) => `t:${key}`;
+      expect(getErrorMessage(cityRefusal, t)).toBe('t:common:errors.city_not_active');
+    });
+  });
+
+  // TG-357: a trip over the longest ride priced says what to change, never the English reason.
+  describe('RIDE_TOO_FAR', () => {
+    const tooFar = { code: 'RIDE_TOO_FAR', statusCode: 400, message: 'whatever the server says', details: { max_km: 50 } };
+    it('falls back to Spanish with the limit', () => {
+      expect(getErrorMessage(tooFar)).toBe('El viaje mide más de 50 km, el máximo que hacemos. Cambia la recogida o el destino.');
+    });
+    it('is translated with the limit when a t is given', () => {
+      const t = (key: string, opts?: Record<string, unknown>) => `t:${key}:${String(opts?.km)}`;
+      expect(getErrorMessage(tooFar, t)).toBe('t:common:errors.ride_too_far:50');
+    });
+    // TG-397: its ends are close, the stops make it too long: changing the pickup would not help.
+    it('says to change the stops when they are the cause', () => {
+      const stops = { ...tooFar, details: { max_km: 50, cause: 'stops' } };
+      const t = (key: string, opts?: Record<string, unknown>) => `t:${key}:${String(opts?.km)}`;
+      expect(getErrorMessage(stops)).toBe('Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.');
+      expect(getErrorMessage(stops, t)).toBe('t:common:errors.ride_too_far_stops:50');
+      expect(getErrorMessage({ ...tooFar, details: { max_km: 50, cause: 'ends' } }, t)).toBe('t:common:errors.ride_too_far:50');
+    });
+  });
 });

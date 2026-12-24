@@ -9,7 +9,7 @@
 
 import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -75,6 +75,27 @@ const offsetOf = (req: FakeRequest) => Number(query(req).get('offset') ?? 0);
 const focusTab = () => act(async () => { window.dispatchEvent(new Event('focus')); });
 
 describe('web /rides', () => {
+  it('shows one loading status during a delayed read, clears it on failure and recovers on retry', async () => {
+    history = [ride(1)];
+    let finish: (result?: 'down') => void;
+    const pending = new Promise<'down' | void>((resolve) => { finish = resolve; });
+    hold = () => pending;
+    const { container } = await renderScreen(RidesPage);
+    const statuses = () => container.querySelectorAll('[role="status"]');
+    await waitFor(() => expect(backend.requests.some(isHistory)).toBe(true));
+    expect(statuses()).toHaveLength(1);
+    expect(statuses()[0].textContent).toBe(tr('loading'));
+
+    await act(async () => { finish('down'); });
+    const retry = await waitFor(() => getButton(tr('rides.retry', { ns: 'web' })));
+    expect(statuses()).toHaveLength(0);
+
+    hold = () => undefined;
+    await press(retry);
+    await waitFor(() => expect(shown()).toEqual([1]));
+    expect(statuses()).toHaveLength(0);
+  });
+
   it('does not repeat a ride when another one ended between two pages', async () => {
     history = Array.from({ length: 50 }, (_, n) => ride(n));
     await renderScreen(RidesPage);
@@ -99,6 +120,27 @@ describe('web /rides', () => {
     expect(badges.map((b) => b.textContent)).toEqual([tr('rides.status_disputed', { ns: 'web' })]);
     expect(badges[0]!.className).not.toContain('canceled');
     expect(screenText()).toContain('2,000 CUP');
+  });
+
+  it('offers the bicycle in the service filter and asks for bicycle deliveries (TG-286)', async () => {
+    history = [ride(0, { service_type: 'bicicleta_envio', ride_mode: 'cargo' })];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(screenText()).toContain('Recogida 0.'));
+
+    await press(getButton(tr('rides.filters_more', { ns: 'web' })));
+    const label = [...document.querySelectorAll('label')]
+      .find((l) => l.textContent?.startsWith(tr('rides.filter_service', { ns: 'web' })))!;
+    const select = label.querySelector('select')!;
+    const bicycle = [...select.options].find((o) => o.value === 'bicicleta_envio');
+    expect(bicycle?.textContent).toBe(tr('rides.service_bicicleta_envio', { ns: 'web' }));
+
+    const before = backend.requests.filter(isHistory).length;
+    await selectOption(select, 'bicicleta_envio');
+    await waitFor(() => expect(backend.requests.filter(isHistory).length).toBeGreaterThan(before));
+    const q = query(backend.requests.filter(isHistory).at(-1)!);
+    expect(q.get('service_type')).toBe('eq.bicicleta_envio');
+    // A bicycle ride is always a delivery (ride_mode cargo): the passenger filter would hide it.
+    expect(q.has('ride_mode')).toBe(false);
   });
 
   describe('with a page pending', () => {

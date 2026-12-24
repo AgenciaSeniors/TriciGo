@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ScrollView, Alert, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,6 +49,12 @@ function formatLastSeen(iso: string): string {
 }
 
 export default function DevicesScreen() {
+  const owner = useAuthStore((s) => s.user?.id);
+  return <DeviceList key={owner} />;
+}
+
+function DeviceList() {
+  const latestRead = useRef(0);
   const { t } = useTranslation('common');
   const tokens = useTokens();
   const reset = useAuthStore((s) => s.reset);
@@ -59,22 +65,36 @@ export default function DevicesScreen() {
   const [signingOutAll, setSigningOutAll] = useState(false);
 
   const loadDevices = useCallback(() => {
+    const read = ++latestRead.current;
     setLoading(true);
     setError(null);
-    deviceService
-      .listMyDevices()
-      .then(setDevices)
-      .catch((err) => setError(getErrorMessage(err)))
-      .finally(() => setLoading(false));
+    deviceService.listMyDevices().then(
+      rows => {
+        if (read !== latestRead.current) return;
+        setDevices(rows);
+        setError(null);
+        setLoading(false);
+      },
+      err => {
+        if (read !== latestRead.current) return;
+        setError(getErrorMessage(err));
+        setLoading(false);
+      },
+    );
   }, []);
 
   useEffect(() => {
     loadDevices();
+    const reads = latestRead;
+    return () => { reads.current++; };
+  }, [loadDevices]);
+
+  useEffect(() => {
     // Resolve this install's device id so we can flag the matching row.
     getOrCreateDeviceId()
       .then(setCurrentDeviceId)
       .catch(() => {});
-  }, [loadDevices]);
+  }, []);
 
   // Stale-on-mount: refetch the device list on focus / app foreground (a device
   // revoked from another session / admin should drop off without a restart).
@@ -268,31 +288,35 @@ export default function DevicesScreen() {
           disabled={signingOutAll}
           accessibilityRole="button"
           accessibilityLabel={t('devices.sign_out_all', { defaultValue: 'Cerrar sesión en todos' })}
-          style={({ pressed }) => [
-            {
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 14,
-              paddingHorizontal: 16,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: '#EF4444',
-              backgroundColor: 'transparent',
-              minHeight: 52,
-              marginTop: 8,
-              marginBottom: 24,
-              opacity: signingOutAll ? 0.6 : 1,
-            },
-            pressed && { opacity: 0.8 },
-          ]}
+          // TG-360: the box lives in a plain style object. Given from a style
+          // function, Android/iOS dropped it in some places (icon above the
+          // text, no border, no margin); only the press feedback stays dynamic.
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingVertical: 14,
+            paddingHorizontal: 16,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: '#EF4444',
+            backgroundColor: 'transparent',
+            minHeight: 52,
+            marginTop: 8,
+            marginBottom: 24,
+            opacity: signingOutAll ? 0.6 : 1,
+          }}
         >
-          <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-          <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
-            {signingOutAll
-              ? t('processing', { defaultValue: 'Procesando…' })
-              : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
-          </Text>
+          {({ pressed }) => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
+              <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+              <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
+                {signingOutAll
+                  ? t('processing', { defaultValue: 'Procesando…' })
+                  : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
+              </Text>
+            </View>
+          )}
         </Pressable>
       </View>
     </Screen>

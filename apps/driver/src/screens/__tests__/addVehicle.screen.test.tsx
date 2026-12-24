@@ -13,10 +13,12 @@
 
 import type { DriverProfile, Vehicle } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { driverService } from '@tricigo/api';
+import { i18n } from '@tricigo/i18n';
 import { getButton, press, renderScreen, screenText, typeInto, getField, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -85,6 +87,25 @@ beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   useDriverStore.setState({ profile: { id: DRIVER_ID, status: 'approved' } as DriverProfile, isOnline: false });
+  // A driver who signed up with a motor vehicle has his license on file (TG-4: a cyclist may not).
+  vi.spyOn(driverService, 'getDocuments').mockResolvedValue([
+    { id: 'lic-1', driver_id: DRIVER_ID, document_type: 'drivers_license', rejection_reason: null } as never,
+  ]);
+});
+
+it('asks to choose the vehicle photo again when the local upload file is missing', { timeout: 30_000 }, async () => {
+  vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+  vi.spyOn(driverService, 'uploadDocument').mockRejectedValue(new Error('ENOENT: open failed'));
+  await renderScreen(AddVehicleScreen);
+  await fillVehicle('Moto', null);
+  await press(byRole('checkbox', driver('vehicles.no_plate_checkbox')));
+  await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+  await attachPhoto(driver('vehicles.doc_registration_no_plate'), 'file:///invoice.jpg');
+  vi.mocked(Alert.alert).mockClear();
+  await press(getButton(driver('vehicles.submit')));
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+    '', 'No se pudo subir: Foto del vehículo. Vuelve a elegir la foto.',
+  ), 1000);
 });
 
 function byRole(role: 'radio' | 'checkbox', name: string): HTMLElement {
@@ -399,5 +420,245 @@ describe('Agregar vehículo: the server saved it and the answer got lost', () =>
     expect(server.tables.vehicles).toHaveLength(1);
     expect(server.tables.driver_documents.map((d) => d.document_type)).toEqual(['vehicle_photo', 'vehicle_registration']);
     expect(server.objects).toEqual(server.tables.driver_documents.map((d) => d.storage_path));
+  }, 20000);
+});
+
+// TG-4 on TG-6 (00782): a bicycle has no plate, year or seats, and brings only its photo.
+describe('Agregar vehículo: bicicleta', () => {
+  beforeEach(async () => {
+    const { resetBicycleSupported } = await import('@/hooks/useBicycleSupported');
+    resetBicycleSupported();
+  });
+
+  it("names the vehicles in the app's language (TG4-R08)", async () => {
+    await i18n.changeLanguage('en');
+    try {
+      await renderScreen(AddVehicleScreen);
+      await waitFor(() => byRole('radio', 'Bicycle'), 3000);
+      expect(screenText()).toContain('Bicycle');
+      expect(document.body.querySelector('[role="radio"][aria-label="Bicicleta"]')).toBeNull();
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  });
+
+  it('is offered only once the server takes bicycles', async () => {
+    // Between 00781 and 00782: cargo_only exists, but the plate rule does not take a bicycle yet.
+    backend.onPath('/rest/v1/rpc/bicycles_supported', () =>
+      json({ code: 'PGRST202', message: 'Could not find the function public.bicycles_supported without parameters' }, { status: 404 }));
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => expect(byRole('radio', 'Moto')).toBeTruthy());
+    expect(document.body.querySelector('[role="radio"][aria-label="Bicicleta"]')).toBeNull();
+  });
+
+  it('registers a bicycle "Sin chapa", without year or seats, with only its photo', async () => {
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+
+    await renderScreen(AddVehicleScreen);
+    await press(await waitFor(() => byRole('radio', 'Bicicleta'), 3000));
+    expect(() => getField(driver('onboarding.plate_number'))).toThrow();
+    expect(() => getField(driver('onboarding.vehicle_year'))).toThrow();
+    expect(() => getField(driver('onboarding.max_passengers'))).toThrow();
+    expect(screenText()).not.toContain(driver('vehicles.doc_registration'));
+    expect(screenText()).not.toContain(driver('vehicles.doc_registration_no_plate'));
+
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Roja');
+    await press(getButton(driver('vehicles.submit')));
+    expect(screenText()).toContain(driver('profile.bicycle_photo_required'));
+    expect(register).not.toHaveBeenCalled();
+
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///bici.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]![0]).toMatchObject({
+      driver_id: DRIVER_ID, type: 'bicicleta', plate_number: 'Sin chapa', has_plate: false, year: 0, capacity: 0,
+    });
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+});
+
+// TG-4, Codex review of #1551: a cyclist has no driver's license on file, and a moto needs one (B03);
+// a document picked for a moto is not uploaded once the bicycle is chosen (B08).
+describe('Agregar vehículo: the license and the documents of the type chosen', () => {
+  beforeEach(async () => {
+    const { resetBicycleSupported } = await import('@/hooks/useBicycleSupported');
+    resetBicycleSupported();
+  });
+
+  it("a cyclist adding a moto uploads his driver's license, without the vehicle id", async () => {
+    vi.spyOn(driverService, 'getDocuments').mockResolvedValue([]);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_drivers_license')), 3000);
+    expect(screenText()).toContain(driver('vehicles.add_docs_subtitle_id_only'));
+    expect(screenText()).not.toContain(driver('vehicles.add_docs_subtitle'));
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    expect(screenText()).toContain(driver('vehicles.license_required'));
+    expect(register).not.toHaveBeenCalled();
+
+    await attachPhoto(driver('vehicles.doc_drivers_license'), 'file:///lic.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    const lic = upload.mock.calls.find((c) => c[1] === 'drivers_license');
+    expect(lic).toBeTruthy();
+    expect(lic![5]).toBeUndefined();
+    expect(upload.mock.calls.filter((c) => c[1] !== 'drivers_license').every((c) => typeof c[5] === 'string')).toBe(true);
+  });
+
+  it('a driver with his license on file is not asked for it', async () => {
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await press(byRole('radio', 'Moto'));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_photo')));
+    expect(screenText()).not.toContain(driver('vehicles.doc_drivers_license'));
+    expect(screenText()).toContain(driver('vehicles.add_docs_subtitle'));
+  });
+
+  it('an older license does not stand in for the newest, rejected one', async () => {
+    vi.spyOn(driverService, 'getDocuments').mockResolvedValue([
+      { id: 'lic-old', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-11-01T00:00:00Z', rejection_reason: null },
+      { id: 'lic-new', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-12-01T00:00:00Z', rejection_reason: 'Ilegible' },
+    ] as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await press(byRole('radio', 'Moto'));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_drivers_license')), 3000);
+  });
+
+  it('asks again for the license when the first answer did not come, and never guesses', async () => {
+    const docs = vi.spyOn(driverService, 'getDocuments')
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce([]);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.license_unknown')));
+    expect(register).not.toHaveBeenCalled();
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.license_required')));
+    expect(register).not.toHaveBeenCalled();
+    expect(docs).toHaveBeenCalledTimes(3);
+  });
+
+  it('nothing changes and nothing is sent twice while the license is read again', async () => {
+    let answer: (v: unknown) => void = () => {};
+    const docs = vi.spyOn(driverService, 'getDocuments')
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }) as never);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(docs).toHaveBeenCalledTimes(2));
+    await press(byRole('radio', 'Bicicleta'));
+    expect(() => getField(driver('onboarding.plate_number'))).not.toThrow();
+    await press(getButton(driver('vehicles.submit')));
+    expect(docs).toHaveBeenCalledTimes(2);
+
+    vi.mocked(Alert.alert).mockClear();
+    answer([{ id: 'lic-1', driver_id: DRIVER_ID, document_type: 'drivers_license', uploaded_at: '2026-12-01T00:00:00Z', rejection_reason: null }]);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[0]![0]).toMatchObject({ type: 'moto' });
+    expect(upload.mock.calls.map((c) => c[1]).sort()).toEqual(['vehicle_photo', 'vehicle_registration']);
+  });
+
+  it('the type cannot change while the documents are uploading', async () => {
+    vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    let release: (v: unknown) => void = () => {};
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockImplementation(
+      () => new Promise((resolve) => { release = resolve; }) as never,
+    );
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+
+    // The moto's plate field stays: pressing the bicycle while saving does not switch the form
+    // (a bicycle has no plate field), so the documents being uploaded stay the moto's.
+    await press(byRole('radio', 'Bicicleta'));
+    expect(() => getField(driver('onboarding.plate_number'))).not.toThrow();
+    expect(screenText()).toContain(driver('vehicles.doc_registration'));
+    release({ id: 'doc-1' });
+  });
+
+  it('a document picked for a moto is not uploaded once the bicycle is chosen', async () => {
+    vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'B123456');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+    await press(byRole('radio', 'Bicicleta'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Roja');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///bici.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+});
+
+// TG-357: with storage-upload failing, the photo row said «Edge Function returned a non-2xx status
+// code», supabase-js's own text. It says the upload failed, in the app's language.
+describe('Agregar vehículo: the server fails the photo upload', () => {
+  async function failUploadAndSubmit(language = 'es') {
+    statefulServer();
+    // A gateway error, no JSON body: supabase-js answers with its own English text.
+    backend.onFunction('storage-upload', () => new Response('Bad Gateway', { status: 502 }));
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', 'M481516');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circulacion.jpg');
+    const submitButton = getButton(driver('vehicles.submit'));
+    // The labels above are found in Spanish; the failure happens in the app's language.
+    await act(async () => { await i18n.changeLanguage(language); });
+    vi.mocked(Alert.alert).mockClear();
+    await press(submitButton);
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled(), 8000);
+  }
+
+  it('the row says it in Spanish, never the SDK text', async () => {
+    await failUploadAndSubmit();
+    await waitFor(() => expect(screenText()).toContain('No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.'));
+    expect(screenText()).not.toContain('non-2xx');
+  }, 20000);
+
+  it('and in English with the app in English', async () => {
+    try {
+      await failUploadAndSubmit('en');
+      await waitFor(() => expect(screenText()).toContain("We couldn't upload the file. Check your connection and try again."));
+      expect(screenText()).not.toContain('non-2xx');
+    } finally {
+      await i18n.changeLanguage('es');
+    }
   }, 20000);
 });

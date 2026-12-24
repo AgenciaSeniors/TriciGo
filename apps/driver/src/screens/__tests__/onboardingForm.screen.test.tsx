@@ -15,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getButton,
   getField,
@@ -99,6 +100,25 @@ beforeEach(() => {
 afterEach(() => {
   offsetTopSpy?.mockRestore();
   offsetTopSpy = null;
+});
+
+it('preserves a deferred invitation until a later load confirms eligibility', async () => {
+  useAuthStore.getState().setUser(GOOGLE_DRIVER);
+  const key = 'pending_referral_code';
+  await AsyncStorage.setItem(key, 'TEST1234');
+  const apply = vi.fn(() => json('applied'));
+  backend.onPath('/rest/v1/rpc/apply_signup_code', apply);
+  backend.onPath('/rest/v1/referrals', () => json({ message: 'Unavailable' }, { status: 503 }));
+  const { unmount } = await renderScreen(PersonalInfoScreen);
+  expect(await AsyncStorage.getItem(key)).toBe('TEST1234');
+  expect(apply).not.toHaveBeenCalled();
+  expect(screenText()).toContain(tr('profile.invite_code_label'));
+  await unmount();
+  backend.onPath('/rest/v1/referrals', () => json([]));
+  await renderScreen(PersonalInfoScreen);
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(await AsyncStorage.getItem(key)).toBeNull();
+  expect(screenText()).toContain(tr('profile.invite_code_source_applied'));
 });
 
 describe('personal info: "Siguiente" with an error', () => {
@@ -353,10 +373,10 @@ describe('sending the application', { timeout: 30_000 }, () => {
     return reads;
   }
 
-  async function send() {
+  async function send(vehicleText = 'Minerva M1 (2020)') {
     await renderScreen(ReviewScreen);
     expect(screenText()).toContain(useOnboardingStore.getState().personalInfo.full_name);
-    expect(screenText()).toContain('Minerva M1 (2020)');
+    expect(screenText()).toContain(vehicleText);
     const terms = tr('onboarding.accept_terms', { ns: 'driver' });
     await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
     await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
@@ -385,6 +405,25 @@ describe('sending the application', { timeout: 30_000 }, () => {
 
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(useDriverStore.getState().profile?.status).toBe('under_review');
+  });
+  // TG-4: a bicycle has no make, model, plate or year, and the review does not ask for them.
+  it('sends a bicycle and registers it', async () => {
+    await readyToSend();
+    useOnboardingStore.getState().setVehicle({
+      type: 'bicicleta', service_type_slug: 'bicicleta_envio', make: '', model: '', year: '', color: 'Roja',
+      plate_number: '', capacity: '', accepts_cargo: true, max_cargo_weight_kg: '10', accepted_cargo_categories: ['documentos'],
+    });
+    backend.onPath('/rest/v1/vehicles', (req) =>
+      restRowsResponse(req, req.method === 'POST' ? [{ id: 'v-1', ...(req.body as object) }] : []),
+    );
+
+    await send(tr('onboarding.bicicleta', { ns: 'driver' }));
+
+    const posts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/vehicles'));
+    expect(posts).toHaveLength(1);
+    // "Sin chapa", no year and no seats: the rules of 00782.
+    expect(posts[0]!.body).toMatchObject({ type: 'bicicleta', has_plate: false, plate_number: 'Sin chapa', year: 0, capacity: 0 });
+    expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
   });
 });
 

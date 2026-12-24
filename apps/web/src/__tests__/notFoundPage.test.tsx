@@ -58,6 +58,16 @@ function waysOut(html: HTMLElement): (string | null)[][] {
 }
 
 describe('the 404 page', () => {
+  it('leaves room for long words on narrow screens without hiding overflow', () => {
+    const page = serverPage().querySelector('main')!;
+    const title = page.querySelector('h1')!;
+    // jsdom cannot measure font metrics. See docs/qa/tg17/not-found for the browser checks.
+    expect(declared(page, 'padding')).toBe('4rem min(5vw, 1.5rem)');
+    expect(declared(page, 'overflow-wrap')).toBe('anywhere');
+    expect(declared(title, 'font-size')).toBe('clamp(1.25rem, 0.5rem + 7.5vw, 2rem)');
+    expect(declared(title, 'white-space')).not.toBe('nowrap');
+  });
+
   it('titles the tab in Spanish', () => {
     expect(metadata.title).toBe('Página no encontrada');
   });
@@ -134,10 +144,15 @@ function declared(el: HTMLElement, property: string, state = ''): string | undef
 }
 
 describe.each(Object.entries(THEMES))('its text in the %s theme', (name, tokens) => {
-  const color = (value: string | undefined, inherited: string): string => {
-    if (!value || value === 'transparent') return inherited;
+  /** The colour as it is painted: a translucent background over the one behind it. */
+  const color = (value: string | undefined, behind: string): string => {
+    if (!value || value === 'transparent') return behind;
     const token = value.match(/^var\((--[\w-]+)\)$/)?.[1];
-    return token ? tokens[token]! : value;
+    const own = token ? tokens[token]! : value;
+    const rgba = own.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/)?.slice(1).map(Number);
+    if (!rgba) return own;
+    const mix = (i: number) => rgba[i]! * rgba[3]! + parseInt(behind.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - rgba[3]!);
+    return `#${[0, 1, 2].map((i) => Math.round(mix(i)).toString(16).padStart(2, '0')).join('')}`;
   };
 
   it('has its own colours', () => {

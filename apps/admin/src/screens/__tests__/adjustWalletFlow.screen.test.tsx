@@ -8,6 +8,7 @@ import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { formatTRC } from '@tricigo/utils';
 
 const ID = '33333333-3333-4333-8333-333333333333';
@@ -102,6 +103,12 @@ describe('driver page: adjust the work balance', () => {
 });
 
 describe('user page: adjust a driver work balance', () => {
+  const AVAILABLE = tr('users.label_available_balance', { ns: 'admin' });
+  /** The text of the "Saldo de trabajo (TriciCoin)" card alone. */
+  const workCard = () => {
+    const title = Array.from(document.querySelectorAll('p')).find((el) => el.textContent === tr('users.work_wallet', { ns: 'admin', defaultValue: 'Saldo de trabajo (TriciCoin)' }));
+    return title?.parentElement?.textContent ?? '';
+  };
   const serve = () => {
     backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{
       id: ID, full_name: 'Pedro Chofer', phone: '+5350000001', email: null, role: 'driver', level: 'bronce',
@@ -116,10 +123,13 @@ describe('user page: adjust a driver work balance', () => {
     serve();
     await renderScreen(withToasts(UserDetailPage));
     await waitFor(() => expect(screenText()).toContain('Pedro Chofer'));
-    await waitFor(() => expect(screenText()).toContain(formatTRC(start)));
+    await waitFor(() => expect(workCard()).toContain(`${AVAILABLE}${formatTRC(start)}`));
     await adjust(direction, amount);
     await waitFor(() => expect(screenText()).toContain(`Saldo ajustado. Nuevo saldo: ${formatTRC(end)}`));
-    await waitFor(() => expect(screenText()).toContain(formatTRC(end)));
+    // In the card itself: the toast above names the same amount.
+    await waitFor(() => expect(workCard()).toContain(`${AVAILABLE}${formatTRC(end)}`));
+    expect(adjustCalls()).toHaveLength(1);
+    expect(adjustCalls()[0]).toMatchObject({ p_account_type: 'tricicoin', p_amount_cup: direction === 'credit' ? amount : -amount });
     expect(screenText()).not.toMatch(/Nuevo balance/);
   });
 });

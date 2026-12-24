@@ -7,7 +7,7 @@
  * real cargo ride with no recipient, no phone and no vehicle.
  */
 
-import { deliveryFormProblems, haversineDistance, RIDE_CONFIG, type DeliveryFormProblem } from '@tricigo/utils';
+import { deliveryFormProblems, haversineDistance, RIDE_CONFIG, rideTooFarCause, type DeliveryFormProblem, type RideTooFarCause } from '@tricigo/utils';
 
 export interface DeliveryDraftFields {
   packageDescription: string;
@@ -64,12 +64,33 @@ export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null 
   return haversineDistance(a, b) < MIN_RIDE_DISTANCE_M;
 }
 
+/** TG-357: the longest ride TriciGo prices, in metres (straight line through its stops). */
+export const MAX_RIDE_DISTANCE_M = RIDE_CONFIG.MAX_DISTANCE_M;
+
+/**
+ * TG-357: a trip longer than the longest ride TriciGo prices, and what makes it so: its pickup and
+ * destination ('ends') or only its stops ('stops', TG-397). getLocalFareEstimate refuses such a
+ * trip (RIDE_TOO_FAR) on the same straight line, so trying again cannot give a price: the sheet
+ * says what to change instead of "Reintentar".
+ */
+export function tooFarToRide(
+  pickup: LatLng | null | undefined,
+  dropoff: LatLng | null | undefined,
+  stops: readonly LatLng[] = [],
+): RideTooFarCause | null {
+  if (!pickup || !dropoff) return null;
+  const points = [pickup, ...stops, dropoff];
+  if (!points.every((p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude))) return null;
+  return rideTooFarCause(points);
+}
+
 export type BookingCtaKind =
   | 'request'
   | 'calculating'
   | 'updating'
   | 'select_locations'
   | 'too_close'
+  | 'too_far'
   | 'out_of_area'
   | 'no_price'
   | 'choose_vehicle'
@@ -85,6 +106,8 @@ export function bookingCtaState(input: {
   hasDropoff: boolean;
   /** TG-83: isTooCloseToRide(pickup, dropoff). No price comes for such a trip. */
   tooClose?: boolean;
+  /** TG-357: tooFarToRide(pickup, dropoff, stops). No price comes, and trying again cannot change that. */
+  tooFar?: boolean;
   /** TG-106: a point outside Cuba. No price comes, and trying again cannot change that. */
   outOfArea?: boolean;
   hasEstimate: boolean;
@@ -97,6 +120,8 @@ export function bookingCtaState(input: {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.outOfArea) return { kind: 'out_of_area', disabled: true };
+  // After outside Cuba: a point abroad is also far, and that is the reason to give.
+  if (input.tooFar) return { kind: 'too_far', disabled: true };
   if (input.isDelivery && input.deliveryVehicleChosen === false) return { kind: 'choose_vehicle', disabled: true };
   if (!input.hasEstimate) {
     // TG-106: a price that could not be calculated: the button tries again, the reason goes above it.

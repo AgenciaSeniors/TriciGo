@@ -1,3 +1,4 @@
+import { getPendingRideCloses, __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // Driver trip buttons with no connection, or a slow one (TG-96 points 1 to 4, TG-76).
 //
@@ -15,9 +16,9 @@ import { act } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { logger } from '@tricigo/utils';
+import { logger, riderArrivalPrompt } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
-import { advance, flush, getButton, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText, isDisabled, waitFor } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
   json,
@@ -33,8 +34,9 @@ vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),
   stopBgLocationTracking: vi.fn(async () => undefined),
 }));
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn((fn) => { net.listeners.add(fn); return () => net.listeners.delete(fn); }), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 // Realtime presence would open a socket: not what these tests are about.
 vi.mock('@tricigo/api', async (importOriginal) => {
@@ -186,6 +188,8 @@ function screenStatus(): string | null {
 }
 
 beforeEach(async () => {
+  __forgetPendingRideCloses();
+  await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   vi.useRealTimers();
   backend = installFakeSupabase();
   await backend.signIn({ id: USER_ID, phone: '+5355550199' });
@@ -199,6 +203,7 @@ beforeEach(async () => {
   // The store lives as long as the app; each test starts as a fresh app.
   const { lastActiveVersion, applySeq } = useDriverRideStore.getInitialState();
   useDriverRideStore.setState({
+    acceptingOffer: null, offerNotices: {}, offerFailure: null, closeClaims: {}, queuedFinish: null,
     incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false,
     lastActiveVersion, applySeq,
   });
@@ -250,6 +255,70 @@ describe('accept with no connection (TG-96 point 1)', () => {
     const logged = JSON.stringify([...logError.mock.calls, ...logWarn.mock.calls]);
     expect(logged).toContain('Network request failed');
     expect(logged).not.toContain('[object Object]');
+  });
+
+  it('keeps the unconfirmed notice after the toast and same-window redelivery', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    ridesReadDropped = true;
+    offer();
+    const original = useDriverRideStore.getState().incomingRequests[0]!;
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await advance(7000);
+    await act(async () => { useDriverRideStore.getState().removeRequest(RIDE_ID); });
+    await act(async () => { useDriverRideStore.getState().addRequest(original); });
+    expect(screenText()).toContain('No pudimos confirmar que aceptaste esta oferta.');
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+  });
+
+  it('disables a known offline accept with its reason and never queues it on reconnect', async () => {
+    await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    offer();
+    await renderScreen(Harness);
+    expect(isDisabled(getButton(ACCEPT))).toBe(true);
+    expect(screenText()).toContain('Necesitas conexión para continuar.');
+    await press(getButton(ACCEPT));
+    expect(rpc('accept_ride_v2')).toHaveLength(0);
+    await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(rpc('accept_ride_v2')).toHaveLength(0);
+  });
+
+  it('identifies a renewed window and checks assignment before permitting another accept', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    ridesReadDropped = true;
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await act(async () => { useDriverRideStore.getState().addRequest(rideRow({ status: 'searching', driver_id: null, offer_expires_at: new Date(Date.now() + 90_000).toISOString() } as Partial<Ride>)); });
+    expect(screenText()).toContain('Recibiste otra oferta para el mismo viaje.');
+    ridesReadDropped = false;
+    serverRide = rideRow({ status: 'accepted' });
+    await press(getButton(ACCEPT));
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('accepted');
+  });
+
+  it('a stalled accept never extends the server offer clock', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', never);
+    ridesReadDropped = true;
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await advance(61_000);
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(screenStatus()).toBeNull();
+  });
+
+  it('keeps a localized definitive refusal for Home after the card leaves', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => json({ success: false, error: 'ride_already_taken' }));
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(useDriverRideStore.getState().offerFailure).toEqual({ driverId: DRIVER_ID, message: tr('common.ride_already_accepted', { ns: 'driver' }) });
   });
 
   it('shows the trip when the dropped accept had landed on the server', async () => {
@@ -498,7 +567,7 @@ describe('no answer in time (TG-76)', () => {
     await advance(25_000);
 
     expect(screenStatus()).toBe('in_progress');
-    expect(toastTexts()).toContain(tr('trip.finish_offline', { ns: 'driver' }));
+    expect(getPendingRideCloses(DRIVER_ID)).toEqual([expect.objectContaining({ rideId: RIDE_ID, phase: 'checking' })]);
     expect(rpc('driver_finish_ride')).toHaveLength(1);
   });
 });
@@ -1626,5 +1695,219 @@ describe('the rider\'s receipt (TG-3)', () => {
 
     expect(backend.calls('send-email')).toHaveLength(0);
     expect(backend.calls('send-ride-receipt')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// TG-160: «Llegué» 260 m from the destination is gated; the sheet keeps the wait.
+describe('a gated arrival waits for the passenger (TG-160)', () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  // 23.1436, -82.3815 is the dropoff; 0.00234° of latitude is about 260 m north of it.
+  const AT_260_M = { latitude: 23.14594, longitude: -82.3815 };
+  it('keeps the request UUID for the sheet, stays in progress, and sends no arrival or charge on its own', async () => {
+    onStep(() => json({ success: false, gated: true, reason: 'pending_rider_confirmation', target: 'destination',
+      threshold_m: 100, distance_m: 260, request_id: Q, requested_at: '2026-12-18T05:43:00Z', answer: 'pending',
+      rejection_id: null, deadline: '2026-12-18T05:44:00Z', remaining_s: 60 }));
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(screenStatus()).toBe('in_progress');
+    expect(useDriverRideStore.getState().arrivalWait).toEqual({ rideId: useDriverRideStore.getState().activeTrip?.id,
+      target: 'destination', requestId: Q, answer: 'pending', rejectionId: null, rideVersion: null,
+      dropoff: { latitude: 23.1436, longitude: -82.3815 } });
+    // Four simulated minutes later, past the 60 s of the server, nothing has been sent by a timer.
+    const before = backend.requests.length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      // Both readings come from the simulated clock, so the real time the test takes does not count.
+      const startedAt = Date.now();
+      for (let elapsed = 0; elapsed < 240_000; elapsed += 10_000) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      }
+      expect(Date.now() - startedAt).toBe(240_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(backend.requests.slice(before).filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+    expect(stepCalls()).toHaveLength(1);
+  });
+
+  const gated = () => json({ success: false, gated: true, reason: 'pending_rider_confirmation', target: 'destination',
+    threshold_m: 100, distance_m: 260, request_id: Q, requested_at: '2026-12-18T05:43:00Z', answer: 'pending',
+    rejection_id: null, deadline: '2026-12-18T05:44:00Z', remaining_s: 60 });
+  // Taps at 0, 60, 180 and 300 s while the request waits, 260 m from the dropoff.
+  async function tapFourTimes(): Promise<void> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      let at = 0;
+      for (const t of [0, 60_000, 180_000, 300_000]) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(t - at); });
+        at = t;
+        await press(getButton(NEXT_STEP));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('sends one arrival request for four taps while the passenger has not answered', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await tapFourTimes();
+    expect(stepCalls()).toHaveLength(1);
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  it('sends the arrival again once the passenger confirmed the request', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 9, gps_override_request_id: Q, gps_override_target: 'destination',
+        gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: '2026-12-18T05:43:30Z' } as Partial<Ride>), store.tripTicket());
+    });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+  });
+
+  it('sends the arrival again once the driver is within 100 m of the dropoff', async () => {
+    onStep(gated);
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    // 23.1436, -82.3815 is the dropoff; about 60 m north of it.
+    await act(async () => { useLocationStore.setState({ latitude: 23.14414, longitude: -82.3815 }); });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+  });
+
+  // B1: beyond 500 m the server refuses with too_far_for_bypass and the far-pin confirmation opens.
+  it('sends the arrival from beyond 500 m so too_far_for_bypass opens the far-pin confirmation', async () => {
+    let answer: () => Response = gated;
+    onStep(() => answer());
+    useDriverRideStore.setState({ arrivalWait: null, farPinPrompt: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    // About 900 m north of the dropoff, the request still waiting for the passenger.
+    answer = () => json({ code: 'P0001', message: 'Estás a 900 m del destino. Acércate más para confirmar.',
+      details: 'too_far_for_bypass', hint: null }, { status: 400 });
+    await act(async () => { useLocationStore.setState({ latitude: 23.15169, longitude: -82.3815 }); });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+    expect((stepCalls()[1]!.body as { p_confirm_far?: boolean }).p_confirm_far).not.toBe(true);
+    await waitFor(() => expect(useDriverRideStore.getState().farPinPrompt).not.toBeNull());
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  // Review B1: a wait gated before 00783 has no UUID. Once 00783 is there, the next tap must reach the
+  // server, so it creates a request the passenger can answer; it never arrives or charges by itself.
+  it('a legacy wait without a UUID lets the next tap create an identified request after 00783', async () => {
+    let answer: () => Response = () => json({ success: false, gated: true, reason: 'pending_rider_confirmation',
+      threshold_m: 100, distance_m: 260, requested_at: '2026-12-18T05:43:00Z' });
+    onStep(() => answer());
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBeNull();
+    // 00783 is applied: the row now carries its columns, still without a request.
+    const newShape = { gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: null,
+      gps_override_request_id: null, gps_override_target: null, gps_override_rejection_id: null, gps_override_rejected_at: null };
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 9, ...newShape } as Partial<Ride>), store.tripTicket());
+    });
+    expect(riderArrivalPrompt(useDriverRideStore.getState().activeTrip)).toEqual({ kind: 'none' });
+    answer = gated;
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBe(Q);
+    // The row the server then returns can be answered by the passenger.
+    expect(riderArrivalPrompt({ ...useDriverRideStore.getState().activeTrip!, ...newShape,
+      gps_override_request_id: Q, gps_override_target: 'destination' })).toEqual({ kind: 'pending', requestId: Q, target: 'destination' });
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  // Review B1 (a0eabd9d0): Q waits 260 m from the destination. A later row (version 99) corrects the
+  // destination, and 00783 clears the request with it. The passenger has no question any more, so the
+  // driver's next tap, still 100 to 500 m away, must reach the server and open a new request.
+  it('a later row that changes the destination and clears Q lets the next tap open a new request', async () => {
+    const Q2 = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    let requestId = Q;
+    onStep(() => json({ success: false, gated: true, reason: 'pending_rider_confirmation', target: 'destination',
+      threshold_m: 100, distance_m: 260, request_id: requestId, requested_at: '2026-12-18T05:43:00Z', answer: 'pending',
+      rejection_id: null, deadline: '2026-12-18T05:44:00Z', remaining_s: 60, ride_version: 12, ride_status: 'in_progress' }));
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress', version: 11 } as Partial<Ride>));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBe(Q);
+    // The corrected destination, about 260 m from the driver as well, and no request on the row.
+    const cleared = { gps_override_requested_at: null, gps_override_confirmed_at: null, gps_override_request_id: null,
+      gps_override_target: null, gps_override_rejection_id: null, gps_override_rejected_at: null };
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 99, dropoff_location: { latitude: 23.14828, longitude: -82.3815 },
+        ...cleared } as Partial<Ride>), store.tripTicket());
+    });
+    expect(riderArrivalPrompt(useDriverRideStore.getState().activeTrip)).toEqual({ kind: 'none' });
+    requestId = Q2;
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+    expect(useDriverRideStore.getState().arrivalWait?.requestId).toBe(Q2);
+    // The row the server then returns asks the passenger about the new request.
+    expect(riderArrivalPrompt({ ...useDriverRideStore.getState().activeTrip!, ...cleared, gps_override_requested_at: '2026-12-18T05:45:00Z',
+      gps_override_request_id: Q2, gps_override_target: 'destination' })).toEqual({ kind: 'pending', requestId: Q2, target: 'destination' });
+    expect(screenStatus()).toBe('in_progress');
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
+  });
+
+  // B2: the rider consented to continue without GPS (driver_gps_status), and the GPS is lost.
+  it('sends the arrival when the rider consented to continue without GPS and the position is unknown', async () => {
+    let answer: () => Response = gated;
+    onStep(() => answer());
+    useDriverRideStore.setState({ arrivalWait: null });
+    useLocationStore.setState({ latitude: AT_260_M.latitude, longitude: AT_260_M.longitude, heading: null });
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(1);
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      store.applyServerTrip(rideRow({ status: 'in_progress', version: 9, driver_gps_status: 'rider_consented' } as Partial<Ride>),
+        store.tripTicket());
+      useLocationStore.setState({ latitude: null, longitude: null });
+    });
+    answer = () => json({ success: true, gated: false, new_status: 'arrived_at_destination', rider_consented_no_gps: true,
+      ride_version: ++serverVersion, ride_status: 'arrived_at_destination' });
+    await press(getButton(NEXT_STEP));
+    expect(stepCalls()).toHaveLength(2);
+    await waitFor(() => expect(screenStatus()).toBe('arrived_at_destination'));
+    expect(backend.requests.filter((r) => /driver_manual_destination_arrival|complete_ride_and_pay|driver_finish_ride/.test(r.path))).toHaveLength(0);
   });
 });

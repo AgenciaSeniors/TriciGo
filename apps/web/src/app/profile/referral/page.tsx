@@ -49,7 +49,7 @@ export default function ReferralPage() {
   const [myCode, setMyCode] = useState('');
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
-  const [hasBeenReferred, setHasBeenReferred] = useState(false);
+  const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   // PASS #3 REFERRAL-HARDCODE: bonus is admin-configurable
@@ -62,7 +62,6 @@ export default function ReferralPage() {
   const [inputCode, setInputCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const [copied, setCopied] = useState(false);
 
@@ -82,7 +81,10 @@ export default function ReferralPage() {
       const [code, history, referred, bonusRaw, welcomeRaw] = await Promise.all([
         referralService.getOrCreateReferralCode(uid),
         referralService.getReferralHistory(uid),
-        referralService.hasBeenReferred(uid),
+        referralService.hasBeenReferred(uid).catch((err) => {
+          setDataError(getErrorMessage(err));
+          return null;
+        }),
         walletService.getConfigValue('referral_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_welcome_bonus_cup').catch(() => null),
       ]);
@@ -90,7 +92,7 @@ export default function ReferralPage() {
       setReferrals(history);
       // Names arrive after the list; without them each row says "Persona invitada".
       void referralService.getInvitedNames(history.map((r) => r.referee_id)).then(setNames);
-      setHasBeenReferred(referred);
+      setHasBeenReferred(previous => previous === true ? true : referred);
       const parsedBonus = bonusRaw != null ? parseInt(bonusRaw, 10) : NaN;
       if (Number.isFinite(parsedBonus) && parsedBonus > 0) setBonusCup(parsedBonus);
       const parsedWelcome = welcomeRaw != null ? parseInt(welcomeRaw, 10) : NaN;
@@ -158,14 +160,11 @@ export default function ReferralPage() {
   const handleApply = async () => {
     if (!userId || !inputCode.trim() || submitting) return;
     setSubmitError(null);
-    setSubmitSuccess(false);
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
-      setSubmitSuccess(true);
+      setHasBeenReferred(true);
       setInputCode('');
-      // Reload state so the "you've been referred" message appears
-      // and the input is hidden.
       await loadData(userId);
     } catch (err) {
       const code = (err as { code?: string } | null)?.code;
@@ -365,7 +364,7 @@ export default function ReferralPage() {
       </div>
 
       {/* Apply a referral code — hidden once the user has accepted one */}
-      {!hasBeenReferred ? (
+      {hasBeenReferred === false ? (
         <section style={{ marginBottom: '2rem' }}>
           <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
             {t('web.referral_apply_title', { defaultValue: '¿Te invitaron? Aplica un código' })}
@@ -391,7 +390,6 @@ export default function ReferralPage() {
                 fontFamily: 'monospace',
                 letterSpacing: '0.08em',
                 color: 'var(--text-primary)',
-                outline: 'none',
               }}
             />
             <button
@@ -416,19 +414,13 @@ export default function ReferralPage() {
                 : t('web.referral_apply', { defaultValue: 'Aplicar' })}
             </button>
           </div>
-          {/* Inline feedback — error first, then success. */}
           {submitError && (
             <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--error, #DC2626)' }}>
               {submitError}
             </p>
           )}
-          {submitSuccess && !submitError && (
-            <p style={{ margin: '0.5rem 0 0', fontSize: '0.85rem', color: 'var(--success, #16A34A)' }}>
-              {t('web.referral_apply_success', { defaultValue: '¡Código aplicado! El bono se acreditará a tu invitador cuando completes tu primer viaje.' })}
-            </p>
-          )}
         </section>
-      ) : (
+      ) : hasBeenReferred ? (
         <section style={{ marginBottom: '2rem' }}>
           <div style={{
             padding: '1rem 1.25rem',
@@ -445,7 +437,7 @@ export default function ReferralPage() {
             </p>
           </div>
         </section>
-      )}
+      ) : null}
 
       {/* My referrals — list with status badges */}
       {!dataLoading && referrals.length > 0 && (

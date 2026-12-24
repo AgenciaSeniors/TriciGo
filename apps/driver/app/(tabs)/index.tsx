@@ -1,3 +1,7 @@
+import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { TripNotice } from '@/components/trip/TripNotice';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -8,6 +12,7 @@ import {
   Dimensions,
   StyleSheet,
   Platform,
+  AccessibilityInfo,
   Linking,
   Text as RNText,
 } from 'react-native';
@@ -57,6 +62,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useDeliveryMode } from '@/hooks/useDeliveryMode';
 import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
@@ -72,13 +78,13 @@ import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort';
+type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
 // Map a raw vehicles.type string to the marker slug. Module-scoped so it can be
 // reused by the cache-hydration and the network-refetch paths without changing
@@ -90,6 +96,7 @@ function mapOwnVehicleType(raw?: string | null): OwnVehicleType | undefined {
   if (t.startsWith('auto')) return 'auto';
   if (t.startsWith('moto')) return 'moto';
   if (t.startsWith('triciclo')) return 'triciclo';
+  if (t.startsWith('bicicleta')) return 'bicicleta';
   return undefined;
 }
 
@@ -142,6 +149,7 @@ function ActiveTripMap({
     if (slug.startsWith('auto_')) return 'auto';
     if (slug.startsWith('moto_')) return 'moto';
     if (slug.startsWith('triciclo_')) return 'triciclo';
+    if (slug.startsWith('bicicleta_')) return 'bicicleta';
     // BUG-vehicle-type-mismatch: an unknown/empty service_type must NOT
     // silently render the driver as a car. Return undefined so the map
     // draws a neutral marker instead of defaulting to the almendrón.
@@ -175,6 +183,7 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -227,11 +236,14 @@ function NativeDriverHomeScreen() {
   }, []);
 
   // DT-2: Today's earnings state
-  const [todayEarnings, setTodayEarnings] = useState({ amount: 0, trips: 0 });
+  // Null until the first answer; `amount` null when it could not be read. Neither is 0 CUP.
+  const [todayEarnings, setTodayEarnings] = useState<{ amount: number | null; trips: number | null } | null>(null);
+  const [earningsAttempt, setEarningsAttempt] = useState(0);
+  const retryEarnings = useCallback(() => setEarningsAttempt((n) => n + 1), []);
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
   const [yesterdayEarnings, setYesterdayEarnings] = useState<
-    { amount: number; trips: number } | null
+    { amount: number | null; trips: number } | null
   >(null);
 
   // DT-2: Crossfade animation for trip transitions
@@ -303,6 +315,8 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  const { mode: deliveryMode, saving: deliveryModeSaving, setDeliveriesOnly } = useDeliveryMode();
 
   // And once online: the server lets him change vehicle only offline, so this
   // read is the one he works with, whatever a change without an answer ended in.
@@ -427,6 +441,9 @@ function NativeDriverHomeScreen() {
   // client app + admin.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
+    const notRead = () => { if (current) setTodayEarnings((shown) => (shown?.amount == null ? { amount: null, trips: null } : shown)); };
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -440,7 +457,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -448,12 +465,15 @@ function NativeDriverHomeScreen() {
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
+          notRead();
           return;
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!current) return;
         const { amount, trips, gross } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -469,13 +489,14 @@ function NativeDriverHomeScreen() {
         setTodayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
+        notRead();
       }
     };
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
-  }, [profile?.id, activeTrip?.id]);
+    return () => { current = false; clearInterval(interval); };
+  }, [profile?.id, activeTrip?.id, earningsAttempt]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -484,6 +505,8 @@ function NativeDriverHomeScreen() {
   // boundary re-computes after midnight.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -517,7 +540,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -526,8 +549,10 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!current) return;
         const { amount, trips } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -543,7 +568,7 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
+    return () => { current = false; clearInterval(interval); };
   }, [profile?.id]);
 
   // DT-2: Crossfade animation when activeTrip changes
@@ -1032,6 +1057,7 @@ function NativeDriverHomeScreen() {
       Toast.show({ type: 'error', text1: t('driver.cannot_offline_active_ride', { defaultValue: 'No puedes desconectarte durante un viaje activo' }) });
       return;
     }
+    if (!isOnline && !getDriverOnlineStatus()) return;
     setToggling(true);
     // The system-offline recovery may be reconnecting right now (the app keeps
     // showing "En línea" through a system drop). Keep it out while this runs,
@@ -1514,6 +1540,12 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
+        tripFeedback={<>
+          {offerFailure && offerFailure.driverId === profile?.id && (
+            <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />
+          )}
+          <TripActionFeedback surface="home" style={{ marginBottom: 10 }} />
+        </>}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
         isIneligible={isIneligible}
@@ -1526,6 +1558,7 @@ function NativeDriverHomeScreen() {
         locationMissing={positionMissing}
         onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
+        onRetryEarnings={retryEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
         navCountdown={navCountdown}
@@ -1541,6 +1574,9 @@ function NativeDriverHomeScreen() {
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
+        deliveryMode={deliveryMode}
+        deliveryModeSaving={deliveryModeSaving}
+        onSetDeliveriesOnly={setDeliveriesOnly}
         onToggleOnline={handleToggleOnline}
         onToggleBreak={handleToggleBreak}
         onSubmitSelfie={submitSelfie}
@@ -1578,7 +1614,8 @@ function NativeDriverHomeScreen() {
       {firstRide && !activeTrip && (
         <View style={styles.incomingOverlay} pointerEvents="box-none">
           <View style={styles.incomingOverlayDim} />
-          <View style={styles.incomingCardContainer}>
+          {/* The same margin on both sides keeps the card centered; a tall one stops at the status bar. */}
+          <View style={[styles.incomingCardContainer, { marginVertical: insets.top }]}>
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
@@ -1611,6 +1648,19 @@ interface FloatingHeaderProps {
 }
 
 function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
+  const reachable = useOnlineStatus();
+  // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
+  // language over the logo. The banner above and the sheet below say it in words.
+  const noSignal = isOnline && !reachable;
+  const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
+  const connectionLabel = t(`home.${connectionState}`);
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
+      AccessibilityInfo.announceForAccessibility(connectionLabel);
+    }
+    previousConnectionState.current = connectionState;
+  }, [connectionState, connectionLabel]);
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1634,12 +1684,18 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
         )}
 
         {/* Online status pill */}
-        <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-            {isOnline ? t('home.online') : t('home.offline')}
-          </RNText>
-        </View>
+        {noSignal ? (
+          <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
+            <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
+          </View>
+        ) : (
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+            <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
+            <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
+              {isOnline ? t('home.online') : t('home.offline')}
+            </RNText>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -2069,6 +2125,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.8)',
   },
   incomingCardContainer: {
+    flexShrink: 1,
     position: 'relative',
     zIndex: 101,
   },

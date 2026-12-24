@@ -192,6 +192,7 @@ describe('panel guest ride detail', { timeout: 30_000 }, () => {
     setupGuest(true);
     await show(RideDetailPage, { ...COMPLETED, requester_rides_along: false }, FINAL);
     await waitFor(() => expect(screenText()).toContain('Mara P.'));
+    expect(screenText()).toContain('Quien pidió el viaje');
     expect(screenText()).toContain(title);
     expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/get_ride_guest_details'))?.body)
       .toMatchObject({ p_ride_id: RIDE_ID });

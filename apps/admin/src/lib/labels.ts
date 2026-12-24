@@ -8,7 +8,8 @@
  * Why a ride was canceled is not here: that list comes with TG-98 (cancellationReasonText).
  */
 import type { PaymentMethod, ServiceTypeSlug, UserLevel, VehicleType } from '@tricigo/types';
-import { CUBA_MUNICIPALITIES, CUBA_PROVINCES } from '@tricigo/utils';
+import { PICKUP_PROVINCE_UNKNOWN } from '@tricigo/api';
+import { CUBA_MUNICIPALITIES, CUBA_PROVINCES, provinceIsoFromValue, provinceValueFromIso, type CampaignCodeStatus } from '@tricigo/utils';
 
 type TFunction = (key: string, options?: { defaultValue?: string }) => string;
 
@@ -45,6 +46,7 @@ export const SERVICE_TYPE_LABEL: Record<ServiceTypeSlug, LabelEntry> = {
   auto_standard: { key: 'rides.type_auto', fallback: 'Auto' },
   auto_confort: { key: 'rides.type_auto_confort', fallback: 'Confort' },
   mensajeria: { key: 'rides.type_mensajeria', fallback: 'Mensajería' },
+  bicicleta_envio: { key: 'rides.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
@@ -52,6 +54,7 @@ export const VEHICLE_TYPE_LABEL: Record<VehicleType, LabelEntry> = {
   moto: { key: 'drivers.type_moto', fallback: 'Moto' },
   auto: { key: 'drivers.type_auto', fallback: 'Auto' },
   confort: { key: 'drivers.type_confort', fallback: 'Confort' },
+  bicicleta: { key: 'drivers.type_bicicleta', fallback: 'Bicicleta' },
 };
 
 export const DOC_TYPE_LABEL: Record<string, LabelEntry> = {
@@ -142,11 +145,27 @@ export const REVIEW_TAG_LABEL = entries('drivers.tag_', {
   bad_directions: 'Malas indicaciones',
 });
 
-/** promotions.type. */
-export const PROMOTION_TYPE_LABEL = entries('labels.promotion_type_', {
-  percentage_discount: 'Descuento en porcentaje',
-  fixed_discount: 'Descuento fijo',
-  bonus_credit: 'Bono en porcentaje',
+/** Why the code chosen for a campaign cannot go in it (campaignCodeStatus, @tricigo/utils). */
+export const CAMPAIGN_CODE_LABEL = entries('campaigns.code_', {
+  private: 'Ese código ya no es público. Elige otro o quítalo.',
+  pending: 'Ese código espera aprobación. Elige otro o quítalo.',
+  paused: 'Ese código está desactivado. Elige otro o quítalo.',
+  scheduled: 'Ese código todavía no empieza a la hora del envío. Elige otro o cambia la hora.',
+  expired: 'Ese código ya habrá vencido a la hora del envío. Elige otro o cambia la hora.',
+  exhausted: 'Ese código no tiene usos disponibles. Elige otro o quítalo.',
+} satisfies Record<Exclude<CampaignCodeStatus, 'active'>, string>);
+
+/** campaigns.last_error, for the codes the server writes. Anything else is a technical message. */
+export const CAMPAIGN_ERROR_LABEL = entries('campaigns.error_', {
+  promo_private: 'No se envió: el código ya no era público.',
+  promo_pending: 'No se envió: el código esperaba aprobación.',
+  promo_paused: 'No se envió: el código estaba desactivado.',
+  promo_scheduled: 'No se envió: el código todavía no empezaba.',
+  promo_expired: 'No se envió: el código ya había vencido.',
+  promo_exhausted: 'No se envió: el código no tenía usos disponibles.',
+  promo_missing: 'No se envió: el código ya no existe.',
+  promo_unreadable: 'No se envió: no se pudo comprobar el código.',
+  interrupted: 'El envío se cortó a la mitad. Revisa Enviados antes de repetirla.',
 });
 
 /** notifications.type, the list of notifications_type_check (00532). */
@@ -485,6 +504,21 @@ function geoLabel(t: TFunction, names: Map<string, string>, value: string | null
 
 export function provinceLabel(t: TFunction, value: string | null | undefined): string {
   return geoLabel(t, PROVINCE_NAME, value);
+}
+
+/** The 16 provinces as a pickup stores them (the ISO code), then «Desconocida» (00798). */
+export function pickupProvinceOptions(t: TFunction): Array<{ value: string; label: string }> {
+  return [
+    ...CUBA_PROVINCES.map((p) => ({ value: provinceIsoFromValue(p.value)!, label: p.label })),
+    { value: PICKUP_PROVINCE_UNKNOWN, label: pickupProvinceLabel(t, PICKUP_PROVINCE_UNKNOWN) },
+  ];
+}
+
+export function pickupProvinceLabel(t: TFunction, iso: string | null | undefined): string {
+  if (!iso) return '—';
+  if (iso === PICKUP_PROVINCE_UNKNOWN) return t('campaigns.province_unknown', { defaultValue: 'Desconocida (sin pedidos)' });
+  const value = provinceValueFromIso(iso);
+  return value ? provinceLabel(t, value) : otherLabel(t);
 }
 
 export function municipalityLabel(t: TFunction, value: string | null | undefined): string {

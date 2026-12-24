@@ -41,6 +41,10 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light', access
   return (
     <View
       style={{
+        // TG-336: in a tight header the chip shrinks (the city truncates)
+        // instead of pushing its neighbours off the screen.
+        flexShrink: 1,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -87,6 +91,7 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light', access
               fontSize: 12,
               color: tokens.ink.secondary,
               maxWidth: 90,
+              flexShrink: 1,
               lineHeight: 14,
             }}
             numberOfLines={1}

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +21,7 @@ import {
   translateNetopiaError,
 } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
-import { paymentService } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -272,7 +272,13 @@ export default function RechargeScreen() {
       }
     } catch (err) {
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog, as in the rider app.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), t('common:wallet.recharge_error_region'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setSubmitting(false);
@@ -626,6 +632,24 @@ export default function RechargeScreen() {
             </View>
           );
         })()}
+
+        {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+            "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
+        <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
+          <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
+            {t('common:wallet.recharge_cuba_notice')}
+          </Text>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => { void Linking.openURL('https://tricigo.com/recargar'); }}
+            hitSlop={12}
+            style={{ marginTop: 6, alignSelf: 'flex-start' }}
+          >
+            <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}>
+              {t('common:wallet.recharge_cuba_link')}
+            </Text>
+          </Pressable>
+        </View>
 
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
         <View

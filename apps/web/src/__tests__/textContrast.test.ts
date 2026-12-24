@@ -1049,6 +1049,7 @@ describe('--primary-display is only on large text (TG-57, second round)', () => 
  * orange fill with no color of its own fails the test until it is added here.
  */
 const NO_TEXT_FILLS: Record<string, string> = {
+  '.schedule-toggle input:checked': 'the box of "Programar viaje"; its mark is drawn in black (bookingFields)',
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
@@ -1061,7 +1062,7 @@ const NO_TEXT_FILLS: Record<string, string> = {
  * pseudo-classes from mount(). Undefined when the selector cannot be built.
  */
 function elementFor(selector: string): string | undefined {
-  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(STATE_PSEUDO, '').trim();
+  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/:checked/g, '[type="checkbox"][checked]').replace(STATE_PSEUDO, '').trim();
   if (/[+~]/.test(plain)) return undefined;
   // The theme scope (`:root`, `html`, `[data-theme="dark"]`) is set by mount().
   const compounds = plain.split(/\s*>\s*|\s+/).filter((p) => p && !/^(:root|html)?(\[data-theme[^\]]*\])?$/.test(p));
@@ -1113,4 +1114,96 @@ describe('every orange fill of the CSS files keeps its text at 4.5:1 (TG-57, sec
     expect(failures).toEqual([]);
     expect(seen.size).toBeGreaterThan(10);
   }, 30_000);
+});
+
+describe.each(THEMES)('web theme compatibility in %s (TG-17)', (_, theme) => {
+  it('paints booking cards, tracking actions and address dividers with the current surfaces', () => {
+    for (const [alias, token] of Object.entries({
+      '--card-bg': '--bg-card', '--bg-primary': '--bg', '--border-subtle': '--border-light',
+    })) {
+      expect(colorStops(theme[alias], theme), alias).toEqual(colorStops(theme[token], theme));
+    }
+  });
+
+  it('keeps the address highlight and booking tint in step with the theme', () => {
+    expect(colorStops(`rgb(${theme['--primary-rgb']})`, theme)).toEqual(colorStops(theme['--primary'], theme));
+    expect(theme['--bg-accent']).toMatch(/^rgba\(var\(--primary-rgb\), 0\.05\)$/);
+    expect(colorStops(theme['--success-alpha-10'], theme)?.[0]?.alpha).toBe(0.1);
+  });
+
+  it('keeps the support label legible over the tinted reply bubble', () => {
+    // Support replies overlay the page with rgba(59,130,246,0.12).
+    const page = theme['--bg']!;
+    const bubble = [59, 130, 246].map((c, i) => {
+      const base = parseInt(page.slice(1 + i * 2, 3 + i * 2), 16);
+      return Math.round(0.12 * c + 0.88 * base).toString(16).padStart(2, '0');
+    });
+    expect(theme['--info']).toBeDefined();
+    expect(contrast(theme['--info']!, '#' + bubble.join(''))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('dark mode before the theme script runs (TG-17)', () => {
+  it('uses the same palette, tints and shadows without a theme attribute', () => {
+    const defaults = rawTokens(':root');
+    const fallback = rawTokens(':root:not([data-theme="light"]):not([data-theme="dark"])');
+    expect({ ...defaults, ...fallback }).toEqual({ ...defaults, ...rawTokens('[data-theme="dark"]') });
+  });
+
+  // Compare the winning declarations, including hover and the phone-only bar.
+  function surfaces(env: Env) {
+    const read = (classes: string, prop = 'background', states: State[] = []) =>
+      cascaded(mount(`<div class="${classes}"></div>`, 'div', env, states), [prop], env);
+    const tip = (anchor: string, side: string) => {
+      const html = `<div class="mapboxgl-popup-anchor-${anchor}"><span class="mapboxgl-popup-tip"></span></div>`;
+      return cascaded(mount(html, 'span', env), [`border-${side}-color`], env);
+    };
+    return {
+      store: read('btn-store'),
+      storeText: read('btn-store', 'color'),
+      storeHover: read('btn-store', 'background', ['hover']),
+      whiteStore: read('btn-store btn-store--white'),
+      corporate: read('bento-tile bento-tile--dark'),
+      estimate: read('booking-estimate-card'),
+      mobileBar: env.width === 360 ? read('booking-cta-fixed') : null,
+      vehicle: read('ride-vehicle-icon'),
+      completed: read('ride-status-badge ride-status-badge--completed'),
+      canceled: read('ride-status-badge ride-status-badge--canceled'),
+      wallet: read('wallet-tx-item'),
+      popup: read('mapboxgl-popup-content'),
+      topTip: tip('top', 'bottom'),
+      bottomTip: tip('bottom', 'top'),
+    };
+  }
+
+  it.each([360, 1366])('follows the system at %i px unless a saved theme overrides it', width => {
+    const dark = surfaces({ name: 'saved dark', theme: 'dark', prefersDark: false, width });
+    const light = surfaces({ name: 'saved light', theme: 'light', prefersDark: true, width });
+    expect(dark.store).not.toBe(light.store);
+    expect(surfaces({ name: 'system light', theme: null, prefersDark: false, width })).toEqual(light);
+    expect(surfaces({ name: 'system dark', theme: null, prefersDark: true, width })).toEqual(dark);
+  });
+});
+
+describe.each(THEMES)('ride history badges in %s (TG-17)', (name, theme) => {
+  it.each(['completed', 'canceled', 'disputed'])('%s text reaches 4.5:1 on its tinted card', status => {
+    const env: Env = {
+      name, width: 360, prefersDark: name === 'system dark',
+      theme: name === 'system dark' ? null : name === 'dark' ? 'dark' : 'light',
+    };
+    const badge = mount(
+      `<div class="ride-card"><span class="ride-status-badge ride-status-badge--${status}"></span></div>`,
+      'span', env,
+    );
+    const paint = (el: Element, property: string) => {
+      const colors = colorStops(cascaded(el, [property], env), theme);
+      expect(colors, property).toHaveLength(1);
+      return colors![0]!;
+    };
+    const card = paint(badge.parentElement!, 'background');
+    const tint = paint(badge, 'background');
+    const text = paint(badge, 'color');
+    const surface = over(tint.hex, tint.alpha, card.hex);
+    expect(contrast(over(text.hex, text.alpha, surface), surface)).toBeGreaterThanOrEqual(4.5);
+  });
 });

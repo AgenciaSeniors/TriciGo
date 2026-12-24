@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import { logger } from '@tricigo/utils';
 import { Alert, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -299,5 +300,171 @@ describe('driver settings: notifications blocked by the phone', () => {
 
     expect(isOn()).toBe(true);
     expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+  });
+});
+
+const promoKey = '@tricigo/notif_promos';
+const prefRead = '/rest/v1/rpc/ensure_notification_preferences';
+const prefWrite = '/rest/v1/notification_preferences';
+const promos = () => getSwitch(tr('profile.notif_promos'));
+const unavailable = () => json({ message: 'unavailable' }, { status: 503 });
+
+async function expectPromos(enabled: boolean) {
+  await flush();
+  const stored = await AsyncStorage.getItem(promoKey);
+  expect({ checked: promos().checked, stored }).toEqual({ checked: enabled, stored: String(enabled) });
+}
+
+describe('driver settings: promotion notifications (TG-12)', () => {
+
+  // TG-188: release each PATCH independently of the order of the taps.
+  async function startPromoChanges(initial: boolean, count: number) {
+    const replies: ((response: Response) => void)[] = [];
+    backend.onPath(prefRead, () => json({ chat_messages: true, promotions: initial }));
+    backend.onPath(prefWrite, ({ body }) => {
+      if (body && typeof body === 'object' && 'promotions' in body) {
+        return new Promise<Response>(resolve => { replies.push(resolve); });
+      }
+      return json(body);
+    });
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+    for (let i = 0; i < count; i++) await toggle(promos());
+    expect(replies).toHaveLength(count);
+    return async (index: number, response: Response) => {
+      await act(async () => replies[index]!(response));
+      await flush();
+    };
+  }
+
+  it.each([true, false])('ignores a late failure after two successful saves starting at %s', async (initial) => {
+    const reply = await startPromoChanges(initial, 3);
+    await toggle(getSwitch(tr('profile.notif_chat')));
+    await reply(1, json({ promotions: initial }));
+    await reply(2, json({ promotions: !initial }));
+    await reply(0, unavailable());
+    await expectPromos(!initial);
+    expect(getSwitch(tr('profile.notif_chat')).checked).toBe(false);
+    expect(await AsyncStorage.getItem('@tricigo/notif_chat')).toBe('false');
+  });
+
+  it('keeps the first save when it succeeds after the second fails', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+  });
+
+  it('keeps the second save when the third fails and the first succeeds last', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(2, unavailable());
+    await expectPromos(true);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when both saves fail in reverse order', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the last confirmed choice when the next two saves fail', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(0, json({ promotions: false }));
+    await reply(1, unavailable());
+    const warn = vi.spyOn(logger, 'warn');
+    try {
+      await reply(2, unavailable());
+      await expectPromos(false);
+      expect(warn).toHaveBeenCalledWith(
+        '[DriverSettings] Failed to save notification preference',
+        { error: expect.any(String) },
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rolls back to the newer success even if an older success arrives later', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+    await reply(2, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when neither save succeeds', async () => {
+    const reply = await startPromoChanges(false, 2);
+    await reply(0, unavailable());
+    await reply(1, unavailable());
+    await expectPromos(false);
+  });
+  it.each([true, false])('changes just promotions from %s and keeps the local copy', async (initial) => {
+    backend.onPath(prefRead, () => json({ promotions: initial, chat_messages: true }));
+    backend.onPath(prefWrite, req => json(req.body));
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+
+    await toggle(promos());
+    await expectPromos(!initial);
+    const writes = backend.requests.filter(r => r.method === 'PATCH' && r.path.startsWith(prefWrite));
+    expect(writes.map(r => r.body)).toEqual([{ promotions: !initial, updated_at: expect.any(String) }]);
+    expect(getSwitch(tr('profile.notif_chat')).checked).toBe(true);
+    expect(await AsyncStorage.getItem('@tricigo/notif_chat')).toBe('true');
+  });
+
+  it.each([true, false])('restores %s when the only save fails', async (initial) => {
+    backend.onPath(prefRead, () => json({ promotions: initial }));
+    backend.onPath(prefWrite, unavailable);
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+
+    await toggle(promos());
+    expect(backend.requests.some(r => r.method === 'PATCH' && r.path.startsWith(prefWrite))).toBe(true);
+    await expectPromos(initial);
+  });
+
+  it('still rolls back a failed promotion save after an unrelated chat change', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const chat = () => getSwitch(tr('profile.notif_chat'));
+    backend.onPath(prefRead, () => json({ promotions: true, chat_messages: true }));
+    backend.onPath(prefWrite, ({ body }) => {
+      if (body && typeof body === 'object' && 'promotions' in body) return pending;
+      return json(body);
+    });
+    await renderScreen(SettingsScreen);
+    await expectPromos(true);
+    await toggle(promos());
+    await expectPromos(false);
+    await toggle(chat());
+    expect(chat().checked).toBe(false);
+
+    await act(async () => { finish(unavailable()); });
+    await expectPromos(true);
+    expect(chat().checked).toBe(false);
+    expect(await AsyncStorage.getItem('@tricigo/notif_chat')).toBe('false');
+  });
+
+  it('keeps a newer choice when the opening read completes late', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    await AsyncStorage.setItem(promoKey, 'true');
+    backend.onPath(prefRead, () => pending);
+    backend.onPath(prefWrite, req => json(req.body));
+    await renderScreen(SettingsScreen);
+    await expectPromos(true);
+    expect(backend.requests.some(r => r.path.startsWith(prefRead))).toBe(true);
+    await toggle(promos());
+    await expectPromos(false);
+
+    await act(async () => { finish(json({ promotions: true })); });
+    await expectPromos(false);
   });
 });

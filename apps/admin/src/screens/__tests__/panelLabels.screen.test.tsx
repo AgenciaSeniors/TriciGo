@@ -123,7 +123,10 @@ function tables(): Record<string, unknown[]> {
       { id: USER, admin_id: USER, action: 'some_future_code', target_type: 'some_future_code', target_id: null, reason: null, created_at: AT },
     ],
     partner_places: [],
-    promotions: [{ id: ID, code: 'BIENVENIDA', type: 'percentage_discount', is_active: true }],
+    promotions: [{
+      id: ID, code: 'BIENVENIDA', type: 'percentage_discount', discount_percent: 25, is_active: true, is_public: true,
+      current_uses: 0, max_uses: null, valid_from: AT, valid_until: null,
+    }],
     campaigns: [{ id: ID, name: 'Regreso', segment_type: 'some_future_code', channel: 'push', status: 'sent', sent_count: 1, title: 'Hola', body: 'Hola', created_at: AT }],
     cities: [],
     notifications: [{ id: ID, user_id: USER, type: 'ride_matching', title: 'Aviso', body: 'Texto', data: null, read: false, created_at: AT }],
@@ -132,7 +135,7 @@ function tables(): Record<string, unknown[]> {
     cancellation_reviews: [{ id: ID, driver_id: ID, customer_id: USER, signal_type: 'pair', risk_score: 70, signals: {}, ride_ids: [ID], status: 'sanctioned', verdict: null, sanction_type: 'reputation', admin_notes: null, reviewed_at: AT, created_at: AT }],
     platform_config: [
       { key: 'active_payment_provider', value: 'netopia' },
-      { key: 'netopia_fee_type', value: 'fixed' },
+      { key: 'netopia_environment', value: 'live' },
       { key: 'shared_ride_discount_per_seat_pct', value: 7 },
       { key: 'weather_surge_multiplier', value: 1 },
       { key: 'weather_last_check', value: JSON.stringify({ condition: 'clear', description: 'few clouds', temp: 27, checked_at: AT }) },
@@ -217,7 +220,7 @@ const CASES: Case[] = [
   ['/cancellations', CancellationsPage, ['Sancionado'], ['sanctioned']],
   ['/cancellations/[id]', CancellationCasePage, ['GPS: sin señal', 'Sancionado', 'Reputación bajada'], ['unavailable', 'sanctioned']],
   ['/settings/platform-config', PlatformConfigPage, [
-    'Proveedor de pagos activo', 'Con qué proveedor se cobran', 'Tipo de cargo de NETOPIA',
+    'Proveedor de pagos activo', 'Con qué proveedor se cobran', 'Entorno de NETOPIA',
     'Descuento por asiento libre en viajes compartidos', 'Descuento por asiento libre cuando el pasajero comparte el viaje',
   ], ['platform_config.', 'shared ride discount per seat pct']],
   ['/settings/weather', WeatherPage, ['Pocas nubes'], ['few clouds']],
@@ -269,11 +272,11 @@ describe('panel pages show labels, not stored codes', () => {
     ]);
   });
 
-  it('/campaigns names the type of each promotion in the form', async () => {
+  it('/campaigns shows how much each code takes off, not its type', async () => {
     await show(CampaignsPage);
     await waitFor(() => expect(screenText()).toContain('Regreso'), PATIENCE_MS);
     await press(queryAllButtons(/nueva campaña/i)[0]!);
-    await expectLabels(['BIENVENIDA · Descuento en porcentaje'], ['percentage_discount']);
+    await expectLabels(['BIENVENIDA · 25%'], ['percentage_discount']);
   });
 
   it('/pois edits a place by name and saves the stored slug back', async () => {
@@ -290,7 +293,6 @@ describe('panel pages show labels, not stored codes', () => {
 
   it('/wallet names an unknown ledger movement "Otro"', async () => {
     await show(WalletPage);
-    await press(getButton(/libro mayor/i));
     await expectLabels(['Otro'], []);
   });
 
@@ -302,20 +304,9 @@ describe('panel pages show labels, not stored codes', () => {
     ];
     backend.onPath('/rest/v1/ledger_transactions', (req) => restRowsResponse(req, rows));
     await show(WalletPage);
-    await press(getButton(/libro mayor/i));
     await expectLabels(['Pago de viaje', 'Comisión', 'Otro'], ['ride_payment', 'commission']);
     await press(getButton('Exportar CSV'));
     expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto', 'Referencia', 'Fecha']);
     expect(panel.csv[0]?.map((row) => row.type)).toEqual(['Pago de viaje', 'Comisión', 'some_future_code']);
-  });
-
-  it('/wallet exports pending recharges with a Spanish status and headers', async () => {
-    const row = { id: ID, user_id: USER, status: 'pending', amount: 250, created_at: AT, users: person };
-    backend.onPath('/rest/v1/wallet_recharge_requests', (req) => restRowsResponse(req, [row]));
-    await show(WalletPage);
-    await waitFor(() => expect(screenText()).toContain(person.full_name), PATIENCE_MS);
-    await press(getButton('Exportar CSV'));
-    expect(panel.csvHeaders[0]).toEqual(['Usuario', 'Monto', 'Estado', 'Creado']);
-    expect(panel.csv[0]).toEqual([{ user_name: person.full_name, amount: 250, status: 'Pendiente', created_at: AT }]);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { View, ActivityIndicator } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { LinkLanding } from '@/components/LinkLanding';
 
 /**
  * Deep-link landing for `tricigo://gift/<code>` (the gift QR payload).
@@ -18,9 +18,5 @@ export default function GiftDeepLink() {
     return () => clearTimeout(timer);
   }, [code]);
 
-  return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0a0a0a' }}>
-      <ActivityIndicator size="large" color="#FF4D00" />
-    </View>
-  );
+  return <LinkLanding />;
 }

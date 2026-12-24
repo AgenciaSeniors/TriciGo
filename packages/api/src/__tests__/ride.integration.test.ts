@@ -97,6 +97,8 @@ vi.mock('@tricigo/utils', () => ({
   ),
   MOTO_DEPORTIVA_OFFSET_KEY: 'moto_deportiva_price_offset_cup',
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP: -200,
+  RIDE_CONFIG: { MIN_DISTANCE_M: 200, MAX_DISTANCE_M: 50_000 },
+  rideTooFarCause: vi.fn().mockReturnValue(null),
   trimNotes: vi.fn().mockImplementation((s: string | null | undefined) => (s && s.trim() ? s.trim() : null)),
 }));
 
@@ -291,16 +293,11 @@ describe('Ride Service Integration', () => {
 
   describe('addWaypointToActiveRide', () => {
     it('should throw MAX_WAYPOINTS_REACHED when limit exceeded', async () => {
-      const chain = chainable();
-      // The limit() call is the terminal for "get existing waypoints"
-      (chain.limit as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        data: [{ sort_order: 3 }],
-        error: null,
-      });
-      tableChains['ride_waypoints'] = chain;
+      mockRpc.mockResolvedValueOnce({ data: [1, 2, 3].map((sort_order) => ({ sort_order, latitude: 23.12, longitude: -82.36 })), error: null });
+      const ends = { pickup: { latitude: 23.13, longitude: -82.36 }, dropoff: { latitude: 23.14, longitude: -82.4 } };
 
       await expect(
-        rideService.addWaypointToActiveRide('ride-001', 'Stop 4', 23.12, -82.35),
+        rideService.addWaypointToActiveRide('ride-001', 'Stop 4', 23.12, -82.35, ends),
       ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
     });
   });

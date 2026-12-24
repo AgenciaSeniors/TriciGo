@@ -1,3 +1,4 @@
+import { __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // A late result of a trip action speaks only of what the action was started for (TG-96).
 //
@@ -33,7 +34,7 @@ vi.mock('@/services/locationBackgroundTask', () => ({
   stopBgLocationTracking: vi.fn(async () => undefined),
 }));
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 vi.mock('@tricigo/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tricigo/api')>();
@@ -55,6 +56,7 @@ vi.mock('@tricigo/api', async (importOriginal) => {
 
 import { useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
+import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import { __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
 import {
@@ -170,6 +172,7 @@ async function switchToB(): Promise<void> {
   await act(async () => {
     useDriverStore.getState().reset();
     useDriverRideStore.getState().reset();
+  useDriverRideStore.setState({ offerNotices: {}, offerFailure: null, closeClaims: {}, queuedFinish: null });
     signInStores(ACCOUNT_B);
   });
 }
@@ -196,6 +199,7 @@ const shownOnB = () => {
 };
 
 beforeEach(async () => {
+  __forgetPendingRideCloses();
   vi.useRealTimers();
   cancelOutcome = null;
   backend = installFakeSupabase();
@@ -518,40 +522,38 @@ describe('the trip changes between two waits of the same action', () => {
     expect(useDriverRideStore.getState().activeTrip).toMatchObject(B_UNTOUCHED);
   });
 
-  it('"Finalizar": a last attempt that fails after the ride left is not queued for later', async () => {
+  it('"Finalizar": a failed reply after the ride left is kept as a check and never queued', async () => {
     vi.useFakeTimers();
     const complete = hold(COMPLETE);
     useDriverRideStore.getState().setActiveTrip(ride({ status: 'arrived_at_destination' }));
     await renderScreen(Trip);
     await press(getButton(NEXT_STEP));
     await settle();
-    await complete.answer(dropped);
-    await advance(2_000);
-    await complete.answer(dropped);
-    await advance(4_000);
     expect(complete.count()).toBe(1);
     await bringB();
     await complete.answer(dropped);
-    await settle();
+    await advance(60_000);
+    expect(calls(COMPLETE)).toHaveLength(1);
     expect(executeOrQueue).not.toHaveBeenCalled();
+    expect(useDriverRideStore.getState().activeTrip).toMatchObject(B_UNTOUCHED);
   });
 
-  it('"Finalizar": queued while another ride arrives, it says nothing and keeps that ride\'s GPS', async () => {
+  it('"Finalizar": a pending read while another ride arrives keeps that ride and its GPS', async () => {
     vi.useFakeTimers();
     for (const name of COMPLETE) backend.onPath(`/rest/v1/rpc/${name}`, dropped);
-    let queued: () => void = () => {};
-    vi.mocked(executeOrQueue).mockImplementationOnce(() => new Promise((resolve) => { queued = () => resolve({ executed: false }); }));
+    const read = hold(['/rest/v1/rides']);
     useDriverRideStore.getState().setActiveTrip(ride({ status: 'arrived_at_destination' }));
     await renderScreen(Trip);
     await press(getButton(NEXT_STEP));
-    await advance(7_000);
-    expect(executeOrQueue).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(calls(COMPLETE)).toHaveLength(1);
     await bringB();
     const toasts = vi.mocked(Toast.show).mock.calls.length;
-    queued();
-    await settle();
+    await read.answer(() => json(ride({ status: 'completed', version: 8, final_fare_cup: 2600 })));
+    expect(executeOrQueue).not.toHaveBeenCalled();
     expect(demoteBgLocationToOnline).not.toHaveBeenCalled();
     expect(vi.mocked(Toast.show).mock.calls.length).toBe(toasts);
+    expect(useDriverRideStore.getState().activeTrip).toMatchObject(B_UNTOUCHED);
   });
 
   it('"Finalizar": the minutes of waiting read later do not land on the summary of another ride', async () => {
@@ -717,4 +719,94 @@ describe('the trip changes between two waits of the same action', () => {
     await settle();
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
   });
+});
+
+// TG-403: unlike confirmFar above, the audited arrival has its own RPC and read-back.
+describe('manual destination arrival', () => {
+  const manual = ['driver_manual_destination_arrival'];
+  const requestId = '88888888-8888-4888-8888-888888888888';
+  const arrived = () => json({ success: true, ride_status: 'arrived_at_destination', ride_version: 24 });
+
+  function ManualArrival() {
+    const { state, confirmManual } = useDestinationArrival();
+    if (state.kind !== 'waiting' || !state.manualAvailable) return null;
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={FINISH_HERE} onPress={() => { void confirmManual(); }}>
+        <Text>{FINISH_HERE}</Text>
+      </Pressable>
+    );
+  }
+
+  async function submit() {
+    const write = hold(manual);
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json({
+      request_id: requestId, target: 'destination', answer: 'pending', rejection_id: null,
+      manual_enabled: true, eligible: true, reason: 'eligible', remaining_s: 0,
+      ride_status: 'in_progress', ride_version: 5,
+    }));
+    useLocationStore.setState({ latitude: 23.1436, longitude: -82.379 });
+    useDriverRideStore.getState().setActiveTrip(ride({ status: 'in_progress' }));
+    useDriverRideStore.getState().setArrivalWait({
+      rideId: RIDE_A, requestId, target: 'destination', answer: 'pending', rejectionId: null, rideVersion: 6,
+    });
+    await renderScreen(ManualArrival);
+    await settle();
+    await press(getButton(FINISH_HERE));
+    await settle();
+    expect(write.count()).toBe(1);
+    expect(calls(manual).map((r) => r.body)).toMatchObject([{ p_ride_id: RIDE_A, p_request_id: requestId }]);
+    return write;
+  }
+
+  it('applies a current success once and clears only its wait without charging', async () => {
+    const write = await submit();
+    await press(getButton(FINISH_HERE));
+    await write.answer(arrived);
+    expect(useDriverRideStore.getState().activeTrip).toMatchObject({ id: RIDE_A, status: 'arrived_at_destination', version: 24 });
+    expect(useDriverRideStore.getState().arrivalWait).toBeNull();
+    expect(calls(manual)).toHaveLength(1);
+    expect(calls([...COMPLETE, ...FINISH_RPC])).toHaveLength(0);
+  });
+
+  it('reconciles a lost reply for the current ride without resubmitting', async () => {
+    const write = await submit();
+    const read = hold(['/rest/v1/rides']);
+    await write.answer(dropped);
+    expect(read.count()).toBe(1);
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides')).at(-1)?.path).toContain('id=eq.' + RIDE_A);
+    await read.answer(oneRow(ride({ status: 'arrived_at_destination', version: 24 })));
+    expect(useDriverRideStore.getState().activeTrip).toMatchObject({ id: RIDE_A, status: 'arrived_at_destination', version: 24 });
+    expect(calls(manual)).toHaveLength(1);
+    expect(calls([...COMPLETE, ...FINISH_RPC])).toHaveLength(0);
+  });
+
+  for (const owner of ['another ride', 'another driver'] as const) {
+    it.each(['success', 'failure', 'read-back'] as const)('ignores a late %s with ' + owner, async (result) => {
+      const write = await submit();
+      const read = hold(['/rest/v1/rides']);
+      if (result === 'read-back') {
+        await write.answer(dropped);
+        expect(read.count()).toBe(1);
+      }
+      if (owner === 'another driver') await switchToB();
+      const next = { rideId: RIDE_B, requestId: '99999999-9999-4999-8999-999999999999',
+        target: 'destination', answer: 'pending', rejectionId: null, rideVersion: 21 } as const;
+      await bringB({ status: 'in_progress', driver_id: useDriverStore.getState().profile!.id });
+      await act(async () => { useDriverRideStore.getState().setArrivalWait(next); });
+      await settle();
+      const before = shownOnB();
+      expect(before).toMatchObject({ id: RIDE_B, status: 'in_progress', version: 20 });
+
+      if (result === 'read-back') {
+        await read.answer(oneRow(ride({ status: 'arrived_at_destination', version: 24 })));
+      } else {
+        await write.answer(result === 'success' ? arrived : dropped);
+      }
+      expect(shownOnB()).toEqual(before);
+      expect(useDriverRideStore.getState().arrivalWait).toEqual(next);
+      expect(read.count()).toBe(0);
+      expect(calls(manual)).toHaveLength(1);
+      expect(calls([...COMPLETE, ...FINISH_RPC])).toHaveLength(0);
+    });
+  }
 });

@@ -37,7 +37,6 @@ import {
   PackageSearch,
   PhoneMissed,
   Ban,
-  Radar,
   Receipt,
   Rocket,
   Scale,
@@ -61,6 +60,11 @@ export interface PanelNavItem {
   /** Key in the `admin` namespace: the name in the menu and in the header. */
   labelKey: string;
   icon: LucideIcon;
+  /**
+   * A feature flag that has to be on for the menu to show the entry. The route stays reachable
+   * and keeps its name in the header (TG-138: /disputes and /lost-found while their features are off).
+   */
+  flag?: string;
 }
 
 export interface PanelNavGroup {
@@ -91,8 +95,8 @@ export const PANEL_NAV: PanelNavGroup[] = [
       { href: '/support', labelKey: 'sidebar.support', icon: Headphones },
       { href: '/incidents', labelKey: 'sidebar.incidents', icon: AlertTriangle },
       { href: '/cancellations', labelKey: 'sidebar.cancellations', icon: ShieldAlert },
-      { href: '/disputes', labelKey: 'sidebar.disputes', icon: Scale },
-      { href: '/lost-found', labelKey: 'sidebar.lost_found', icon: PackageSearch },
+      { href: '/disputes', labelKey: 'sidebar.disputes', icon: Scale, flag: 'formal_disputes_enabled' },
+      { href: '/lost-found', labelKey: 'sidebar.lost_found', icon: PackageSearch, flag: 'lost_and_found_enabled' },
       { href: '/fraud', labelKey: 'sidebar.fraud', icon: ShieldAlert },
       { href: '/validation', labelKey: 'sidebar.validation', icon: ShieldCheck },
       // TG-168: the operator declares rain here when the automatic surcharge misses it.
@@ -129,7 +133,6 @@ export const PANEL_NAV: PanelNavGroup[] = [
       { href: '/code-performance', labelKey: 'sidebar.code_performance', icon: Gauge },
       { href: '/quests', labelKey: 'sidebar.quests', icon: Trophy },
       { href: '/funnel', labelKey: 'sidebar.funnel', icon: TrendingUp },
-      { href: '/competitors', labelKey: 'sidebar.competitors', icon: Radar },
       { href: '/businesses', labelKey: 'sidebar.businesses', icon: Building2 },
     ],
   },
@@ -183,7 +186,8 @@ const OTHER_PAGES: Record<string, string> = {
   '/settings/experiments': 'settings_hub.section_experiments_title',
   '/settings/platform-config': 'settings_hub.section_platform_config_title',
   '/pois/submissions': 'header.page.poi_submissions',
-  '/preview/data': 'header.page.data_preview',
+  // Out of the menu: the competitor observatory was never deployed in production (TG-138).
+  '/competitors': 'sidebar.competitors',
 };
 
 /** An address that is no page of the panel (Next shows not-found.tsx under the header). */

@@ -11,7 +11,7 @@ import { AdjustWalletModal } from '@/components/ui/AdjustWalletModal';
 const noop = () => {};
 
 async function openFilled(isDriver: boolean) {
-  await renderScreen(() => <AdjustWalletModal open userName="Ana Test" isDriver={isDriver} onConfirm={noop} onCancel={noop} />);
+  await renderScreen(() => <AdjustWalletModal open userName="Ana Test" isDriver={isDriver} loading={false} onConfirm={noop} onCancel={noop} />);
   await typeInto(document.querySelector('input[type="number"]') as HTMLInputElement, '1500');
   await typeInto(document.querySelector('textarea, input:not([type="number"])') as HTMLInputElement, 'Ajuste de prueba');
 }

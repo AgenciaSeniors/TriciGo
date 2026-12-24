@@ -3,7 +3,7 @@
  * Takes rows (array of objects) and column definitions,
  * generates a CSV file and triggers download.
  */
-import { csvCell } from '@tricigo/utils';
+import { csvCell, utcIsoToHavanaLocal } from '@tricigo/utils';
 
 type ColumnDef = {
   key: string;
@@ -38,7 +38,8 @@ export function exportToCsv(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${filename}-${new Date().toISOString().split('T')[0]}.csv`;
+  const day = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
+  a.download = `${filename}-${day}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }

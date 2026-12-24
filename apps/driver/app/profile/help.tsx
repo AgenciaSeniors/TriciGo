@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
+import { View, Pressable, FlatList, Alert, TextInput, Linking } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -11,7 +12,7 @@ import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -47,7 +48,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 export default function DriverHelpScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const userId = useAuthStore((s) => s.user?.id);
@@ -140,7 +141,7 @@ export default function DriverHelpScreen() {
     const status = STATUS_COLORS[item.status] ?? { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' };
     return (
       <Pressable onPress={() => router.push(`/profile/ticket-detail?ticketId=${item.id}`)}>
-        <Card theme="light" variant="filled" padding="md" className="mb-2 bg-white">
+        <Card variant="outlined" padding="md" className="mb-2">
           <View className="flex-row items-start justify-between">
             <View className="flex-1 mr-2">
               <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
@@ -166,7 +167,7 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
@@ -186,10 +187,15 @@ export default function DriverHelpScreen() {
                 const answerKey = key.replace('_q', '_a') as `faq_a${1 | 2 | 3}`;
                 const isExpanded = expandedIdx === idx;
                 return (
-                  <Card theme="light" key={key} variant="filled" padding="md" className="mb-3 bg-white">
+                  // The card follows the theme like its text. It is not one element for a screen
+                  // reader: the question is a button that says if it is open, and then the answer.
+                  <Card accessible={false} key={key} variant="outlined" padding="md" className="mb-3">
                     <Pressable
                       onPress={() => setExpandedIdx(isExpanded ? null : idx)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
                       className="flex-row items-center justify-between"
+                      style={{ minHeight: 44 }}
                     >
                       <Text variant="body" color="primary" className="flex-1 mr-2">
                         {t(`profile.${key}`)}
@@ -197,7 +203,7 @@ export default function DriverHelpScreen() {
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
                         size={20}
-                        color={midnightEmber.screen.text.tertiary}
+                        color={palette.ink.secondary}
                       />
                     </Pressable>
                     {isExpanded && (
@@ -210,7 +216,7 @@ export default function DriverHelpScreen() {
               })}
 
               {/* Contact info */}
-              <Card theme="light" variant="filled" padding="md" className="mt-1 mb-6 bg-white">
+              <Card accessible={false} variant="outlined" padding="md" className="mt-1 mb-6">
                 <Text variant="body" color="primary" className="font-semibold mb-2">{t('profile.help_contact')}</Text>
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
@@ -274,7 +280,7 @@ export default function DriverHelpScreen() {
       </View>
 
       {/* Create Ticket BottomSheet */}
-      <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
 
@@ -285,13 +291,15 @@ export default function DriverHelpScreen() {
               <Pressable
                 key={cat.value}
                 onPress={() => setCategory(cat.value)}
-                className="px-3 py-1.5 rounded-full"
-                style={{ backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: category === cat.value }}
+                className="justify-center px-4 rounded-full"
+                style={{ minHeight: 44, backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
               >
                 <Text
                   variant="caption"
                   className="font-medium"
-                  style={{ color: category === cat.value ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                  style={{ color: category === cat.value ? colors.brand.black : midnightEmber.screen.text.secondary }}
                 >
                   {t(cat.key)}
                 </Text>
@@ -314,13 +322,13 @@ export default function DriverHelpScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={label}
-                      className="px-3 py-1.5 rounded-full"
-                      style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                      className="justify-center px-4 rounded-full"
+                      style={{ minHeight: 44, backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
                     >
                       <Text
                         variant="caption"
                         className="font-medium"
-                        style={{ color: active ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                        style={{ color: active ? colors.brand.black : midnightEmber.screen.text.secondary }}
                       >
                         {label}
                       </Text>

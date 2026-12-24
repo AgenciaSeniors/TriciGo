@@ -650,42 +650,6 @@ export const notificationService = {
   },
 
   /**
-   * Send an SMS via the send-sms Edge Function.
-   * Only sends if user has sms_notifications_enabled = true.
-   */
-  async sendSMS(params: {
-    userId: string;
-    body: string;
-    rideId?: string;
-    eventType?: string;
-  }): Promise<{ success: boolean }> {
-    const supabase = getSupabaseClient();
-
-    // Check user phone and SMS preference
-    const { data: user } = await supabase
-      .from('users')
-      .select('phone, sms_notifications_enabled')
-      .eq('id', params.userId)
-      .single();
-
-    if (!user?.phone || !user.sms_notifications_enabled) {
-      return { success: false };
-    }
-
-    const { data, error } = await supabase.functions.invoke('send-sms', {
-      body: {
-        user_id: params.userId,
-        phone: user.phone,
-        body: params.body,
-        ride_id: params.rideId,
-        event_type: params.eventType,
-      },
-    });
-    if (error) throw error;
-    return (data as { success: boolean }) ?? { success: false };
-  },
-
-  /**
    * Update SMS notification preference for a user.
    */
   async updateSmsPreference(userId: string, enabled: boolean): Promise<void> {
@@ -764,6 +728,7 @@ export const notificationService = {
    * mail this ride's receipt to the signed-in user's proven address. An optional
    * role selects the rider receipt or driver income statement; the server checks it. The function
    * checks that the caller is the rider or the driver of a completed ride.
+   * `language` is the app's: the e-mail is written in it (Spanish when it has no such version).
    *
    * Resolves only when the receipt went out. Otherwise throws an AppError whose
    * code is the function's error code (`no_proven_email`, `rate_limited`,
@@ -771,12 +736,12 @@ export const notificationService = {
    * `internal`), or `network` when the function could not be reached.
    * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider', language?: string): Promise<void> {
     const supabase = getSupabaseClient();
     let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
       result = await supabase.functions.invoke('send-ride-receipt', {
-        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}), ...(language ? { locale: language } : {}) },
       });
     } catch {
       // supabase-js can reject with the fetch error itself when nothing answered.

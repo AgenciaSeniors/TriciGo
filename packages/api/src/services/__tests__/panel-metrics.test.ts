@@ -14,6 +14,7 @@ let drift: boolean;
 const ride = (id: string, extra: Partial<Ride> = {}): Ride => ({
   id, created_at: '2026-12-10T12:00:00.000Z', accepted_at: null, status: 'searching',
   estimated_fare_cup: 0, dispatch_round: 0, service_type: 'triciclo', payment_method: 'cash', final_fare_cup: 100,
+  customer_is_test: false, driver_is_test: false,
   ...extra,
 });
 beforeEach(() => {

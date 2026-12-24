@@ -70,7 +70,7 @@ describe('panelReadService.getRides', () => {
   it('searches addresses when the text is not a ride code, escaping LIKE characters', async () => {
     results.push({ data: [], error: null });
     await panelReadService.getRides({ search: 'Calle 23_%' });
-    expect(calls[0]!.ops).toContainEqual(['or', ['pickup_address.ilike.%Calle 23\\_\\%%,dropoff_address.ilike.%Calle 23\\_\\%%']]);
+    expect(calls[0]!.ops).toContainEqual(['or', [String.raw`pickup_address.ilike."%Calle 23\\_\\%%",dropoff_address.ilike."%Calle 23\\_\\%%"`]]);
   });
 
   it('finds a ride code by its id range alone, with no address filter', async () => {
@@ -346,16 +346,17 @@ describe('panelReadService details', () => {
   it('reads disputes and incidents from their views', async () => {
     results.push({ data: [{ id: 'x' }], error: null }, { data: [{ id: 'y' }], error: null });
     await panelReadService.getDisputes({ status: 'open', limit: 10 });
-    await panelReadService.getIncidents('open', 0, 20);
+    expect(await panelReadService.getIncidentPage('open', 0, 20)).toMatchObject({ rows: [{ id: 'y' }], hasMore: false });
     expect(calls.map((c) => c.table)).toEqual(['panel_ride_disputes', 'panel_incident_reports']);
     expect(calls[0]!.ops).toContainEqual(['eq', ['status', 'open']]);
     expect(calls[0]!.ops).toContainEqual(['limit', [10]]);
+    expect(calls[1]!.ops).toContainEqual(['eq', ['status', 'open']]);
   });
 
   it('does not filter by status for "all" and pages incidents', async () => {
-    await panelReadService.getIncidents('all', 2, 20);
+    await panelReadService.getIncidentPage('all', 2, 20);
     await panelReadService.getDisputes();
-    expect(calls[0]!.ops).toContainEqual(['range', [40, 59]]);
+    expect(calls[0]!.ops).toContainEqual(['range', [40, 60]]);
     expect(calls[0]!.ops.some(([op]) => op === 'eq')).toBe(false);
     expect(calls[1]!.ops.some(([op]) => op === 'eq')).toBe(false);
     expect(calls[1]!.ops).toContainEqual(['limit', [50]]);

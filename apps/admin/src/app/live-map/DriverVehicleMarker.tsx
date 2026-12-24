@@ -6,14 +6,14 @@
 // Renders a Leaflet divIcon: a white circular badge whose RING carries
 // the driver-state color, with the top-down vehicle render centered on
 // it, rotated by current_heading. The vehicle art is the SAME set the
-// rider app shows on its map (apps/client/assets/vehicles/markers/*,
-// copied to /public/vehicles) — including the almendrón for 'auto'
-// (BUG-218) — so admin and rider see the same fleet.
+// rider app shows on its map — including the almendrón for 'auto'
+// (BUG-218) — so admin and rider see the same fleet. Every map's PNGs come
+// from design/vehicle-markers (scripts/generate-vehicle-markers.mjs).
 //
 // Why a white badge + colored ring instead of a solid colored dot with
-// the vehicle on top: the vehicle renders are TriciGo orange, and one of
-// the state colors (in_progress) is also orange — the vehicle would
-// disappear into its own state color. White maximizes contrast on any
+// the vehicle on top: the vehicles are black with an orange part, and one
+// of the state colors (in_progress) is also orange — that part would
+// disappear into the state color. White maximizes contrast on any
 // tile and in both themes; the state stays prominent in the ring.
 //
 // Size comes from the caller (markerSize.ts) because divIcons are fixed
@@ -29,13 +29,14 @@ import { Marker } from 'react-leaflet';
 import type { VehicleType } from '@tricigo/types';
 import type { MarkerSize } from './markerSize';
 
-/** Files under apps/admin/public/vehicles/. 'auto' is auto_clasico
-    (the Cuban almendrón), mirroring the rider map's choice. */
+/** Files under apps/admin/public/vehicles/. 'auto' is the Cuban
+    almendrón, mirroring the rider map's choice. */
 const VEHICLE_MARKER_SRC: Record<VehicleType, string> = {
   triciclo: '/vehicles/triciclo.png',
   moto: '/vehicles/moto.png',
   auto: '/vehicles/auto.png',
   confort: '/vehicles/confort.png',
+  bicicleta: '/vehicles/bicicleta.png',
 };
 
 interface DriverVehicleMarkerProps {
@@ -77,8 +78,9 @@ export default function DriverVehicleMarker({
     // (plus Tailwind preflight's `img { height: auto }`), which made the
     // image render at its natural 96px inside a 38px badge and spill all
     // over the map. Measured, not guessed. Do not "simplify" this back
-    // into width=/height= attributes.
-    const sizing = `width: ${vehicle}px !important; height: ${vehicle}px !important;`;
+    // into width=/height= attributes. A marker is as narrow as its vehicle,
+    // so `contain` keeps this square from stretching it.
+    const sizing = `width: ${vehicle}px !important; height: ${vehicle}px !important; object-fit: contain;`;
     return L.divIcon({
       // Empty className kills Leaflet's default white-box divIcon styles.
       className: '',

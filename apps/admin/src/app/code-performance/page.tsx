@@ -19,10 +19,11 @@ import {
 import { formatCUP, getErrorMessage, promotionLinkStatus, type PromotionLinkStatus } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { PeriodCell } from '@/components/data/PeriodCell';
+import { StatusBadge } from '@/components/data/StatusBadge';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
-import { formatAdminDate } from '@/lib/formatDate';
 
 type Tab = 'promos' | 'referral' | 'acquisition';
 
@@ -103,16 +104,9 @@ function sortRows<T>(rows: T[], sort: SortState | null): T[] {
   });
 }
 
-function StatusPill({ active, activeLabel, inactiveLabel }: { active: boolean; activeLabel: string; inactiveLabel: string }) {
-  return active ? (
-    <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-      {activeLabel}
-    </span>
-  ) : (
-    <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-      {inactiveLabel}
-    </span>
-  );
+/** Whether a promotion can be used now: its switch, its dates and the uses left (TG-142). */
+function promoStatus(p: PromoCodePerformance): PromotionLinkStatus {
+  return promotionLinkStatus({ ...p, current_uses: p.redemptions });
 }
 
 function ActiveSwitch({
@@ -274,8 +268,12 @@ export default function CodePerformancePage() {
   const [tab, setTab] = useState<Tab>('promos');
   const [promos, setPromos] = useState<PromoCodePerformance[]>([]);
   const [referrers, setReferrers] = useState<ReferralCodePerformance[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [promosLoading, setPromosLoading] = useState(true);
+  const [promosError, setPromosError] = useState<string | null>(null);
+  const [referrersLoading, setReferrersLoading] = useState(true);
+  const [referrersError, setReferrersError] = useState<string | null>(null);
+  const promosRequest = useRef(0);
+  const referrersRequest = useRef(0);
   const [promoSort, setPromoSort] = useState<SortState | null>({ columnId: 'completed', direction: 'desc' });
   const [refSort, setRefSort] = useState<SortState | null>({ columnId: 'invited', direction: 'desc' });
 
@@ -289,31 +287,49 @@ export default function CodePerformancePage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const codesRequest = useRef(0);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // Each tab reads on its own (TG-250): a failed promo read must not blank
+  // the referral tab, and a failed read shows an error, never a zero.
+  const loadPromos = useCallback(async () => {
+    const request = ++promosRequest.current;
+    setPromosLoading(true);
+    setPromosError(null);
     try {
-      const [p, r] = await Promise.all([
-        marketingStatsService.getPromoCodePerformance(),
-        marketingStatsService.getReferralCodePerformance(),
-      ]);
-      setPromos(p);
-      setReferrers(r);
+      const rows = await marketingStatsService.getPromoCodePerformance();
+      if (request === promosRequest.current) setPromos(rows);
     } catch (err) {
-      setPromos([]);
-      setReferrers([]);
-      setError(getErrorMessage(err));
+      if (request === promosRequest.current) {
+        setPromos([]);
+        setPromosError(getErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      if (request === promosRequest.current) setPromosLoading(false);
+    }
+  }, []);
+
+  const loadReferrers = useCallback(async () => {
+    const request = ++referrersRequest.current;
+    setReferrersLoading(true);
+    setReferrersError(null);
+    try {
+      const rows = await marketingStatsService.getReferralCodePerformance();
+      if (request === referrersRequest.current) setReferrers(rows);
+    } catch (err) {
+      if (request === referrersRequest.current) {
+        setReferrers([]);
+        setReferrersError(getErrorMessage(err));
+      }
+    } finally {
+      if (request === referrersRequest.current) setReferrersLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
+    void loadPromos();
+    void loadReferrers();
+  }, [loadPromos, loadReferrers]);
 
   /**
-   * Loaded apart from fetchData on purpose: the stats RPC is the newest piece
+   * Loaded apart from the promo and referral reads on purpose: the stats RPC is the newest piece
    * (00619), and if it fails (not applied yet, no admin session) the promo and
    * referral tabs must keep working. Returns the fresh rows, or null on error,
    * so callers can confirm a write actually landed.
@@ -421,7 +437,7 @@ export default function CodePerformancePage() {
 
   const promoTotals = useMemo(
     () => ({
-      active: promos.filter((p) => p.is_active).length,
+      active: promos.filter((p) => promoStatus(p) === 'active').length,
       redemptions: promos.reduce((s, p) => s + p.redemptions, 0),
       completed: promos.reduce((s, p) => s + p.completed, 0),
       discount: promos.reduce((s, p) => s + p.discount_given_cup, 0),
@@ -758,15 +774,15 @@ export default function CodePerformancePage() {
 
   const TABS: StatusTab<Tab>[] = useMemo(
     () => [
-      { id: 'promos', label: t('code_performance.tab_promos', { defaultValue: 'Códigos promo' }), count: promos.length },
-      { id: 'referral', label: t('code_performance.tab_referral', { defaultValue: 'Códigos de referido' }), count: referrers.length },
+      { id: 'promos', label: t('code_performance.tab_promos', { defaultValue: 'Códigos promo' }), count: promosError ? undefined : promos.length },
+      { id: 'referral', label: t('code_performance.tab_referral', { defaultValue: 'Códigos de referido' }), count: referrersError ? undefined : referrers.length },
       {
         id: 'acquisition',
         label: t('code_performance.tab_acquisition', { defaultValue: 'Códigos de origen' }),
         count: codesError ? undefined : codes.length,
       },
     ],
-    [t, promos.length, referrers.length, codes.length, codesError],
+    [t, promos.length, promosError, referrers.length, referrersError, codes.length, codesError],
   );
 
   const promoColumns: DataColumn<PromoCodePerformance>[] = useMemo(
@@ -789,14 +805,8 @@ export default function CodePerformancePage() {
       {
         id: 'is_active',
         header: t('code_performance.col_status', { defaultValue: 'Estado' }),
-        cell: (p) => (
-          <StatusPill
-            active={p.is_active}
-            activeLabel={t('code_performance.status_active', { defaultValue: 'Activa' })}
-            inactiveLabel={t('code_performance.status_inactive', { defaultValue: 'Inactiva' })}
-          />
-        ),
-        width: '110px',
+        cell: (p) => <StatusBadge domain="promotion" status={promoStatus(p)} labelOnly />,
+        width: '150px',
       },
       {
         id: 'redemptions',
@@ -842,13 +852,7 @@ export default function CodePerformancePage() {
       {
         id: 'valid',
         header: t('code_performance.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'xl',
       },
     ],
@@ -1497,19 +1501,19 @@ export default function CodePerformancePage() {
       ) : tab === 'promos' ? (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <KpiCard label={t('code_performance.kpi_active_codes', { defaultValue: 'Códigos activos' })} value={num(promoTotals.active)} loading={loading} />
-            <KpiCard label={t('code_performance.kpi_redemptions', { defaultValue: 'Canjes' })} value={num(promoTotals.redemptions)} tone="info" loading={loading} />
-            <KpiCard label={t('code_performance.kpi_completed', { defaultValue: 'Viajes completados' })} value={num(promoTotals.completed)} tone="success" loading={loading} />
-            <KpiCard label={t('code_performance.kpi_discount_given', { defaultValue: 'Descuento entregado' })} value={cupUnit(promoTotals.discount)} unit="CUP" tone="primary" loading={loading} />
+            <KpiCard label={t('code_performance.kpi_active_codes', { defaultValue: 'Códigos activos' })} value={promosError ? '—' : num(promoTotals.active)} loading={promosLoading} />
+            <KpiCard label={t('code_performance.kpi_redemptions', { defaultValue: 'Canjes' })} value={promosError ? '—' : num(promoTotals.redemptions)} tone="info" loading={promosLoading} />
+            <KpiCard label={t('code_performance.kpi_completed', { defaultValue: 'Viajes completados' })} value={promosError ? '—' : num(promoTotals.completed)} tone="success" loading={promosLoading} />
+            <KpiCard label={t('code_performance.kpi_discount_given', { defaultValue: 'Descuento entregado' })} value={promosError ? '—' : cupUnit(promoTotals.discount)} unit="CUP" tone="primary" loading={promosLoading} />
           </div>
 
           <DataTable<PromoCodePerformance>
             columns={promoColumns}
             rows={sortedPromos}
             keyField="id"
-            loading={loading}
-            error={error}
-            onRetry={() => void fetchData()}
+            loading={promosLoading}
+            error={promosError}
+            onRetry={() => void loadPromos()}
             empty={{
               icon: Ticket,
               title: t('code_performance.empty_promos_title', { defaultValue: 'Sin códigos promo' }),
@@ -1523,19 +1527,19 @@ export default function CodePerformancePage() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <KpiCard label={t('code_performance.kpi_influencers', { defaultValue: 'Referentes' })} value={num(refTotals.influencers)} loading={loading} />
-            <KpiCard label={t('code_performance.kpi_invited', { defaultValue: 'Invitados' })} value={num(refTotals.invited)} tone="info" loading={loading} />
-            <KpiCard label={t('code_performance.kpi_rewarded', { defaultValue: 'Premiados' })} value={num(refTotals.rewarded)} tone="success" loading={loading} />
-            <KpiCard label={t('code_performance.kpi_bonus_paid', { defaultValue: 'Bono pagado' })} value={cupUnit(refTotals.paid)} unit="CUP" tone="primary" loading={loading} />
+            <KpiCard label={t('code_performance.kpi_influencers', { defaultValue: 'Referentes' })} value={referrersError ? '—' : num(refTotals.influencers)} loading={referrersLoading} />
+            <KpiCard label={t('code_performance.kpi_invited', { defaultValue: 'Invitados' })} value={referrersError ? '—' : num(refTotals.invited)} tone="info" loading={referrersLoading} />
+            <KpiCard label={t('code_performance.kpi_rewarded', { defaultValue: 'Premiados' })} value={referrersError ? '—' : num(refTotals.rewarded)} tone="success" loading={referrersLoading} />
+            <KpiCard label={t('code_performance.kpi_bonus_paid', { defaultValue: 'Bono pagado' })} value={referrersError ? '—' : cupUnit(refTotals.paid)} unit="CUP" tone="primary" loading={referrersLoading} />
           </div>
 
           <DataTable<ReferralCodePerformance>
             columns={referralColumns}
             rows={sortedReferrers}
             keyField="referrer_id"
-            loading={loading}
-            error={error}
-            onRetry={() => void fetchData()}
+            loading={referrersLoading}
+            error={referrersError}
+            onRetry={() => void loadReferrers()}
             empty={{
               icon: Gift,
               title: t('code_performance.empty_referral_title', { defaultValue: 'Sin referidos todavía' }),

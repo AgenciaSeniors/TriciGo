@@ -19,7 +19,7 @@
 // This page replaces the former separate /admin/fleet page (PR-MAP-1):
 // both maps were the same surface conceptually, so they were merged.
 //
-// Stack: react-leaflet (SSR-disabled). No new dependencies.
+// Stack: react-leaflet (SSR-disabled), over Mapbox's tiles (PanelTiles).
 // ============================================================
 
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
@@ -36,10 +36,8 @@ const MapContainer = dynamic(
   () => import('react-leaflet').then((m) => m.MapContainer),
   { ssr: false },
 );
-const TileLayer = dynamic(
-  () => import('react-leaflet').then((m) => m.TileLayer),
-  { ssr: false },
-);
+// Mapbox's tiles in the panel's theme, with its logo and attribution.
+const PanelTilesDynamic = dynamic(() => import('@/components/maps/PanelTiles'), { ssr: false });
 const CircleMarkerDynamic = dynamic(
   () => import('react-leaflet').then((m) => m.CircleMarker),
   { ssr: false },
@@ -285,6 +283,7 @@ export default function LiveMapPage() {
     moto: t('drivers.type_moto', { defaultValue: 'Moto' }),
     auto: t('drivers.type_auto', { defaultValue: 'Auto' }),
     confort: t('drivers.type_confort', { defaultValue: 'Confort' }),
+    bicicleta: t('drivers.type_bicicleta'),
   };
 
   // Shared popup for both driver marker kinds (vehicle badge / fallback dot).
@@ -313,6 +312,7 @@ export default function LiveMapPage() {
             {d.vehicle_plate ? ` · ${d.vehicle_plate}` : ''}
           </div>
         )}
+        {d.cargo_only && <div style={{ marginTop: 4, fontWeight: 600, color: '#0369a1' }}>{t('drivers.cargo_only')}</div>}
         {d.current_ride_id && (
           <div style={{ marginTop: 6 }}>
             Ride: <code style={{ fontSize: '0.75rem' }}>{d.current_ride_id.slice(0, 8)}…</code>
@@ -411,8 +411,9 @@ export default function LiveMapPage() {
         )}
       </div>
 
-      {/* Map */}
-      <div className="flex-1 relative">
+      {/* Map. The floor keeps it readable on a phone, where the chips above take
+          several rows and left it 33 px tall at 320 × 640: the page scrolls. */}
+      <div className="relative min-h-64 flex-1">
         {typeof window !== 'undefined' && (
           <link
             rel="stylesheet"
@@ -432,10 +433,7 @@ export default function LiveMapPage() {
             scrollWheelZoom
             style={{ height: '100%', width: '100%' }}
           >
-            <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            />
+            <PanelTilesDynamic />
             <MapFitBoundsDynamic points={visiblePoints} fitKey={fitKey} />
             <MapZoomWatcherDynamic onZoomChange={handleZoomChange} />
 
@@ -496,7 +494,7 @@ export default function LiveMapPage() {
       </div>
 
       {/* Bottom panel — rides table (when rides layer on) / driver count */}
-      <div className="h-48 border-t border-line overflow-y-auto bg-surface-elevated">
+      <div className="h-48 shrink-0 border-t border-line overflow-y-auto bg-surface-elevated">
         <div className="px-4 py-2">
           <p className="text-xs font-semibold text-ink-muted">
             {showRides

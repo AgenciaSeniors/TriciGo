@@ -6,6 +6,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
+import { StoreButtons } from '@/components/ui/StoreButtons';
 import { UBER_CUBA } from '@/lib/uber-cuba-content';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -39,18 +41,14 @@ export default async function UberCubaPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>¿Hay Uber en Cuba?</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: '¿Hay Uber en Cuba?' }]} />
 
       {/* Hero */}
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         {UBER_CUBA.h1}
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
@@ -94,12 +92,12 @@ export default async function UberCubaPage() {
 
       {/* Internal links */}
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
-        Conoce los servicios de TriciGo —{' '}
+        Conoce los servicios de TriciGo (
         <Link href="/triciclo" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>triciclo</Link>,{' '}
         <Link href="/moto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>moto</Link>,{' '}
         <Link href="/auto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>auto</Link> y{' '}
         <Link href="/mensajeria" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>mensajería</Link>
-        {' '}— o mira la{' '}
+        ) o mira la{' '}
         <Link href="/transporte" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>cobertura por provincia</Link>
         {published.includes('transporte-cuba-turistas') && (
           <>
@@ -111,23 +109,14 @@ export default async function UberCubaPage() {
       </p>
 
       {/* CTA */}
-      <div style={{ marginTop: '2.75rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.75rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           No hay Uber, pero sí TriciGo
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
           Descarga la app cubana de transporte y consulta la disponibilidad en tu zona.
         </p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-          <a href="https://play.google.com/store/apps/details?id=app.tricigo.client" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
-            Google Play
-          </a>
-          <a href="https://apps.apple.com/app/id6785157005" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
-            App Store
-          </a>
-        </div>
+        <StoreButtons />
       </div>
     </main>
   );
