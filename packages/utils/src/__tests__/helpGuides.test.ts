@@ -99,7 +99,6 @@ const IN_THE_CODE: Record<string, string> = {
   'Radio (m)': 'apps/admin/src/app/partners/page.tsx',
   'Fin del acuerdo (opcional)': 'apps/admin/src/app/partners/page.tsx',
   'Lugar guardado.': 'apps/admin/src/app/partners/page.tsx',
-  'Flota — conductores': 'apps/admin/src/app/businesses/[id]/page.tsx',
   'Pendiente revisión': 'apps/admin/src/components/FleetReview.tsx',
   'doc ✓': 'apps/admin/src/components/FleetReview.tsx',
   De: 'apps/admin/src/app/wallet/gifts/page.tsx',
