@@ -55,6 +55,10 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
     helpKey: 'platform_config.driver_assistant_model_help',
     options: ['mistral-small-3.2-24b-instruct-2506', 'gemma-4-26b-a4b-it', 'qwen3.6-35b-a3b', 'deepseek-v4.1-flash-1214'].map((value) => ({ label: value, value })),
   },
+  // The passengers' one (00831) has its own switch, limit and money. The model is the same for both.
+  rider_assistant_mode: { type: 'select', helpKey: 'platform_config.rider_assistant_mode_help', options: ['off', 'test', 'on'].map((value) => ({ label: value, value })) },
+  rider_assistant_daily_limit: { type: 'number', helpKey: 'platform_config.rider_assistant_daily_limit_help' },
+  rider_assistant_monthly_usd: { type: 'number', helpKey: 'platform_config.rider_assistant_monthly_usd_help' },
   // ── Observatorio de precios de la competencia (00587-00589) ──
   competitor_tracking_enabled: { type: 'select', helpKey: 'platform_config.competitor_tracking_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   competitor_tracking_interval_min: { type: 'number', helpKey: 'platform_config.competitor_tracking_interval_min_help' },

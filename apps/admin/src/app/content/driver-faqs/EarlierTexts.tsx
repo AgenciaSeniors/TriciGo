@@ -1,7 +1,7 @@
 'use client';
 
 // The texts a question has had (admin_support_faq_history), each one once and with who wrote it first.
-// Bringing one back only fills the form: like any other change, it reaches the drivers when it is saved.
+// Bringing one back only fills the form: like any other change, it reaches the app when it is saved.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supportFaqService } from '@tricigo/api';
@@ -39,8 +39,8 @@ export function EarlierTexts({ base, onBringBack }: { base: PanelSupportFaq; onB
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
     setFailed(false);
-    supportFaqService.history(base.topic).then(setVersions, () => setFailed(true));
-  }, [base.topic]);
+    supportFaqService.history(base.topic, base.audience).then(setVersions, () => setFailed(true));
+  }, [base.audience, base.topic]);
   useEffect(load, [load]);
   const earlier = useMemo(() => (versions ? earlierThan(base, versions) : null), [base, versions]);
 

@@ -1,7 +1,7 @@
 'use client';
 
-// The questions of the driver's Help (support_faqs, 00800; TG-32, TG-38). The assistant answers with
-// them too, so a change reaches both at once, without a new version of the app. The whole team of the
+// The questions of Help, of each app (support_faqs, 00800 and 00831; TG-32, TG-38). Its assistant answers
+// with them too, so a change reaches both at once, without a new version of the app. The whole team of the
 // panel writes them (help.write): each text keeps who wrote it and can be brought back (EarlierTexts).
 //
 // The three languages are written side by side and published together. A save goes over the revision
@@ -12,11 +12,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircleQuestion, Plus } from 'lucide-react';
 import { AppError, SUPPORT_FAQS_UNAVAILABLE, supportFaqService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { PanelSupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
+import type { AssistantAudience, PanelSupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useToast } from '@/components/ui/AdminToast';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { EarlierTexts, LANGUAGES, secondary, textsOf, useWriter } from './EarlierTexts';
@@ -71,7 +72,12 @@ function Theirs({ text }: { text: string }) {
   return <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {text}</span>;
 }
 
-export default function DriverFaqsPage() {
+export default function HelpFaqsPage() {
+  const [audience, setAudience] = useState<AssistantAudience>('driver');
+  return <Questions key={audience} audience={audience} onAudience={setAudience} />;
+}
+
+function Questions({ audience, onAudience }: { audience: AssistantAudience; onAudience: (audience: AssistantAudience) => void }) {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const canWrite = usePanelCan().can('help.write');
@@ -83,7 +89,7 @@ export default function DriverFaqsPage() {
   const [problem, setProblem] = useState<string | null>(null);
   /** What somebody else saved meanwhile. */
   const [theirs, setTheirs] = useState<PanelSupportFaq | null>(null);
-  const [leaveTo, setLeaveTo] = useState<Editing | 'list' | null>(null);
+  const [leaveTo, setLeaveTo] = useState<Editing | 'list' | AssistantAudience | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const conflict = useRef<HTMLDivElement>(null);
   // Who pressed Save is at the foot of a long form, and this is at its head.
@@ -97,11 +103,11 @@ export default function DriverFaqsPage() {
   }, [t]);
 
   const load = useCallback(async (): Promise<PanelSupportFaq[]> => {
-    const rows = await supportFaqService.list();
+    const rows = await supportFaqService.list(audience);
     setFaqs(rows);
     setError(null);
     return rows;
-  }, []);
+  }, [audience]);
   const reload = useCallback(() => { load().catch((err: unknown) => setError(message(err))); }, [load, message]);
   useEffect(reload, [reload]);
 
@@ -148,7 +154,7 @@ export default function DriverFaqsPage() {
       showToast('success', t(faq.is_active ? 'driver_faqs.saved_published' : 'driver_faqs.saved_withdrawn'));
     };
     try {
-      await supportFaqService.save(topic, over?.revision ?? 0, faq);
+      await supportFaqService.save(topic, over?.revision ?? 0, faq, audience);
       // Saved: a list that cannot be read again is not a save that failed.
       done(await now());
     } catch (err) {
@@ -169,20 +175,25 @@ export default function DriverFaqsPage() {
     }
   };
 
-  const bringsBack = leaveTo !== null && leaveTo !== 'list' && !!leaveTo.back;
+  const bringsBack = leaveTo !== null && typeof leaveTo !== 'string' && !!leaveTo.back;
+  const tabs = <AppTabs value={audience} disabled={saving} onChange={(next) => (dirty ? setLeaveTo(next) : onAudience(next))} />;
 
   if (error && !faqs) {
     return (
-      <div className="admin-card p-8">
-        <DataEmptyState icon={MessageCircleQuestion} tone="danger" title={t('driver_faqs.load_error')} body={error} action={{ label: t('common.retry'), onClick: reload }} />
+      <div className="flex flex-col gap-5">
+        {tabs}
+        <div className="admin-card p-8">
+          <DataEmptyState icon={MessageCircleQuestion} tone="danger" title={t('driver_faqs.load_error')} body={error} action={{ label: t('common.retry'), onClick: reload }} />
+        </div>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-5">
+      {tabs}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t('driver_faqs.intro')}</p>
+        <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t(audience === 'rider' ? 'driver_faqs.rider_intro' : 'driver_faqs.intro')}</p>
         {canWrite ? (
           <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs || saving} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
             <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}
@@ -237,7 +248,7 @@ export default function DriverFaqsPage() {
                 {historyOpen ? <EarlierTexts key={editing.base.topic} base={editing.base} onBringBack={(back) => go({ base: editing.base, draft: { ...toDraft(editing.base!), ...textsOf(back) }, back })} /> : null}
                 {editing.back ? (
                   <p role="status" className="rounded-xl bg-sky-500/10 px-4 py-3 text-[13px] leading-relaxed text-ink">
-                    {t('driver_faqs.history_restored', { editor: writer(editing.back), date: formatAdminDate(editing.back.saved_at) })}
+                    {t(audience === 'rider' ? 'driver_faqs.rider_history_restored' : 'driver_faqs.history_restored', { editor: writer(editing.back), date: formatAdminDate(editing.back.saved_at) })}
                   </p>
                 ) : null}
               </div>
@@ -295,7 +306,8 @@ export default function DriverFaqsPage() {
               </label>
             </div>
 
-            {([['is_active', 'publish'], ['before_approval', 'before_approval']] as const).map(([field, key]) => (
+            {/* Nobody waits to be approved to be a passenger. */}
+            {([['is_active', 'publish'], ['before_approval', 'before_approval']] as const).filter(([field]) => audience === 'driver' || field === 'is_active').map(([field, key]) => (
               <label key={field} className="flex items-start gap-2.5">
                 <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600" disabled={locked} checked={editing.draft[field]} onChange={(event) => change({ [field]: event.target.checked })} />
                 <span className="flex flex-col">
@@ -327,7 +339,7 @@ export default function DriverFaqsPage() {
         confirmLabel={t(bringsBack ? 'driver_faqs.history_replace_confirm' : 'driver_faqs.leave_confirm')}
         cancelLabel={t('driver_faqs.leave_stay')}
         onCancel={() => setLeaveTo(null)}
-        onConfirm={() => show(leaveTo === 'list' ? null : leaveTo)}
+        onConfirm={() => (leaveTo === 'driver' || leaveTo === 'rider' ? onAudience(leaveTo) : show(leaveTo === 'list' ? null : leaveTo))}
       />
     </div>
   );

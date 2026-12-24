@@ -87,6 +87,36 @@ describe('what drivers ask the assistant', () => {
     await press(getButton(/Siguiente/));
     await waitFor(() => expect(reads('admin_assistant_conversations').at(-1)).toMatchObject({ p_offset: 20 }));
   });
+  it('the passengers are another tab, with their own numbers and words', async () => {
+    const asked = row({ conversation_id: 'c-9', driver_profile_id: null, driver_name: 'Marta', user_id: 'u-9', character: 'tricigo', last_question: '¿Por qué me cobraron 700?', total_count: 1 });
+    backend.onPath('/rest/v1/rpc/admin_assistant_conversations_of', () => json([asked]));
+    await renderScreen(AssistantPage);
+    await waitFor(() => getButton(/^Dayana R\./));
+    await press(getButton(/^Dayana R\./));
+    backend.onPath('/rest/v1/rpc/admin_assistant_turns', () => json([{ ...TURNS[0], question: '¿Por qué me cobraron 700?', used_tools: ['mis_viajes'],
+      answer: { ...TURNS[0]!.answer, action: { type: 'ride', rideId: 'r-1' } } }]));
+    await press(getButton('Pasajeros'));
+    await waitFor(() => getButton(/^Marta/));
+    // What was open was of the other app.
+    expect(screenText()).not.toContain('Es la comisión de un viaje.');
+    expect(screenText()).toContain('de 41 pasajeros');
+    expect(reads('admin_assistant_stats').at(-1)).toEqual({ p_audience: 'rider', p_days: 30 });
+    expect(reads('admin_assistant_conversations_of')).toEqual([{ p_audience: 'rider', p_filter: 'all', p_search: null, p_limit: 20, p_offset: 0 }]);
+    await press(getButton(/^Marta/));
+    await waitFor(() => expect(screenText()).toContain('Propuso abrir un viaje. El pasajero lo confirmó.'));
+    expect(screenText()).toContain('Miró: viajes');
+    expect(screenText()).not.toMatch(/conductor(?!es)/i);
+    expect(document.querySelector('a[href="/users/u-9"]')).not.toBeNull();
+    expect(document.querySelector('img')).toBeNull();
+  });
+  it('a database without the passengers says so, and the drivers go on', async () => {
+    backend.onPath('/rest/v1/rpc/admin_assistant_conversations_of', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
+    await renderScreen(AssistantPage);
+    await press(getButton('Pasajeros'));
+    await waitFor(() => expect(screenText()).toContain(tr('unavailable')));
+    await press(getButton('Conductores'));
+    await waitFor(() => getButton(/^Dayana R\./));
+  });
   it('empty, and before the migration', async () => {
     backend.onPath('/rest/v1/rpc/admin_assistant_conversations', () => json([]));
     const empty = await renderScreen(AssistantPage);

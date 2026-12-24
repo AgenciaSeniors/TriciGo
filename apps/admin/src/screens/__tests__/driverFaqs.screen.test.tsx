@@ -307,3 +307,35 @@ describe('the questions of Help', () => {
     await waitFor(() => expect(screenText()).toContain(tr('unavailable')));
   });
 });
+
+describe('the questions of the passenger app', () => {
+  const rider = (changes: object = {}) => faq({ audience: 'rider', topic: 'cancel', question_es: '¿Me cobran por cancelar?', answer_es: 'No.', ...changes });
+  it('are in their own tab, and are saved as theirs', async () => {
+    rows = [...rows, rider()];
+    await open();
+    expect(queryAllButtons(/^¿Me cobran por cancelar\?/)).toEqual([]);
+    await press(getButton('Pasajeros'));
+    await press(await waitFor(() => getButton(/^¿Me cobran por cancelar\?/)));
+    expect(queryAllButtons(/^¿Para qué es mi saldo\?/)).toEqual([]);
+    // Nobody waits to be approved to be a passenger.
+    expect(screenText()).not.toContain(tr('before_approval'));
+    await typeInto(area('No.'), 'No, nunca.');
+    rows = [rider({ answer_es: 'No, nunca.', revision: 4 })];
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(saves()).toEqual([expect.objectContaining({ p_audience: 'rider', p_topic: 'cancel' })]));
+    await openHistory().catch(() => null);
+    expect(backend.requests.filter((request) => request.path.includes('faq_history')).at(-1)?.body).toEqual({ p_audience: 'rider', p_topic: 'cancel' });
+  });
+  it('changing the tab does not lose what is being written', async () => {
+    rows = [...rows, rider()];
+    await open();
+    await typeInto(area('Paga la comisión.'), 'A medias');
+    await press(getButton('Pasajeros'));
+    expect(screenText()).toContain(tr('leave_body'));
+    await press(getButton(tr('leave_stay')));
+    expect(area('A medias')).toBeTruthy();
+    await press(getButton('Pasajeros'));
+    await press(getButton(tr('leave_confirm')));
+    await waitFor(() => getButton(/^¿Me cobran por cancelar\?/));
+  });
+});

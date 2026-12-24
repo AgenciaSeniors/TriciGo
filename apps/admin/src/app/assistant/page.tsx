@@ -1,20 +1,22 @@
 'use client';
 
-// What drivers ask La Piquera and what it answered (00801, TG-38). Read only, for admins, operators
-// and marketing: with the figures the driver saw, the official text that was used, what was read of
-// the account and what the driver did with the card. The texts are kept for 90 days.
+// What drivers ask La Piquera (00801), and passengers the assistant of their app (00831), and what it
+// answered (TG-38). Read only, for admins, operators and marketing: with the figures the person saw, the
+// official text that was used, what was read of the account and what they did with the card. The texts
+// are kept for 90 days.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, MessageCircle, MessagesSquare, ShieldQuestion, ThumbsDown } from 'lucide-react';
 import { AppError, ASSISTANT_UNAVAILABLE, assistantService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { AssistantAction, AssistantCharacter, AssistantConversationFilter, PanelAssistantConversation, PanelAssistantStats, PanelAssistantTurn } from '@tricigo/types';
+import type { AssistantAudience, AssistantConversationFilter, AssistantVoice, PanelAssistantConversation, PanelAssistantStats, PanelAssistantTurn } from '@tricigo/types';
 import { ASSISTANT_CHARACTERS, getErrorMessage } from '@tricigo/utils';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { FilterBar } from '@/components/data/FilterBar';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { TestChip } from '@/components/ui/TestChip';
 import { formatAdminDate } from '@/lib/formatDate';
 
@@ -22,7 +24,9 @@ const PAGE_SIZE = 20;
 const DAYS = [7, 30, 90] as const;
 const FILTERS: readonly AssistantConversationFilter[] = ['all', 'not_helped', 'fallback', 'failed', 'proposal'];
 
-const nameOf = (character: AssistantCharacter) => ASSISTANT_CHARACTERS.find((one) => one.id === character)?.name ?? character;
+const nameOf = (character: AssistantVoice) => ASSISTANT_CHARACTERS.find((one) => one.id === character)?.name ?? 'TriciGo';
+/** The texts that name the driver have another one for the passenger. */
+const textOf = (audience: AssistantAudience, key: string) => `assistant_page.${audience === 'rider' ? 'rider_' : ''}${key}`;
 /** A question costs a fraction of a cent: two decimals would say 0.00. */
 const usd = (micro: number) => {
   const digits = micro > 0 && micro < 10_000 ? 4 : 2;
@@ -30,11 +34,26 @@ const usd = (micro: number) => {
 };
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)} %` : '0 %');
 
-function Face({ character, size }: { character: AssistantCharacter; size: number }) {
+function Face({ character, size }: { character: AssistantVoice; size: number }) {
+  // The passenger app has no characters.
+  if (character === 'tricigo') {
+    return <span aria-hidden className="flex shrink-0 items-center justify-center self-start rounded-xl bg-surface-sunken text-ink-muted" style={{ width: size, height: size }}><MessageCircle size={size / 2} /></span>;
+  }
   return <img src={`/assistant/${character}.webp`} alt="" width={size} height={size} className="shrink-0 self-start rounded-xl" />;
 }
 
 export default function AssistantPage() {
+  const [audience, setAudience] = useState<AssistantAudience>('driver');
+  return (
+    <div className="flex flex-col gap-5">
+      <AppTabs value={audience} onChange={setAudience} />
+      {/* Another app is another page: no filter, search or open conversation goes with it. */}
+      <Conversations key={audience} audience={audience} />
+    </div>
+  );
+}
+
+function Conversations({ audience }: { audience: AssistantAudience }) {
   const { t } = useTranslation('admin');
   const [days, setDays] = useState<(typeof DAYS)[number]>(30);
   const [stats, setStats] = useState<PanelAssistantStats | null>(null);
@@ -52,9 +71,9 @@ export default function AssistantPage() {
 
   useEffect(() => {
     let current = true;
-    assistantService.getStats(days).then((next) => { if (current) setStats(next); }).catch(() => { if (current) setStats(null); });
+    assistantService.getStats(days, audience).then((next) => { if (current) setStats(next); }).catch(() => { if (current) setStats(null); });
     return () => { current = false; };
-  }, [days]);
+  }, [audience, days]);
   useEffect(() => {
     const id = setTimeout(() => { setTerm(search); setPage(0); }, 350);
     return () => clearTimeout(id);
@@ -64,14 +83,14 @@ export default function AssistantPage() {
     const read = ++listRead.current;
     setRows(null);
     setError(null);
-    assistantService.listConversations({ filter, search: term, page, pageSize: PAGE_SIZE })
+    assistantService.listConversations({ audience, filter, search: term, page, pageSize: PAGE_SIZE })
       .then((next) => {
         if (read !== listRead.current) return;
         setRows(next.rows);
         setTotal(next.total);
       })
       .catch((err: unknown) => { if (read === listRead.current) setError(message(err)); });
-  }, [filter, message, page, term]);
+  }, [audience, filter, message, page, term]);
   useEffect(load, [load]);
 
   const spent = stats && stats.capMicroUsd > 0 ? Math.min((stats.spentMicroUsd / stats.capMicroUsd) * 100, 100) : 0;
@@ -79,10 +98,10 @@ export default function AssistantPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
-          <p className="text-[13.5px] leading-relaxed text-ink-muted">{t('assistant_page.intro')}</p>
+          <p className="text-[13.5px] leading-relaxed text-ink-muted">{t(textOf(audience, 'intro'))}</p>
           {stats ? (
             <p className="mt-2 text-[13.5px] font-medium text-ink">
-              {t(['on', 'test'].includes(stats.mode) ? `assistant_page.mode_${stats.mode}` : 'assistant_page.mode_off')} {t('assistant_page.daily_limit', { count: stats.dailyLimit })}
+              {t(['on', 'test'].includes(stats.mode) ? `assistant_page.mode_${stats.mode}` : 'assistant_page.mode_off')} {t(textOf(audience, 'daily_limit'), { count: stats.dailyLimit })}
             </p>
           ) : null}
           {stats && ['on', 'test'].includes(stats.mode) && !stats.providerReady ? (
@@ -101,7 +120,7 @@ export default function AssistantPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <KpiCard icon={MessageCircle} label={t('assistant_page.kpi_questions')} value={String(stats?.questions ?? '—')} hint={t('assistant_page.kpi_questions_hint', { count: stats?.drivers ?? 0 })} />
+        <KpiCard icon={MessageCircle} label={t('assistant_page.kpi_questions')} value={String(stats?.questions ?? '—')} hint={t(textOf(audience, 'kpi_questions_hint'), { count: stats?.drivers ?? 0 })} />
         <KpiCard icon={CheckCircle2} tone="success" label={t('assistant_page.kpi_confirmed')} value={String(stats?.confirmed ?? '—')} hint={t('assistant_page.kpi_confirmed_hint', { count: stats?.proposals ?? 0 })} />
         <KpiCard icon={ThumbsDown} label={t('assistant_page.kpi_not_helped')} value={String(stats?.notHelped ?? '—')} hint={t('assistant_page.kpi_not_helped_hint', { count: stats?.helped ?? 0 })} />
         <KpiCard icon={ShieldQuestion} label={t('assistant_page.kpi_fallbacks')} value={String(stats?.fallbacks ?? '—')} hint={t('assistant_page.kpi_fallbacks_hint', { share: percent(stats?.fallbacks ?? 0, stats?.questions ?? 0) })} />
@@ -123,7 +142,7 @@ export default function AssistantPage() {
         tabs={FILTERS.map((id) => ({ id, label: t(`assistant_page.filter_${id}`) }))}
         activeTab={filter}
         onTabChange={(id) => { setFilter(id); setPage(0); }}
-        search={{ value: search, onChange: setSearch, placeholder: t('assistant_page.search') }}
+        search={{ value: search, onChange: setSearch, placeholder: t(textOf(audience, 'search')) }}
       />
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
@@ -133,7 +152,7 @@ export default function AssistantPage() {
           ) : !rows ? (
             <div className="space-y-2 p-4">{Array.from({ length: 6 }, (_, i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-surface-sunken" />)}</div>
           ) : !rows.length ? (
-            <DataEmptyState icon={MessagesSquare} title={t(term || filter !== 'all' ? 'assistant_page.nothing_found' : 'assistant_page.empty')} body={term || filter !== 'all' ? undefined : t('assistant_page.empty_body')} />
+            <DataEmptyState icon={MessagesSquare} title={t(term || filter !== 'all' ? 'assistant_page.nothing_found' : 'assistant_page.empty')} body={term || filter !== 'all' ? undefined : t(textOf(audience, 'empty_body'))} />
           ) : (
             <>
               <ul className="divide-y divide-line">
@@ -170,15 +189,15 @@ export default function AssistantPage() {
             </>
           )}
         </section>
-        {open ? <Conversation key={open.conversation_id} conversation={open} message={message} /> : (
-          <div className="admin-card p-8"><DataEmptyState icon={MessagesSquare} title={t('assistant_page.choose')} body={t('assistant_page.choose_body')} /></div>
+        {open ? <Conversation key={open.conversation_id} audience={audience} conversation={open} message={message} /> : (
+          <div className="admin-card p-8"><DataEmptyState icon={MessagesSquare} title={t('assistant_page.choose')} body={t(textOf(audience, 'choose_body'))} /></div>
         )}
       </div>
     </div>
   );
 }
 
-function Conversation({ conversation, message }: { conversation: PanelAssistantConversation; message: (err: unknown) => string }) {
+function Conversation({ audience, conversation, message }: { audience: AssistantAudience; conversation: PanelAssistantConversation; message: (err: unknown) => string }) {
   const { t } = useTranslation('admin');
   const [turns, setTurns] = useState<PanelAssistantTurn[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -196,14 +215,16 @@ function Conversation({ conversation, message }: { conversation: PanelAssistantC
   }, [load]);
 
   const character = nameOf(conversation.character);
-  const action = (offered: AssistantAction) => t(`assistant_page.action_${offered.type === 'navigate' ? offered.screen : offered.type}`);
+  const name = conversation.driver_name?.trim() || t('assistant_page.no_name');
+  const profile = audience === 'rider' ? conversation.user_id && `/users/${conversation.user_id}` : conversation.driver_profile_id && `/drivers/${conversation.driver_profile_id}`;
+  const action = (offered: NonNullable<NonNullable<PanelAssistantTurn['answer']>['action']>) => t(`assistant_page.action_${offered.type === 'navigate' ? offered.screen : offered.type}`);
   return (
     <section className="admin-card flex flex-col gap-5 p-5" aria-label={t('assistant_page.conversation_label')}>
       <header className="flex flex-wrap items-center gap-3">
         <Face character={conversation.character} size={48} />
         <div className="min-w-0">
           <h2 className="font-display text-[18px] font-semibold text-ink">
-            {conversation.driver_profile_id ? <Link className="hover:underline" href={`/drivers/${conversation.driver_profile_id}`}>{conversation.driver_name?.trim() || t('assistant_page.no_name')}</Link> : (conversation.driver_name?.trim() || t('assistant_page.no_name'))}
+            {profile ? <Link className="hover:underline" href={profile}>{name}</Link> : name}
           </h2>
           <p className="text-[13px] text-ink-muted">{t('assistant_page.with', { name: character })} · {t(`assistant_page.language_${conversation.locale}`)}</p>
         </div>
@@ -227,7 +248,7 @@ function Conversation({ conversation, message }: { conversation: PanelAssistantC
                         {turn.answer.source ? <p className="text-[13px] text-ink-muted">{t('assistant_page.source', { title: turn.answer.source.title })}</p> : null}
                         {turn.answer.action ? (
                           <p className="text-[13px] font-medium text-ink">
-                            {t('assistant_page.offered', { action: action(turn.answer.action) })} {t(`assistant_page.outcome_${turn.proposal_outcome ?? 'none'}`)}
+                            {t('assistant_page.offered', { action: action(turn.answer.action) })} {t(textOf(audience, `outcome_${turn.proposal_outcome ?? 'none'}`))}
                           </p>
                         ) : null}
                       </>
