@@ -1,16 +1,16 @@
-import React, { useRef, useState, type MutableRefObject } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { assistantService, incidentService, supportService } from '@tricigo/api';
+import { assistantService, incidentService, supportService, type ReviewRequestRefusal } from '@tricigo/api';
 import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType, TicketCategory } from '@tricigo/types';
-import { newUuid } from '@/lib/device';
+import { useAuthStore } from '@/stores/auth.store';
 import { Choice, Line, SoftBox, usePalette } from './parts';
+import { messageId } from './sentMessages';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
-/** The words that were sent last and the id they went with. */
-export interface SentMessage { sent: string; id: string }
 
 const TRIP_FACT = /^V\d$/;
 const PROBLEMS: ReadonlyArray<{ type: IncidentType; labelKey: string }> = [
@@ -19,6 +19,15 @@ const PROBLEMS: ReadonlyArray<{ type: IncidentType; labelKey: string }> = [
   { type: 'vehicle_issue', labelKey: 'assistant.problem_vehicle' },
   { type: 'safety_concern', labelKey: 'assistant.problem_other' },
 ];
+/** What each one says once it is with the team: in its card, or in a notice if the driver left. */
+const SENT: Record<WriteAction['type'], { title: string; body: string }> = {
+  ticket: { title: 'assistant.sent_ticket', body: 'assistant.sent_ticket_body' },
+  review: { title: 'assistant.sent_review', body: 'assistant.sent_review_body' },
+  incident: { title: 'assistant.sent_incident', body: 'assistant.sent_incident_body' },
+};
+const REFUSED: Record<ReviewRequestRefusal, string> = {
+  too_soon: 'assistant.review_too_soon', documents_pending: 'assistant.review_documents', not_under_review: 'assistant.review_not_under', not_driver: 'assistant.review_not_under',
+};
 const TOPICS: Record<'account_issue' | 'payment_issue' | 'ride_issue' | 'other', string> = {
   account_issue: 'assistant.topic_account',
   payment_issue: 'assistant.topic_payment',
@@ -40,15 +49,14 @@ export const factsOutsideTheCard = ({ facts, action }: AssistantAnswer): Assista
 
 /**
  * What the assistant offers to send. The driver reads what will be sent, can change it, and nothing
- * is written until they tap Confirm. A second tap while it is being sent does nothing.
+ * is written until they tap Confirm. A second tap while it is being sent does nothing. If they leave
+ * before the server answers, a notice tells them how it ended.
  */
-export function ActionCard({ action, facts, question, userId, sentMessage, onOutcome, onProgress, onSeeTicket }: {
+export function ActionCard({ action, facts, question, userId, onOutcome, onProgress, onSeeTicket }: {
   action: WriteAction;
   facts: readonly AssistantFact[];
   question: string;
   userId: string;
-  /** Shared by the cards of one answer, so that the same words keep their id from one to the next. */
-  sentMessage?: MutableRefObject<SentMessage | null>;
   onOutcome: (outcome: AssistantProposalOutcome) => void;
   /** 'out': confirmed, and the team has it or may have it. 'refused': the server said no, nothing went. */
   onProgress?: (progress: 'out' | 'refused') => void;
@@ -63,10 +71,18 @@ export function ActionCard({ action, facts, question, userId, sentMessage, onOut
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const sending = useRef(false);
-  // Nobody knows whether one that failed arrived. The same words go again with the same id, and the
-  // server does not write them twice; other words are another message.
-  const own = useRef<SentMessage | null>(null);
-  const last = sentMessage ?? own;
+  // Nobody knows whether one that failed arrived. The same words go again with the same id, however
+  // long this card stays open, and the server does not write them twice; other words are another one.
+  const last = useRef<{ sent: string; id: string } | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  /** For who is no longer looking at the card, and only for them. */
+  const tell = (type: 'success' | 'error' | 'info', title: string, body?: string) => {
+    if (!here.current && useAuthStore.getState().user?.id === userId) Toast.show({ type, text1: t(title), text2: body && t(body) });
+  };
   const category = ticketCategory(facts);
   const trip = facts.find((fact) => TRIP_FACT.test(fact.id));
 
@@ -75,8 +91,9 @@ export function ActionCard({ action, facts, question, userId, sentMessage, onOut
     sending.current = true;
     setState('sending');
     onProgress?.('out');
-    const sent = JSON.stringify([message.trim(), problem]);
-    if (last.current?.sent !== sent) last.current = { sent, id: newUuid() };
+    const parts = [userId, action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
+    const sent = JSON.stringify(parts);
+    if (last.current?.sent !== sent) last.current = { sent, id: messageId(parts) };
     const { id } = last.current;
     try {
       if (action.type === 'ticket') {
@@ -87,8 +104,9 @@ export function ActionCard({ action, facts, question, userId, sentMessage, onOut
       } else {
         const result = await assistantService.requestReview();
         if ('refused' in result) {
-          setRefusedKey(result.refused === 'too_soon' ? 'assistant.review_too_soon' : result.refused === 'documents_pending' ? 'assistant.review_documents' : 'assistant.review_not_under');
+          setRefusedKey(REFUSED[result.refused]);
           setState('closed');
+          tell('info', REFUSED[result.refused]);
           onProgress?.('refused');
           return;
         }
@@ -96,9 +114,11 @@ export function ActionCard({ action, facts, question, userId, sentMessage, onOut
       }
       onOutcome('confirmed');
       setState('sent');
+      tell('success', SENT[action.type].title, SENT[action.type].body);
     } catch (error) {
       console.warn('[Assistant] the card was not sent:', action.type, error instanceof Error ? error.name : 'error');
       setState('failed');
+      tell('error', 'assistant.card_failed');
     } finally {
       sending.current = false;
     }
@@ -114,11 +134,11 @@ export function ActionCard({ action, facts, question, userId, sentMessage, onOut
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} accessibilityLiveRegion="polite">
             <Ionicons name="checkmark-circle" size={24} color={palette.bg.paper === '#FFFBF5' ? '#0F6B3A' : '#6BD79A'} />
             <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', flexShrink: 1 }}>
-              {t(action.type === 'ticket' ? 'assistant.sent_ticket' : action.type === 'review' ? 'assistant.sent_review' : 'assistant.sent_incident')}
+              {t(SENT[action.type].title)}
             </Text>
           </View>
           <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>
-            {t(action.type === 'ticket' ? 'assistant.sent_ticket_body' : action.type === 'review' ? 'assistant.sent_review_body' : 'assistant.sent_incident_body')}
+            {t(SENT[action.type].body)}
           </Text>
         </SoftBox>
         {ticketId && onSeeTicket ? <Choice arrow title={t('assistant.see_ticket')} onPress={() => onSeeTicket(ticketId)} testID="assistant-see-ticket" /> : null}

@@ -11,7 +11,7 @@ const APPROVAL: AssistantApproval = {
 };
 const BALANCE: AssistantBalance = { balanceTriciCoin: 5000, commissionPercent: 15, commissionTriciCoin: 117, sufficient: true, frozen: false };
 const TRIP = { id: 'r-1', status: 'completed', at: '2026-12-23T10:00:00Z', fareTriciCoin: 3000, commissionTriciCoin: 450 };
-const TRIPS: AssistantTrips = { online: true, requestsLast24h: 3, rides: [TRIP], blockers: [] };
+const TRIPS: AssistantTrips = { online: true, requestsLast24h: 3, rides: [TRIP], blockers: [], warnings: [] };
 const facts = (changes: { approval?: Partial<AssistantApproval>; balance?: Partial<AssistantBalance>; trips?: Partial<AssistantTrips>; pause?: number } = {}): AssistantFacts => ({
   firstName: 'Eduardo', approval: { ...APPROVAL, ...changes.approval }, balance: { ...BALANCE, ...changes.balance },
   trips: { ...TRIPS, ...changes.trips }, reputation: { pauseMinutesLeft: changes.pause ?? 0 },
@@ -32,9 +32,14 @@ describe('what a character says first', () => {
     ['under_review', { approval: { status: 'under_review', canRequestReview: true }, ...rest }, { action: 'review', mood: 'normal' }],
     ['under_review', { approval: { status: 'under_review' }, ...rest }, { action: null }],
     ['vehicle_rejected', { approval: { vehicle: all.vehicle }, ...rest }, { mood: 'serious', action: 'vehicles', reason: 'La chapa no se lee' }],
+    ['vehicle_in_review', { approval: { vehicle: { type: 'moto', review: 'pending', reason: null } }, ...rest }, { mood: 'normal', action: null }],
+    ['wallet_frozen', { ...rest, balance: { ...rest.balance, frozen: true } }, { mood: 'serious', action: 'ticket' }],
     ['balance_short', { ...rest }, { mood: 'serious', action: 'recharge', amount: 100 }],
     ['paused', { ...rest, balance: {} }, { mood: 'serious', action: null, amount: 30 }],
     ['offline', { trips: rest.trips }, { action: 'connect' }],
+    ['unknown', { trips: { blockers: ['vehicle'] } }, { mood: 'normal', action: null }],
+    ['unknown', { trips: { warnings: ['no_signal', 'alerts'] } }, { mood: 'normal' }],
+    ['no_alerts', { trips: { warnings: ['alerts'] } }, { mood: 'normal', action: null }],
     ['last_trip', {}, { mood: 'glad', amount: 2550 }],
     ['ready', { trips: { rides: [{ ...TRIP, at: '2026-12-21T10:00:00Z' }] } }, { mood: 'glad', action: null }],
     ['ready', { trips: { rides: [{ ...TRIP, status: 'canceled', fareTriciCoin: null }] } }, { amount: null }],
@@ -44,12 +49,14 @@ describe('what a character says first', () => {
 
   it('says nothing about an account it could not read', () => {
     expect(assistantHeadline({}, NOW)).toMatchObject({ kind: 'unknown', action: null });
-    expect(assistantHeadline({ approval: APPROVAL, balance: null, trips: null, reputation: null }, NOW).kind).toBe('ready');
+    // Nobody read whether something stops the offers: it is not "everything is in order".
+    expect(assistantHeadline({ approval: APPROVAL, balance: null, trips: null, reputation: null }, NOW).kind).toBe('unknown');
     expect(headline({ balance: { sufficient: null, commissionTriciCoin: null, balanceTriciCoin: 0 } }).kind).toBe('last_trip');
   });
 
   it('always leaves three buttons to tap', () => {
-    for (const changes of [{}, { approval: { status: 'suspended' as const } }, { approval: { status: 'under_review' as const } }, { pause: 5 }, { trips: { online: false } }]) {
+    for (const changes of [{}, { approval: { status: 'suspended' as const } }, { approval: { status: 'under_review' as const } }, { pause: 5 }, { trips: { online: false } }, { balance: { frozen: true } },
+      { trips: { warnings: ['alerts'] } }, { approval: { vehicle: { type: 'moto', review: 'pending', reason: null } } }]) {
       const { action, questions } = headline(changes);
       expect((action ? 1 : 0) + questions.length).toBeGreaterThanOrEqual(2);
       expect(new Set(questions).size).toBe(questions.length);

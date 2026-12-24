@@ -14,7 +14,7 @@ export const isAssistantCharacter = (value: unknown): value is AssistantCharacte
 
 export type AssistantHeadlineKind =
   | 'suspended' | 'rejected' | 'not_sent' | 'not_sent_ready' | 'document_rejected' | 'document_missing' | 'under_review'
-  | 'vehicle_rejected' | 'balance_short' | 'paused' | 'offline' | 'last_trip' | 'ready' | 'unknown';
+  | 'vehicle_rejected' | 'vehicle_in_review' | 'wallet_frozen' | 'balance_short' | 'paused' | 'offline' | 'no_alerts' | 'last_trip' | 'ready' | 'unknown';
 
 /** Questions with one tap (`driver:assistant.ask_<key>`). */
 export type AssistantQuestionKey =
@@ -66,6 +66,9 @@ export function assistantHeadline(facts: Partial<AssistantFacts>, now: number = 
     return say('under_review', 'normal', approval.canRequestReview ? 'review' : null, ['how_long', 'how_commission', 'how_recharge']);
   }
   if (approval.vehicle?.review === 'rejected') return say('vehicle_rejected', 'serious', 'vehicles', ['how_photo', 'which_documents'], { reason: approval.vehicle.reason });
+  // Without an approved vehicle nobody goes online: there is nothing to top up for yet.
+  if (approval.vehicle?.review === 'pending') return say('vehicle_in_review', 'normal', null, ['how_long', 'how_commission', 'how_recharge']);
+  if (balance?.frozen) return say('wallet_frozen', 'serious', 'ticket', ['last_movement', 'charge_problem']);
   if (balance?.sufficient === false && balance.commissionTriciCoin !== null) {
     return say('balance_short', 'serious', 'recharge', ['how_recharge', 'how_commission', 'last_movement'],
       { amount: balance.commissionTriciCoin - balance.balanceTriciCoin });
@@ -73,7 +76,12 @@ export function assistantHeadline(facts: Partial<AssistantFacts>, now: number = 
   if (reputation && reputation.pauseMinutesLeft > 0) return say('paused', 'serious', null, ['how_pause', 'my_rating'], { amount: reputation.pauseMinutesLeft });
   if (trips && !trips.online) return say('offline', 'normal', 'connect', ['why_no_trips', 'last_movement', 'my_rating']);
 
-  const last = trips?.rides?.[0];
+  // Good news only for who was read, and has nothing in the way. What it is, the answer says.
+  const warnings = trips?.warnings ?? [];
+  if (!trips || trips.blockers.length || warnings.some((warning) => warning !== 'alerts')) return say('unknown', 'normal', null, ['why_no_trips', 'last_movement', 'my_rating']);
+  if (warnings.length) return say('no_alerts', 'normal', null, ['why_no_trips', 'last_movement', 'my_rating']);
+
+  const last = trips.rides?.[0];
   if (last?.status === 'completed' && last.fareTriciCoin !== null && now - Date.parse(last.at) < DAY_MS) {
     return say('last_trip', 'glad', null, ['last_movement', 'why_no_trips', 'my_rating'], { amount: last.fareTriciCoin - (last.commissionTriciCoin ?? 0) });
   }

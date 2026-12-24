@@ -74,9 +74,13 @@ export interface AssistantBalance {
 /** assistant_my_trips(): the part the greeting reads. */
 export interface AssistantTrips {
   online: boolean;
-  requestsLast24h: number;
+  /** null until it is known for which vehicle. */
+  requestsLast24h: number | null;
   rides: Array<{ id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null }>;
+  /** Each one stops the offers by itself. */
   blockers: string[];
+  /** The offers come, and these get in the way: balance, no_signal, alerts. */
+  warnings: string[];
 }
 
 /** assistant_my_reputation(): the part the greeting reads. */

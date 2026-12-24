@@ -100,7 +100,9 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
   const keep = useCallback(() => {
     const done = current.current;
     if (done?.status === 'answered' && done.answer) {
-      setEarlier((turns) => (turns.some((turn) => turn.id === done.turnId) ? turns : [...turns, { id: done.turnId!, question: done.question, text: done.answer!.text }]));
+      const { question, answer } = done;
+      const id = done.turnId ?? done.id;
+      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, { id, question, text: answer.text }]));
     }
   }, []);
 

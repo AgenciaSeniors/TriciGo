@@ -11,15 +11,18 @@ import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Linking } from 'react-native';
 import { router } from 'expo-router';
+import Toast from 'react-native-toast-message';
 import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
+import { messageId } from '@/components/assistant/sentMessages';
 import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -33,7 +36,7 @@ const APPROVED: AssistantApproval = {
 const mine = (changes: object = {}) => ({
   available: true, reason: null, limit: 20, remaining: 12, firstName: 'Eduardo', approval: APPROVED, conversation: null,
   balance: { balanceTriciCoin: 17, commissionPercent: 15, commissionTriciCoin: 117, sufficient: false, frozen: false },
-  trips: { online: true, requestsLast24h: 3, rides: [], blockers: ['balance'] }, reputation: { pauseMinutesLeft: 0 }, ...changes,
+  trips: { online: true, requestsLast24h: 3, rides: [], blockers: [], warnings: ['balance'] }, reputation: { pauseMinutesLeft: 0 }, ...changes,
 });
 const ANSWER: AssistantAnswer = {
   text: 'Todavía no: te falta un poco de saldo.', mood: 'normal', facts: [{ id: 'falta', label: 'Te falta', value: '100 TriciCoin' }],
@@ -137,6 +140,30 @@ describe('the greeting', () => {
   });
 });
 
+describe('the review that the greeting offers', () => {
+  const waiting = async () => {
+    facts = mine({ approval: { ...APPROVED, status: 'under_review', canRequestReview: true } });
+    await open({ registering: true });
+    await press(getButton(tr('assistant.go_review')));
+  };
+  it('"Not now" leaves the screen as it was', async () => {
+    await waiting();
+    await press(byId('assistant-card-cancel')!);
+    expect(byId('assistant-card')).toBeNull();
+    expect(written()).toEqual([]);
+    expect(getButton(tr('assistant.go_review'))).toBeTruthy();
+    expect(byId('assistant-ask-how_long')).not.toBeNull();
+  });
+  it('once it is sent there is still something to ask', async () => {
+    await waiting();
+    await press(byId('assistant-card-confirm')!);
+    await see('assistant-card-sent');
+    expect(byId('assistant-main')).toBeNull();
+    await press(byId('assistant-ask-how_long')!);
+    await see('assistant-answer');
+  });
+});
+
 describe('a question', () => {
   it('goes with its character, language and id; the answer brings its figures and its official text', async () => {
     let answer!: (response: Response) => void;
@@ -168,6 +195,18 @@ describe('a question', () => {
     await press(byId('assistant-earlier')!);
     expect(screenText()).toContain('¿Me alcanza?');
     expect(screenText()).toContain(`Pancho: ${ANSWER.text}`);
+  });
+  it('two answers without an id are two', async () => {
+    backend.onFunction('driver-assistant', () => reply({}, null as never));
+    await open();
+    for (const question of ['¿Una?', '¿Dos?', '¿Tres?']) {
+      await ask(question);
+      await waitFor(() => expect(screenText()).toContain(question));
+      await see('assistant-answer');
+    }
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain('¿Una?');
+    expect(screenText()).toContain('¿Dos?');
   });
   it('with another one starts another conversation', async () => {
     await open();
@@ -269,6 +308,52 @@ describe('when it does not answer', () => {
     await press(byId('assistant-person')!);
     expect(router.push).toHaveBeenCalledWith('/profile/help');
   });
+  it('the last question of the day can be sent again when its answer was lost', async () => {
+    backend.onFunction('driver-assistant', () => { throw new TypeError('Network request failed'); });
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-problem');
+    // The server counted it: none are left. The same id brings the answer that it stored.
+    facts = mine({ remaining: 0 });
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(byId('assistant-field')).toBeNull());
+    backend.onFunction('driver-assistant', () => reply());
+    await press(byId('assistant-retry')!);
+    await see('assistant-answer');
+    expect(questions()[1]!.client_message_id).toBe(questions()[0]!.client_message_id);
+  });
+  it('one that failed cannot be asked again with none left, and nothing offers it', async () => {
+    backend.onFunction('driver-assistant', () => json({ status: 'unavailable' }));
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-problem');
+    facts = mine({ remaining: 0 });
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(byId('assistant-retry')).toBeNull());
+    expect(byId('assistant-person')).not.toBeNull();
+  });
+  it('closing does not take away the answer that is being read', async () => {
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    facts = { available: false, reason: 'month_cap' };
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(byId('assistant-field')).toBeNull());
+    expect(byId('assistant-answer')!.textContent).toBe(ANSWER.text);
+    await press(getButton(tr('common:back')));
+    await see('assistant-closed');
+  });
+  it('nor the one that is on its way', async () => {
+    let answer!: (response: Response) => void;
+    backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open();
+    await ask('¿Me alcanza?');
+    facts = { available: false, reason: 'month_cap' };
+    await act(async () => { refocusScreens(); });
+    expect(byId('assistant-closed')).toBeNull();
+    answer(reply());
+    await see('assistant-answer');
+  });
   it('an answer for somebody who is no longer on the screen is not drawn', async () => {
     let answer!: (response: Response) => void;
     backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
@@ -299,6 +384,48 @@ it('an answer about danger has the number of the police one tap away, before any
     expect(vi.mocked(Linking.openURL).mock.calls.at(-1)).toEqual(['tel:106']);
     await screen.unmount();
   }
+});
+
+describe('somebody in danger', () => {
+  const police = async () => {
+    const button = await see('assistant-police');
+    expect(screenText()).toContain(tr('assistant.danger'));
+    await press(button);
+    expect(vi.mocked(Linking.openURL).mock.calls.at(-1)).toEqual(['tel:106']);
+  };
+  it('does not wait for the answer to have the police one tap away', async () => {
+    backend.onFunction('driver-assistant', () => new Promise<Response>(() => {}));
+    await open();
+    await ask('Me están asaltando');
+    await see('assistant-waiting');
+    await police();
+  });
+  it.each([
+    ['without a network', () => { throw new TypeError('Network request failed'); }], ['when it fails', () => json({ status: 'unavailable' })],
+    ['with another question in progress', () => json({ status: 'busy' })], ['at the limit of the day', () => json({ status: 'daily_limit', limit: 20 })],
+    ['when it has just closed', () => json({ status: 'off' })],
+  ] as Array<[string, () => Response]>)('%s it is there too', async (_name, respond) => {
+    backend.onFunction('driver-assistant', respond);
+    await open();
+    await ask('Me están asaltando');
+    await see('assistant-problem');
+    await police();
+    expect(byId('assistant-closed')).toBeNull();
+    expect(byId('assistant-person')).not.toBeNull();
+  });
+  it('and next to an answer that did not see it', async () => {
+    await open();
+    await ask('Me están asaltando');
+    await see('assistant-answer');
+    await police();
+  });
+  it('and nobody else gets it', async () => {
+    backend.onFunction('driver-assistant', () => json({ status: 'unavailable' }));
+    await open();
+    await ask('Me quitaron 450 y no sé por qué');
+    await see('assistant-problem');
+    expect(byId('assistant-police')).toBeNull();
+  });
 });
 
 describe('the cards', () => {
@@ -406,6 +533,72 @@ describe('the cards', () => {
       expect(screenText()).toContain(tr('assistant.not_helped_person'));
       expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
     });
+  });
+  describe('one that was confirmed and is still on its way when the driver goes somewhere else', () => {
+    const leaving = async () => {
+      const stored = new Map<string, { description: string }>();
+      let settle!: { arrive: () => void; lose: () => void };
+      backend.onPath('/rest/v1/support_tickets', async (request) => {
+        const { id, ...row } = request.body as { id: string; description: string };
+        stored.set(id, row);
+        if (stored.size === 1 && !settle) await new Promise<void>((resolve, reject) => { settle = { arrive: resolve, lose: () => reject(new TypeError('Network request failed')) }; });
+        return json({ id, ...row });
+      });
+      const screen = await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(stored.size).toBe(1));
+      return { screen, stored, arrive: () => act(async () => { settle.arrive(); }), lose: () => act(async () => { settle.lose(); }) };
+    };
+    it('tells them that it arrived', async () => {
+      const { arrive } = await leaving();
+      await press(getButton(tr('common:back')));
+      await see('assistant-greeting');
+      expect(Toast.show).not.toHaveBeenCalled();
+      await arrive();
+      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', text1: tr('assistant.sent_ticket'), text2: tr('assistant.sent_ticket_body') })));
+    });
+    it('or that it did not', async () => {
+      const { lose, screen } = await leaving();
+      await screen.unmount();
+      await lose();
+      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: tr('assistant.card_failed') })));
+    });
+    it('but not another driver who uses the phone after them', async () => {
+      const { arrive, screen } = await leaving();
+      await screen.unmount();
+      useAuthStore.setState({ user: { id: RIDE, full_name: 'Otra' } as never });
+      await arrive();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+    it('and the same words, asked again, are the same ticket', async () => {
+      const { stored, arrive } = await leaving();
+      await press(getButton(tr('common:back')));
+      await see('assistant-greeting');
+      await ask('Me quitaron 450 y no sé por qué');
+      await see('assistant-answer');
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      await arrive();
+      expect(stored.size).toBe(1);
+    });
+    it('on the screen, the card says it and nothing pops up', async () => {
+      const { arrive } = await leaving();
+      await arrive();
+      await see('assistant-card-sent');
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+  });
+  it('the same words about another thing, or an hour later, are another message', () => {
+    const id = messageId([USER, 'ticket', null, null, 'Hola'], 0);
+    expect(messageId([USER, 'ticket', null, null, 'Hola'], 9 * 60_000)).toBe(id);
+    expect(messageId([USER, 'ticket', null, null, 'Hola'], 60 * 60_000)).not.toBe(id);
+    // A clock that was moved back an hour does not keep it for ever.
+    const moved = messageId([USER, 'ticket', null, null, 'Hola'], 0);
+    expect(messageId([USER, 'ticket', null, null, 'Hola'], 0)).toBe(moved);
+    for (const other of [[RIDE, 'ticket', null, null, 'Hola'], [USER, 'incident', null, null, 'Hola'], [USER, 'ticket', RIDE, null, 'Hola'], [USER, 'ticket', null, 'payment_dispute', 'Hola'], [USER, 'ticket', null, null, 'Hola.']]) {
+      expect(messageId(other, 0)).not.toBe(moved);
+    }
   });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });

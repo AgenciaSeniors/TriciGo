@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSupportPhones } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
-  ASSISTANT_CHARACTERS, assistantHeadline, formatTriciCoin, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl, type AssistantHeadline,
+  ASSISTANT_CHARACTERS, assistantHeadline, formatTriciCoin, orderSupportPhones, primarySupportPhone, soundsLikeDanger, supportWhatsAppUrl, type AssistantHeadline,
 } from '@tricigo/utils';
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
@@ -18,7 +18,7 @@ import { setAssistantOpen } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
-import { ActionCard, factsOutsideTheCard, type SentMessage } from './ActionCard';
+import { ActionCard, factsOutsideTheCard } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
@@ -136,8 +136,9 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
   const scroll = useRef<ScrollView>(null);
   const waiting = exchange?.status === 'waiting';
   const limited = exchange?.status === 'limit' || assistant.remaining === 0;
-  const send = (question: string) => {
-    if (!question.trim() || waiting || limited) return;
+  const closed = access === 'closed';
+  const send = (question: string, again = false) => {
+    if (!question.trim() || waiting || closed || (limited && !again)) return;
     Keyboard.dismiss();
     setDraft('');
     assistant.ask(question);
@@ -152,7 +153,13 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
     if (exchange?.answer) AccessibilityInfo.announceForAccessibility?.(exchange.answer.text);
   }, [exchange?.answer]);
 
-  if (access === 'closed') return <Closed onPerson={() => writeToPerson()} registering={registering} />;
+  // One whose answer may be stored goes with the same id: it is not another question of the day.
+  const lost = exchange?.status === 'offline' || exchange?.status === 'busy';
+  const retry = exchange && !closed && (lost || !limited) ? () => send(exchange.question, lost) : undefined;
+
+  // What is being read, or is on its way, is not taken away; nor the number of the police.
+  const inUse = exchange && (exchange.status === 'answered' || waiting || soundsLikeDanger(exchange.question));
+  if (closed && !inUse) return <Closed onPerson={() => writeToPerson()} registering={registering} />;
 
   const stage = Math.round(fontScale >= 1.5 ? height * 0.26 : exchange ? Math.min(width * 0.8, height * 0.37) : Math.min(width * 0.94, height * 0.43));
   return (
@@ -184,7 +191,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           </View>
 
           {exchange ? (
-            <ExchangeView key={exchange.id} exchange={exchange} waitText={t(look.waitKey)} registering={registering} userId={userId} canOpen={canOpen} onOpen={open} onPerson={writeToPerson} onRetry={() => send(exchange.question)} />
+            <ExchangeView key={exchange.id} exchange={exchange} waitText={t(look.waitKey)} registering={registering} userId={userId} canOpen={canOpen} onOpen={open} onPerson={writeToPerson} onRetry={retry} />
           ) : (
             <Greeting headline={headline} firstName={mine?.firstName ?? null} helloKey={look.helloKey} unreachable={access === 'unreachable'} registering={registering} canOpen={canOpen} onOpen={open} onPerson={() => writeToPerson()} onAsk={send} onReload={assistant.reload} limited={limited} userId={userId} />
           )}
@@ -193,8 +200,8 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           ) : null}
           <Earlier turns={assistant.earlier} name={name} />
         </ScrollView>
-        {/* With no questions left today there is nothing to write here: the way out is above. */}
-        {limited ? null : (
+        {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
+        {limited || closed ? null : (
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, backgroundColor: palette.bg.elev1 }}>
             <TextInput
               testID="assistant-field"
@@ -270,15 +277,14 @@ function Greeting({ headline, firstName, helloKey, unreachable, registering, can
       ) : null}
       {limited ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.limit_reached')} {t('assistant.limit_person')}</Text> : null}
       {reviewing ? (
-        <ActionCard action={{ type: 'review' }} facts={[]} question="" userId={userId} onOutcome={() => {}} onSeeTicket={registering ? undefined : openTicket} />
-      ) : (
-        <View style={{ gap: 8 }}>
-          {button ? <Choice primary title={t(button.titleKey)} onPress={button.onPress} testID="assistant-main" /> : null}
-          {limited ? <Choice primary={!button} title={t('assistant.write_support')} onPress={onPerson} /> : headline.questions.slice(0, button ? 2 : 3).map((key) => (
-            <Choice key={key} arrow title={t(QUESTION_KEYS[key])} onPress={() => onAsk(t(QUESTION_KEYS[key]))} testID={`assistant-ask-${key}`} />
-          ))}
-        </View>
-      )}
+        <ActionCard action={{ type: 'review' }} facts={[]} question="" userId={userId} onOutcome={(outcome) => { if (outcome === 'cancelled') setReviewing(false); }} onSeeTicket={registering ? undefined : openTicket} />
+      ) : null}
+      <View style={{ gap: 8 }}>
+        {button && !reviewing ? <Choice primary title={t(button.titleKey)} onPress={button.onPress} testID="assistant-main" /> : null}
+        {limited ? <Choice primary={!button} title={t('assistant.write_support')} onPress={onPerson} /> : headline.questions.slice(0, button ? 2 : 3).map((key) => (
+          <Choice key={key} arrow title={t(QUESTION_KEYS[key])} onPress={() => onAsk(t(QUESTION_KEYS[key]))} testID={`assistant-ask-${key}`} />
+        ))}
+      </View>
     </>
   );
 }
@@ -289,7 +295,8 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   exchange: Exchange;
   waitText: string;
   onPerson: (question?: string) => void;
-  onRetry: () => void;
+  /** Absent when asking again would lead nowhere. */
+  onRetry?: () => void;
 }) {
   const { t } = useTranslation('driver');
   const palette = usePalette();
@@ -298,7 +305,6 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   // The card of the answer: 'out' from the tap on Confirm, because the team has it or may have it even
   // when it failed, until the server refuses it or the driver cancels it.
   const [offer, setOffer] = useState<'untouched' | 'out' | 'over'>('untouched');
-  const sentMessage = useRef<SentMessage | null>(null);
   // An answer that did not help ends in a ticket, unless the driver already sent something to the team.
   const toPerson = helped === false && offer !== 'out';
   const { answer, status, turnId, question } = exchange;
@@ -310,17 +316,28 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   const big = (text: string, testID?: string) => (
     <Text testID={testID} variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.primary, fontSize: 18, lineHeight: 26, fontWeight: '500' }}>{text}</Text>
   );
-  if (status === 'waiting') return <>{asked}{big(waitText, 'assistant-waiting')}</>;
+  // Whoever says they are in danger does not wait for an answer, or for a network, to have the police
+  // one tap away. The function sees the same words (danger.ts), and its answer brings its own text.
+  const danger = soundsLikeDanger(question);
+  const guided = answer?.source?.id === EMERGENCY_GUIDE;
+  const police = danger || guided ? (
+    <>
+      {guided ? null : big(t('assistant.danger'))}
+      <Choice primary icon={<Ionicons name="call" size={20} color={ON_ORANGE} />} title={t('common:safety.emergency_call_button')} onPress={() => { Linking.openURL('tel:106').catch(() => {}); }} testID="assistant-police" />
+    </>
+  ) : null;
+  if (status === 'waiting') return <>{asked}{police}{big(waitText, 'assistant-waiting')}</>;
   if (!answer) {
     const limit = status === 'limit';
     return (
       <>
         {asked}
+        {police}
         {big(limit ? t('assistant.limit', { limit: exchange.limit ?? 20 }) : t(status === 'offline' ? 'assistant.no_connection' : status === 'busy' ? 'assistant.busy' : 'assistant.failed'), 'assistant-problem')}
         {limit ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.limit_person')}</Text> : null}
         <View style={{ gap: 8 }}>
-          {limit ? null : <Choice primary title={t('assistant.try_again')} onPress={onRetry} testID="assistant-retry" />}
-          <Choice primary={limit} title={t('assistant.write_support')} onPress={() => onPerson(question)} testID="assistant-person" />
+          {onRetry ? <Choice primary={!danger} title={t('assistant.try_again')} onPress={onRetry} testID="assistant-retry" /> : null}
+          <Choice primary={!onRetry && !danger} title={t('assistant.write_support')} onPress={() => onPerson(question)} testID="assistant-person" />
         </View>
       </>
     );
@@ -345,7 +362,6 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
         facts={answer.facts}
         question={question}
         userId={userId}
-        sentMessage={sentMessage}
         onProgress={ofTheAnswer ? (progress) => setOffer(progress === 'out' ? 'out' : 'over') : undefined}
         onOutcome={(result) => {
           if (ofTheAnswer && result === 'cancelled') setOffer((now) => (now === 'out' ? 'over' : now));
@@ -358,10 +374,9 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   return (
     <>
       {asked}
+      {guided ? null : police}
       {big(answer.text, 'assistant-answer')}
-      {answer.source?.id === EMERGENCY_GUIDE ? (
-        <Choice primary icon={<Ionicons name="call" size={20} color={ON_ORANGE} />} title={t('common:safety.emergency_call_button')} onPress={() => { Linking.openURL('tel:106').catch(() => {}); }} testID="assistant-police" />
-      ) : null}
+      {guided ? police : null}
       {facts.length ? <SoftBox testID="assistant-facts">{facts.map((fact) => <Line key={fact.id} label={fact.label} value={fact.value} />)}</SoftBox> : null}
       {/* One that was confirmed is never taken away: it holds what happened with what the driver sent. */}
       {toPerson && offer === 'untouched' ? null : card(answer.action, true)}

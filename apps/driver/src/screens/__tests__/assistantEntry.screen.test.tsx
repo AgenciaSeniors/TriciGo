@@ -20,6 +20,7 @@ import { useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
+import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import WalletScreen from '../../../app/(tabs)/wallet';
@@ -223,6 +224,16 @@ describe('inside the registration', () => {
     scrollViewHolding(tr('onboarding.contact_support'));
     await press(entry()!);
     expect(router.push).toHaveBeenCalledWith('/onboarding/assistant');
+  });
+  it('the header has it as soon as the registration makes them a driver', async () => {
+    available = false;
+    useOnboardingStore.setState({ driverProfileId: null });
+    await renderScreen(OnboardingLayout);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(useAssistantStore.getState().open).toBe(false);
+    available = true;
+    await act(async () => { useOnboardingStore.setState({ driverProfileId: PROFILE }); });
+    await waitFor(() => expect(useAssistantStore.getState().open).toBe(true));
   });
   it('the header of every step has the face, and it asks once', async () => {
     // The stand-in for the stack draws no headers.

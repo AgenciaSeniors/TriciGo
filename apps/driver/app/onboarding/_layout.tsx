@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTranslation } from '@tricigo/i18n';
@@ -6,10 +6,23 @@ import { midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { AssistantHeaderButton } from '@/components/assistant/AssistantEntry';
 import { useAssistantEntry } from '@/hooks/useAssistant';
+import { refreshAssistantOpen } from '@/stores/assistant.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { useOnboardingStore } from '@/stores/onboarding.store';
 
 export default function OnboardingLayout() {
   const { t } = useTranslation('driver');
   const assistant = useAssistantEntry();
+  // It answers drivers, and they become one in the middle of these steps: this layout keeps the focus
+  // through all of them, so nothing else would ask again.
+  const userId = useAuthStore((state) => state.user?.id);
+  const profileId = useOnboardingStore((state) => state.driverProfileId);
+  const asked = useRef(profileId);
+  useEffect(() => {
+    if (!userId || !profileId || asked.current === profileId) return;
+    asked.current = profileId;
+    void refreshAssistantOpen(userId);
+  }, [userId, profileId]);
 
   return (
     <Stack
