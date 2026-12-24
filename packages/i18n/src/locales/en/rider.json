@@ -552,7 +552,7 @@
     "tip_sent_confirmation": "Tip sent",
     "tip_already_sent": "That tip had already been sent",
     "tip_already_sent_detail": "It was {{amount}}. We did not charge another one.",
-    "tip_unconfirmed": "We do not know yet if your last tip went out. Wait a few seconds and try again.",
+    "tip_unconfirmed": "We do not know yet if your last tip arrived. So that we do not charge you twice, we are not sending another one: check the ride later.",
     "receipt_sent": "Receipt sent",
     "status_accepted": "Accepted",
     "status_driver_en_route": "En route",

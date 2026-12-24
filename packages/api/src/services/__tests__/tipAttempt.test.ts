@@ -11,8 +11,13 @@ const server = {
   readsDown: false,
   charged: [] as Body[],
   calls: [] as Array<{ name: string; body: Body }>,
-  /** What happens to the next calls: the answer is lost after (or before) charging, or the tip is refused. */
-  next: [] as Array<'lost-after' | 'lost-before' | 'no-balance'>,
+  /**
+   * What happens to the next calls: the answer is lost after (or before) charging, the call reaches the
+   * database only when the test lets it (`late`, the app sees a lost answer at once), or the tip is refused.
+   */
+  next: [] as Array<'lost-after' | 'lost-before' | 'late' | 'no-balance'>,
+  /** The calls still on their way, in order: each one runs on the server when called. */
+  late: [] as Array<() => Promise<unknown>>,
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -31,14 +36,24 @@ async function answer(url: string, init: RequestInit): Promise<Response> {
   }
   const what = server.next.shift();
   if (what === 'lost-before') throw new TypeError('Failed to fetch');
+  if (what === 'late') {
+    server.late.push(async () => { await run(name, body); });
+    throw new TypeError('Failed to fetch');
+  }
   if (what === 'no-balance') return json({ code: 'P0001', message: 'Insufficient balance for tip', details: null, hint: null }, 400);
+  const response = await run(name, body);
+  if (what === 'lost-after') throw new TypeError('Failed to fetch');
+  return response;
+}
+
+/** The call as the database runs it: add_tip charges every time, add_tip_once an attempt once per ride. */
+async function run(name: string, body: Body): Promise<Response> {
   const known = name === 'add_tip_once'
     ? server.charged.findIndex((t) => t.p_ride_id === body.p_ride_id && t.p_attempt_id === body.p_attempt_id) : -1;
   if (known >= 0 && server.charged[known]!.p_amount !== body.p_amount) {
     return json({ code: 'P0001', message: 'Tu propina anterior ya se había enviado. No te cobramos otra.', details: 'tip_attempt_conflict', hint: String(server.charged[known]!.p_amount) }, 400);
   }
   if (known < 0) server.charged.push(body);
-  if (what === 'lost-after') throw new TypeError('Failed to fetch');
   return json(`tip-${known < 0 ? server.charged.length : known + 1}`);
 }
 
@@ -58,7 +73,7 @@ const newRide = () => `00000000-0000-4000-8000-1000000000${String(++rides).padSt
 const amounts = () => server.charged.map((t) => t.p_amount);
 
 beforeEach(() => {
-  Object.assign(server, { keyed: true, readsDown: false, charged: [], calls: [], next: [] });
+  Object.assign(server, { keyed: true, readsDown: false, charged: [], calls: [], next: [], late: [] });
 });
 
 describe('rideService.addTip', () => {
@@ -67,6 +82,15 @@ describe('rideService.addTip', () => {
     server.next = ['lost-after'];
     await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
     await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-1');
+    expect(amounts()).toEqual([100]);
+  });
+
+  it('with 00818, the first call that reaches the server after its repeat is not charged again', async () => {
+    const ride = newRide();
+    server.next = ['late'];
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-1');
+    await server.late.shift()!();
     expect(amounts()).toEqual([100]);
   });
 
@@ -160,16 +184,33 @@ describe('rideService.addTip', () => {
       expect(amounts()).toEqual([100]);
     });
 
-    it('one that is not on the ride waits until it cannot be on its way, and then goes', async () => {
+    // Review of #2090, tip-once B1: no wait proves that the first call will not reach the database.
+    it('one that is not on the ride is not sent again, however long ago it went', async () => {
       const ride = newRide();
       Object.assign(server, { keyed: first, next: ['lost-before'] });
       await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
       server.keyed = then;
       await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ code: 'TIP_UNCONFIRMED' });
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ code: 'TIP_UNCONFIRMED' });
+      await expect(rideService.addTip(ride, ANA, 250)).rejects.toMatchObject({ code: 'TIP_UNCONFIRMED' });
       expect(amounts()).toEqual([]);
+    });
+
+    it('a first call that reaches the database late is the only charge, and then another one on purpose is its own', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['late'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
       vi.setSystemTime(Date.now() + 16_000);
-      await rideService.addTip(ride, ANA, 100);
+      server.keyed = then;
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ code: 'TIP_UNCONFIRMED' });
+      expect(amounts()).toEqual([]);
+      await server.late.shift()!();
       expect(amounts()).toEqual([100]);
+      await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-1');
+      expect(amounts()).toEqual([100]);
+      await rideService.addTip(ride, ANA, 100);
+      expect(amounts()).toEqual([100, 100]);
     });
 
     it('sends nothing while the tips of the ride cannot be read', async () => {

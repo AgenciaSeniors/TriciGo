@@ -111,14 +111,12 @@ interface TipAttempt {
   id: string;
   /** The function that got it and never answered. Only add_tip_once knows a repeat. */
   unanswered?: 'add_tip_once' | 'add_tip';
-  unansweredAt: number;
   /** The tips the ride had before add_tip, which does not say which attempt a tip is. */
   before?: string[];
 }
 const openTipAttempts = new Map<string, TipAttempt>();
 const tipsOnTheirWay = new Map<string, { amount: number; answer: Promise<string> }>();
-/** After this, a tip that is not on the ride did not arrive: the server gives up a call in 8 s. */
-const TIP_LANDS_IN_MS = 15_000;
+const TIP_UNCONFIRMED_MESSAGE = 'Todavía no sabemos si tu propina anterior llegó. Para no cobrarte dos veces, no enviamos otra: revisa el viaje más tarde.';
 
 /** Whether the server said no, and so charged nothing. Without its word, nobody knows. */
 function isRefusal(error: { code?: string } | null): boolean {
@@ -3413,7 +3411,8 @@ export const rideService = {
    *
    * Without 00818 it goes by add_tip, which charges every call. So a tip that add_tip did not answer, or
    * one that add_tip_once did not and is not there any more, is looked for on the ride before anything
-   * else is sent. While it can still be on its way it throws `TIP_UNCONFIRMED` and sends nothing.
+   * else is sent. Until it is there it throws `TIP_UNCONFIRMED` and sends nothing: no wait proves it will
+   * not arrive, a call can reach the database long after the app gave up on it (review of #2090, B1).
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const key = `${fromUserId}:${rideId}`;
@@ -3430,37 +3429,29 @@ export const rideService = {
 
   async _sendTip(key: string, rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
-    const attempt: TipAttempt = openTipAttempts.get(key) ?? { id: newBookingId(), unansweredAt: 0 };
+    const attempt: TipAttempt = openTipAttempts.get(key) ?? { id: newBookingId() };
     openTipAttempts.set(key, attempt);
     const settle = () => { openTipAttempts.delete(key); };
     const myTips = async () => (await this.getTipsForRide(rideId)).filter((tip) => tip.from_user_id === fromUserId);
-    /** The id of the attempt nobody answered, if it was charged. Null: it was not, and it can be sent. */
-    const lookForIt = async (): Promise<string | null> => {
+    /**
+     * The id of the attempt nobody answered, once it is on the ride. Until then nothing else goes: only
+     * add_tip_once with the same attempt knows a repeat, and the first call can still be on its way.
+     */
+    const lookForIt = async (): Promise<string> => {
       const found = (await myTips()).find((tip) => tip.attempt_id === attempt.id
         || (attempt.before && !attempt.before.includes(tip.id)));
-      if (found) {
-        settle();
-        if (found.amount !== amount) throw tipAlreadySent(found.amount);
-        return found.id;
-      }
-      if (Math.abs(Date.now() - attempt.unansweredAt) < TIP_LANDS_IN_MS) {
-        throw new AppError('Todavía no sabemos si tu propina anterior se envió. Espera unos segundos y vuelve a intentarlo.', 'TIP_UNCONFIRMED', 409);
-      }
-      attempt.unanswered = undefined;
-      attempt.before = undefined;
-      return null;
+      if (!found) throw new AppError(TIP_UNCONFIRMED_MESSAGE, 'TIP_UNCONFIRMED', 409);
+      settle();
+      if (found.amount !== amount) throw tipAlreadySent(found.amount);
+      return found.id;
     };
     const args = { p_ride_id: rideId, p_from_user_id: fromUserId, p_amount: amount };
 
-    if (attempt.unanswered === 'add_tip') {
-      const charged = await lookForIt();
-      if (charged) return charged;
-    }
+    if (attempt.unanswered === 'add_tip') return lookForIt();
     let via: 'add_tip_once' | 'add_tip' = 'add_tip_once';
     let { data, error } = await supabase.rpc('add_tip_once', { ...args, p_attempt_id: attempt.id });
     if (isMissingRpc(error)) {
-      const charged = attempt.unanswered ? await lookForIt() : null;
-      if (charged) return charged;
+      if (attempt.unanswered) return lookForIt();
       attempt.before = (await myTips()).map((tip) => tip.id);
       via = 'add_tip';
       ({ data, error } = await supabase.rpc('add_tip', args));
@@ -3470,7 +3461,7 @@ export const rideService = {
       throw tipAlreadySent(Number(error.hint));
     }
     if (error) {
-      if (!isRefusal(error)) Object.assign(attempt, { unanswered: via, unansweredAt: Date.now() });
+      if (!isRefusal(error)) attempt.unanswered = via;
       throw error;
     }
     settle();
