@@ -483,7 +483,7 @@ function WalletView({ userId }: { userId?: string }) {
   if (loading) {
     return (
       <Screen
-        bg={isDark ? 'dark' : 'white'}
+        bg="cuban"
         statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       >
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
@@ -524,7 +524,7 @@ function WalletView({ userId }: { userId?: string }) {
 
   return (
     <Screen
-      bg={isDark ? 'dark' : 'white'}
+      bg="cuban"
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
     >
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>

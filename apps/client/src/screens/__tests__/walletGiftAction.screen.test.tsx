@@ -1,11 +1,11 @@
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
-import { themeStore } from '@/stores/theme.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import { contrast, over, parseColour, sameColour } from './colour';
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
   useAuthStore.setState({ user: { id: RIDER } as never });
   await backend.signIn({ id: RIDER });
 });
@@ -143,5 +143,45 @@ describe.each(['android', 'web'])('wallet gift action on %s (TG-111)', (os) => {
     expect(screenText()).not.toContain(NOTICE);
     await press(getButton('Regalar'));
     expect(router.push).toHaveBeenCalledWith('/wallet/gift');
+  });
+});
+
+// Switched off, the button was drawn at 45 %: the shadow of the bar showed through it as a grey box, and its
+// name could not be read (emulator, 2026-12-23).
+describe.each(['light', 'dark'] as const)('"Regalar" switched off, %s theme', (scheme) => {
+  beforeEach(async () => {
+    platform.os = 'android';
+    setThemeMode(scheme);
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(0)]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(isDisabled(getButton('Regalar'))).toBe(true), 2000);
+  });
+  afterEach(async () => { await act(async () => setThemeMode('light')); });
+
+  /** The label and everything around it, up to the button. */
+  function layers(): CSSStyleDeclaration[] {
+    const button = getButton('Regalar');
+    const found: CSSStyleDeclaration[] = [];
+    for (let el: HTMLElement | null = getByText('Regalar'); el && el !== button.parentElement; el = el.parentElement) {
+      found.push(getComputedStyle(el));
+    }
+    return found;
+  }
+
+  it('is not see-through', () => {
+    expect(layers().map((style) => style.opacity).filter((opacity) => opacity !== '' && opacity !== '1')).toEqual([]);
+  });
+
+  it('has its own flat colour, with its name at 4.5:1 or more', () => {
+    const [label, ...around] = layers();
+    const fill = around.map((style) => style.backgroundColor).find((colour) => /^rgb/.test(colour) && parseColour(colour)[3] === 1);
+    expect(fill).toBeDefined();
+    expect(contrast(label!.color, fill!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('what is missing is said outside the box with the shadow', () => {
+    const boxWithShadow = getButton('Regalar').parentElement!.parentElement!;
+    expect(boxWithShadow.contains(getButton('Recargar'))).toBe(true);
+    expect(boxWithShadow.contains(getByText(NOTICE))).toBe(false);
   });
 });

@@ -18,12 +18,6 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   fullWidth?: boolean;
-  /**
-   * Label (and loading spinner) colour for a fill the variant does not know, such as a phase's
-   * orange with a dark label (TG-103). Applied inline so it wins over the variant class. A plain
-   * disabled button keeps its grey palette.
-   */
-  labelColor?: string;
   /** Force dark-background styling (dark active states, light text for ghost) */
   forceDark?: boolean;
   /** Use the light disabled palette on a fixed light surface. */
@@ -38,6 +32,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
    * stays, and put layout such as `flex-1` on a parent, not in `className`.
    */
   disabledReason?: string;
+  /** The label and the spinner over a background given in `style`, when the variant's color does not read on it. */
+  labelColor?: string;
 }
 
 /**
@@ -98,10 +94,10 @@ export function Button({
   size = 'md',
   loading = false,
   fullWidth = false,
-  labelColor,
   forceDark = false,
   forceLight = false,
   disabledReason,
+  labelColor,
   disabled,
   className,
   style,

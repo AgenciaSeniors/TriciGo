@@ -6,6 +6,7 @@ import {
   type ViewProps,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
 import { useRevealFocusedField } from './useRevealFocusedField';
 import { useHeldStatusBarIcons } from './statusBarIcons';
@@ -28,7 +29,7 @@ export interface ScreenProps extends ViewProps {
   statusBarStyle?: 'light-content' | 'dark-content';
   /** Background color variant.
    *
-   * - `white`: legacy default. Pure white in light, neutral-900 in dark.
+   * - `white`: legacy default. Pure white in light, navy paper in dark.
    * - `neutral`: subtle gray base. neutral-50 light / neutral-950 dark.
    * - `cuban`: Cuban Modern paper — warm cream (#FFFBF5) in light,
    *   deep navy (#0A0E1A) in dark. Use for any client app screen
@@ -52,7 +53,7 @@ export interface ScreenProps extends ViewProps {
 }
 
 const bgClasses = {
-  white: 'bg-white dark:bg-neutral-900',
+  white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
   dark: 'bg-[#0d0d1a]',
   mapDark: 'bg-[#0a0a0f]',
@@ -113,7 +114,7 @@ export function Screen({
     statusBarBg = isDark ? '#0A0E1A' : '#FFFBF5';
     resolvedBarStyle = isDark ? 'light-content' : 'dark-content';
   } else if (bg === 'white' || bg === 'neutral') {
-    statusBarBg = isDark ? (bg === 'white' ? '#171717' : '#0A0A0A') : undefined;
+    statusBarBg = isDark ? (bg === 'white' ? cubanDark.bg.paper : '#0A0A0A') : undefined;
     resolvedBarStyle = isDark ? 'light-content' : statusBarStyle;
   }
 

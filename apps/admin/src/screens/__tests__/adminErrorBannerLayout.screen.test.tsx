@@ -1,6 +1,20 @@
 import { expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { i18n } from '@tricigo/i18n';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
+
+it.each([
+  ['es', 'Reintentar', 'Cerrar aviso de error'],
+  ['en', 'Retry', 'Dismiss error'],
+  ['pt', 'Tentar novamente', 'Fechar aviso de erro'],
+])('uses the %s catalog for the retry and close buttons', async (locale, retry, close) => {
+  await i18n.changeLanguage(locale);
+  await renderScreen(() => (
+    <AdminErrorBanner message="Unavailable" onRetry={vi.fn()} onDismiss={vi.fn()} />
+  ));
+  expect(getButton(retry).textContent).toBe(retry);
+  expect(getButton(close).getAttribute('aria-label')).toBe(close);
+});
 
 it('allows the message and controls to wrap independently and keeps both buttons usable', async () => {
   const retry = vi.fn();
@@ -16,7 +30,7 @@ it('allows the message and controls to wrap independently and keeps both buttons
   await press(button);
   expect(retry).toHaveBeenCalledOnce();
   expect(dismiss).not.toHaveBeenCalled();
-  await press(getButton('Dismiss error'));
+  await press(getButton('Cerrar aviso de error'));
   expect(dismiss).toHaveBeenCalledOnce();
   expect(retry).toHaveBeenCalledOnce();
 });

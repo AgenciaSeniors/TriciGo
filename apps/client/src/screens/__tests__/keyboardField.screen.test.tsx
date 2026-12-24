@@ -39,7 +39,7 @@ vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
     ...original,
     default: forwardRef<unknown, Props>(function Sheet({ children, onChange }, ref) {
       sheet.onChange = onChange;
-      useImperativeHandle(ref, () => ({ expand: sheet.expand }));
+      useImperativeHandle(ref, () => ({ expand: sheet.expand, snapToIndex: () => undefined }));
       return createElement(View, null, children);
     }),
     BottomSheetScrollView: forwardRef<unknown, Props>(function List({ children }, ref) {

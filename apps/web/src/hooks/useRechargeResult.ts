@@ -24,6 +24,17 @@ export interface RechargeStatus {
   unprocessed: boolean;
   /** Ask NETOPIA now. Only on the person's tap: it may close the payment. */
   check: () => Promise<RechargeCheck>;
+  /** The server says that the payment is not of `ownerId`: forget it. */
+  foreign: boolean;
+}
+
+/** Whose payment it is: null when this session cannot see one with that id, undefined when it could not be read. */
+async function ownerOf(intentId: string): Promise<string | null | undefined> {
+  try {
+    return (await paymentService.getPaymentIntent(intentId))?.user_id ?? null;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -36,10 +47,16 @@ export interface RechargeStatus {
  * declined notice and the paid one later. After 20 minutes it asks again each
  * time the tab comes back to the front, and a check() that does not end it
  * starts the reads over.
+ *
+ * `ownerId`: the account of a page that speaks of "your balance" (/wallet).
+ * Anyone with the id can read the result (00736), so nothing is said until the
+ * server confirms that the payment is of that account (TG-454).
  */
-export function useRechargeResult(intentId: string): RechargeStatus {
+export function useRechargeResult(intentId: string, ownerId?: string): RechargeStatus {
   const [result, setResult] = useState<RechargeResult>('processing');
   const [notStarted, setNotStarted] = useState(false);
+  const [foreign, setForeign] = useState(false);
+  const owned = useRef(false);
   // A read that left before check() answered must not bring the older result back.
   const generation = useRef(0);
   const latestIntent = useRef(intentId);
@@ -50,6 +67,8 @@ export function useRechargeResult(intentId: string): RechargeStatus {
   useEffect(() => {
     setResult('processing');
     setNotStarted(false);
+    setForeign(false);
+    owned.current = !ownerId;
     if (!intentId) return;
     let stopped = false;
     let reading = false;
@@ -62,7 +81,17 @@ export function useRechargeResult(intentId: string): RechargeStatus {
       reading = true;
       reads += 1;
       const mine = generation.current;
-      const next = await paymentService.getRechargeResult(intentId);
+      if (!owned.current) {
+        const owner = await ownerOf(intentId);
+        if (stopped) return;
+        if (owner !== undefined && owner !== ownerId) {
+          stopped = true;
+          setForeign(true);
+          return;
+        }
+        owned.current = owner !== undefined;
+      }
+      const next = owned.current ? await paymentService.getRechargeResult(intentId) : null;
       reading = false;
       if (stopped) return;
       const current = mine === generation.current;
@@ -92,9 +121,14 @@ export function useRechargeResult(intentId: string): RechargeStatus {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [intentId]);
+  }, [intentId, ownerId]);
 
   const check = useCallback(async () => {
+    // It may close the payment: not before knowing that it is of this account. The reads find out.
+    if (!owned.current) {
+      resume.current();
+      return 'unavailable';
+    }
     const before = intentId;
     const answer = await paymentService.checkRecharge(before);
     if (before !== latestIntent.current) return 'unavailable';
@@ -109,5 +143,5 @@ export function useRechargeResult(intentId: string): RechargeStatus {
   }, [intentId]);
 
   const unprocessed = notStarted && (result === 'processing' || result === 'unconfirmed');
-  return { result, pending: !!intentId && !SETTLED.includes(result) && !unprocessed, unprocessed, check };
+  return { result, pending: !!intentId && !SETTLED.includes(result) && !unprocessed, unprocessed, check, foreign };
 }

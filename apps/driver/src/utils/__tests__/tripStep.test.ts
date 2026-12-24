@@ -1,6 +1,7 @@
 // TG-96 point 8: one notice and one main button per step (rule from TG-108).
 import { describe, expect, it } from 'vitest';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
+import { contrast } from '../../../../client/src/__tests__/contrast';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '../tripStep';
 
 const base = { offerFinish: true, awaitingRider: false, finishAnswered: false, pendingStop: false };
@@ -48,7 +49,7 @@ describe('finishHasAnswer', () => {
 });
 
 describe('stepButtonLook', () => {
-  it('uses a black label only for the primary brand-orange phase button', () => {
+  it('is brand orange with a black label at full weight, and has neither when it steps back (TG-103)', () => {
     expect(stepButtonLook('primary', colors.brand.orange)).toEqual({
       variant: 'primary', forceDark: false, labelColor: colors.brand.black,
       style: { backgroundColor: colors.brand.orange, minHeight: 56 },
@@ -60,8 +61,15 @@ describe('stepButtonLook', () => {
 
   it('is the full button in the phase\'s color at full weight', () => {
     expect(stepButtonLook('primary', '#f97316')).toEqual({
-      variant: 'primary', forceDark: false, style: { backgroundColor: '#f97316', minHeight: 56 },
+      variant: 'primary', forceDark: false, labelColor: '#111111', style: { backgroundColor: '#f97316', minHeight: 56 },
     });
+  });
+
+  it.each([
+    ['accent[500]', midnightEmber.accent[500]], ['accent[600]', midnightEmber.accent[600]], ['accent[700]', midnightEmber.accent[700]],
+    ['success', midnightEmber.state.success],
+  ])('its label reads at 4.5:1 or more on %s', (_name, phase) => {
+    expect(contrast(stepButtonLook('primary', phase).labelColor!, phase)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('is outlined, with no background, while the finish banner leads', () => {
@@ -69,7 +77,7 @@ describe('stepButtonLook', () => {
   });
 
   it('keeps the variant without a phase color (the stop\'s departure)', () => {
-    expect(stepButtonLook('primary')).toEqual({ variant: 'primary', forceDark: false });
+    expect(stepButtonLook('primary')).toEqual({ variant: 'primary', forceDark: false, labelColor: '#111111' });
     expect(stepButtonLook('secondary')).toEqual({ variant: 'outline', forceDark: true });
   });
 });

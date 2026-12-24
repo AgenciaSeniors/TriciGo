@@ -18,10 +18,10 @@
   choices and one to three show negative ones. The mobile ride detail
   form uses only stars and a comment. The service attaches tags after
   saving the review. A tag failure does not undo the rating.
-- TG-177 reproduced an extra tag request with the switch off. In
-  `RideCompleteView` the first tag is preselected on category change
-  even when the choices are hidden. Submission reads that selection.
-  The web card explicitly checks the switch before sending tags.
+- No tag is selected until the person taps one (TG-177). In
+  `RideCompleteView`, moving between positive and negative stars, or
+  hiding the choices, clears the selection. The web card does the same
+  and checks the switch before sending tags.
 
 ## Reading and reporting
 

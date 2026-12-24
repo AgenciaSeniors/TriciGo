@@ -1392,7 +1392,7 @@ describe('adminService', () => {
 
   describe('updateServiceTypeConfig', () => {
     it('updates service type config with updated_at', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+      const chain = createMockQueryChain({ data: [{ id: 'stc-1' }], error: null });
       mockFrom.mockReturnValueOnce(chain);
 
       await adminService.updateServiceTypeConfig('stc-1', { base_fare_cup: 5000 });
@@ -1408,7 +1408,7 @@ describe('adminService', () => {
     });
 
     it('does not add USD anchors when no CUP field changes', async () => {
-      const chain = createMockQueryChain({ data: null, error: null });
+      const chain = createMockQueryChain({ data: [{ id: 'stc-1' }], error: null });
       mockFrom.mockReturnValueOnce(chain);
 
       await adminService.updateServiceTypeConfig('stc-1', { is_active: false });
@@ -1416,6 +1416,13 @@ describe('adminService', () => {
       const payload = chain.update.mock.calls[0][0];
       expect(payload).not.toHaveProperty('base_fare_usd');
       expect(payload).toMatchObject({ is_active: false });
+    });
+
+    it('says it was not saved when the server wrote no row', async () => {
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+
+      await expect(adminService.updateServiceTypeConfig('stc-1', { is_active: false }))
+        .rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
     });
 
     it('throws on supabase error', async () => {
@@ -1841,9 +1848,23 @@ describe('adminService', () => {
 });
 
 
+describe('updateZone', () => {
+  it('saves the row and refuses an answer that wrote none', async () => {
+    const chain = createMockQueryChain({ data: [{ id: 'z1' }], error: null });
+    mockFrom.mockReturnValueOnce(chain);
+    await adminService.updateZone('z1', { is_active: false });
+    expect(chain.update).toHaveBeenCalledWith({ is_active: false, updated_at: expect.any(String) });
+    expect(chain.eq).toHaveBeenCalledWith('id', 'z1');
+
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+    await expect(adminService.updateZone('z1', { name: 'Centro' })).rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
+  });
+});
+
 describe('TG-167 atomic price save on confirmed FX', () => {
   const rule = { service_type: 'moto_standard' as const, base_fare_cup: 1940,
     per_km_rate_cup: 970, per_minute_rate_cup: 0, min_fare_cup: 2910 };
+  const saved = { data: [{ id: 'stc' }], error: null };
   const saves = [
     () => adminService.updateServiceTypeConfig('stc', { ...rule, per_wait_minute_rate_cup: 485 }),
     () => adminService.updatePricingRule('rule', rule),
@@ -1851,12 +1872,12 @@ describe('TG-167 atomic price save on confirmed FX', () => {
   ];
   beforeEach(() => {
     vi.clearAllMocks();
-    mockFrom.mockImplementation(() => createMockQueryChain());
+    mockFrom.mockImplementation(() => createMockQueryChain(saved));
     vi.mocked(exchangeRateService.getFreshUsdCupRate).mockReset().mockResolvedValue(970);
   });
   afterEach(() => vi.useRealTimers());
   it.each(saves.map((save, i) => [i, save] as const))('save %s uses one fresh answer and exact anchors', async (_, save) => {
-    const chain = createMockQueryChain();
+    const chain = createMockQueryChain(saved);
     mockFrom.mockReturnValue(chain);
     await save();
     const mutation = chain.update.mock.calls[0]?.[0] ?? chain.insert.mock.calls[0]?.[0];
@@ -1871,7 +1892,7 @@ describe('TG-167 atomic price save on confirmed FX', () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
   it('a rejected lookup fails the whole payload, then explicit retry saves once', async () => {
-    const chain = createMockQueryChain();
+    const chain = createMockQueryChain(saved);
     mockFrom.mockReturnValue(chain);
     vi.mocked(exchangeRateService.getFreshUsdCupRate).mockRejectedValueOnce(new Error('offline'));
     await expect(saves[0]!()).rejects.toMatchObject({ code: 'FX_UNAVAILABLE' });

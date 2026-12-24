@@ -592,10 +592,8 @@ async function regenerateTricoinSmall() {
 
 async function defringeWebIcons() {
   console.log('7) defringe web vehicle line icons (bright matte residue on strokes)');
-  for (const rel of [
-    'apps/web/public/images/vehicles/auto.png',
-    'apps/web/public/images/vehicles/markers/auto@2x.png',
-  ]) {
+  // Not the map markers in vehicles/markers/: scripts/generate-vehicle-markers.mjs draws those.
+  for (const rel of ['apps/web/public/images/vehicles/auto.png']) {
     const img = await loadRaw(P(rel));
     const d = defringe(img);
     console.log(`  ${rel}: defringed ${d.fixed} edge px`);
