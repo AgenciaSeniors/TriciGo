@@ -683,6 +683,33 @@ export function vehicleTripMinutes(
   return seconds < 60 ? 0 : Math.ceil(seconds / 60);
 }
 
+/**
+ * TG-353: the minutes a stop adds to a trip, as the rider will see them. The server sets the trip's
+ * duration with the same model (`_vehicle_trip_duration_s`, migration 00795) from the distance
+ * plus the stop's detour, so this is the difference between the two totals the trip shows
+ * (each rounded up like `vehicleTripMinutes`), never negative. Null without a usable distance.
+ * `shownSeconds` is the duration the trip has now; without it, the vehicle's minutes for `distanceM`.
+ */
+export function addedTripMinutes(
+  distanceM: number | null | undefined,
+  addedM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+  shownSeconds?: number | null,
+): number | null {
+  const fromVehicle = vehicleTripMinutes(distanceM, serviceType);
+  if (fromVehicle == null || addedM == null || !Number.isFinite(addedM)) return null;
+  // No detour: the server keeps the trip's minutes as they are (00795), whatever their source.
+  if (addedM <= 0) return 0;
+  // The trip shows the minutes it has stored, which can come from another vehicle (a service change
+  // keeps them) or from the old 25 km/h measure: count from those when there are some.
+  const before =
+    shownSeconds != null && Number.isFinite(shownSeconds) && shownSeconds > 0
+      ? Math.ceil(shownSeconds / 60)
+      : fromVehicle;
+  const after = vehicleTripMinutes((distanceM as number) + Math.max(0, addedM), serviceType);
+  return after == null ? null : Math.max(0, after - before);
+}
+
 /** Assumed average speed (km/h) of Mapbox/OSRM driving profile in urban Havana */
 const MAPBOX_URBAN_AVG_KMH = 25;
 
