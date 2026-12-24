@@ -21,7 +21,8 @@ it('a prize of 500 reads 500 CUP, never TriciCoin, and no field suggests an amou
     start_date: '2026-12-01', end_date: '2099-01-01', created_at: '2026-12-01T00:00:00Z',
   }]));
   await renderScreen(() => <AdminToastProvider><QuestsPage /></AdminToastProvider>);
-  await waitFor(() => expect(document.querySelector('tbody tr')?.textContent).toMatch(/Reto de prueba.*\b500 CUP/));
+  const cells = () => [...document.querySelectorAll('tbody tr td')].map((td) => td.textContent);
+  await waitFor(() => expect(cells()).toEqual(expect.arrayContaining(['Reto de prueba', '20', '500 CUP'])));
   expect(screenText()).not.toContain('TriciCoin');
   expect(document.querySelectorAll('input')).toHaveLength(0);
 });
