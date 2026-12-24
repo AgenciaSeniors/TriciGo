@@ -52,7 +52,7 @@ beforeEach(() => {
   backend.onPath('/rest/v1/rpc/get_admin_dashboard_metrics', () => json([today]));
   backend.onPath('/rest/v1/rpc/ops_vehicles_to_review', () => json(0));
   backend.onPath('/rest/v1/rpc/get_top_drivers', () => rankFailure
-    ? json({ code: '57014', message: 'Ranking unavailable' }, { status: 500 })
+    ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
     : json([{ driver_id: 'driver-test', driver_name: 'Fixture Driver', rides_count: 11, rating: 4.8, revenue: 1703 }]));
   backend.onPath('/rest/v1/rpc/admin_launch_pulse', () => json({
     generated_at: '2026-12-15T04:00:00Z', timezone: 'America/Santo_Domingo', online_since: null,
@@ -85,7 +85,7 @@ describe('coherent Earnings metrics', () => {
   it('keeps commissions visible when the independent ranking fails and retries the ranking', async () => {
     rankFailure = true;
     await renderScreen(Earnings);
-    await waitFor(() => expect(screenText()).toContain('Ranking unavailable'), 20_000);
+    await waitFor(() => expect(screenText()).toContain('Error del servidor. Intenta más tarde.'), 20_000);
     expect(card('Comisión de hoy')?.textContent).toContain('235 CUP');
     expect(screenText()).not.toContain('Sin datos de conductores');
     rankFailure = false;

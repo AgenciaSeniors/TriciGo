@@ -338,7 +338,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
           </View>
           <View className="flex-1">
             <Text variant="label" color="primary">
-              {t('lost_found.item_category')}{' '}
+              {t('lost_found.item_category')}{': '}
               {t(`lost_found.category_${category}`, { ns: 'rider' })}
             </Text>
             <Text variant="bodySmall" color="secondary">

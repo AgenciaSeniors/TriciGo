@@ -1546,7 +1546,7 @@
     "error_amount_high": "Es demasiado alto: el máximo es {{max}}.",
     "error_passengers": "Escribe un número entero, de 0 a {{max}}.",
     "deactivate_title": "¿Desactivar {{name}}?",
-    "deactivate_confirm": "La app y la web dejan de darle precio, así que nadie podrá pedirlo. Los viajes de este servicio que ya se pidieron no se podrán aceptar ni cobrar hasta que lo vuelvas a activar: espera a que terminen.",
+    "deactivate_confirm": "La app y la web dejan de darle precio y nadie podrá pedirlo. Los viajes de este servicio que ya se pidieron siguen: se pueden aceptar y cobrar.",
     "activate_title": "¿Activar {{name}}?",
     "activate_confirm": "La app y la web vuelven a darle precio. Si el servicio tiene otras condiciones, como un piloto en línea, siguen valiendo."
   },

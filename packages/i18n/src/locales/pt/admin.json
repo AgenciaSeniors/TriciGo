@@ -1546,7 +1546,7 @@
     "error_amount_high": "É alto demais: o máximo é {{max}}.",
     "error_passengers": "Digite um número inteiro, de 0 a {{max}}.",
     "deactivate_title": "Desativar {{name}}?",
-    "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir. As corridas deste serviço que já foram pedidas não poderão ser aceitas nem cobradas até você ativar de novo: espere elas terminarem.",
+    "deactivate_confirm": "O app e o site deixam de dar preço e ninguém poderá pedir. As corridas deste serviço que já foram pedidas continuam: podem ser aceitas e cobradas.",
     "activate_title": "Ativar {{name}}?",
     "activate_confirm": "O app e o site voltam a dar preço. Se o serviço tiver outras condições, como um piloto online, elas continuam valendo."
   },

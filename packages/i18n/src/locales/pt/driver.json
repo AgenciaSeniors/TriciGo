@@ -1035,7 +1035,9 @@
     "failed": "Verificação falhou. Tente novamente.",
     "expired": "A verificação expirou. Solicite uma nova.",
     "doc_verified": "Verificado",
-    "vehicle_unavailable": "Não foi possível confirmar o veículo. Confira Meus veículos.",
+    "vehicle_unavailable_title": "Veículo não confirmado",
+    "vehicle_unavailable": "Confira Meus veículos e tente de novo.",
+    "vehicle_not_loaded": "Não conseguimos carregar os dados do seu veículo.",
     "vehicle_number": "{{label}} · Veículo {{number}}",
     "doc_rejected": "Rejeitado",
     "doc_pending": "Pendente",
@@ -1323,7 +1325,16 @@
     "recenter": "Recentralizar",
     "center_on_me": "Centralizar na minha posição",
     "preparing": "Preparando o mapa…",
-    "rider_location": "Localização do passageiro"
+    "rider_location": "Localização do passageiro",
+    "no_signal": "Sem sinal para o mapa",
+    "no_signal_line": "Siga a linha: sua posição está ao vivo. O mapa volta sozinho quando houver sinal.",
+    "no_signal_position": "Sua posição está ao vivo. O mapa volta sozinho quando houver sinal.",
+    "no_signal_home": "Sem sinal você não recebe viagens. Vá até onde haja dados e o mapa volta sozinho.",
+    "no_signal_no_gps": "Também não temos sua localização. Verifique se o GPS está ativado e vá a um lugar aberto. O mapa volta sozinho quando houver sinal.",
+    "no_gps": "Não temos sua localização. Verifique se o GPS está ativado e vá a um lugar aberto.",
+    "not_loading": "O mapa não carrega",
+    "not_loading_line": "Siga a linha: sua posição está ao vivo.",
+    "not_loading_body": "O resto do app funciona normalmente."
   },
 
   "common": {
