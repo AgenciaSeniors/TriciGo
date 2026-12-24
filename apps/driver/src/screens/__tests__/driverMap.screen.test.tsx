@@ -28,7 +28,7 @@ import {
   type GeoPoint,
   type MapThemeName,
 } from '@tricigo/utils';
-import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
+import { configureMotion, openingEnds, openingStarts, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { phoneSchemeStore } from '@/stores/theme.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
@@ -930,6 +930,21 @@ describe('without a map', () => {
     expect(screenText()).toContain(tr('common.map_unavailable', D));
     expect(screenText()).toContain(tr('trip.step_in_progress', D));
     expect(document.querySelectorAll('polyline')).toHaveLength(2);
+  });
+
+  it('is not built under the opening, which it would freeze, and only then starts to wait (TG-457)', async () => {
+    openingStarts();
+    await signal(false);
+    await renderMap(detail);
+    await advance(2100);
+    expect(document.querySelector('[data-testid="map"]')).toBeNull();
+    expect(screenText()).toContain(tr('map.preparing', D));
+    expect(screenText()).not.toContain(tr('map.no_signal', D));
+
+    await act(async () => openingEnds());
+    expect(document.querySelector('[data-testid="map"]')).not.toBeNull();
+    await advance(2100);
+    expect(screenText()).toContain(tr('map.no_signal', D));
   });
 
   it('while the map of a finished ride loads, the wheel and its words are in the middle of the card', async () => {
