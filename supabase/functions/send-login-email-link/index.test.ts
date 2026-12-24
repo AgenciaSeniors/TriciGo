@@ -26,8 +26,13 @@ const db = vi.hoisted(() => ({
   links: [] as Row[],
   /** mailable_user_emails (00635) answering an error, as with the function missing. */
   ruleDown: false,
-  /** The accounts that rule was asked about. */
-  asked: [] as string[],
+  lookupDown: false,
+  /** Held open by a test that wants the lookup to take its time. */
+  lookup: null as Promise<void> | null,
+  /** The account a link would open, when it is not the owner of the address. */
+  linkUser: null as string | null,
+  calls: [] as string[],
+  lookedUp: [] as string[],
 }));
 const limiter = vi.hoisted(() => ({
   rateLimit: vi.fn(),
@@ -52,10 +57,8 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       filters: [],
       selected: '',
     };
-    let pattern: { key: string; literal: string } | null = null;
     const matches = (row: Row) =>
-      call.filters.every(([key, value]) => row[key] === value)
-      && (!pattern || String(row[pattern.key]).toLowerCase() === pattern.literal);
+      call.filters.every(([key, value]) => row[key] === value);
     const result = () => {
       db.queries.push(structuredClone(call));
       const rows = db.rows[table] ?? [];
@@ -71,13 +74,6 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         call.filters.push([key, value]);
         return q;
       },
-      ilike: (key: string, value: string) => {
-        // Fixtures deliberately include mixed case and literal underscore addresses.
-        // As in LIKE, a backslash makes the next character literal, itself included.
-        pattern = { key, literal: value.replace(/\\(.)/g, '$1').toLowerCase() };
-        return q;
-      },
-      limit: () => q,
       // Like PostgREST: two rows are an error and no row, never the first one.
       maybeSingle: async () => {
         const r = result();
@@ -99,11 +95,19 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   return {
     createClient: () => ({
       from: query,
-      // public.mailable_user_emails, the rule of 00635: confirmed with our link, or the
-      // same address on a Google or Apple identity the provider verified.
-      rpc: async (fn: string, args: { p_user_ids: string[] }) => {
+      rpc: async (fn: string, args: { p_user_ids: string[]; p_email: string; p_phone: null }) => {
+        db.calls.push(fn);
+        // public.lookup_auth_user_by_contact (00498): the exact address, no pattern.
+        if (fn === 'lookup_auth_user_by_contact') {
+          db.lookedUp.push(args.p_email);
+          if (db.lookup) await db.lookup;
+          if (db.lookupDown) return { data: null, error: { message: 'lookup failed' } };
+          const owner = (db.rows.auth_users ?? []).find((u) => u.email === args.p_email);
+          return { data: owner?.id ?? null, error: null };
+        }
+        // public.mailable_user_emails, the rule of 00635: confirmed with our link, or the
+        // same address on a Google or Apple identity the provider verified.
         if (fn !== 'mailable_user_emails') throw new Error(`Unexpected rpc: ${fn}`);
-        db.asked.push(...args.p_user_ids);
         if (db.ruleDown) return { data: null, error: { message: 'function not found' } };
         const same = (a: unknown, b: unknown) =>
           String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -122,16 +126,13 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       auth: {
         admin: {
-          getUserById: async (id: string) => {
-            const user = (db.rows.auth_users ?? []).find((u) => u.id === id);
-            return user
-              ? { data: { user: { ...user } }, error: null }
-              : { data: { user: null }, error: { message: 'User not found' } };
-          },
           generateLink: async (value: Row) => {
             db.links.push(value);
+            const owner = (db.rows.auth_users ?? []).find((u) => u.email === value.email);
             return {
               data: {
+                // Without an account for that address, GoTrue makes a new one.
+                user: { id: db.linkUser ?? owner?.id ?? 'a-new-account' },
                 properties: {
                   action_link:
                     'https://example.supabase.co/auth/v1/verify?token=abcdef&type=magiclink',
@@ -192,7 +193,11 @@ beforeEach(() => {
   db.queries = [];
   db.links = [];
   db.ruleDown = false;
-  db.asked = [];
+  db.lookupDown = false;
+  db.lookup = null;
+  db.linkUser = null;
+  db.calls = [];
+  db.lookedUp = [];
   sent.length = 0;
   unexpected.length = 0;
   relay.mockClear();
@@ -399,10 +404,60 @@ describe('send-login-email-link handler', () => {
     expect(sent).toHaveLength(1);
     expect(mailText()).toContain('Hola, Ana .');
   });
-  it('a backslash in the address is part of it, not a wildcard escape', async () => {
-    await login({ email: 'an\\a_test@example.test', app: 'driver' });
-    expect(db.asked).toEqual([]); // no account was found at all
+  // PostgREST reads * and % in a LIKE value as "anything": the address is never a pattern.
+  it.each(['*@example.test', 'a*@*.test', 'ana%@example.test', 'anaxtest@example.test', 'an\\a_test@example.test'])(
+    'looks up %s to the letter',
+    async (email) => {
+      expect(await (await login({ email, app: 'driver' })).json()).toEqual({ success: true });
+      expect(db.calls).toEqual(['lookup_auth_user_by_contact']);
+      expect(db.lookedUp).toEqual([email]);
+      expect(db.queries).toEqual([]);
+      expect(db.links).toEqual([]);
+      expect(sent).toEqual([]);
+    },
+  );
+  it('answers before looking for the account, so the time says nothing about it', async () => {
+    let release = () => {};
+    db.lookup = new Promise<void>((resolve) => { release = resolve; });
+    const background: Array<Promise<unknown>> = [];
+    vi.stubGlobal('EdgeRuntime', { waitUntil: (work: Promise<unknown>) => { background.push(work); } });
+    try {
+      expect(await (await login()).json()).toEqual({ success: true });
+      expect(sent).toEqual([]);
+      expect(background).toHaveLength(1);
+      release();
+      await background[0];
+      expect(sent).toHaveLength(1);
+    } finally {
+      vi.stubGlobal('EdgeRuntime', undefined);
+    }
+  });
+  it('sends nothing when the link would open another account than the one checked', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.linkUser = OTHER;
+    await login();
+    expect(db.links).toHaveLength(1);
+    expect(sent).toEqual([]);
+    expect(log).toHaveBeenCalled();
+  });
+  it('sends nothing when the account keeps another proven address', async () => {
+    db.rows.users[0].email = 'otra@example.test';
+    await login();
     expect(db.links).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  it('sends nothing, and says so in the log, when the account cannot be looked up', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.lookupDown = true;
+    expect(await (await login()).json()).toEqual({ success: true });
+    expect(sent).toEqual([]);
+    expect(log).toHaveBeenCalled();
+  });
+  it('never looks up a phone account by its placeholder address', async () => {
+    db.rows.users[0].email = 'otra.cosa@tricigo.app';
+    db.rows.auth_users = [{ id: USER, email: 'otra.cosa@tricigo.app' }];
+    await login({ email: 'Otra.Cosa@tricigo.app', app: 'driver' });
+    expect(db.calls).toEqual([]);
     expect(sent).toEqual([]);
   });
   it('sends nothing when the proven-address rule cannot be asked', async () => {
