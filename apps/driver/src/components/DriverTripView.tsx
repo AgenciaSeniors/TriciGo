@@ -26,12 +26,13 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { AppState, View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
+import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
   formatCUP,
@@ -45,7 +46,7 @@ import {
   navigationLegFor,
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
-  riderExpectedFareCup,
+  driverExpectedFare,
   waitStartsAt,
   logger,
   usablePosition,
@@ -70,7 +71,7 @@ import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { CancelTripSheet } from './trip/CancelTripSheet';
-import { noShowButtonVisible } from '@/utils/cancelConsequence';
+import { NO_SHOW_WAIT_MINUTES, noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -78,6 +79,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useDriverStore } from '@/stores/driver.store';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useDriverETA } from '@/hooks/useDriverETA';
+import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 // Round 5: ETABadge integrated into the hero block at the top of the sheet
 // — the standalone import is no longer needed. The label/urgent logic was
 // status-coded inline so dropping the component cleanly removes one nesting
@@ -88,7 +90,7 @@ import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
-import { midnightEmber } from '@tricigo/theme';
+import { borderRadius, midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
 import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
@@ -106,7 +108,10 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import {
+  ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
+} from '@/utils/tripSheet';
+import { arrivalWords, arrivalYesTooFar } from '@/utils/destinationConfirmation';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
 
@@ -302,6 +307,70 @@ export function useActiveTripMapData() {
   };
 }
 
+// The wait row has its own timer. An unchanged trip snapshot does not cause
+// the parent to render again at the no-show deadline.
+function NoShowAction({ status, start, onPress }: {
+  status: string;
+  start: string | null | undefined;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation('driver');
+  const [, wake] = useState(0);
+  useEffect(() => {
+    if (status !== 'arrived_at_pickup' || !start) return;
+    const deadline = Date.parse(start) + NO_SHOW_WAIT_MINUTES * 60_000;
+    if (!Number.isFinite(deadline)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      const remaining = deadline - serverNowMs();
+      if (remaining > 0) timer = setTimeout(recheck, Math.min(remaining, 2_147_483_647));
+    };
+    function recheck() {
+      wake(n => n + 1);
+      schedule();
+    }
+    // The deadline can pass between render and effect installation.
+    recheck();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') recheck();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [status, start]);
+
+  if (!noShowButtonVisible(status, start, serverNowMs())) return null;
+  return (
+    <Pressable
+      style={{
+        backgroundColor: midnightEmber.state.warning,
+        borderRadius: midnightEmber.radius.card,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
+        marginHorizontal: 16,
+        marginBottom: 8,
+        minHeight: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      onPress={() => {
+        if (noShowButtonVisible(status, start, serverNowMs())) onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
+    >
+      <Text
+        variant="body"
+        style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
+      >
+        {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
+      </Text>
+    </Pressable>
+  );
+}
+
 // ─── Main component ──────────────────────────────────────────────────
 
 export function DriverTripView() {
@@ -318,6 +387,8 @@ export function DriverTripView() {
   const closeBlocked = closeState.busy || !!closeState.marker;
   const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
+  // TG-160: the wait for the passenger's confirmation, and the audited destination arrival.
+  const destinationArrival = useDestinationArrival();
 
   // Fix 4 (display conductor): commission rate live from platform_config
   // (mirrors IncomingRideCard BUG-fare-audit B4). The "accepted" fare block
@@ -741,14 +812,14 @@ export function DriverTripView() {
   }, [riderInfo?.phone]);
 
   // PR-B: action color per phase collapses from a 5-hue rainbow into a
-  // single accent-intensity scale. The progression `accent[300]` →
-  // `[500]` → `[600]` → `[700]` mirrors the trip's mounting urgency,
+  // single accent-intensity scale. The progression `accent[500]` →
+  // `[600]` → `[700]` mirrors the trip's mounting urgency,
   // and `arrived_at_destination` jumps to `state.success` because the
   // driver is one tap from finishing — that's the only justified break
   // out of the accent family.
   const actionButtonColor = (() => {
     switch (activeTrip?.status) {
-      case 'accepted': return midnightEmber.accent[300];
+      case 'accepted': return midnightEmber.accent[500];
       case 'driver_en_route': return midnightEmber.accent[500];
       case 'arrived_at_pickup': return midnightEmber.accent[600];
       case 'in_progress': return midnightEmber.accent[700];
@@ -799,11 +870,21 @@ export function DriverTripView() {
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
   const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
-  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
+  // The footer holds the arrival wait above the step action (TG-160): its measured height sizes the
+  // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
+  const [sheetFooterH, setSheetFooterH] = useState(0);
+  // The arrival wait never takes the step action's place: past what is left of the room, it scrolls (TG-403).
+  const [stepActionH, setStepActionH] = useState(STEP_ACTION_H);
+  const [arrivalContentH, setArrivalContentH] = useState(0);
+  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
   if (!activeTrip) return null;
+
+  // TG-36: what the passenger pays with the discount taken off, and what should be left. The
+  // estimate alone promised the shared-ride discount too, which the driver does not get back.
+  const expected = driverExpectedFare(activeTrip, commissionRate);
 
   // Completed state
   if (activeTrip.status === 'completed') {
@@ -975,10 +1056,22 @@ export function DriverTripView() {
     finishAnswered: finishHasAnswer(finishRide.phase),
     pendingStop: !!nextWaypoint,
   });
+  const arrival = destinationArrival.state;
+  const arrivalPoint = arrival.kind === 'none' ? null
+    : arrival.target === 'pickup' ? activeTrip.pickup_location : activeTrip.dropoff_location;
+  const arrivalPosition = usablePosition(arrivalPoint?.latitude, arrivalPoint?.longitude);
+  const arrivalStraightM = driverLocation && arrivalPosition ? haversineDistance(driverLocation, arrivalPosition) : null;
+  // «Llegué» goes through without asking anyone within the server's radius, or once the passenger agreed to
+  // go on without GPS: there is no wait any more.
+  const arrivalWaitOver = arrival.kind === 'waiting'
+    && (activeTrip.driver_gps_status === 'rider_consented' || (arrivalStraightM !== null && arrivalStraightM <= FINISH_RIDE_RADIUS_M));
+  // The server with 00783 takes a yes up to its bypass maximum: farther away the sheet does not promise it.
+  const yesTooFar = arrival.kind === 'confirmed' && arrivalYesTooFar(activeTrip, arrival.target, driverLocation);
+  // With the passenger's yes the server takes «Llegué» from here, so the step leads again (TG-403).
   const emphasis = stepEmphasis({
     finishBannerShown,
     status: nextWaypoint ? undefined : activeTrip.status,
-    withinArrivalRadius,
+    withinArrivalRadius: withinArrivalRadius || (arrival.kind === 'confirmed' && !yesTooFar),
   });
 
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
@@ -1018,7 +1111,9 @@ export function DriverTripView() {
         title={closeState.busy ? t('trip.charging') : actionLabel}
         size="lg"
         fullWidth
-        {...stepButtonLook(emphasis, actionButtonColor)}
+        // While charging, loading keeps white text instead of the disabled grey palette.
+        // This darker green gives it 5.02:1 contrast (TG-406).
+        {...stepButtonLook(closeState.busy ? 'primary' : emphasis, closeState.busy ? '#15803D' : actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
         // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
@@ -1051,6 +1146,129 @@ export function DriverTripView() {
       />
     ) : null;
 
+  // TG-160: «Llegué» 100 to 500 m from the point waits for the passenger. The wait and its distance
+  // are pinned in the sheet's footer, above the step action, so they stay in view at every snap point
+  // (the lowest one is sized to the measured footer). After 60 s of silence at the destination, and
+  // only when the server allows it, the driver can attest the arrival with a second confirmation.
+  //
+  // TG-403: the footer hangs from the bottom, so what comes and goes is over what stays: the texts, the
+  // manual action, the call, and the step action, which never moves. One distance, the title's (TG-78);
+  // the straight line the server holds the arrival by is said in words.
+  // The passenger added a stop: the step is that stop, and the arrival comes back after it.
+  const arrivalBehindStop = arrival.kind !== 'none' && arrival.target === 'destination' && !!nextWaypoint;
+  // Only who booked can answer in the app: on a ride for someone else, not the person in the car. The
+  // phones are the ones the trip already shows, with their rules (get_ride_contact_info, the guest card).
+  const arrivalCall = isGuestTrip
+    ? guestContact?.requesterPhone
+      ? { label: t('guest_ride.call_requester'), onPress: () => { Linking.openURL('tel:' + guestContact.requesterPhone).catch(() => {}); } }
+      : null
+    : riderInfo?.phone ? { label: t('trip.call_passenger'), onPress: handleCallPassenger } : null;
+  const arrivalMaxH = arrivalPanelMaxHeight({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom }, stepActionH);
+  const arrivalPanel = arrival.kind !== 'none' && !arrivalWaitOver && !yesTooFar && !arrivalBehindStop && (() => {
+        const legMatches = (arrival.target === 'destination' && etaLeg === 'dropoff')
+          || (arrival.target === 'pickup' && etaLeg === 'pickup');
+        const distanceM = legMatches && legProgress ? legProgress.distanceM : null;
+        const words = arrivalWords(arrival.kind, arrival.target, isGuestTrip);
+        const manualShown = arrival.kind !== 'confirmed' && arrival.manualAvailable && !!arrival.requestId;
+        const titleStyle = { color: midnightEmber.map.text.primary, fontWeight: '700' } as const;
+        const detailStyle = { color: midnightEmber.map.text.secondary, marginTop: 4 } as const;
+        return (
+          // The gesture library's scroll: inside the sheet's drag, React Native's own never gets the finger.
+          <ScrollView
+            testID="arrival-wait"
+            style={{
+              maxHeight: arrivalMaxH, flexGrow: 0, marginBottom: ARRIVAL_PANEL_GAP, borderRadius: midnightEmber.radius.sheet,
+              backgroundColor: midnightEmber.map.bg.elevated, borderWidth: 1, borderColor: midnightEmber.map.line.strong,
+            }}
+            contentContainerStyle={{ padding: 12 }}
+            // Only when it does not fit: otherwise a drag here moves the sheet, as anywhere else on it.
+            scrollEnabled={arrivalMaxH !== undefined && arrivalContentH > arrivalMaxH}
+            onContentSizeChange={(_w, h) => setArrivalContentH(h)}
+            persistentScrollbar
+            indicatorStyle="white"
+          >
+            {arrival.kind === 'waiting' && (
+              <Text variant="body" style={titleStyle}>
+                {distanceM !== null ? t('trip.arrival_waiting', { distance: formatDistance(distanceM) }) : t(words.titleKey)}
+              </Text>
+            )}
+            {/* What a screen reader hears when it changes: the state, not the metres or the seconds. */}
+            <View accessibilityLiveRegion="polite">
+              {arrival.kind === 'waiting' ? (
+                // By the time the manual action comes it has been read for a minute, and the room is for the buttons.
+                !manualShown && (
+                  <Text variant="bodySmall" style={detailStyle}>
+                    {t(isGuestTrip ? 'guest_ride.arrival_waiting_reason' : 'trip.arrival_waiting_reason')}
+                  </Text>
+                )
+              ) : (
+                <>
+                  <Text variant="body" style={titleStyle}>{t(words.titleKey)}</Text>
+                  <Text variant="bodySmall" style={detailStyle}>{t(words.detailKey)}</Text>
+                </>
+              )}
+            </View>
+            {arrival.kind !== 'confirmed' && arrival.guidanceSeconds !== null && (
+              <Text variant="bodySmall" style={detailStyle}>
+                {t('trip.arrival_manual_guidance', { seconds: arrival.guidanceSeconds })}
+              </Text>
+            )}
+            {manualShown && (
+              <Button
+                key={`manual-arrival-${arrival.requestId}`}
+                testID="manual-arrival-action"
+                title={t('trip.arrival_manual_action')}
+                variant="outline"
+                size="md"
+                fullWidth
+                // The arrival panel is always dark: without forceDark the outline label follows the phone's scheme
+                // and, in light mode, turns primary-700 on #18203A (2.89:1).
+                forceDark
+                loading={destinationArrival.submitting}
+                style={{ marginTop: 12 }}
+                onPress={() => {
+                  Alert.alert(t('trip.arrival_manual_confirm'), undefined, [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('trip.arrival_manual_confirm_yes'), onPress: () => { void destinationArrival.confirmManual(); } },
+                  ]);
+                }}
+              />
+            )}
+            {arrival.kind !== 'confirmed' && arrivalCall && (
+              <Pressable
+                testID="arrival-call"
+                onPress={arrivalCall.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={arrivalCall.label}
+                style={{
+                  // Under the manual action, 8 dp; under the texts, 12.
+                  marginTop: manualShown ? 8 : 12,
+                  borderRadius: borderRadius.xl, backgroundColor: midnightEmber.map.bg.surface,
+                  borderWidth: 1, borderColor: midnightEmber.map.line.strong,
+                }}
+              >
+                {({ pressed }) => (
+                  <View
+                    style={{
+                      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+                      minHeight: 48, paddingHorizontal: 16, paddingVertical: 8, opacity: pressed ? 0.6 : 1,
+                    }}
+                  >
+                    <Ionicons name="call" size={18} color={midnightEmber.map.text.primary} />
+                    <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700', flexShrink: 1 }}>
+                      {arrivalCall.label}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            )}
+          </ScrollView>
+        );
+      })();
+  // The step action is measured by itself: what is left of the room is the wait's.
+  const pinnedStep = stepAction ? <View onLayout={(e) => setStepActionH(e.nativeEvent.layout.height)}>{stepAction}</View> : null;
+  const sheetFooter = arrivalPanel || pinnedStep ? <>{arrivalPanel || null}{pinnedStep}</> : null;
+
   return (
     <DraggableSheet
       // Round 5: smaller default sheet so the map dominates the view
@@ -1070,7 +1288,8 @@ export function DriverTripView() {
       // home indicator / gesture bar.
       bottomSafeArea
       topInset={mapSheetTopInset}
-      footer={stepAction}
+      footer={sheetFooter}
+      onFooterHeight={setSheetFooterH}
     >
       {Platform.OS !== 'web' && (
         <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
@@ -1174,7 +1393,6 @@ export function DriverTripView() {
                   fontWeight: '700',
                   marginBottom: 4,
                 }}
-                numberOfLines={1}
               >
                 {primary}
               </Text>
@@ -1188,7 +1406,7 @@ export function DriverTripView() {
                   <Text
                     variant="bodySmall"
                     style={{ color: midnightEmber.map.text.secondary, flex: 1 }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {secondaryAddress}
                   </Text>
@@ -1378,33 +1596,12 @@ export function DriverTripView() {
           hero block at the top of the sheet. The standalone components
           are gone — their content lives in the same visual zone now. */}
 
-      {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
-          would show it at once, and the server does not take it as a no-show before the wait). */}
-      {noShowButtonVisible(activeTrip.status, waitStartsAt(activeTrip), serverNowMs()) && (
-        <Pressable
-          style={{
-            backgroundColor: midnightEmber.state.warning,
-            borderRadius: midnightEmber.radius.card,
-            paddingVertical: 14,
-            paddingHorizontal: 24,
-            marginHorizontal: 16,
-            marginBottom: 8,
-            minHeight: 48,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onPress={openNoShow}
-          accessibilityRole="button"
-          accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
-        >
-          <Text
-            variant="body"
-            style={{ color: midnightEmber.map.text.onAccent, fontWeight: '700' }}
-          >
-            {t('trip.passenger_no_show')} — {t('trip.cancel_no_show')}
-          </Text>
-        </Pressable>
-      )}
+      <NoShowAction
+        key={activeTrip.id}
+        status={activeTrip.status}
+        start={waitStartsAt(activeTrip)}
+        onPress={openNoShow}
+      />
 
       {/* DE-2.1: Arriving at waypoint banner */}
       {nearWaypoint && nextWaypoint && (
@@ -1488,11 +1685,11 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatCUP(expected.keepsCup)}`}
         >
           <Text
             variant="bodySmall"
-            style={{ color: midnightEmber.map.text.tertiary }}
+            style={{ color: midnightEmber.map.text.secondary }}
           >
             {t('trip.earned', { defaultValue: 'Vas a ganar' })}
           </Text>
@@ -1501,14 +1698,14 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
+              {formatCUP(expected.keepsCup)}
             </Text>
             {activeTrip.estimated_fare_trc != null && (
               <Text
                 variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
+                style={{ color: midnightEmber.map.text.secondary }}
               >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
+                ~{formatTRC(expected.keepsCup)}
               </Text>
             )}
           </View>
@@ -1608,7 +1805,7 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareCup={riderExpectedFareCup(activeTrip)}
+        fareCup={expected.fareCup}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

@@ -367,3 +367,90 @@ it('does not dismiss another ticket when a late stale close comes back', async (
   expect(heading()).toContain('Consulta B');
   expect(queryAllButtons(label('btn_close'))).toHaveLength(1);
 });
+
+it.each([
+  ['closed', 'btn_close'],
+  ['resolved', 'btn_resolve'],
+] as const)('keeps %s when the earlier reply returns last', async (status, action) => {
+  const late = deferred();
+  backend.onPath('/rest/v1/support_tickets', req => json(
+    params(req).get('status') === 'eq.in_progress' ? [{ ...ticket('A'), status: 'in_progress' }] : [],
+  ));
+  backend.onPath('/rest/v1/rpc/ops_reply_ticket', () => late.promise);
+  backend.onPath('/rest/v1/rpc/ops_update_ticket', () => json({ success: true }));
+  panel.role = 'operator';
+  await render();
+  await press(getButton(label('filter_in_progress')));
+  await select('A');
+  await typeInto(field(), 'Respuesta pendiente');
+  await press(send());
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  await press(getButton(label(action)));
+  await waitFor(() => expect(screenText()).toContain(label('toast_status_updated')));
+  expect(writes()).toEqual([
+    ['POST', '/rest/v1/rpc/ops_reply_ticket', { p_ticket_id: 'A', p_message: 'Respuesta pendiente' }],
+    ['POST', '/rest/v1/rpc/ops_update_ticket', {
+      p_ticket_id: 'A', p_status: status, p_expected_status: 'in_progress',
+    }],
+  ]);
+  const row = () => getButton(/Consulta A/).textContent;
+  const confirmed = row();
+  expect(queryAllButtons(label(action))).toHaveLength(0);
+  await act(async () => late.release(json({
+    status: 'in_progress',
+    message: { ...message('A', 'Respuesta pendiente'), id: 'reply', is_admin: true },
+  })));
+  await waitFor(() => expect(count('Respuesta pendiente')).toBe(1));
+  expect.soft(row()).toBe(confirmed);
+  expect(queryAllButtons(label(action))).toHaveLength(0);
+  expect(writes()).toHaveLength(2);
+});
+
+it.each(['closed', 'resolved', 'other-ticket', 'failed-close'] as const)(
+  'status after switching: %s', async mode => {
+    const same = mode === 'closed' || mode === 'resolved';
+    const late = deferred();
+    backend.onPath('/rest/v1/rpc/ops_reply_ticket', () => late.promise);
+    backend.onPath('/rest/v1/rpc/ops_update_ticket', () => mode === 'failed-close'
+      ? json({ message: 'Unavailable' }, { status: 400 }) : json({ success: true }));
+    if (same) {
+      backend.onPath('/rest/v1/support_tickets', req => json(
+        params(req).get('status') === 'eq.in_progress'
+          ? ['A', 'B'].map(id => ({ ...ticket(id), status: 'in_progress' })) : [],
+      ));
+      panel.role = 'operator';
+      await render();
+      await press(getButton(label('filter_in_progress')));
+      await select('A');
+    } else {
+      await openFirst('operator');
+    }
+    const row = (id: string) => getButton(new RegExp('Consulta ' + id)).textContent;
+    const original = row('A');
+    await typeInto(field(), 'Respuesta tardía para A');
+    await press(send());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    if (mode === 'other-ticket') await select('B');
+    await press(getButton(label(mode === 'resolved' ? 'btn_resolve' : 'btn_close')));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    if (mode !== 'failed-close') {
+      await waitFor(() => expect(screenText()).toContain(label('toast_status_updated')));
+    }
+    if (mode !== 'other-ticket') await select('B');
+    const confirmed = row('A');
+    const other = row('B');
+    if (same) expect(confirmed).toContain(tr('status_registry.support.' + mode, { ns: 'admin' }));
+    else expect(confirmed).toBe(original);
+    await act(async () => late.release(json({
+      status: 'in_progress',
+      message: { ...message('A', 'Respuesta tardía para A'), id: 'reply', is_admin: true },
+    })));
+    await waitFor(() => expect(screenText()).toContain(label('toast_sent')));
+    expect(heading()).toContain('Consulta B');
+    expect(row('B')).toBe(other);
+    expect(count('Respuesta tardía para A')).toBe(0);
+    expect(writes()).toHaveLength(2);
+    if (same) expect(row('A')).toBe(confirmed);
+    else expect(row('A')).toContain(tr('status_registry.support.in_progress', { ns: 'admin' }));
+  },
+);

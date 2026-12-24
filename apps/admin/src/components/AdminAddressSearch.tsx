@@ -10,12 +10,10 @@
 // predictions and no cross-street completion, so this consumes the same engine
 // with a fraction of the surface and returns the same results.
 //
-// NO MAPBOX TOKEN NEEDED, and that is load-bearing: the admin deploy workflow
-// never passes NEXT_PUBLIC_MAPBOX_TOKEN (a mapbox-gl screen once shipped as an
-// empty box in every deployed build because of it). searchAddressUnified hits
-// Google through the Edge Function first and only falls back to Mapbox, and
-// searchAddressSearchBox returns [] when there is no token — so the fallback
-// no-ops silently instead of breaking.
+// It works without a Mapbox token: searchAddressUnified asks Google first,
+// through the Edge Function, and falls back to Mapbox only when Google has
+// nothing. The panel's build carries NEXT_PUBLIC_MAPBOX_TOKEN for its maps, so
+// that fallback answers here too; without the token it returns [].
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -51,6 +49,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
   const [open, setOpen] = useState(false);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastQueryRef = useRef('');
   const abortRef = useRef<AbortController | null>(null);
   const cacheRef = useRef<Map<string, SearchBoxResult[]>>(new Map());
@@ -61,6 +60,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
 
   useEffect(() => () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    clearTimeout(blurRef.current);
     abortRef.current?.abort();
   }, []);
 
@@ -149,8 +149,14 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
           value={query}
           onChange={(e) => handleChange(e.target.value)}
           onFocus={() => { if (results.length > 0) setOpen(true); }}
+          // The first Escape closes the list, not the window around it.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !open) return;
+            e.preventDefault();
+            setOpen(false);
+          }}
           // Blur is delayed so a click on a row lands before the list unmounts.
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => { clearTimeout(blurRef.current); blurRef.current = setTimeout(() => setOpen(false), 150); }}
         />
         {loading && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-subtle" />}
         {!loading && query.length > 0 && (

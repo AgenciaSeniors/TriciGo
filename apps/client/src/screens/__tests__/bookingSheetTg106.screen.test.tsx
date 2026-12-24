@@ -475,7 +475,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
     await waitFor(() => expect(screenText()).toContain('Pagas 262 CUP menos.'));
     await press(shareSwitch());
     await waitFor(() => getButton('Solicitar viaje Triciclo · 988 CUP'));
-    expect(screenText()).toContain('Compartir viaje · −262 CUP');
+    expect(document.querySelector('[data-testid="fare-line-share"]')?.textContent).toBe('Descuento por compartir el viaje-262 CUP');
     expect(screenText()).toContain('3 asientos libres: pagas 262 CUP menos');
   }, 30000);
 
@@ -494,7 +494,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
     await press(shareSwitch());
     await waitFor(() => expect(useRideStore.getState().draft.shareRide).toBe(true));
     getButton('Solicitar viaje Triciclo · 1,250 CUP');
-    expect(screenText()).not.toContain('Compartir viaje · −');
+    expect(document.querySelector('[data-testid="fare-line-share"]')).toBeNull();
   }, 30000);
 });
 
@@ -519,14 +519,16 @@ describe('a price on its way, or one that failed', () => {
     backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(164));
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
-    expect(document.querySelector('[data-testid="fare-stops-line"]')).toBeNull();
+    expect(document.querySelector('[data-testid="fare-line-stops"]')).toBeNull();
     await act(async () => {
       const store = useRideStore.getState();
       store.addWaypoint();
       store.updateWaypoint(0, 'Plaza de la Revolución', { latitude: 23.1225, longitude: -82.3854 });
     });
     await waitFor(() => getButton('Solicitar viaje Moto · 744 CUP'));
-    expect(document.querySelector('[data-testid="fare-stops-line"]')?.textContent).toBe('+164 CUP por la parada');
+    expect(document.querySelector('[data-testid="fare-line-stops"]')?.textContent).toBe('Recargo por paradas+164 CUP');
+    // TG-36: and the trip on its own, so the two lines add up to the button.
+    expect(document.querySelector('[data-testid="fare-line-trip"]')?.textContent).toBe('Tarifa del viaje580 CUP');
   }, 30000);
 
   it('a fare that failed says so above "Reintentar", which prices the trip again', async () => {
@@ -575,7 +577,7 @@ describe('a promo code', () => {
     await chooseHotelNacional();
     await applyCode('AMIGO10');
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-    expect(screenText()).toContain('Código AMIGO10: −125 CUP');
+    expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)-125 CUP');
     expect(screenText()).not.toMatch(/¡Descuento de/);
   }, 30000);
 
@@ -591,7 +593,7 @@ describe('a promo code', () => {
 
     await chooseHotelNacional({ render: false });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-    expect(screenText()).toContain('Código AMIGO10: −125 CUP');
+    expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)-125 CUP');
     expect(requests('/rest/v1/rpc/validate_promo_code').length).toBe(checksBefore + 1);
   }, 30000);
 
@@ -812,6 +814,22 @@ describe('a trip longer than the longest ride priced', () => {
     expect(isDisabled(getButton('El viaje es demasiado largo'))).toBe(true);
     expect(queryAllButtons('Reintentar')).toHaveLength(0);
     expect(screenText()).not.toContain('exceeds maximum');
+  }, 30000);
+
+  // TG-397: the 50 km count the stops. Before, this trip had a price.
+  it('says to change the stop when only the stop makes it too long, and prices it again without it', async () => {
+    await chooseHotelNacional();
+    await act(async () => {
+      useRideStore.getState().addWaypoint();
+      useRideStore.getState().updateWaypoint(0, 'Varadero', VARADERO);
+    });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')?.textContent)
+      .toBe('Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.'));
+    expect(isDisabled(getButton('El viaje es demasiado largo'))).toBe(true);
+
+    await act(async () => { useRideStore.getState().removeWaypoint(0); });
+    await waitFor(() => expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull());
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false));
   }, 30000);
 
   it('says it in English with the app in English', async () => {

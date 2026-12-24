@@ -17,7 +17,7 @@
  * Tolerates missing trend data (00260 not applied to prod) — sparklines
  * just hide and the headline cards keep working from the snapshot.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, ScrollView, ActivityIndicator, StyleSheet, Text as RNText } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
@@ -25,6 +25,7 @@ import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
+import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
@@ -45,6 +46,17 @@ interface DriverStatsSnapshot {
   ridesThisMonth: number;
   avgResponseTimeS: number | null;
   ratingAvg: number;
+}
+
+/**
+ * What the screen knows about one driver's summary. A failed read ('error') is not a confirmed
+ * absence of data ('ready' with a null snapshot): TG-267. The entry belongs to `driverId`, so a
+ * summary of another profile is never shown (TG-268).
+ */
+interface SnapshotRead {
+  driverId: string;
+  status: 'loading' | 'ready' | 'error';
+  snapshot: DriverStatsSnapshot | null;
 }
 
 const SPARKLINE_HEIGHT = 48;
@@ -149,8 +161,10 @@ export default function PerformanceScreen() {
   const driverProfile = useDriverStore((s) => s.profile);
   const driverId = driverProfile?.id ?? null;
 
-  const [snapshot, setSnapshot] = useState<DriverStatsSnapshot | null>(null);
-  const [loadingSnapshot, setLoadingSnapshot] = useState(true);
+  const [read, setRead] = useState<SnapshotRead | null>(null);
+  // Every read takes a number; only the newest one may write the screen (TG-268). A profile change
+  // and the unmount move the number on, so reads still in flight write nothing.
+  const latestRead = useRef(0);
 
   const { trend, loading: loadingTrend } = useDriverPerformanceTrend({
     driverId,
@@ -159,16 +173,32 @@ export default function PerformanceScreen() {
 
   const refetchSnapshot = useCallback(() => {
     if (!driverId) return;
-    driverService
-      .getDriverStats(driverId)
-      .then(setSnapshot)
-      .catch((err) => {
+    const request = ++latestRead.current;
+    const isLatest = () => request === latestRead.current;
+    // A summary of this driver stays on screen while it refreshes; anything else shows the spinner.
+    setRead((prev) => (prev?.driverId === driverId && prev.snapshot
+      ? prev
+      : { driverId, status: 'loading', snapshot: null }));
+    driverService.getDriverStats(driverId).then(
+      (data) => {
+        if (!isLatest()) return;
+        setRead({ driverId, status: 'ready', snapshot: data ?? null });
+      },
+      (err) => {
         logger.warn('[performance] snapshot failed', { error: String(err) });
-      })
-      .finally(() => setLoadingSnapshot(false));
+        if (!isLatest()) return;
+        // A failed refresh keeps the figures this driver already has; with none, say it failed.
+        setRead((prev) => (prev?.driverId === driverId && prev.snapshot
+          ? { ...prev, status: 'ready' }
+          : { driverId, status: 'error', snapshot: null }));
+      },
+    );
   }, [driverId]);
 
-  useEffect(() => { refetchSnapshot(); }, [refetchSnapshot]);
+  useEffect(() => {
+    refetchSnapshot();
+    return () => { latestRead.current += 1; };
+  }, [refetchSnapshot]);
 
   // Stale-on-mount: refetch acceptance/cancellation/completion stats on focus /
   // foreground (a just-completed ride recomputes these).
@@ -218,7 +248,7 @@ export default function PerformanceScreen() {
 
   if (!driverId) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -234,9 +264,12 @@ export default function PerformanceScreen() {
     );
   }
 
-  if (loadingSnapshot) {
+  const current = read?.driverId === driverId ? read : null;
+  const snapshot = current?.snapshot ?? null;
+
+  if (!current || current.status === 'loading') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -250,9 +283,34 @@ export default function PerformanceScreen() {
     );
   }
 
+  if (current.status === 'error') {
+    return (
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+        <ScreenHeader
+          title={t('performance.title', { defaultValue: 'Mi desempeño' })}
+          onBack={() => router.back()}
+        />
+        <View style={[styles.centered, styles.errorBox]}>
+          <Text variant="body" color="secondary" style={{ textAlign: 'center', marginBottom: 16 }}>
+            {t('performance.load_error', {
+              defaultValue: 'No pudimos cargar tu desempeño. Revisa tu conexión e inténtalo de nuevo.',
+            })}
+          </Text>
+          <Button
+            title={t('performance.retry', { defaultValue: 'Reintentar' })}
+            variant="outline"
+            onPress={refetchSnapshot}
+          />
+        </View>
+        </View>
+      </Screen>
+    );
+  }
+
   if (!snapshot) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -271,7 +329,7 @@ export default function PerformanceScreen() {
   const cancellationOverPolicy = snapshot.cancellationRate > 0.15;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -407,6 +465,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  errorBox: {
+    paddingHorizontal: 24,
   },
   alertCard: {
     marginBottom: 12,

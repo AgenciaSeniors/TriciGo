@@ -1,8 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { supportContactService } from '@tricigo/api';
-import { readCachedSupportPhone, resolveSupportPhone, type SupportPhoneStore } from '@tricigo/utils';
+import { supportContactService, useSupportPhones } from '@tricigo/api';
+import {
+  orderSupportPhones,
+  primarySupportPhone,
+  readCachedSupportPhone,
+  resolveSupportPhone,
+  supportWhatsAppUrl,
+  type SupportPhoneStore,
+} from '@tricigo/utils';
 
 // localStorage is only touched inside effects (SSR-safe) and always inside try/catch
 // (private mode, blocked storage).
@@ -61,4 +68,16 @@ export function useSupportPhone(): { phone: string | null; loading: boolean } {
   }, []);
 
   return { phone, loading };
+}
+
+/**
+ * The link to the support WhatsApp: the operator on shift when the server names
+ * one (get_support_contact, 00683) and else the first number of platform_config
+ * (00682). Both are public reads. Never empty: until they answer, and in the
+ * server's HTML, it is the built-in number.
+ */
+export function useSupportWhatsApp(): string {
+  const { phone: onShift } = useSupportPhone();
+  const configPhones = useSupportPhones();
+  return supportWhatsAppUrl(primarySupportPhone(orderSupportPhones(onShift, configPhones)));
 }

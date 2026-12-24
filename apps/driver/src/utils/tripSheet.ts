@@ -25,6 +25,12 @@ export const SHEET_HANDLE_H = 24;
 /** The pinned step action: 8 px above, the 56 px button (size lg), 8 px below (DraggableSheet). */
 export const STEP_FOOTER_H = 72;
 
+/** The step action alone, at 100 % text: what the footer holds until it is measured. */
+export const STEP_ACTION_H = 56;
+
+/** Between the arrival wait and the step action under it, both pinned (TG-403). */
+export const ARRIVAL_PANEL_GAP = 8;
+
 /** The home screen's floating header: 8 px above the 44 px buttons and 8 px below. */
 export const FLOATING_HEADER_H = TRIP_HEADER_H;
 
@@ -34,6 +40,12 @@ export interface TripSheetSizes {
   topInset: number;
   /** The safe-area bottom: the footer pads by it (bottomSafeArea). */
   bottomInset: number;
+  /**
+   * The pinned footer as measured, safe area included (DraggableSheet onFooterHeight). It grows
+   * when more than the step action is pinned (the arrival wait, TG-160) or with larger text. Zero
+   * or unknown: the step action alone (STEP_FOOTER_H plus the safe area).
+   */
+  footerH?: number;
 }
 
 /** Reserve real map below the floating header, even at a dynamic content-sized snap point. */
@@ -41,10 +53,52 @@ export function tripSheetMapTopInset({ windowH, topInset }: Pick<TripSheetSizes,
   return Math.min(windowH, topInset + 96);
 }
 
-export function tripSheetSnapPoints({ windowH, topInset, bottomInset }: TripSheetSizes): (number | string)[] {
+/** Between two heights that the footer pushes together: more than a touch on the handle moves the sheet. */
+const SNAP_STEP = 24;
+
+/**
+ * The lowest snap point holds the handle and the whole pinned footer; the other two are always above it,
+ * so the footer is in view at every stop. Never more than the room below the header.
+ *
+ * The three are never the same height. gorhom keeps the driver's place as an index, and after moving it takes
+ * the first height equal to where it stopped: with the arrival wait in the footer the lowest one reached the
+ * middle, the place became the lowest, and once the passenger answered the sheet stayed down (TG-403).
+ */
+export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 0 }: TripSheetSizes): (number | string)[] {
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
-  const lowest = Math.max(Math.round(below * 0.2), SHEET_HANDLE_H + STEP_FOOTER_H + Math.max(0, bottomInset));
-  return [lowest, '38%', '90%'];
+  const footer = Math.max(STEP_FOOTER_H + Math.max(0, bottomInset), Number.isFinite(footerH) ? Math.ceil(footerH) : 0);
+  const needed = SHEET_HANDLE_H + footer;
+  // No room, or the window's height is not known yet.
+  if (below <= 2) return [needed, needed + SNAP_STEP, needed + 2 * SNAP_STEP];
+  const middle = Math.round(below * 0.38);
+  const top = Math.round(below * 0.9);
+  // A footer taller than the room gets all of it but a pixel for each of the other two; what does not fit
+  // stays below the screen edge, and the sheet never covers the header.
+  const lowest = Math.min(Math.max(Math.round(below * 0.2), needed), below - 2);
+  // A tall footer (large text) lifts the top one too.
+  const highest = Math.min(below, Math.max(top, lowest + 2 * SNAP_STEP));
+  return [
+    lowest,
+    middle >= lowest + SNAP_STEP ? '38%' : Math.min(lowest + SNAP_STEP, Math.floor((lowest + highest) / 2)),
+    highest === top ? '90%' : highest,
+  ];
+}
+
+/**
+ * The most the arrival wait can take of the pinned footer (TG-403): the room below the header, less the
+ * handle, the footer's own padding and the step action. With large text on a small phone the wait scrolls
+ * inside itself; without a limit it pushed the step action out of the screen. Undefined while the window's
+ * height is not known: no limit, rather than a wait of no height.
+ */
+export function arrivalPanelMaxHeight(
+  { windowH, topInset, bottomInset }: Omit<TripSheetSizes, 'footerH'>,
+  stepActionH: number,
+): number | undefined {
+  if (!(windowH > 0)) return undefined;
+  const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
+  const footerPadding = STEP_FOOTER_H - STEP_ACTION_H + Math.max(0, bottomInset);
+  // 2: what the lowest snap point leaves for the other two (tripSheetSnapPoints).
+  return Math.max(0, Math.floor(below - 2 - SHEET_HANDLE_H - footerPadding - ARRIVAL_PANEL_GAP - stepActionH));
 }
 
 /** Pixel height of a settled sheet, using the same snap points as the trip view. */

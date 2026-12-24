@@ -66,7 +66,8 @@ function ToolbarButton({
     <Pressable
       onPress={onPress}
       style={{
-        padding: 10,
+        paddingVertical: 10,
+        paddingHorizontal: showBadge ? 6 : 10,
         minHeight: 56,
         minWidth: 60,
         alignItems: 'center',
@@ -80,24 +81,26 @@ function ToolbarButton({
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
     >
-      <View>
+      {/* Reserve space beside the icon so a scaled 9+ cannot cover the caption. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
         <Ionicons name={icon} size={22} color={color} />
         {showBadge && (
           <View
             style={{
-              position: 'absolute',
-              top: -6,
-              right: -10,
               minWidth: 18,
-              height: 18,
-              borderRadius: 9,
+              minHeight: 18,
+              borderRadius: 999,
               paddingHorizontal: 4,
-              backgroundColor: colors.error.DEFAULT,
+              backgroundColor: colors.error.dark,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+            <Text
+              variant="badge"
+              numberOfLines={1}
+              style={{ color: colors.brand.white, fontSize: 10, lineHeight: 14, fontWeight: '800' }}
+            >
               {badgeCount > 9 ? '9+' : String(badgeCount)}
             </Text>
           </View>

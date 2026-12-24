@@ -1,7 +1,7 @@
 ---
 {
   "title": "Send or turn off a tracking link",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "ride-sharing"
@@ -17,10 +17,15 @@
 }
 ---
 
-1. Open your active trip in the app or on the web and select **Share trip**. You can also open **Safety Center** from **Profile**, choose a trip if there is more than one and select **Share now**.
-2. Choose who to share with. If the website copies the link, paste it into a message and send it. On Android, opening the share menu can mark a trip as shared even if you cancel. Check your messaging app to see whether you sent it.
-3. Anyone with the link can open it in a browser to check trip status and the driver's available location. Only share it with people you trust.
+1. In the app, open your active ride and tap **Share trip**. You can also tap **Safety** in the ride bar and choose **Share My Trip**. On the website, open the ride tracking and choose **Share trip**. In a delivery, the button in the app says **Share delivery**.
+2. Choose who to share it with. If the website copies the link, paste it into a message and send it. On Android, opening the share menu can mark the ride as shared even if you cancel. Check in your messaging app that it was sent.
 
-To turn off the link, return to the active trip and select **Stop sharing** when available. Wait for confirmation. The same link is used for all recipients. Turning it off leaves your previous messages and automatic settings for future rides unchanged.
+Anyone with the link can open it in the browser without an account. They will see the status of the ride, the available position of the driver, the driver's name, the vehicle with its plate and the pickup and destination addresses. Send it only to people you trust. When the ride ends, the page no longer shows the route or the driver.
 
-When booking a tricycle, sharing a ride can also mean making empty seats available to other passengers. Use the active trip screen to send a tracking link.
+## Stop sharing
+
+Go back to the active ride, tap **Stop sharing** and wait for the confirmation. The link is the same for everyone: once you turn it off, it stops opening for the [trusted contacts](contactos.en.md) who received it automatically too. It does not delete the messages you already sent or change the notices for future rides.
+
+## If you are requesting a tricycle
+
+While booking, **Share ride** means offering the free seats to other passengers. To send the link, use the option in the active ride.

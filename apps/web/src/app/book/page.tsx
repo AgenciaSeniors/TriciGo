@@ -1,21 +1,22 @@
 'use client';
 
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, isValidContactPhone, normalizeGuestRideName, type GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
+import { bookSignedOutTarget } from '@/lib/bookSignedOutRedirect';
 import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
 import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
-import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
@@ -25,6 +26,7 @@ import { useAuth } from '../providers';
 import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
+import { FareLines } from '@/components/FareLines';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideField } from '@/components/ScheduleRideField';
 import { serverNowMs } from '@tricigo/api';
@@ -188,16 +190,6 @@ export default function BookPage() {
   const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
     && !walletCoversFare(walletBalance, selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup);
 
-  // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
-  // it (announcementCtaWebHref maps "Enviar paquete" → /book?service=mensajeria)
-  // and it makes the booking link shareable with a service preselected.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const param = new URLSearchParams(window.location.search).get('service');
-    if (param && SERVICE_TYPE_KEYS.some((s) => s.slug === param)) {
-      setServiceType(param as ServiceTypeSlug);
-    }
-  }, []);
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
@@ -277,14 +269,10 @@ export default function BookPage() {
   /* ─── Shared ride (triciclo only) + passenger count ─── */
   const [shareRide, setShareRide] = useState(false);
   const [passengerCount, setPassengerCount] = useState(1);
-  // Shared-ride per-seat discount % (admin-configurable; fallback 7). Read once
-  // so the displayed price matches what the server trigger (00347) applies.
-  const [sharePct, setSharePct] = useState(7);
-  useEffect(() => {
-    walletService.getConfigValue('shared_ride_discount_per_seat_pct')
-      .then((v) => { const n = v != null ? parseFloat(v) : NaN; if (Number.isFinite(n) && n > 0) setSharePct(n); })
-      .catch(() => { /* keep fallback 7% */ });
-  }, []);
+  // The terms the server uses (00559), read from it like the app does. Without them nothing is
+  // taken off: the rider sees at most what the server charges.
+  const [shareTerms, setShareTerms] = useState<ShareRideTerms | null>(null);
+  useEffect(() => { void rideService.getShareRideTerms().then(setShareTerms); }, []);
   // A code the rider brought (a link, or a promotion tapped below the form). It
   // only applies once there is a price, so the top of the page says it is there (F38).
   const [readyPromo, setReadyPromo] = useState<string | null>(null);
@@ -319,22 +307,29 @@ export default function BookPage() {
     };
   }, [user?.id]);
   const showsSignupPromo = !!signupPromo && isSignupPromoCode(promoCode, signupPromo.code);
-  // Shared-ride discount (triciclo only) + the price the rider actually pays =
-  // estimate − promo − shareDiscount. The server trigger (00347) applies the
-  // same shared discount to discount_amount_cup, so this mirrors the real total.
-  const shareOccSeats = Math.min(Math.max(passengerCount, 1), 3);
-  const shareFreeSeats = (serviceType === 'triciclo_basico' && shareRide) ? (4 - shareOccSeats) : 0;
-  const shareDiscountCup = selectedEstimate && shareFreeSeats > 0
-    // The server discounts the fare without the stops (00633).
-    ? Math.floor(discountBaseCup(selectedEstimate) * shareFreeSeats * (sharePct / 100))
-    : 0;
+  // The server discounts the fare without the stops (00633).
+  const discountBase = discountBaseCup(selectedEstimate);
+  const sharePreview = serviceType === 'triciclo_basico' && shareRide && shareTerms
+    ? shareRideDiscount({ base: discountBase, occupied: passengerCount, terms: shareTerms })
+    : null;
+  const shareDiscountCup = sharePreview?.discount ?? 0;
+  const shareFreeSeats = sharePreview?.freeSeats ?? 0;
+  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
+  const shareOccSeats = Math.min(Math.max(passengerCount, 1), shareMaxOccupied);
   const promoDiscountCup = promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : 0;
-  const displayFareCup = Math.max((selectedEstimate?.estimated_fare_cup ?? 0) - promoDiscountCup - shareDiscountCup, 0);
-  // The rows of the fare summary: they add up to displayFareCup.
-  const fullFareCup = selectedEstimate?.estimated_fare_cup ?? 0;
-  const promoRowCup = Math.min(promoDiscountCup, fullFareCup);
-  const shareRowCup = Math.min(shareDiscountCup, fullFareCup - promoRowCup);
-  const displayFareTrc = (promoDiscountCup > 0 || shareDiscountCup > 0) ? undefined : (selectedEstimate?.estimated_fare_trc ?? undefined);
+  // A partner place at the destination and a code do not add up: the server takes the larger
+  // (00559). For a company its limit is the company's own commission, which the preview does not
+  // know, so there nothing is promised.
+  const partnerDiscount = usePartnerDiscount(selectedCorporateId ? null : dropoff, discountBase, serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
+  // The price of the button and its rows come from the same place, so they add up (TG-36).
+  const fare = selectedEstimate
+    ? quoteFareBreakdown(selectedEstimate, { promoCup: Math.max(promoDiscountCup, partnerDiscountCup), shareCup: shareDiscountCup })
+    : null;
+  const displayFareCup = fare?.totalCup ?? 0;
+  const displayFareTrc = selectedEstimate && displayFareCup === selectedEstimate.estimated_fare_cup
+    ? selectedEstimate.estimated_fare_trc ?? undefined
+    : undefined;
 
   /* ─── Schedule a future ride (parity con app móvil) ─── */
   const [isScheduled, setIsScheduled] = useState(false);
@@ -624,9 +619,12 @@ export default function BookPage() {
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
 
-  // Coming back from "Cambiar a Moto" (track page): restore the same trip with
-  // the regular moto preselected.
+  // A supported campaign link takes priority over the previous trip's
+  // motorcycle preference. Both can use the same saved endpoints.
   useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('service');
+    const requested = SERVICE_TYPE_KEYS.find(service => service.slug === param);
+    if (requested) setServiceType(requested.slug);
     try {
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
@@ -641,7 +639,7 @@ export default function BookPage() {
       };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
-      if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
+      if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1112,7 +1110,11 @@ export default function BookPage() {
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
-  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const [guestDraft, setGuestDraft] = useState<{
+    owner: string | undefined;
+    contact: GuestRideContact;
+    issue: ReturnType<typeof guestRideContactError>;
+  } | null>(null);
   const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
     cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
     scheduled: isScheduled,
@@ -1120,14 +1122,29 @@ export default function BookPage() {
     corporate: !!selectedCorporateId,
     paymentMethod,
   });
-  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
-  useEffect(() => setGuest(null), [user?.id]);
+  const currentGuest = showGuestRideForm && guestDraft?.owner === user?.id ? guestDraft : null;
+  useEffect(() => {
+    if (!showGuestRideForm) setGuestDraft(null);
+  }, [showGuestRideForm]);
+  useEffect(() => setGuestDraft(null), [user?.id]);
+
+  function handleGuestChange(next: GuestRideContact | null) {
+    if (!next) {
+      setGuestDraft(null);
+      return;
+    }
+    // Retire only the submitted field's issue. A different field waits for the next submit.
+    let issue = currentGuest?.issue ?? null;
+    if (issue === 'invalid_name' && normalizeGuestRideName(next.name)) issue = null;
+    if (issue === 'invalid_phone' && isValidContactPhone(next.phone)) issue = null;
+    setGuestDraft({ owner: user?.id, contact: next, issue });
+  }
 
   async function handleRequest() {
-    const contact = showGuestRideForm ? guest : null;
+    const contact = currentGuest?.contact ?? null;
     const problem = contact && guestRideContactError(contact);
-    if (problem) {
-      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+    if (problem && currentGuest) {
+      setGuestDraft({ ...currentGuest, issue: problem });
       return;
     }
     if (!pickup || !dropoff || !selectedEstimate) return;
@@ -1490,7 +1507,7 @@ export default function BookPage() {
   /* ─── Auth gate (after all hooks) ─── */
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
-      router.replace(BOOK_SIGNED_OUT_TARGET);
+      router.replace(bookSignedOutTarget(window.location.search));
     }
   }, [authLoading, isAuthenticated, router]);
 
@@ -1523,6 +1540,11 @@ export default function BookPage() {
       {error && error !== tooFarText && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {error}
+        </p>
+      )}
+      {currentGuest?.issue && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
         </p>
       )}
       {walletShort && (
@@ -2011,7 +2033,7 @@ export default function BookPage() {
             const inputBase = {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
               fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
-              outline: 'none', transition: 'border-color 0.15s',
+              transition: 'border-color 0.15s',
               background: 'var(--bg-card)', color: 'var(--text-primary)',
             };
             const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
@@ -2041,7 +2063,7 @@ export default function BookPage() {
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
-              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
@@ -2214,69 +2236,42 @@ export default function BookPage() {
                   {t('book.see_estimate_hint')}
                 </div>
               )}
-              {selectedEstimate && (
+              {selectedEstimate && fare && (
               <>
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  marginBottom: '0.75rem',
+                  marginBottom: '0.15rem',
                 }}
               >
                 <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   {t('book.estimated_fare')}
                 </span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                <span aria-live="polite" style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                   {paymentMethod === 'tricicoin' && <img src="/images/coins/tricoin-small.png" alt="TriciCoin" style={{ width: 36, height: 36 }} />}
                   {/* The price of the Solicitar button: discounts already off. */}
                   {formatPrice(displayFareCup, displayFareTrc)}
                 </span>
               </div>
-              {/* 00725: a zone minimum (the airport) set this price: say so. */}
-              {selectedEstimate.pricing_zone_name && (
-                <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {t('book.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
-                </p>
-              )}
-              {/* With a discount, the rows that lead to that price (D14). */}
-              {(promoRowCup > 0 || shareRowCup > 0) && (
-                <dl style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  {[
-                    { label: t('book.fare_row'), value: formatPrice(fullFareCup) },
-                    ...(promoRowCup > 0 ? [{ label: t('book.discount_row'), value: `-${formatPrice(promoRowCup)}` }] : []),
-                    ...(shareRowCup > 0 ? [{ label: t('book.share_row'), value: `-${formatPrice(shareRowCup)}` }] : []),
-                  ].map((row) => (
-                    <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
-                      <dt>{row.label}</dt>
-                      <dd style={{ margin: 0 }}>{row.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              <div
-                className="booking-fare-details"
-                style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}
-              >
-                <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
-                <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
-                {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
-                  <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
-                )}
-                {(selectedEstimate.surge_multiplier ?? 0) > 1 && (
-                  <span
-                    style={{
-                      color: 'var(--on-primary)',
-                      background: 'var(--primary)',
-                      fontWeight: 700,
-                      padding: '0.125rem 0.5rem',
-                      borderRadius: '1rem',
-                      fontSize: '0.7rem',
-                    }}
-                  >
-                    {selectedEstimate.surge_multiplier.toFixed(1)}x {t('book.surge_active', { defaultValue: 'mal tiempo' })}
-                  </span>
-                )}
+              <p className="booking-fare-details" style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                {[
+                  `${(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km`,
+                  `~${Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60)} min`,
+                  isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~${formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)}` : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
+              {/* TG-36: what the price is made of and why, in the words of the receipt (D14, 00725). */}
+              <div>
+                <FareLines
+                  fare={fare}
+                  tricicoin={paymentMethod === 'tricicoin'}
+                  discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                    : signupPromo && showsSignupPromo ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                  waitTerms={selectedEstimate.wait_terms}
+                  scheduled={isScheduled}
+                />
               </div>
 
               {/* Corporate account selector */}
@@ -2472,7 +2467,7 @@ export default function BookPage() {
             <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               {t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.25rem' }}>
               <input
                 type="text"
                 value={promoCode}
@@ -2481,7 +2476,8 @@ export default function BookPage() {
                 aria-label={t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 style={{
-                  flex: 1,
+                  // Beside the button; above it when the text is enlarged.
+                  flex: '1 1 8rem', minWidth: 0,
                   padding: '0.5rem',
                   borderRadius: '0.5rem',
                   border: promoResult?.valid ? '2px solid #22c55e' : promoResult?.valid === false ? '2px solid #ef4444' : '1px solid var(--border)',
@@ -2608,7 +2604,7 @@ export default function BookPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })} style={stepBtn}>−</button>
                           <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOcc}</span>
-                          <button type="button" onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
+                          <button type="button" onClick={() => setPassengerCount(Math.min(shareMaxOccupied, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
                         </div>
                       </div>
                     )}
@@ -2678,7 +2674,7 @@ export default function BookPage() {
           )}
 
           {showGuestRideForm && (
-            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
+            <GuestRideForm value={currentGuest?.contact ?? null} onChange={handleGuestChange} disabled={isRequesting} />
           )}
 
           {/* A phone shows the bar fixed at the bottom instead (I24). */}

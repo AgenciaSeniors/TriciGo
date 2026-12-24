@@ -1,7 +1,7 @@
 ---
 {
   "title": "Compare one route with La Nave or CINCO",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-competitors"
@@ -12,8 +12,14 @@
 }
 ---
 
-1. Open **Competitors**. Choose **La Nave** or **CINCO** and find the route. Check the province and vehicle category before comparing rows.
-2. Check **Captured** for the date of that quote. Widen the window if the column is hidden. The age at the top refers to the newest observation across the whole table.
-3. Compare the two prices in the same row. **Δ** is the competitor’s price minus TriciGo’s. If the competitor charges 600 CUP and TriciGo charges 550 CUP, the difference is +50 CUP. A negative value means TriciGo costs more.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-**n/a** means the competitor’s price is missing. The average excludes that row. The filter changes only the visible rows. The figures above still cover both companies. Select **All** to see them together.
+This page is not in use for now: it is not in the menu and it has no prices to show. TriciGo's fares are in **Ajustes**, under **Reglas de tarifa**.
+
+## When the page is in use
+
+1. Open **Competencia**. Choose **La Nave** or **CINCO** and look for the route. Check the province and the category before you compare two rows.
+2. Check **Capturado**. That is the date of the data in the row. If you do not see the column, widen the window. The age shown at the top is for the most recent data in the whole table.
+3. Compare the other company's price with TriciGo's in the same row. The **Δ** column shows what the other company costs minus what TriciGo costs. If the other company charges 600 CUP and TriciGo 550 CUP, the difference is +50 CUP. If it is negative, TriciGo costs more.
+
+If **n/d** appears, the other company's price is missing. That row is left out of the average. The filter only changes the visible rows. The figures at the top still include both companies. Go back to **Todos** to see them together.

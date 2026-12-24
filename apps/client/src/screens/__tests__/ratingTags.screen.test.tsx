@@ -76,10 +76,12 @@ async function submit(stars: number) {
   return posts.filter(req => req.path.startsWith('/rest/v1/review_tags')).map(req => req.body);
 }
 
-it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing the suggested tag keeps %i stars', async (stars, tag) => {
+it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing a manually chosen tag keeps %i stars', async (stars, tag) => {
   await renderScreen(RideCompleteView);
   await rate(stars);
-  expect(checkbox(tag)).not.toBeNull();
+  expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('false');
+  await press(checkbox(tag)!);
+  expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('true');
   await press(checkbox(tag)!);
   expect(await submit(stars)).toEqual([]);
 });
@@ -87,10 +89,9 @@ it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing the sug
 it('switching from three to four stars only submits the visible positive selection', async () => {
   await renderScreen(RideCompleteView);
   await rate(3);
-  expect(checkbox('dirty_vehicle')).not.toBeNull();
+  await press(checkbox('dirty_vehicle')!);
   await rate(4);
   expect(checkbox('dirty_vehicle')).toBeNull();
-  await press(checkbox('clean_vehicle')!);
   await press(checkbox('great_conversation')!);
   expect(checkbox('great_conversation')).not.toBeNull();
   expect(await submit(4)).toEqual([[{ review_id: 'review-qa', tag_id: 'great_conversation-id' }]]);

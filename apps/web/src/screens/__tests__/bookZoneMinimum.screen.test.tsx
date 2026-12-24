@@ -38,7 +38,7 @@ import BookPage from '@/app/book/page';
 const WAIT = 15_000;
 // 300 + 18 km x 120 + 25 min x 10, on the neutral route above.
 const OWN = '2,710';
-const NOTE = tr('book.zone_min_fare_note', { ns: 'web', zone: 'Aeropuerto José Martí' });
+const NOTE = tr('fare_detail.zone', { ns: 'common', zone: 'Aeropuerto José Martí' });
 const card = () => document.querySelector('.booking-estimate-card')!.textContent!;
 let backend: FakeSupabase;
 
@@ -48,7 +48,10 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
-    json([{ service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }]));
+    json([
+      { service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' },
+      { service_type: 'auto_confort', min_fare_cup: 29400, zone_name: 'Aeropuerto José Martí' },
+    ]));
   backend.onPath('/rest/v1/service_type_configs', (req) => {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
     return restRowsResponse(req, slug ? [{
@@ -106,4 +109,37 @@ it('an Auto from the airport pays the minimum and names the zone; a delivery in 
     return (call.body as { p_ride: object }).p_ride;
   }, WAIT);
   expect(sent).toMatchObject({ service_type: 'auto_standard', ride_mode: 'cargo', estimated_fare_cup: 2710 });
+}, 40_000);
+
+const standard = { button: /^Auto.*24,500/, slug: 'auto_standard', price: '24,500', fare: 24500 };
+const comfort = { button: /^Confort.*29,400/, slug: 'auto_confort', price: '29,400', fare: 29400 };
+
+it.each([
+  [standard, comfort],
+  [comfort, standard],
+])('submits the selected passenger minimum after switching vehicles (case %#)', async (first, selected) => {
+  backend.onPath('/rest/v1/rides', (req) => {
+    if (req.method !== 'POST') return emptyRestResponse(req);
+    return json({
+      ...(req.body as object), id: '33333333-3333-4333-8333-333333333333',
+      status: 'searching', created_at: new Date().toISOString(),
+    }, { status: 201 });
+  });
+  await renderScreen(BookPage);
+  for (const vehicle of [first, selected]) {
+    await press(await waitFor(() => getButton(vehicle.button), WAIT));
+    await waitFor(() => {
+      expect(card()).toContain(`${vehicle.price} CUP`);
+      expect(card()).toContain(NOTE);
+      expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false);
+    }, WAIT);
+  }
+  await press(getButton('Solicitar viaje ahora'));
+  await waitFor(() => {
+    const rides = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+    expect(rides).toHaveLength(1);
+    expect(rides[0]!.body).toMatchObject({
+      service_type: selected.slug, ride_mode: 'passenger', estimated_fare_cup: selected.fare,
+    });
+  }, WAIT);
 }, 40_000);
