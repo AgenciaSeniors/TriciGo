@@ -27,3 +27,17 @@ describe.each([
     expect(screenText()).not.toContain(old);
   });
 });
+
+// /refunds: TriciCoin is not refunded, "tampoco al cerrar tu cuenta". This page
+// offered it to whoever asked in writing (Eduardo, 2026-12-23).
+it.each([
+  { lng: 'es', text: 'No se reembolsa: úsalo o regálalo antes de eliminar la cuenta.', old: /solicitud previa/ },
+  { lng: 'en', text: 'It is not refunded: use it or gift it before you delete the account.', old: /unless|in writing/ },
+  { lng: 'pt', text: 'Ele não é reembolsado: use-o ou envie-o de presente antes de excluir a conta.', old: /solicitação prévia/ },
+])('promises no refund of the balance in $lng', async ({ lng, text, old }) => {
+  installFakeSupabase();
+  await i18n.changeLanguage(lng);
+  await renderScreen(AccountDeletePage);
+  expect(screenText()).toContain(text);
+  expect(screenText()).not.toMatch(old);
+});

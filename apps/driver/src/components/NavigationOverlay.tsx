@@ -109,7 +109,7 @@ function NavigationOverlayInner({
   // inline in normal flow — the parent decides where to place it.
   return (
     <View className="mb-2" testID="nav-banner">
-      <View className="bg-neutral-900/95 rounded-2xl overflow-hidden shadow-xl">
+      <View className="bg-cuban-dark-elev1/95 rounded-2xl overflow-hidden shadow-xl">
         {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
           <View className="w-9 h-9 rounded-lg bg-primary-500 items-center justify-center">
@@ -136,7 +136,7 @@ function NavigationOverlayInner({
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
         {(nextStepLabel || isRerouting || onToggleVoice) && (
-          <View className="flex-row items-center px-3 py-1.5 bg-neutral-800 gap-2">
+          <View className="flex-row items-center px-3 py-1.5 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>
                 <Ionicons

@@ -115,13 +115,13 @@ function valueOf(raw: unknown): Rgba | null {
 }
 
 /**
- * Compiles `classes` with the driver's Tailwind config and returns a resolver
+ * Compiles `classes` with the app's Tailwind config and returns a resolver
  * for the color a list of them paints in a scheme. Pressed and focused states
  * (`active:`, `focus:`) are left out: they describe another moment.
  */
-export async function compileNativewind(classes: Iterable<string>) {
+export async function compileNativewind(classes: Iterable<string>, appConfig = tailwindConfig) {
   const list = [...new Set(classes)];
-  const config = { ...tailwindConfig, content: [{ raw: list.join(' '), extension: 'html' }] };
+  const config = { ...appConfig, content: [{ raw: list.join(' '), extension: 'html' }] };
   // With no classes Tailwind only warns that the content is empty.
   const css = list.length
     ? (await postcss([tailwindcss(config)]).process('@tailwind utilities;', { from: undefined })).css
@@ -212,7 +212,7 @@ export function classesOf(el: Element): string[] {
 
 /** Every class recorded in a rendered tree, to compile them in one pass. */
 export function allClasses(root: Element): string[] {
-  return [root, ...root.querySelectorAll(`[${CLASS_ATTR}]`)].flatMap(classesOf);
+  return [root, ...Array.from(root.querySelectorAll(`[${CLASS_ATTR}]`))].flatMap(classesOf);
 }
 
 function inline(el: Element, prop: ColorProp): Rgba | null {
