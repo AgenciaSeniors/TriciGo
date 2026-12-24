@@ -2216,9 +2216,9 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 
 ### Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23)
 
-Los PNG de los marcadores de las dos apps salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
+Los PNG de los marcadores de las dos apps, la web y el panel salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
 
-- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`.
+- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`. Un `<img>` con el mismo ancho y alto los aplasta si no lleva `object-fit: contain`. mapbox-gl registra un `<img>` con su `width` y su `height`: `new Image(80, 80)` también los aplasta (en la web se usa `new Image()` con `pixelRatio`).
 - **Cambiar los dibujos no pide tocar código:** se reemplazan los archivos de esa carpeta (un SVG o un PNG grande con fondo transparente por vehículo) y se corre el script, que recorta, centra y pone el contorno blanco. Para comparar otra versión antes, `--sheet <carpeta>`: aparece en `docs/qa/tg8-vehicles/index.html`, que los dibuja a 28 y 44 puntos, en ocho rumbos, sobre cada superficie y con daltonismo.
 - **La lista de vehículos es una sola: `MAP_VEHICLES`** (`packages/utils/src/markers.ts`). Los registros de las dos apps (`src/components/mapMarkerImages.ts`) se tipan con ella, así que una app no compila si le falta uno, y el nombre de la imagen sale de `vehicleMarkerImage()`.
 - **Un tipo que llega del servidor pasa antes por `isMapVehicle()`.** Con un nombre que nadie registró, Mapbox no dibuja nada y no da error: así, un tipo de vehículo nuevo en la base dejaría al conductor sin marcador en las apps que no lo conocen.
@@ -5548,6 +5548,14 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Builds anteriores** siguen cotizando por la ruta completa y cobrando el desvío dos veces hasta que se actualicen. Lo arregla el build nuevo de la app y el deploy de la web; el servidor no cambió.
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
+
+### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
+
+Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
+
+- **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
+- **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje, dos veces: en la vista previa (`estimateWaypointAddition`) y justo antes de guardarla (`addWaypointToActiveRide`), con las paradas que el viaje tiene en ese momento. La lista de la pantalla no alcanza: carga por su cuenta y puede llegar después de la vista previa. Si las paradas no se pueden leer, no se guarda nada; si la parada no entra, sigue en pantalla para cambiarla.
+- **El servidor no la aplica, a propósito.** La app 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: un rechazo la dejaría reservar sin la parada y sin avisar, también a quien vuelva con ella meses después de la 2.0.0. Y medir bien obliga a bloquear el viaje antes que la tarifa, al revés de lo que hace el recálculo al llegar a una parada o al quitarla. A cambio protege poco: el recargo por paradas ya se cobra, y a un viaje así lo puede completar soporte desde `/rides/[id]/assist` (el límite de 200 km no corre para el equipo).
 
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
