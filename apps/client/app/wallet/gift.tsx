@@ -333,7 +333,7 @@ export default function GiftScreen() {
                 keyboardType="number-pad"
               />
               {amount.length > 0 && (!amountValid || (balance !== null && !canSend)) ? (
-                <Text variant="caption" style={{ color: colors.error.DEFAULT }} className="mt-1">
+                <Text variant="caption" color="error" className="mt-1">
                   {amountValid
                     ? t('gift.insufficient', { defaultValue: 'Saldo insuficiente' })
                     : t('gift.invalid_amount', { defaultValue: 'Monto inválido' })}

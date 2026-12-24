@@ -7,7 +7,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
@@ -212,8 +212,9 @@ function ApplicationStatus({ userId }: { userId?: string }) {
             >
               <Text
                 variant="bodySmall"
+                color="error"
+                style={{ color: colors.error.onDark }}
                 className="text-center"
-                style={{ color: midnightEmber.state.danger }}
               >
                 {rejectionReason}
               </Text>
