@@ -7,8 +7,9 @@
 - Checked against `master` at `3723fd95`.
 - **Updated on 24 December 2026:** R2 is solved for new rides by migration 00814 (PR #2099).
 
-No production database, Storage bucket or file was read or changed. Every test below used
-invented data on a throwaway local PostgreSQL and a throwaway local Storage server.
+No production Storage bucket or file was read, and nothing was changed. The only production read is
+one count of rides, run on 24 December with the product owner's permission (R2). Every test below
+used invented data on a throwaway local PostgreSQL and a throwaway local Storage server.
 
 ## Verdict
 
@@ -65,9 +66,12 @@ and the case found in this review now saves the server's time.
 
 00814 does not touch the rides that already existed, so an old wrong date would still be there.
 
-**Change:** cite 00814 as a precondition. Before the first run, someone authorized runs the second
-query of the appendix. A ride dated more than a month before its first status change, or without any
-history, keeps its photos until someone reviews it.
+The second query of the appendix was run in production on 24 December: **no closed ride is dated
+more than a month before its first status change.** 20 closed rides have no history, so this query
+cannot say whether their dates are right.
+
+**Change:** cite 00814 as a precondition. A ride without history keeps its photos until someone
+reviews it. Run the query again before the first deletion.
 
 ### R3 (P2): the owner check would quarantine photos forever
 
@@ -305,7 +309,7 @@ local Supabase with invented files, because plain PostgreSQL cannot test the rea
 ### Order of work
 
 1. **Now:** forward the legal questions.
-2. **Any time:** run the two counts in the appendix.
+2. **Any time:** run the count of files in the appendix. The one of rides is done (R2).
 3. **During 2027:** correct the plan with this review and the legal answers, then build one migration
    with its rehearsal, switched off.
 4. **After the merge:** read a few weekly dry-run e-mails.
@@ -369,7 +373,7 @@ The prototype and the local servers were throwaway and are not in this branch.
 
 | Check | Why |
 | --- | --- |
-| Any read of production, and the count of files | Outside the limits of this review |
+| The count of files in production (R12) | Outside the limits of this review |
 | The plan's 22 synthetic scenarios, and the editorial checks of PR #1823 | Their scripts are not in the branches. The cases were covered again in the prototype |
 | Deleting in a bucket with versioning on | The local server left the bucket as `DISABLED` |
 | `net.http_delete` from SQL to the local Storage server | `pg_net` is not installed here. The same HTTP call was tested with `curl` |
@@ -387,7 +391,8 @@ The prototype and the local servers were throwaway and are not in this branch.
 
 ## Appendix: counts for someone with access
 
-Read only, they return totals. Tried on invented data, never on production.
+Read only, they return totals. The first was tried on invented data only. The second also ran in
+production on 24 December.
 
 Files, and how many have no ride or no link (R1, R12):
 
