@@ -545,6 +545,14 @@
   cursor: pointer;
 }
 
+/* The colors of a disabled ui/Button: readable, never faded. */
+.booking-cta-button:disabled {
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
 @media (max-width: 768px) {
   .booking-cta:not([data-in-page]) {
     position: fixed;

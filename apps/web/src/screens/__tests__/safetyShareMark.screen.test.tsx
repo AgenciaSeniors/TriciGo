@@ -5,9 +5,9 @@
 // without it a rider who shared from here saw no way to stop sharing.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -130,5 +130,48 @@ describe('what the message says', () => {
     await press(button);
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     expect(share.mock.calls[0]![0].text).toBe(text());
+  });
+});
+
+describe('with a ride for oneself and one for somebody else', () => {
+  const OWN = { id: '33333333-3333-4333-8333-333333333331', share_token: 'a'.repeat(24), requester_rides_along: true, dropoff_address: 'Calle Obispo #1' };
+  const GUEST = { id: '33333333-3333-4333-8333-333333333332', share_token: 'b'.repeat(24), requester_rides_along: false, dropoff_address: 'Calle Reina #2' };
+  const row = (ride: typeof OWN) => ({
+    customer_id: RIDER_ID, status: 'in_progress', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
+    pickup_address: 'Calle 23 #100', created_at: '2026-12-08T15:00:00Z', ...ride,
+  });
+
+  it('when the chosen one ends, the page names the one that is shared now and forgets the copy of before', async () => {
+    let live = [GUEST, OWN];
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rides', (req) => {
+      const one = [OWN, GUEST].filter(({ id }) => req.path.includes(`id=eq.${id}`));
+      return restRowsResponse(req, (one.length ? one : live).map(row));
+    });
+    await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    setNavigator(undefined, writeText);
+    await renderScreen(SafetyPage);
+
+    const select = await waitFor(() => {
+      const el = document.getElementById('share-ride');
+      if (!(el instanceof HTMLSelectElement)) throw new Error('no choice yet');
+      return el;
+    });
+    expect([...select.options].map((option) => option.textContent)).toEqual(['Viaje para mí · Calle Obispo #1', 'Viaje para otra persona · Calle Reina #2']);
+    await act(async () => {
+      select.value = GUEST.id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await press(getButton('Compartir ahora'));
+    await waitFor(() => expect(screenText()).toContain('Enlace copiado'));
+    expect(writeText).toHaveBeenLastCalledWith(`https://tricigo.com/track/share/${GUEST.share_token}`);
+
+    live = [OWN];
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(document.getElementById('share-ride')).toBeNull());
+    expect(screenText()).toContain('Viaje para mí · Calle Obispo #1');
+    expect(screenText()).not.toContain('Enlace copiado');
   });
 });

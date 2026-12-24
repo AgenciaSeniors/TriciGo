@@ -115,6 +115,16 @@ export function restRowsResponse(req: FakeRequest, rows: unknown[]): Response {
   return json(rows);
 }
 
+/**
+ * The same, and how many there are in all, as PostgREST says it to a read that
+ * asks for `count: 'exact'`: for code that compares what it read with that count.
+ */
+export function countedRowsResponse(req: FakeRequest, rows: unknown[]): Response {
+  const response = restRowsResponse(req, rows);
+  response.headers.set('content-range', `${rows.length === 0 ? '*' : `0-${rows.length - 1}`}/${rows.length}`);
+  return response;
+}
+
 /** send-sms-otp after a send D7 accepted. */
 export function smsSentResponse(): Response {
   return json({ success: true, message: 'Verification sent via SMS', provider: 'd7' });

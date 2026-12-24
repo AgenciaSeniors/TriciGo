@@ -21,6 +21,7 @@ import { copyText, shareOrCopy } from '@/lib/rideShare';
 import { useShareAction, wasShared } from '@/lib/useShareAction';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
+import { Button } from '@/components/ui/Button';
 import './gift.css';
 
 type LookupMode = 'code' | 'phone';
@@ -382,7 +383,7 @@ function GiftForm() {
           {codeFailed ? (
             <>
               <p role="alert">{t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })}</p>
-              <FormButton variant="secondary" onClick={() => setCodeAttempt((n) => n + 1)}>{t('retry', { defaultValue: 'Reintentar' })}</FormButton>
+              <Button wide onClick={() => setCodeAttempt((n) => n + 1)}>{t('retry', { defaultValue: 'Reintentar' })}</Button>
             </>
           ) : (
             <>
@@ -396,12 +397,12 @@ function GiftForm() {
                 </div>
               ) : null}
               <div className="gift-code-actions">
-                <FormButton variant="secondary" disabled={!myCode || copy.busy} onClick={() => { share.clear(); void copy.share(() => copyText(myCode)); }}>
+                <Button wide disabled={!myCode || copy.busy} onClick={() => { share.clear(); void copy.share(() => copyText(myCode)); }}>
                   {copy.outcome === 'copied' ? t('web:track.code_copied') : t('copy_code', { defaultValue: 'Copiar mi código' })}
-                </FormButton>
-                <FormButton variant="secondary" disabled={!myCode || share.busy} onClick={() => { copy.clear(); void share.share(() => shareOrCopy({ text: shareMessage })); }}>
+                </Button>
+                <Button wide disabled={!myCode || share.busy} onClick={() => { copy.clear(); void share.share(() => shareOrCopy({ text: shareMessage })); }}>
                   {share.outcome === 'copied' ? t('web:gift.message_copied') : t('gift.share_my_code', { defaultValue: 'Compartir mi código' })}
-                </FormButton>
+                </Button>
               </div>
               <p className="sr-only" role="status">
                 {wasShared(copy.outcome) ? t('web:track.code_copied') : share.outcome === 'copied' ? t('web:gift.message_copied') : ''}

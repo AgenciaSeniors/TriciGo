@@ -16,10 +16,12 @@ export const SUPPORT_FORM_CATEGORIES: readonly TicketCategory[] = [
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export const isUuid = (value: string) => UUID_RE.test(value);
+
 /** The /support link that opens the form about a ride problem, with the ride when there is one. */
 export function supportReportHref(rideId?: string | null): string {
   const params = new URLSearchParams({ category: 'ride_issue' });
-  if (rideId && UUID_RE.test(rideId)) params.set('ride', rideId);
+  if (rideId && isUuid(rideId)) params.set('ride', rideId);
   return `/support?${params.toString()}`;
 }
 
@@ -39,5 +41,5 @@ export function readSupportReportRequest(search: string): SupportReportRequest |
   const category = params.get('category');
   if (!category || !(SUPPORT_FORM_CATEGORIES as readonly string[]).includes(category)) return null;
   const ride = params.get('ride');
-  return { category: category as TicketCategory, rideId: ride && UUID_RE.test(ride) ? ride.toLowerCase() : null };
+  return { category: category as TicketCategory, rideId: ride && isUuid(ride) ? ride.toLowerCase() : null };
 }

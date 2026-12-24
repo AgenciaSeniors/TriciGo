@@ -29,7 +29,7 @@ Under **My Safety Reports**, further down on the same screen, you see up to five
 
 ## On the website
 
-1. Go to **Profile** and open **Safety center**. The three phone numbers are in **SOS Button**.
+1. Go to **Profile** and open **Safety center**. The three phone numbers come first, under **Emergencies**.
 2. For something that is not urgent, choose **Report a problem**. If you have a ride under way, it is attached by itself and you will see **This ticket includes the ride.** The answer arrives in **Profile** → **Support**.
 
-Under **My reports**, further down on the same page, you see up to five recent incidents.
+Under **My reports**, further down on the same page, you see your incidents. The five most recent come first.

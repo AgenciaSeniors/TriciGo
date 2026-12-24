@@ -12,6 +12,7 @@ import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormMessage } from './FormField';
+import { Button } from './ui/Button';
 import { ChoiceMark } from './ui/ChoiceMark';
 import './rate-driver.css';
 
@@ -123,7 +124,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
     return (
       <div className={card}>
         <p role="status" style={{ marginBottom: '0.75rem' }}>{t('ride.review_check_failed')}</p>
-        <FormButton variant="secondary" onClick={checkAgain} disabled={checking}>{t('common:retry')}</FormButton>
+        <Button wide onClick={checkAgain} disabled={checking}>{t('common:retry')}</Button>
       </div>
     );
   }

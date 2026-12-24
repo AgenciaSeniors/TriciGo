@@ -17,7 +17,7 @@ import {
 } from '../../../../driver/src/screens/__tests__/support/nativewindColors';
 
 const config = createRequire(import.meta.url)('../../../tailwind.config.js');
-const compile = (root: Element) => compileNativewind(allClasses(root), config);
+const compile = (root: Element) => compileNativewind(allClasses(root), { appConfig: config });
 const scheme = vi.hoisted(() => ({ current: 'dark' as 'dark' | 'light' }));
 vi.mock('react-native', async (original) => ({
   ...(await import('../../../../driver/src/screens/__tests__/support/nativewindColors'))

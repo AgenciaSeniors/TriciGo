@@ -1065,6 +1065,8 @@ const NO_TEXT_FILLS: Record<string, string> = {
   '[aria-pressed="true"] > .book-switch': 'the track of a switch that is on, an empty span',
   '.track-route-dot--dropoff': 'the dot of the destination next to its address, an empty span',
   '.book-endpoint-dot--dropoff': 'the dot of the destination next to its address, an empty span',
+  '.meter > span': 'the thin bar of a budget, an empty span',
+  '.track-search-dot': 'the 8px dot that beats next to "Buscando conductores", an empty span',
 };
 
 /**

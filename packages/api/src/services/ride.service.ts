@@ -1642,6 +1642,7 @@ export const rideService = {
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
       // A ride scheduled too soon or too far ahead (00739): same.
       // A fare under the zone minimum (00725, only with the floor switch on): same.
+      // A service turned off between the quote and the request (00816): same.
       // A ride the booking functions could not read back (00805; nothing was created): same.
       if (
         (error.details === 'fare_above_ceiling'
@@ -1651,6 +1652,7 @@ export const rideService = {
           || error.details === 'schedule_too_far'
           || error.details === 'moto_deportiva_unavailable'
           || error.details === 'zone_fare_minimum'
+          || error.details === 'service_type_inactive'
           || error.details === 'ride_not_readable')
         && error.message
       ) {
@@ -3574,12 +3576,12 @@ export const rideService = {
     const extraRoadM = estimateRoadDistance(extraStraightM);
     const extraDistanceKm = Math.round((extraRoadM / 1000) * 100) / 100;
 
-    // Pull the per-km rate for this service so we can price the detour.
+    // Pull the per-km rate for this service so we can price the detour. On or
+    // off: the ride exists, and the server charges the stop either way (00816).
     const { data: svc } = await supabase
       .from('service_type_configs')
       .select('per_km_rate_cup')
       .eq('slug', ride.service_type)
-      .eq('is_active', true)
       .maybeSingle();
 
     const perKm = (svc?.per_km_rate_cup as number | undefined) ?? 0;

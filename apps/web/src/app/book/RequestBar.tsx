@@ -9,7 +9,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { coverEdge } from '@/lib/coveredEdges';
-import { DISABLED_BUTTON_STYLE } from '@/components/FormField';
 
 /** Where book.css fixes the bar. Wider, the button is at the end of the form. */
 const PHONE = '(max-width: 768px)';
@@ -128,7 +127,6 @@ export function RequestBar({ notices, who, payment, missing, label, disabled, bu
         disabled={disabled}
         aria-busy={busy || undefined}
         aria-describedby={missing ? 'booking-cta-missing' : undefined}
-        style={disabled ? DISABLED_BUTTON_STYLE : undefined}
       >
         {label}
       </button>

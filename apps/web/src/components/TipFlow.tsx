@@ -27,6 +27,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { type Turn, forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn, tipWasRefused } from '@/lib/tipAttempt';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
+import { Button } from './ui/Button';
 import './tip-flow.css';
 
 // Mirror of `MAX_TIP_AMOUNT` in packages/utils/src/ride-config.ts (whole TRC).
@@ -167,7 +168,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         <h2>{t('ride.tip_unknown_title')}</h2>
         <p role="status">{notYet ? t('ride.tip_not_yet') : t('ride.tip_unknown')}</p>
         <div className="tip-flow-check">
-          <FormButton variant="secondary" style={{ padding: '0.8rem 0.5rem' }} disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</FormButton>
+          <Button wide disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</Button>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
       </section>
@@ -196,9 +197,9 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       )}
 
       {!showCustom && (
-        <FormButton variant="secondary" disabled={sending} onClick={() => { setCustomOpen(true); setError(null); }}>
+        <Button wide disabled={sending} onClick={() => { setCustomOpen(true); setError(null); }}>
           {t('ride.tip_custom', { defaultValue: 'Otro monto' })}
-        </FormButton>
+        </Button>
       )}
       {showCustom && (
         <>
