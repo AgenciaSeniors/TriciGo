@@ -20,6 +20,12 @@ Revisa tu saldo antes de confirmar. La eliminación es irreversible y perderás 
 
 En la web, entra en [tricigo.com/account/delete](https://tricigo.com/account/delete). Con la sesión abierta, escribe `ELIMINAR` y pulsa **Eliminar mi cuenta**. Si no puedes entrar, esa página tiene la opción **Escribir a soporte**.
 
+## Si entras con Apple
+
+En el iPhone, después de confirmar se abre la hoja de Apple. Sigue los pasos para que TriciGo salga también de tu cuenta de Apple.
+
+En Android y en la web tienes que quitarlo tú. Verás un aviso antes de eliminar la cuenta, y Apple explica cómo hacerlo en [su página de ayuda](https://support.apple.com/102571). También verás un aviso si cierras la hoja de Apple o si algo falla. Tu cuenta de TriciGo se puede eliminar igual.
+
 ## Si no te deja eliminarla
 
 El aviso dice el motivo. Puede ser un viaje en curso o programado, un reporte o una disputa sin resolver, una deuda o un pago sin terminar. Resuélvelo y vuelve a intentarlo.
