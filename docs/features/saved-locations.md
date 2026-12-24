@@ -18,6 +18,14 @@ the point, and Save comes back after a result or a map point is picked. In
 the app, typing changes nothing until a result is picked: Save stays on and
 writes the previous address.
 
+## Choosing on the map (web)
+
+The map is above the list and the form is under it. "Elegir en el mapa" scrolls up
+to the map and leaves the focus on it, so the arrows and Enter work right away; if
+it is still loading, the focus arrives with it. A point ends the map mode once its
+address is there, and the page goes back to that address in the form. It stays
+where it is when the rider already went on with another field.
+
 ## Keeping a shortcut
 
 The Home and Work shortcuts exist only in the app's ride search

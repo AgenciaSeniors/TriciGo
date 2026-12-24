@@ -150,14 +150,24 @@ function SavedLocations({ userId }: { userId: string | null }) {
   const listRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
-  const [scrollTo, setScrollTo] = useState<'list' | 'form' | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const pickedRef = useRef<HTMLParagraphElement>(null);
+  const [scrollTo, setScrollTo] = useState<'list' | 'form' | 'map' | 'picked' | null>(null);
 
   // After saving, the view went to the list: it stayed at the bottom of the page,
-  // where the form had been. Opening the form scrolls to it the same way.
+  // where the form had been. Opening the form scrolls to it the same way. On a
+  // phone the map is above the list, out of sight of the form: choosing on it goes
+  // up to it, and the point comes back to its address.
+  // Without `behavior`, which would animate for everybody: globals.css decides (TG-421).
   useEffect(() => {
     if (!scrollTo) return;
-    const target = scrollTo === 'list' ? messageRef.current ?? listRef.current : formRef.current;
-    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    if (scrollTo === 'picked') {
+      pickedRef.current?.focus({ preventScroll: true });
+      (pickedRef.current ?? formRef.current)?.scrollIntoView?.({ block: 'center' });
+    } else {
+      const target = { list: messageRef.current ?? listRef.current, form: formRef.current, map: mapRef.current }[scrollTo];
+      target?.scrollIntoView?.({ block: 'start' });
+    }
     setScrollTo(null);
   }, [scrollTo]);
 
@@ -335,12 +345,15 @@ function SavedLocations({ userId }: { userId: string | null }) {
    * A map point is a new pick. Review round 2 (B11): the generation is taken
    * when the rider clicks, not when the address arrives, so a newer pick, an
    * edit, a cancel or leaving the map mode drops this answer. The point and
-   * its address reach the form together.
+   * its address reach the form together, and end the map mode.
    */
   const mapClickGenRef = useRef(-1);
+  const [lookupGen, setLookupGen] = useState(-1);
+  const findingAddress = lookupGen === formGenRef.current;
   function handleMapClick(lat: number, lng: number) {
     const gen = ++formGenRef.current;
     mapClickGenRef.current = gen;
+    setLookupGen(gen);
     formLineRef.current = Promise.resolve(null);
     const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     void reverseGeocode(lat, lng)
@@ -351,13 +364,24 @@ function SavedLocations({ userId }: { userId: string | null }) {
         setFormLat(lat);
         setFormLng(lng);
         setFormAddress(found || fallback);
+        setLookupGen(-1);
+        setSelectMode(false);
+        // Not under somebody who already went on with another field.
+        const focused = document.activeElement;
+        if (mapRef.current?.contains(focused) || focused?.contains(mapRef.current)) setScrollTo('picked');
       });
   }
 
   /** Leaving the map mode ends the lookup of a click still in flight (B11). */
   function toggleSelectMode() {
-    // Only a click still waiting for its address: a search pick keeps its line.
-    if (selectMode && mapClickGenRef.current === formGenRef.current) ++formGenRef.current;
+    if (!selectMode) {
+      // The map takes the focus from here, now or when it has loaded.
+      mapRef.current?.focus({ preventScroll: true });
+      setScrollTo('map');
+    } else if (findingAddress) {
+      // Only a click still waiting for its address: a search pick keeps its line.
+      ++formGenRef.current;
+    }
     setSelectMode(!selectMode);
   }
 
@@ -375,14 +399,21 @@ function SavedLocations({ userId }: { userId: string | null }) {
         <div className={styles.stack}>
           {/* Without a place to show or to pick, a map says nothing. */}
           {(locations.length > 0 || showForm) && (
-            <div>
+            <div ref={mapRef} tabIndex={-1}>
               <SavedLocationsMap
                 locations={locations}
                 selectedIndex={selected ? locations.indexOf(selected) : null}
                 selectMode={selectMode}
+                keepPick={mapClickGenRef.current === formGenRef.current}
                 onMapClick={selectMode ? handleMapClick : undefined}
               />
-              {selectMode && <p role="status" className={styles.groupNote}>{t('web.tap_map_to_select')}</p>}
+              {selectMode && (
+                <p role="status" className={styles.groupNote}>
+                  {findingAddress ? t('web:track.stop_picker_resolving') : (
+                    <>{t('web.tap_map_to_select')}<span className="sr-only">. {t('web:map.pick_with_keys')}</span></>
+                  )}
+                </p>
+              )}
             </div>
           )}
 
@@ -473,7 +504,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
                     />
                     {/* The place that will be saved: the field alone does not say whether its text has a point. */}
                     {!addressEditing && formAddress && usablePosition(formLat, formLng) && (
-                      <p className={styles.picked}><Icon name="check" size={18} /><span>{shownAddress(formAddress)}</span></p>
+                      <p ref={pickedRef} tabIndex={-1} className={styles.picked}><Icon name="check" size={18} /><span>{shownAddress(formAddress)}</span></p>
                     )}
                   </div>
                   <Button wide aria-pressed={selectMode} onClick={toggleSelectMode}>

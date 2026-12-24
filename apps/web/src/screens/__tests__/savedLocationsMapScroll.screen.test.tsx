@@ -1,0 +1,201 @@
+// ============================================================
+// Saved places on a phone: the form is under the list and the map is at the top
+// of the page. Choosing on the map goes up to it, and the point brings the page
+// back to its address in the form.
+//
+// jsdom has no layout: this checks where the page asks to go and what has the
+// focus. The header that must not cover it is the scroll-padding of the site
+// (coveredEdges.test.tsx).
+// ============================================================
+
+import { act, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+
+const geocode = vi.hoisted(() => ({ gates: [] as Array<(address: string) => void> }));
+
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/dynamic', async () => {
+  const { default: SavedLocationsMap } = await import('@/app/profile/saved-locations/SavedLocationsMap');
+  return { default: () => SavedLocationsMap };
+});
+vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
+vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
+vi.mock('@tricigo/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tricigo/utils')>()),
+  // The address of a point comes when the test says so.
+  reverseGeocode: () => new Promise<string>((resolve) => { geocode.gates.push(resolve); }),
+}));
+
+import SavedLocationsPage from '@/app/profile/saved-locations/page';
+import { finishStyle, markersOf, onMap, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
+const POINT = { lat: 23.145, lng: -82.4 };
+const ADDRESS = 'Calle 23 e/ L y M, Vedado';
+
+const common = (key: string, values?: Record<string, unknown>) => tr(key, { ns: 'common', ...values });
+const web = (key: string) => tr(key, { ns: 'web' });
+const canvas = () => theMap().getCanvas();
+const nameField = () => document.getElementById('saved-location-name') as HTMLInputElement;
+const status = () => document.querySelector('p[role="status"]')?.textContent ?? null;
+
+/** Every place the page asked to go to, and how. */
+let trips: { to: Element; how: unknown }[] = [];
+const lastTrip = () => trips.at(-1)!;
+
+beforeEach(async () => {
+  localStorage.clear();
+  resetMapbox();
+  geocode.gates.length = 0;
+  trips = [];
+  Element.prototype.scrollIntoView = function scrollIntoView(how) { trips.push({ to: this, how }); };
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{
+    id: 'cp1',
+    user_id: RIDER.id,
+    saved_locations: [{ label: 'Museo', address: 'Obispo 55', latitude: 23.1352, longitude: -82.3597, kind: 'other', details: null }],
+  }]));
+  await backend.signIn(RIDER);
+});
+afterEach(() => {
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
+async function openForm() {
+  await renderScreen(SavedLocationsPage);
+  await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
+  await press(getButton(common('web.add_location')));
+  await flush();
+}
+/** The way there in most of the tests: the map had time to load while the form was filled in. */
+async function chooseOnMap() {
+  await openForm();
+  await finishStyle();
+  trips = [];
+  await press(getButton(common('web.pick_from_map')));
+}
+const key = (el: Element, init: KeyboardEventInit) => act(async () => {
+  el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+});
+const answer = async (address = ADDRESS) => {
+  await act(async () => { geocode.gates.at(-1)!(address); });
+  await flush();
+};
+
+describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
+  it('goes up to the map and its notice, and the keyboard goes with it', async () => {
+    await chooseOnMap();
+    expect(trips).toHaveLength(1);
+    expect(lastTrip().to.contains(canvas())).toBe(true);
+    expect(lastTrip().to.textContent).toContain(common('web.tap_map_to_select'));
+    // Not the list nor the form under it.
+    expect(lastTrip().to.textContent).not.toContain('Obispo 55');
+    expect(document.activeElement).toBe(canvas());
+    expect(status()).toContain(web('map.pick_with_keys'));
+  });
+
+  it('with a map that is still loading, the focus gets there with it', async () => {
+    await openForm();
+    trips = [];
+    await press(getButton(common('web.pick_from_map')));
+    expect(lastTrip().to.contains(theMap().container)).toBe(true);
+    expect(document.activeElement).not.toBe(canvas());
+    await finishStyle();
+    expect(document.activeElement).toBe(canvas());
+  });
+
+  it('a map that arrives late does not take the focus from the field being filled in', async () => {
+    await openForm();
+    await press(getButton(common('web.pick_from_map')));
+    await act(async () => nameField().focus());
+    await finishStyle();
+    expect(document.activeElement).toBe(nameField());
+  });
+
+  it('the point brings the page back to its address in the form', async () => {
+    await chooseOnMap();
+    trips = [];
+    await onMap('click', { lngLat: POINT });
+    // Until the address is there, the map says so: there is nothing to see in the form yet.
+    expect(status()).toBe(web('track.stop_picker_resolving'));
+    expect(trips).toEqual([]);
+
+    await answer();
+    const line = document.activeElement!;
+    expect(line.textContent).toBe(ADDRESS);
+    expect(trips.map((trip) => trip.to)).toEqual([line]);
+    // The choice is made: the button offers the map again, and the pin says where it was.
+    expect(getButton(common('web.pick_from_map')).getAttribute('aria-pressed')).toBe('false');
+    expect(status()).toBeNull();
+    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[POINT.lng, POINT.lat]]);
+  });
+
+  it('with the keyboard, Enter takes the middle of the map and the focus goes to its address', async () => {
+    await chooseOnMap();
+    await key(document.activeElement!, { key: 'Enter' });
+    expect(geocode.gates).toHaveLength(1);
+    await answer();
+    expect(document.activeElement!.textContent).toBe(ADDRESS);
+  });
+
+  it('the Enter that pressed the button, held down, does not choose a point', async () => {
+    await chooseOnMap();
+    await key(document.activeElement!, { key: 'Enter', repeat: true });
+    expect(geocode.gates).toHaveLength(0);
+  });
+
+  it('an address that arrives while another field is being filled in moves nothing', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    trips = [];
+    await act(async () => nameField().focus());
+    await answer();
+    expect(screenText()).toContain(ADDRESS);
+    expect(document.activeElement).toBe(nameField());
+    expect(trips).toEqual([]);
+  });
+
+  it('can be chosen again, and leaving without a new point keeps the one there was', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    await answer();
+    trips = [];
+    await press(getButton(common('web.pick_from_map')));
+    expect(lastTrip().to.contains(canvas())).toBe(true);
+    expect(document.activeElement).toBe(canvas());
+
+    trips = [];
+    await press(getButton(common('web.selecting_on_map')));
+    expect(trips).toEqual([]);
+    expect(screenText()).toContain(ADDRESS);
+    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[POINT.lng, POINT.lat]]);
+  });
+
+  it('the pin goes with its point: a cancel leaves none on the map', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    await answer();
+    await press(getButton(common('cancel')));
+    expect(markersOf('map-dropoff')).toEqual([]);
+  });
+
+  // `behavior: 'smooth'` is animated for everybody. Without it the page follows globals.css, which
+  // animates only for whoever did not ask for less motion.
+  it('never asks for the animation on its own', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    await answer();
+    await press(getButton(common('cancel')));
+    await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
+    expect(trips.length).toBeGreaterThanOrEqual(3);
+    for (const { how } of trips) expect(how).not.toHaveProperty('behavior');
+  });
+});
