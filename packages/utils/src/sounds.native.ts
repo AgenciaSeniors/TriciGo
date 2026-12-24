@@ -8,6 +8,7 @@
  * / playSound / triggerFeedback) — only the native player implementation changed.
  */
 
+import { Platform } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { triggerHaptic } from './haptics';
 
@@ -52,14 +53,19 @@ export async function playSound(event: SoundEvent): Promise<void> {
   if (!asset) return;
 
   try {
-    // Configure audio mode once (respect silent switch on iOS, duck others)
+    // Configure audio mode once (respect silent switch on iOS, duck others on Android).
+    // expo-audio throws on iOS when ducking is combined with playsInSilentMode: false.
     if (!audioConfigured) {
-      await setAudioModeAsync({
-        playsInSilentMode: false,
-        shouldPlayInBackground: false,
-        interruptionMode: 'duckOthers',
-      });
-      audioConfigured = true;
+      try {
+        await setAudioModeAsync({
+          playsInSilentMode: false,
+          shouldPlayInBackground: false,
+          interruptionMode: Platform.OS === 'ios' ? 'mixWithOthers' : 'duckOthers',
+        });
+        audioConfigured = true;
+      } catch {
+        // The sound still plays, with the mode the phone already has
+      }
     }
 
     // Release previous instance if exists
