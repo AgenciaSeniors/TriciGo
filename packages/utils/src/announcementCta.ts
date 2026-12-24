@@ -84,6 +84,16 @@ const EXTERNAL_SCHEME = /^(?:https?:|mailto:|tel:|tricigo:)/i;
  */
 const CARRIES_SESSION = /^tricigo(?:-driver)?:\/\/auth(?:[/?#]|$)|[#?&](?:access_token|refresh_token)=/i;
 
+/** Whether every «%» is a readable escape: decoding «/book?service=%» throws, here and in the router. */
+export function isWellEncoded(url: string): boolean {
+  try {
+    decodeURIComponent(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function parseServiceParam(qs: string | undefined): ServiceTypeSlug | undefined {
   if (!qs) return undefined;
   const match = qs.match(/(?:^|&)service=([^&]+)/);
@@ -105,7 +115,7 @@ export function resolveAnnouncementCta(
   if (!trimmed || CARRIES_SESSION.test(trimmed)) return { kind: 'none' };
 
   if (EXTERNAL_SCHEME.test(trimmed)) return { kind: 'external', url: trimmed };
-  if (!trimmed.startsWith('/')) return { kind: 'none' };
+  if (!trimmed.startsWith('/') || !isWellEncoded(trimmed)) return { kind: 'none' };
 
   const [path, qs] = trimmed.split('?');
 
