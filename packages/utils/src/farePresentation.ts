@@ -10,6 +10,7 @@
 // include `tip_amount` (the `add_tip` RPC updates only `tip_amount`
 // without recomputing `final_fare_cup`).
 // ============================================================
+import { TRICICOIN_NAME } from './currency';
 
 /**
  * Minimum DB shape needed to tell the rider what a ride costs them.
@@ -767,6 +768,15 @@ export function driverExpectedFare(
   const share = Math.min(wholeCup(ride.shared_ride_discount_cup), discount);
   const own = quoted - share;
   return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup: discount - share };
+}
+
+/**
+ * An amount of an offer in the currency the passenger pays with: "2,500 TriciCoin" on a TriciCoin
+ * ride, "2,500 CUP" on any other. The end of the trip says it the same way. The push of the offer
+ * says it too, from the database (_ride_amount_text, 00821): change the two together.
+ */
+export function offerAmount(ride: { payment_method?: string | null }, cup: number): string {
+  return fareAmount(cup, ride.payment_method === 'tricicoin' ? TRICICOIN_NAME : undefined);
 }
 
 // ──────────────────────────────────────────────

@@ -1,13 +1,23 @@
 -- 00821_offer_push_discounted_fare.sql
 --
--- The push of an offer says the fare the rider pays, and what TriciGo adds (TG-102).
+-- The push of an offer says what the offer card says: the fare the rider pays, in the currency of
+-- the ride, and what TriciGo adds (TG-102).
 --
 -- Eduardo, 2026-12-23: "sí en los dos lados. La oferta dice '+500 CUP de promoción, los paga TriciGo'
 -- y el aviso al teléfono muestra el mismo monto". A ride of 2,500 CUP with a promo of 500: the card
--- shows 2,000 (riderExpectedFareCup: the estimate minus the discount) and the push said 2,500. Now
--- the push says the card's number, and adds the card's words when the platform pays the promo back
+-- shows 2,000 (driverExpectedFare: the estimate minus the discount) and the push said 2,500. Now
+-- the push says the card's number, and says what TriciGo adds when the platform pays the promo back
 -- to the driver:
 --   "Recogida: <dirección> · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo"
+-- Eduardo, 2026-12-24: the push and the card name the same currency, TriciCoin on a TriciCoin ride:
+--   "Recogida: <dirección> · Viaje 3.2 km · 2,500 TriciCoin"
+-- Until now both said CUP on every ride, and the push without commas ("2500 CUP"). The card changes in
+-- the same PR (offerAmount, packages/utils/src/farePresentation.ts), and one table of cases,
+-- supabase/tests/00821/card-cases.psv, is read by the rehearsal (this push) and by
+-- offerCardCurrency.screen.test.tsx (the card), so neither can change alone.
+--
+-- The currency (_ride_amount_text): TriciCoin when payment_method is 'tricicoin', CUP on any other
+-- (cash, mixed, corporate). A split ride too: it is what the driver reads at the end of the trip.
 --
 -- Which discounts the driver gets back (complete_ride_and_pay, the block 00481 added and 00560
 -- opened): promo_disc = discount_amount_cup - shared_ride_discount_cup, paid when promo_disc > 0 AND
@@ -19,19 +29,17 @@
 -- columns are written by the BEFORE INSERT triggers of rides, before dispatch inserts the offer, so
 -- the ride already says it when the push goes out.
 --
--- A ride with no discount keeps today's text byte for byte (its fare plain, "2500 CUP", in CUP even on
--- a TriciCoin ride). A ride with a discount writes its amounts as the card does (formatRideAmount):
--- "2,000 CUP", or "2,000 TriciCoin" on a ride paid in full with TriciCoin and not split. To keep the
--- added words on the phone's screen the body of a discounted offer aims at 100 characters: the pickup
--- address gives way (never under 15 characters), with "…" where it is cut.
+-- To keep the words on the phone's screen the body aims at 100 characters: the pickup address gives way
+-- (never under 15 characters), with "…" where it is cut. With no discount there is room for the 50
+-- characters the offer has today.
 --
 -- Two functions, patched in place from the live body, each behind its md5:
 --   notify_driver_new_offer()                       568cb4184bc590ad7be287fcf4372b69 (00781)
---     -> a7167d8fc0881f89605972347edadc9d
+--     -> 8cfc31841c44773135bbded1ea7a665d
 --   admin_assign_ride_to_driver(uuid,uuid,text)     71499ed45801a9d1fa7f3140ef9b4691 (00739 over 00781)
---     -> d0500d92ee66103a9d20c412f2141063
+--     -> 17722138b4f9ba344776dfef4355a249
 --   the same one after 00816                        76058720386155402c9f2786ad449202
---     => 8660dd468f58fc4cc1d07f988a17cebf
+--     => 350bdb450f679d0a55b9d0fd172f6e6d
 -- 00816 (a service turned off keeps the rides already requested) goes in before this one, or is not in
 -- at all: if this one went first, 00816 would find a body it does not know and stop.
 -- The two bodies of today were read in production on 2026-12-23 (read only). They are what 00356 + 00708 + 00781
@@ -41,10 +49,9 @@
 --   FROM pg_proc p WHERE p.oid IN ('public.notify_driver_new_offer()'::regprocedure,
 --                                  'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure);
 --
--- A failing text never stops the offer nor the assignment: the new text is built by
--- _offer_push_discounted_body / _assign_push_discounted_body, which return NULL on any error, and the
--- push then keeps today's text. The patched functions keep their owner, grants, SECURITY DEFINER,
--- search_path and their own exception handling.
+-- A failing text never stops the offer nor the assignment: the new text is built by _offer_push_body /
+-- _assign_push_body, which return NULL on any error, and the push then keeps today's text. The patched
+-- functions keep their owner, grants, SECURITY DEFINER, search_path and their own exception handling.
 -- A second run finds the new bodies and changes nothing. A later migration that redefines one of the
 -- two functions starts from the body this one leaves and keeps its "-- 00821" line.
 -- Rehearsal: supabase/tests/00821/run.sh, and mutants.sh.
@@ -68,7 +75,8 @@ AS $fn$
   END
 $fn$;
 
--- An amount of the ride in its unit, as formatRideAmount writes it: "2,000 CUP", "2,000 TriciCoin".
+-- An amount of the ride in the currency the rider pays with, as offerAmount writes it on the card:
+-- "2,000 CUP", "2,000 TriciCoin".
 CREATE OR REPLACE FUNCTION public._ride_amount_text(p_ride public.rides, p_cup integer)
 RETURNS text
 LANGUAGE sql
@@ -76,25 +84,22 @@ STABLE
 SET search_path = public, pg_catalog
 AS $fn$
   SELECT to_char(round(COALESCE(p_cup, 0)), 'FM999,999,999,990')
-      || CASE WHEN p_ride.payment_method::text = 'tricicoin' AND p_ride.is_split IS DISTINCT FROM true
-              THEN ' TriciCoin' ELSE ' CUP' END
+      || CASE WHEN p_ride.payment_method::text = 'tricicoin' THEN ' TriciCoin' ELSE ' CUP' END
 $fn$;
 
--- The fare the rider pays and, when TriciGo pays the discount back, the card's words. NULL for a ride
--- with no discount: its push keeps today's text.
+-- The fare the rider pays and, when TriciGo pays the discount back, what it adds.
 CREATE OR REPLACE FUNCTION public._offer_push_fare(p_ride public.rides)
 RETURNS text
 LANGUAGE sql
 STABLE
 SET search_path = public, pg_catalog
 AS $fn$
-  SELECT CASE WHEN COALESCE(p_ride.discount_amount_cup, 0) > 0 THEN
-    public._ride_amount_text(p_ride, GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - p_ride.discount_amount_cup, 0))
+  SELECT public._ride_amount_text(p_ride,
+           GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - COALESCE(p_ride.discount_amount_cup, 0), 0))
     || CASE WHEN public._offer_paid_back_discount_cup(p_ride) > 0
             THEN ' · +' || public._ride_amount_text(p_ride, public._offer_paid_back_discount_cup(p_ride))
                  || ' de promoción, los paga TriciGo'
             ELSE '' END
-  END
 $fn$;
 
 -- head || place || tail in p_max characters: the place gives way, never under 15 nor over p_place_max.
@@ -111,47 +116,36 @@ AS $fn$
   FROM (SELECT LEAST(p_place_max, GREATEST(p_max - length(p_head) - length(p_tail), 15)) AS room) w
 $fn$;
 
--- The body of a new or re-armed offer with a discount; NULL without one, or when anything fails.
-CREATE OR REPLACE FUNCTION public._offer_push_discounted_body(p_ride public.rides, p_trip_km numeric)
+-- The body of a new or re-armed offer; NULL when anything fails.
+CREATE OR REPLACE FUNCTION public._offer_push_body(p_ride public.rides, p_trip_km numeric)
 RETURNS text
 LANGUAGE plpgsql
 STABLE
 SET search_path = public, pg_catalog
 AS $fn$
-DECLARE
-  v_fare text;
 BEGIN
-  -- Here and not in DECLARE: the EXCEPTION of a block does not cover its declarations.
-  v_fare := public._offer_push_fare(p_ride);
-  IF v_fare IS NULL THEN
-    RETURN NULL;
-  END IF;
+  -- 51: the 50 characters of an address and the "…" after them.
   RETURN public._push_fit('Recogida: ', p_ride.pickup_address,
-    CASE WHEN p_trip_km > 0 THEN ' · Viaje ' || p_trip_km || ' km' ELSE '' END || ' · ' || v_fare, 100, 50);
+    CASE WHEN p_trip_km > 0 THEN ' · Viaje ' || p_trip_km || ' km' ELSE '' END
+      || ' · ' || public._offer_push_fare(p_ride), 100, 51);
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING '[_offer_push_discounted_body] ride %: % %', p_ride.id, SQLSTATE, SQLERRM;
+  RAISE WARNING '[_offer_push_body] ride %: % %', p_ride.id, SQLSTATE, SQLERRM;
   RETURN NULL;
 END;
 $fn$;
 
--- The body of the push of a ride support assigned, with a discount; NULL without one, or on failure.
-CREATE OR REPLACE FUNCTION public._assign_push_discounted_body(p_ride public.rides)
+-- The body of the push of a ride support assigned; NULL when anything fails.
+CREATE OR REPLACE FUNCTION public._assign_push_body(p_ride public.rides)
 RETURNS text
 LANGUAGE plpgsql
 STABLE
 SET search_path = public, pg_catalog
 AS $fn$
-DECLARE
-  v_fare text;
 BEGIN
-  -- Here and not in DECLARE: the EXCEPTION of a block does not cover its declarations.
-  v_fare := public._offer_push_fare(p_ride);
-  IF v_fare IS NULL THEN
-    RETURN NULL;
-  END IF;
-  RETURN public._push_fit('Recogida: ', COALESCE(p_ride.pickup_address, '—'), ' · ' || v_fare || '. Abre la app.', 100, 60);
+  RETURN public._push_fit('Recogida: ', COALESCE(p_ride.pickup_address, '—'),
+    ' · ' || public._offer_push_fare(p_ride) || '. Abre la app.', 100, 60);
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING '[_assign_push_discounted_body] ride %: % %', p_ride.id, SQLSTATE, SQLERRM;
+  RAISE WARNING '[_assign_push_body] ride %: % %', p_ride.id, SQLSTATE, SQLERRM;
   RETURN NULL;
 END;
 $fn$;
@@ -165,7 +159,7 @@ BEGIN
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_offer_paid_back_discount_cup', '_ride_amount_text', '_offer_push_fare', '_push_fit',
-                        '_offer_push_discounted_body', '_assign_push_discounted_body')
+                        '_offer_push_body', '_assign_push_body')
       AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
@@ -178,8 +172,8 @@ REVOKE ALL ON FUNCTION public._offer_paid_back_discount_cup(public.rides) FROM P
 REVOKE ALL ON FUNCTION public._ride_amount_text(public.rides, integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._offer_push_fare(public.rides) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._push_fit(text, text, text, integer, integer) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public._offer_push_discounted_body(public.rides, numeric) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public._assign_push_discounted_body(public.rides) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._offer_push_body(public.rides, numeric) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._assign_push_body(public.rides) FROM PUBLIC, anon, authenticated;
 
 -- 2. The two pushes -----------------------------------------------------------------------------
 
@@ -221,21 +215,21 @@ END
 $fn$;
 
 SELECT pg_temp.m00821_patch('public.notify_driver_new_offer()',
-  ARRAY['568cb4184bc590ad7be287fcf4372b69'], ARRAY['a7167d8fc0881f89605972347edadc9d'],
+  ARRAY['568cb4184bc590ad7be287fcf4372b69'], ARRAY['8cfc31841c44773135bbded1ea7a665d'],
 $p$    || ' · ' || v_fare_label;
 $p$,
 $p$    || ' · ' || v_fare_label;
-  -- 00821: with a discount, the fare the rider pays and what TriciGo adds, as the offer card says.
-  v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);
+  -- 00821: the fare the rider pays, in the ride's currency, and what TriciGo adds, as the offer card says.
+  v_body := COALESCE(public._offer_push_body(v_ride, v_trip_km), v_body);
 $p$);
 
 SELECT pg_temp.m00821_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
   ARRAY['71499ed45801a9d1fa7f3140ef9b4691', '76058720386155402c9f2786ad449202'],
-  ARRAY['d0500d92ee66103a9d20c412f2141063', '8660dd468f58fc4cc1d07f988a17cebf'],
+  ARRAY['17722138b4f9ba344776dfef4355a249', '350bdb450f679d0a55b9d0fd172f6e6d'],
 $p$                  || 'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.',
 $p$,
-$p$                  || COALESCE(public._assign_push_discounted_body(v_ride),  -- 00821: the fare after the discount
+$p$                  || COALESCE(public._assign_push_body(v_ride),  -- 00821: the amounts of the offer card
                   'Recogida: ' || left(COALESCE(v_ride.pickup_address, '—'), 60)
                   || ' · ' || COALESCE(v_ride.estimated_fare_cup, 0) || ' CUP. Abre la app.'),
 $p$);
@@ -269,7 +263,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p
              WHERE p.pronamespace = 'public'::regnamespace
                AND p.proname IN ('_offer_paid_back_discount_cup', '_ride_amount_text', '_offer_push_fare', '_push_fit',
-                                 '_offer_push_discounted_body', '_assign_push_discounted_body')
+                                 '_offer_push_body', '_assign_push_body')
                AND (has_function_privilege('anon', p.oid, 'EXECUTE')
                     OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))) THEN
     RAISE EXCEPTION '00821: a client can execute a text helper';

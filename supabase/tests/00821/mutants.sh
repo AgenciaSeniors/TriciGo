@@ -24,7 +24,7 @@ mutant() {
   [ "${rest/"$from"/}" = "$rest" ] || { echo "'$name' is ambiguous: the text is there twice: $from" >&2; exit 2; }
   n=$((n + 1))
   local at="$TMP/00821_m$n"
-  mkdir "$at" && cp "$DIR"/run.sh "$DIR"/*.sql "$at/" && printf '%s\n' "${text/"$from"/"$to"}" > "$at/migration" || exit 2
+  mkdir "$at" && cp "$DIR"/run.sh "$DIR"/*.sql "$DIR"/*.psv "$at/" && printf '%s\n' "${text/"$from"/"$to"}" > "$at/migration" || exit 2
   local rc=0
   bash "$at/run.sh" "$at/migration" >"$at/log" 2>&1 || rc=$?
   # Only run.sh's own "the migration is wrong" counts: anything else is a run that never tested it.
@@ -41,35 +41,31 @@ mutant 'any discount is paid back' '     AND (p_ride.promo_code_id IS NOT NULL' 
 mutant 'the shared-ride discount is paid back' '    THEN GREATEST(COALESCE(p_ride.discount_amount_cup, 0) - COALESCE(p_ride.shared_ride_discount_cup, 0), 0)
     ELSE 0' '    THEN COALESCE(p_ride.discount_amount_cup, 0)
     ELSE 0'
-mutant 'a split TriciCoin ride says TriciCoin' ' AND p_ride.is_split IS DISTINCT FROM true' ''
-mutant 'a mixed ride says TriciCoin' "= 'tricicoin' AND" "IN ('tricicoin', 'mixed') AND"
+mutant 'a split TriciCoin ride says CUP' "= 'tricicoin' THEN" "= 'tricicoin' AND NOT p_ride.is_split THEN"
+mutant 'a mixed ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'mixed') THEN"
+mutant 'a corporate ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'corporate') THEN"
 mutant 'every ride says CUP' "THEN ' TriciCoin' ELSE ' CUP' END" "THEN ' CUP' ELSE ' CUP' END"
 mutant 'the amount loses its commas' "'FM999,999,999,990'" "'FM999999999990'"
-mutant 'the push shows the gross fare' 'GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - p_ride.discount_amount_cup, 0)' 'COALESCE(p_ride.estimated_fare_cup, 0)'
+mutant 'the push shows the gross fare' 'GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - COALESCE(p_ride.discount_amount_cup, 0), 0)' 'COALESCE(p_ride.estimated_fare_cup, 0)'
 mutant 'the words are cut' "' de promoción, los paga TriciGo'" "' de promoción'"
-mutant 'a ride with no discount gets the new text' 'WHEN COALESCE(p_ride.discount_amount_cup, 0) > 0 THEN' 'WHEN COALESCE(p_ride.discount_amount_cup, 0) >= 0 THEN'
-mutant 'the offer body has no length budget' "v_fare, 100, 50);" "v_fare, 200, 50);"
+mutant 'a ride with no discount keeps the old text' 'SELECT public._ride_amount_text(p_ride,
+' "SELECT CASE WHEN p_ride.discount_amount_cup > 0 THEN '' END || public._ride_amount_text(p_ride,
+"
+mutant 'the offer body has no length budget' ", 100, 51);" ", 200, 51);"
+mutant 'the offer cuts the address sooner' ", 100, 51);" ", 100, 50);"
 mutant 'the support body has no length budget' ", 100, 60);" ", 200, 60);"
+mutant 'the support push cuts the address sooner' ", 100, 60);" ", 100, 59);"
 mutant 'the address may vanish' 'p_tail), 15))' 'p_tail), 5))'
 mutant 'no ellipsis where the address is cut' "|| '…' END" "END"
 mutant 'a failing offer text loses the push' "EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING '[_offer_push_discounted_body]" "EXCEPTION WHEN division_by_zero THEN
-  RAISE WARNING '[_offer_push_discounted_body]"
+  RAISE WARNING '[_offer_push_body]" "EXCEPTION WHEN division_by_zero THEN
+  RAISE WARNING '[_offer_push_body]"
 mutant 'a failing support text loses the push' "EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING '[_assign_push_discounted_body]" "EXCEPTION WHEN division_by_zero THEN
-  RAISE WARNING '[_assign_push_discounted_body]"
-mutant 'a failing fare loses the offer push' "  v_fare := public._offer_push_fare(p_ride);
-  IF v_fare IS NULL THEN
-    RETURN NULL;
-  END IF;
-  RETURN public._push_fit('Recogida: ', p_ride.pickup_address," "  BEGIN v_fare := public._offer_push_fare(p_ride); EXCEPTION WHEN raise_exception THEN RETURN ''; END;
-  IF v_fare IS NULL THEN
-    RETURN NULL;
-  END IF;
-  RETURN public._push_fit('Recogida: ', p_ride.pickup_address,"
+  RAISE WARNING '[_assign_push_body]" "EXCEPTION WHEN division_by_zero THEN
+  RAISE WARNING '[_assign_push_body]"
 mutant 'a client can run a helper' 'REVOKE ALL ON FUNCTION public._push_fit(text, text, text, integer, integer) FROM PUBLIC, anon, authenticated;' ''
-mutant 'the offer push is not wired' '  v_body := COALESCE(public._offer_push_discounted_body(v_ride, v_trip_km), v_body);' '  v_body := v_body;'
-mutant 'the support push is not wired' "|| COALESCE(public._assign_push_discounted_body(v_ride),  -- 00821" "|| COALESCE(NULL::text,  -- 00821"
+mutant 'the offer push is not wired' '  v_body := COALESCE(public._offer_push_body(v_ride, v_trip_km), v_body);' '  v_body := v_body;'
+mutant 'the support push is not wired' "|| COALESCE(public._assign_push_body(v_ride),  -- 00821" "|| COALESCE(NULL::text,  -- 00821"
 mutant 'the search_path is not checked' "       OR NOT ('search_path=public, pg_catalog' = ANY (COALESCE(v_fn.proconfig, '{}')))" ''
 mutant 'other settings are refused' "(SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1" "array_length(v_fn.proconfig, 1) <> 1"
 mutant 'the body of 00816 is not known' "'71499ed45801a9d1fa7f3140ef9b4691', '76058720386155402c9f2786ad449202'" "'71499ed45801a9d1fa7f3140ef9b4691', 'unknown'"

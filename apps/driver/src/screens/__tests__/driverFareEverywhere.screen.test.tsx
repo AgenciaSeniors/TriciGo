@@ -290,17 +290,17 @@ describe('the offer says what the driver will charge', () => {
   const total = () => document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label');
 
   it.each([
-    ['early morning, in cash', '2,460', null],
+    ['early morning, in cash', '2,460 CUP', null],
     // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part.
-    ['with a promotion, in TriciCoin', '1,500', '500'],
+    ['with a promotion, in TriciCoin', '1,500 TriciCoin', '500 TriciCoin'],
     // Nobody makes up the shared-ride discount: the driver finds other passengers.
-    ['shared ride', '1,738', null],
-  ])('%s: %s CUP', async (name, fare, covered) => {
+    ['shared ride', '1,738 CUP', null],
+  ])('%s: %s', async (name, fare, covered) => {
     const c = named(name);
     current = c;
     await renderScreen(IncomingRideCard, { ride: offer(c), onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null });
-    await waitFor(() => expect(total()).toBe(`Tarifa total: ${fare} CUP`));
-    if (covered) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: `${covered} CUP` }));
+    await waitFor(() => expect(total()).toBe(`Tarifa total: ${fare}`));
+    if (covered) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: covered }));
     else expect(screenText()).not.toContain('Lo paga TriciGo');
   });
 });

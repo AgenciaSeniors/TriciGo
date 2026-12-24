@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FARE_RIDES, PAID_FARE_RIDES, readCup, sumRead } from '../../../screen-test/src/fareRides';
 import {
   driverExpectedFare,
+  offerAmount,
   driverFare,
   driverFareRows,
   fareLineAmount,
@@ -202,6 +203,14 @@ describe("the driver's side of a charged ride", () => {
     expect(driverFareRows(fare, 'TriciCoin').map((row) => [sayDriverFare('en', row), row.amount])).toEqual([
       ['Trip fare', '2,000 TriciCoin'], ['Waiting charge', '+200 TriciCoin'], ['Total fare', '2,200 TriciCoin'], ['TriciGo commission', '-330 TriciCoin'],
     ]);
+  });
+});
+
+describe('offerAmount: an amount of the offer, in the currency the passenger pays with', () => {
+  it.each([
+    ['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 CUP'], [undefined, '2,500 CUP'],
+  ])('%s', (payment_method, said) => {
+    expect(offerAmount({ payment_method }, 2500)).toBe(said);
   });
 });
 

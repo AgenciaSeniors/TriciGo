@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearsal of 00821 (the offer push says the discounted fare, TG-102). Contract: supabase/tests/README.md.
+# Rehearsal of 00821 (the offer push says what the offer card says, TG-102). Contract: supabase/tests/README.md.
 #   supabase/tests/00821/run.sh none | supabase/migrations/<file>
 # Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
 set -u
@@ -29,8 +29,14 @@ suite() {
   found=${found//$'\r'/}
 }
 fail_table() {
-  db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);" >/dev/null \
-    || { echo "could not create rehearsal._t_fail"; exit 2; }
+  db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+         CREATE TABLE rehearsal.card_case (payment_method text, is_split boolean, estimated int, discount int, shared int,
+           partner int, promo_code boolean, fare text, paid_back text, n int GENERATED ALWAYS AS IDENTITY)" >/dev/null \
+    || { echo "could not create the tables of the rehearsal"; exit 2; }
+  # The rides whose card the driver app's test draws.
+  db -c "COPY rehearsal.card_case (payment_method, is_split, estimated, discount, shared, partner, promo_code, fare, paid_back)
+         FROM STDIN WITH (FORMAT csv, DELIMITER '|', HEADER)" < "$DIR/card-cases.psv" >/dev/null \
+    || { echo "could not read card-cases.psv"; exit 2; }
 }
 
 fresh

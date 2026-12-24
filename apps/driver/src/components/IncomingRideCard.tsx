@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { offerAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -519,13 +519,13 @@ function IncomingRideCardInner({
           marginBottom: 10,
         }}
           accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatCUP(fare)}`}
+          accessibilityLabel={`${t('trip.total_fare')}: ${offerAmount(ride, fare)}`}
         >
           <RNText style={{
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            {formatCUP(fare)}
+            {offerAmount(ride, fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
@@ -559,7 +559,7 @@ function IncomingRideCardInner({
                 color: midnightEmber.accent[800],
                 fontWeight: '700',
               }}>
-                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+                {t('home.offer_raised_label', { amount: offerAmount(ride, ride.fare_raise_cup ?? 0) })}
               </RNText>
             </View>
           )}
@@ -567,7 +567,7 @@ function IncomingRideCardInner({
 
         {coveredCup > 0 && (
           <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: formatCUP(coveredCup) })}
+            {t('home.offer_discount_covered', { amount: offerAmount(ride, coveredCup) })}
           </RNText>
         )}
 
