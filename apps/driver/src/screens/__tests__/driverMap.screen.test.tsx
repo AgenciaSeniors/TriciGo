@@ -484,6 +484,42 @@ describe('the marks of a trip', () => {
     for (const buildings of fakeMap.layersOf('FillExtrusionLayer')) for (const line of fakeMap.layersOf('LineLayer')) over(line.id, buildings.id);
   });
 
+  // On a phone the line of the route covered the vehicle: a layer goes on top when it is added,
+  // and the route of a trip is added after the vehicle.
+  it.each([
+    ['comes late', async () => {
+      await renderMap(tripAt('in_progress', at(300, 400), { routeCoordinates: null }));
+      await setProps({ routeCoordinates: RIDE });
+    }],
+    ['is worked out again', async () => {
+      await renderMap(tripAt('in_progress', at(300, 400)));
+      await setProps({ routeCoordinates: null });
+      await advance(500);
+      await setProps({ routeCoordinates: [RIDE[0]!, at(300, 900), at(1500, 900)] });
+    }],
+    ['is there when the theme changes', async () => {
+      await renderMap(tripAt('in_progress', at(300, 400)));
+      await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+      await fakeMap.loads();
+      expect(fakeMap.props!.styleURL).toBe(STYLE.dark);
+    }],
+    ['comes with the signal, in a trip that was opened without it', async () => {
+      await signal(false);
+      await renderMap(tripAt('in_progress', at(300, 400), { routeCoordinates: null }));
+      await signal(true);
+      await fakeMap.loads();
+      await setProps({ routeCoordinates: RIDE });
+    }],
+  ] as const)('the route goes under the vehicle and the street names when it %s', async (_when, happens) => {
+    await happens();
+    await advance(500);
+    expect(strokes()).toHaveLength(2);
+    expect(fakeMap.stack.at(-1), 'the last thing drawn').toBe(ownVehicle().layer.id);
+    const lines = fakeMap.layersOf('LineLayer');
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line.belowLayerID, line.id).toBe('road-label-simple');
+  });
+
   it('a position the server does not know is not a place: nothing at 0,0', async () => {
     await renderMap(tripAt('in_progress', at(300, 400), {
       pickupLocation: { latitude: 0, longitude: 0 },
