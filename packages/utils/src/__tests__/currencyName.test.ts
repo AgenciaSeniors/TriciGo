@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { TRICICOIN_NAME, formatTRC, formatTriciCoin, formatTriciCoinName } from '../currency';
 
 const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../i18n/src/locales');
@@ -34,8 +35,59 @@ const CODE_DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'app
  */
 const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|US\$|\$)\s*[≡=]\s*1?\s*TriciCoin/i;
 
-/** A number, `}` or `)` followed by the old unit: "100 TRC", "{amount} TC", "{{bal}} TRC". */
-const OLD_UNIT_AFTER_AMOUNT = /[\d})] ?(?:TC|TRC)\b(?![\w-])/;
+interface CodeText { text: string; line: number }
+
+/**
+ * A quoted value that is data and not a text: a comparison, a type, `currency: 'TRC'`, `<Row currency="TRC" />`.
+ * `abbr: 'TC'` is the short name of the triciclo in the vehicle list of the web.
+ */
+function isData(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (ts.isLiteralTypeNode(parent) || ts.isCaseClause(parent) || ts.isImportDeclaration(parent)) return true;
+  if (ts.isBinaryExpression(parent)) {
+    return [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
+  }
+  if (ts.isPropertyAssignment(parent) || ts.isJsxAttribute(parent)) return ['currency', 'abbr'].includes(parent.name.getText());
+  return false;
+}
+
+/**
+ * The texts of a file: each quoted one, each template and what a JSX element says, over as many lines as it
+ * takes, with a 0 in the place of each expression. Names of variables and fields are not texts.
+ */
+function textsOf(code: string): CodeText[] {
+  const file = ts.createSourceFile('x.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: CodeText[] = [];
+  const add = (node: ts.Node, text: string) =>
+    out.push({ text: text.replace(/\s+/g, ' ').trim(), line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
+  const visit = (node: ts.Node): void => {
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && !isData(node)) add(node, node.text);
+    if (ts.isTemplateExpression(node)) add(node, node.head.text + node.templateSpans.map((span) => `0${span.literal.text}`).join(''));
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      const said = node.children.map((child) => (ts.isJsxText(child) ? child.text : ts.isJsxExpression(child) ? '0' : ' ')).join('');
+      if (/\p{L}/u.test(said)) add(node, said);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out;
+}
+
+/** What a rule finds in the texts of these folders, as "file:line: text". */
+function offendersIn(dirs: string[], breaks: (text: string) => boolean, only: RegExp): string[] {
+  const offenders: string[] = [];
+  for (const dir of dirs) {
+    const files: string[] = [];
+    codeFiles(join(REPO, dir), files);
+    for (const file of files) {
+      if (LEGAL_CODE.test(file)) continue;
+      const code = readFileSync(file, 'utf8');
+      if (!only.test(code)) continue;
+      for (const { text, line } of textsOf(code)) if (breaks(text)) offenders.push(`${relative(REPO, file)}:${line}: ${text}`);
+    }
+  }
+  return offenders;
+}
 
 /** The code without its comments, which talk about the old units on purpose. */
 function withoutComments(code: string): string {
@@ -59,24 +111,10 @@ const NAMESPACES = ['rider', 'common', 'web', 'driver', 'admin'];
 /** The panel's code, where most texts are still `defaultValue`s with no JSON entry. */
 const ADMIN_CODE_DIRS = ['apps/admin/src'];
 
-/**
- * A quoted text or a JSX text that names the old unit: "TRC", 'Ajustar saldo TC', `${n} TRC`,
- * <p>1 TRC</p>. A JSX text also starts or ends at an expression: <p>{amount} TRC</p>.
- */
-const OLD_UNIT_IN_TEXT = /(['"`])(?:(?!\1).)*\b(?:TC|TRC)\b(?:(?!\1).)*\1|[>}][^<>{}]*\b(?:TC|TRC)\b[^<>{}]*[<{]/;
+/** The legal page against money laundering: it defines TriciCoin as a prepaid trip credit, like the terms. */
+const LEGAL_CODE = /apps[\\/]web[\\/]src[\\/]app[\\/]aml[\\/]page\.tsx$/;
+
 const LANGUAGES = ['es', 'en', 'pt'];
-
-/** The panel's rule, on one line of code without comments. */
-function namesOldUnitInPanel(line: string): boolean {
-  return OLD_UNIT_IN_TEXT.test(line) || OLD_UNIT_AFTER_AMOUNT.test(line) || OLD_WORDS.test(line) || PLURAL_IN_TEXT.test(line)
-    || WALLET_AS_CREDITS.es!.test(line);
-}
-
-/**
- * A quoted text or JSX text with the plural name: defaultValue: '¿Qué son los TriciCoins?',
- * <p>{amount} TriciCoins</p>, or an amount and the plural at the end of the line.
- */
-const PLURAL_IN_TEXT = /(['"`])(?:(?!\1).)*\bTriciCoins\b(?:(?!\1).)*\1|[>}][^<>{}]*\bTriciCoins\b[^<>{}]*[<{]|[\d})] ?TriciCoins\b/;
 
 /** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
 const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
@@ -98,6 +136,9 @@ const WALLET_AS_CREDITS: Record<string, RegExp> = {
   en: /\bCredits\b|\b[Cc]redit (?:redemption|recharge)s?\b/,
   pt: /\bcr[eé]ditos\b/i,
 };
+
+/** The panel's texts are in Spanish, and some old ones in English. */
+const callsWalletCredits = (text: string) => WALLET_AS_CREDITS.es!.test(text) || WALLET_AS_CREDITS.en!.test(text);
 
 /** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
 function usesAnotherName(text: string): boolean {
@@ -147,56 +188,24 @@ describe('TG-81: one name for the currency', () => {
     });
   }
 
-  it('no quoted text in the apps\' code says TriciCoins (TG-120, R1-03)', () => {
-    const offenders: string[] = [];
-    for (const dir of CODE_DIRS) {
-      const files: string[] = [];
-      codeFiles(join(REPO, dir), files);
-      for (const file of files) {
-        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
-          if (PLURAL_IN_TEXT.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
-        });
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
+  // Amounts too: "+10,000 TC" and "12,345 TRC" were written in code, where the locale guard does not look.
+  it('no text in the code of the apps, the web or the panel uses another name', () => {
+    expect(offendersIn([...CODE_DIRS, ...ADMIN_CODE_DIRS], usesAnotherName, /\bTC\b|\bTRC\b|TriciCoins|cr[eé]dito|credit/i)).toEqual([]);
+  }, 60_000);
 
-  it('the plural guard sees a quoted plural and not an identifier', () => {
-    for (const line of ["t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<p>Gana TriciCoins</p>',
-      '<p>{amount} TriciCoins</p>', '{amount} TriciCoins', '<p>Gana {n} TriciCoins hoy</p>', "defaultValue: 'Gana TriciCoins'"]) {
-      expect(PLURAL_IN_TEXT.test(line)).toBe(true);
-    }
-    for (const line of ["defaultValue: 'Gana TriciCoin'", 'const tricicoins = 3;', "account_type: 'tricicoin'", '<p>{amount} TriciCoin</p>', "{t('x.y', { tricicoins: n })}"]) {
-      expect(PLURAL_IN_TEXT.test(line)).toBe(false);
-    }
-  });
-
-  it('no amount is written with the old unit in code', () => {
-    const offenders: string[] = [];
-    for (const dir of CODE_DIRS) {
-      const files: string[] = [];
-      codeFiles(join(REPO, dir), files);
-      for (const file of files) {
-        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
-          if (OLD_UNIT_AFTER_AMOUNT.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
-        });
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  it('the panel code names no amount or label with the old unit, "créditos de viaje" or "TriciCoins"', () => {
-    const offenders: string[] = [];
-    for (const dir of ADMIN_CODE_DIRS) {
-      const files: string[] = [];
-      codeFiles(join(REPO, dir), files);
-      for (const file of files) {
-        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
-          if (namesOldUnitInPanel(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
-        });
-      }
-    }
-    expect(offenders).toEqual([]);
+  it('the code guard reads texts, on one line or several, and not identifiers', () => {
+    const breaks = (code: string) => textsOf(code).some(({ text }) => usesAnotherName(text));
+    for (const code of [
+      "const x = { defaultValue: 'Ajustar saldo TC' };", '<Stat unit={stats ? "TRC" : undefined} />', 'const x = `${n} TRC`;',
+      "const x = { defaultValue: 'Créditos de viaje' };", '<p className="text-sm">1 TRC = 1 CUP</p>', '<p>{amount} TRC</p>',
+      '<p>\n  {amount} TRC\n</p>', '<p>Saldo TC {amount}</p>', '<p>\n  Saldo (TC)\n</p>', '<p>{amount} TriciCoins</p>',
+      '<p>\n  Gana TriciCoins\n</p>', "const x = { defaultValue: 'Necesitas {{req}} TRC.' };", "<p>+{n.toLocaleString('es-CU')} TC</p>", "t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<>Gana {n} TriciCoins hoy</>',
+    ]) expect(breaks(code), code).toBe(true);
+    for (const code of [
+      "if (accountType === 'tricicoin') go();", 'const x = r.fare_trc;', "t('receipts.col_tc')", "const x = { abbr: 'TCX' };",
+      '<p>{amount} TriciCoin</p>', '<p>{row.fare_trc} {row.tricicoins}</p>', "t('x.y', { tc: n })", 'const tricicoins = 3;',
+      "const payload = { currency: 'TRC' };", "const x = { slug: 'triciclo_basico', abbr: 'TC' };", "if (row.currency === 'TRC') go();", "type Unit = 'TRC' | 'CUP';", "// 100 TRC\nconst x = 'CUP';",
+    ]) expect(breaks(code), code).toBe(false);
   });
 
   // TG-120: the browser tab of /wallet said "Mis créditos de viaje".
@@ -211,16 +220,6 @@ describe('TG-81: one name for the currency', () => {
       });
     }
     expect(offenders).toEqual([]);
-  });
-
-  it('the panel code guard sees a quoted old unit and not an identifier', () => {
-    for (const line of ["defaultValue: 'Ajustar saldo TC'", 'unit={stats ? "TRC" : undefined}', '`${n} TRC`', "defaultValue: 'Créditos de viaje'", '<p className="text-sm">1 TRC = 1 CUP</p>',
-      '<p>{amount} TRC</p>', '{amount} TRC', '<p>Saldo TC {amount}</p>', '<p>{amount} TriciCoins</p>', "defaultValue: 'Gana TriciCoins'"]) {
-      expect(namesOldUnitInPanel(line), line).toBe(true);
-    }
-    for (const line of ["accountType === 'tricicoin'", 'r.fare_trc', "t('receipts.col_tc')", "abbr: 'TCX'", '<p>{amount} TriciCoin</p>', '{row.fare_trc} {row.tricicoins}', "{t('x.y', { tc: n })}"]) {
-      expect(namesOldUnitInPanel(line), line).toBe(false);
-    }
   });
 
   it('the credits guard sees the wallet and not the accounting word (TG-470)', () => {
@@ -238,6 +237,13 @@ describe('TG-81: one name for the currency', () => {
       expect(WALLET_AS_CREDITS[lang]!.test(text), text).toBe(false);
     }
   });
+
+  it('no text in the code of the panel calls the wallet "Créditos" (TG-470)', () => {
+    expect(offendersIn(ADMIN_CODE_DIRS, callsWalletCredits, /cr[eé]dito|credit/i)).toEqual([]);
+    const breaks = (code: string) => textsOf(code).some(({ text }) => callsWalletCredits(text));
+    for (const code of ['<p>Finance / Credits</p>', '<p>\n  Finanzas / Créditos\n</p>', "const x = { defaultValue: 'Credit recharge' };"]) expect(breaks(code), code).toBe(true);
+    for (const code of ['const creditos = 5;', "t('x.y', { creditos: n })", '<p>Crédito promocional</p>']) expect(breaks(code), code).toBe(false);
+  }, 60_000);
 
   it('no text or default text says a TriciCoin is a dollar', () => {
     const offenders: string[] = [];
@@ -266,15 +272,6 @@ describe('TG-81: one name for the currency', () => {
     }
     for (const text of ['1 TriciCoin = 1 CUP', '1 CUP = 1 TriciCoin', 'Tasa: 1 USD = {{rate}} CUP', '≈ $83.00 USD', 'cuánto vale en USD']) {
       expect(TRICICOIN_IS_USD.test(text)).toBe(false);
-    }
-  });
-
-  it('the code guard still sees an amount with the old unit, and not a comment or a data value', () => {
-    for (const line of ["+{n.toLocaleString('es-CU')} TC", "{Math.round(b).toLocaleString('es-CU')} TRC", "defaultValue: 'Necesitas {{req}} TRC.'", '`${total} TRC`']) {
-      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(true);
-    }
-    for (const line of ["// showed \"0 TC\" before", "/* 70,000 TC gastado */", "currency: 'TRC',", "{ slug: 'triciclo_basico', abbr: 'TC' }", "+{formatTRC(n)}", "const url = 'https://x.test/a'; // 5 TC"]) {
-      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(false);
     }
   });
 

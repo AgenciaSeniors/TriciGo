@@ -641,7 +641,12 @@ export default function RechargeScreen() {
           </Text>
           <Pressable
             accessibilityRole="link"
-            onPress={() => { void Linking.openURL('https://tricigo.com/recargar'); }}
+            onPress={() => {
+              // Without a browser the address stays in the notice, to open it by hand.
+              Linking.openURL('https://tricigo.com/recargar').catch(() => {
+                Toast.show({ type: 'error', text1: t('common:wallet.recharge_page_open_failed'), visibilityTime: 6000 });
+              });
+            }}
             hitSlop={12}
             style={{ marginTop: 6, alignSelf: 'flex-start' }}
           >

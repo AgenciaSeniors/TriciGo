@@ -318,6 +318,7 @@
     "recharge_max_warning": "Máximo ${{max}} USD por recarga.",
     "recharge_inapp_hint": "Pagas con tarjeta de forma segura sin salir de la app.",
     "recharge_cuba_notice": "El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.",
+    "recharge_page_open_failed": "No pudimos abrir la página. Entra a tricigo.com/recargar desde un navegador.",
     "recharge_cuba_link": "Abrir la página para familiares",
     "recharge_error_region": "No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.",
     "physical_service_disclaimer": "El saldo se canjea exclusivamente por viajes físicos. No desbloquea contenido digital ni funciones premium dentro de la app.",

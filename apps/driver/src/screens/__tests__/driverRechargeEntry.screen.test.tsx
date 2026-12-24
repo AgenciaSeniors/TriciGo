@@ -1,8 +1,10 @@
 // TG-120 D25. Entering the destination can recover an earlier payment.
 // Only an explicit action in the driver app should ever start a new one.
+import { Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paymentService } from '@tricigo/api/services/payment';
-import { flush, getButton, getField, isDisabled, renderScreen } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, isDisabled, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { loadPendingRecharge, savePendingRecharge } from '@/lib/pendingRecharge';
@@ -56,5 +58,19 @@ describe('TG-120 driver recharge entry', () => {
       expect(new URLSearchParams(read.path.split('?')[1]).get('id')).toBe(`eq.${intentId}`);
     }
     expect(await loadPendingRecharge()).toBe(status === 'pending' ? intentId : null);
+  });
+
+  it('says where to go when the page for paying from abroad does not open', async () => {
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', emptyRestResponse);
+    await backend.signIn({ id: userId });
+    useAuthStore.setState({ user: { id: userId } as never, isAuthenticated: true });
+    const open = vi.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    await renderScreen(RechargeScreen);
+    await press(getByText(tr('wallet.recharge_cuba_link')));
+    await flush();
+    expect(open).toHaveBeenCalledWith('https://tricigo.com/recargar');
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error', text1: tr('wallet.recharge_page_open_failed') }));
+    expect(screenText()).toContain('tricigo.com/recargar');
   });
 });
