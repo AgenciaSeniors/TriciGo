@@ -1003,6 +1003,9 @@ function SheetContent({
   );
 }
 
+/** The ink on the brand orange: 5.7:1 or more on the button's gradient, where white was 3.3:1 or less (TG-399). */
+const ON_ORANGE = colors.neutral[950];
+
 /**
  * The action of each state, pinned to the bottom of the sheet (TG-110): "Conectarme" offline,
  * "Reanudar trabajo" on a break, "Pausar" and "Desconectar" online. It used to sit after the
@@ -1123,10 +1126,10 @@ function SheetStateAction({
               minHeight: 60,
             }}
           >
-            <Ionicons name="power" size={22} color="#FFFFFF" />
+            <Ionicons name="power" size={22} color={ON_ORANGE} />
             <RNText
               style={{
-                color: '#FFFFFF',
+                color: ON_ORANGE,
                 fontFamily: 'Inter_800ExtraBold',
                 fontSize: 17,
                 marginLeft: 10,
@@ -1161,8 +1164,8 @@ function SheetStateAction({
           accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
           style={[styles.footerAction, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
         >
-          <Ionicons name="play" size={16} color="#FFFFFF" />
-          <RNText numberOfLines={1} style={{ color: '#FFFFFF', fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
+          <Ionicons name="play" size={16} color={ON_ORANGE} />
+          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
             {togglingBreak
               ? t('home.resuming', { defaultValue: 'Reanudando…' })
               : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
@@ -1213,10 +1216,10 @@ function SheetStateAction({
                 minHeight: 56,
               }}
             >
-              <Ionicons name="play" size={18} color="#FFFFFF" />
+              <Ionicons name="play" size={18} color={ON_ORANGE} />
               <RNText
                 style={{
-                  color: '#FFFFFF',
+                  color: ON_ORANGE,
                   fontFamily: 'Inter_800ExtraBold',
                   fontSize: 16,
                   marginLeft: 8,

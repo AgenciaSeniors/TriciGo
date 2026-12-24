@@ -56,6 +56,17 @@ describe('home sheet: the action of each state is pinned in view', () => {
     expect(labelled(footer()!, tr('home.resume_work', D))).not.toBeNull();
   });
 
+  it.each([
+    ['home.go_online', { isOnline: false }],
+    ['home.resume_work', { isOnline: true, isOnBreak: true }],
+    ['home.resume_work', { isOnline: true, isOnBreak: true, containerHeight: 480 }],
+  ] as const)('the orange button writes %s in the dark ink of the orange surfaces (%o)', async (key, state) => {
+    await renderScreen(Sheet, { ...base, ...state });
+    const button = labelled(footer()!, tr(key, D))!;
+    const label = Array.from(button.querySelectorAll('*')).find((el) => el.children.length === 0 && el.textContent === tr(key, D))!;
+    expect(getComputedStyle(label).color).toBe('rgb(17, 17, 17)');
+  });
+
   it('stops under the header, with heights in pixels', async () => {
     await renderScreen(Sheet, base);
     expect(sheet().dataset.topInset).toBe('84');
