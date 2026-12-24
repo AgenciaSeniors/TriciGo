@@ -1,11 +1,12 @@
 // ============================================================
-// TriciGo — the driver assistant, La Piquera (TG-38, 00801)
-// The driver's side: whether it is there, ask, say if it helped, ask for a review.
+// TriciGo — the assistants (TG-38): La Piquera, of the drivers (00801), and the one of the
+// passengers (00831). Their side: whether it is there, ask, say if it helped, write to the team.
 // The panel's side: read the conversations.
 // ============================================================
 
 import type {
   AssistantApproval,
+  AssistantAudience,
   AssistantCharacter,
   AssistantConversationFilter,
   AssistantLocale,
@@ -13,9 +14,11 @@ import type {
   AssistantReply,
   IncidentType,
   MyAssistant,
+  MyRiderAssistant,
   PanelAssistantConversation,
   PanelAssistantStats,
   PanelAssistantTurn,
+  RiderAssistantAction,
   TicketCategory,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
@@ -40,10 +43,63 @@ async function read<T>(name: string, args: Record<string, unknown> = {}): Promis
   return data as T;
 }
 
-/** Nobody tells a driver that the team has something without knowing which one it is. */
+/** Nobody tells anybody that the team has something without knowing which one it is. */
 function sent(id: string | null): string {
   if (!id) throw new AppError('the card was not stored', ASSISTANT_UNAVAILABLE, 503);
   return id;
+}
+
+/** Off for a database that does not have it yet; without a network, nobody knows. */
+async function mine<T>(name: string, withFacts: boolean): Promise<T | { available: false; reason: 'off' }> {
+  try {
+    return await read<T>(name, { p_with_facts: withFacts });
+  } catch (error) {
+    if (error instanceof AppError && error.code === ASSISTANT_UNAVAILABLE) return { available: false, reason: 'off' };
+    throw error;
+  }
+}
+
+interface Question {
+  locale: AssistantLocale;
+  text: string;
+  conversationId: string | null;
+  /** It identifies the question: after a lost answer, the same id brings the stored one back, and
+   *  nobody pays or waits twice. */
+  clientMessageId: string;
+}
+
+/** One question. `who` says which app it comes from. Throws NetworkError when nothing answered. */
+async function ask<Action>(who: { character: AssistantCharacter } | { audience: 'rider' }, question: Question): Promise<AssistantReply<Action>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS);
+  try {
+    const { data, error } = await getSupabaseClient().functions.invoke<AssistantReply<Action>>('driver-assistant', {
+      body: {
+        ...who, locale: question.locale, text: question.text,
+        conversation_id: question.conversationId, client_message_id: question.clientMessageId,
+      },
+      signal: controller.signal,
+    });
+    if (error) {
+      // With a response, the function (or its gateway) answered: asking again would not help.
+      if ((error as { context?: unknown }).context instanceof Response) return { status: 'unavailable' };
+      throw new NetworkError();
+    }
+    return data && REPLIES.includes(data.status) ? data : { status: 'unavailable' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** "Did it help?" and what was done with the card. It never fails: it is not theirs to fix. */
+async function rate(turnId: string, rating: { helped?: boolean; proposalOutcome?: AssistantProposalOutcome }): Promise<boolean> {
+  try {
+    return (await read<boolean>('rate_assistant_turn', {
+      p_turn_id: turnId, p_helped: rating.helped ?? null, p_proposal_outcome: rating.proposalOutcome ?? null,
+    })) === true;
+  } catch {
+    return false;
+  }
 }
 
 export const assistantService = {
@@ -51,57 +107,9 @@ export const assistantService = {
    * Whether the driver can use it, and how many questions are left today. With facts, also what the
    * greeting needs and the conversation of the last hours. It asks nothing of the model.
    */
-  async getMine(withFacts = false): Promise<MyAssistant> {
-    try {
-      return await read<MyAssistant>('get_my_assistant', { p_with_facts: withFacts });
-    } catch (error) {
-      if (error instanceof AppError && error.code === ASSISTANT_UNAVAILABLE) return { available: false, reason: 'off' };
-      throw error;
-    }
-  },
-
-  /**
-   * One question. `clientMessageId` identifies it: after a lost answer, the same id brings the
-   * stored one back, and nobody pays or waits twice. Throws NetworkError when nothing answered.
-   */
-  async ask(question: {
-    character: AssistantCharacter;
-    locale: AssistantLocale;
-    text: string;
-    conversationId: string | null;
-    clientMessageId: string;
-  }): Promise<AssistantReply> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS);
-    try {
-      const { data, error } = await getSupabaseClient().functions.invoke<AssistantReply>('driver-assistant', {
-        body: {
-          character: question.character, locale: question.locale, text: question.text,
-          conversation_id: question.conversationId, client_message_id: question.clientMessageId,
-        },
-        signal: controller.signal,
-      });
-      if (error) {
-        // With a response, the function (or its gateway) answered: asking again would not help.
-        if ((error as { context?: unknown }).context instanceof Response) return { status: 'unavailable' };
-        throw new NetworkError();
-      }
-      return data && REPLIES.includes(data.status) ? data : { status: 'unavailable' };
-    } finally {
-      clearTimeout(timer);
-    }
-  },
-
-  /** "Did it help?" and what the driver did with the card. It never fails: it is not theirs to fix. */
-  async rate(turnId: string, rating: { helped?: boolean; proposalOutcome?: AssistantProposalOutcome }): Promise<boolean> {
-    try {
-      return (await read<boolean>('rate_assistant_turn', {
-        p_turn_id: turnId, p_helped: rating.helped ?? null, p_proposal_outcome: rating.proposalOutcome ?? null,
-      })) === true;
-    } catch {
-      return false;
-    }
-  },
+  getMine: (withFacts = false) => mine<MyAssistant>('get_my_assistant', withFacts),
+  ask: ({ character, ...question }: Question & { character: AssistantCharacter }): Promise<AssistantReply> => ask({ character }, question),
+  rate,
 
   /**
    * What the driver confirmed in a card. The server writes it once: sent again with the same id, or with the
@@ -128,13 +136,15 @@ export const assistantService = {
 
   // The panel -----------------------------------------------------------------------------------
 
-  async listConversations(params: { filter: AssistantConversationFilter; search: string; page: number; pageSize: number }): Promise<{
+  /** Without an app, the drivers: they are read with the functions of 00801, also before 00831. */
+  async listConversations(params: { audience?: AssistantAudience; filter: AssistantConversationFilter; search: string; page: number; pageSize: number }): Promise<{
     rows: PanelAssistantConversation[];
     total: number;
   }> {
-    const rows = await read<PanelAssistantConversation[] | null>('admin_assistant_conversations', {
-      p_filter: params.filter, p_search: params.search.trim() || null, p_limit: params.pageSize, p_offset: params.page * params.pageSize,
-    });
+    const args = { p_filter: params.filter, p_search: params.search.trim() || null, p_limit: params.pageSize, p_offset: params.page * params.pageSize };
+    const rows = params.audience === 'rider'
+      ? await read<PanelAssistantConversation[] | null>('admin_assistant_conversations_of', { p_audience: 'rider', ...args })
+      : await read<PanelAssistantConversation[] | null>('admin_assistant_conversations', args);
     return { rows: rows ?? [], total: rows?.[0]?.total_count ?? 0 };
   },
 
@@ -142,7 +152,23 @@ export const assistantService = {
     return (await read<PanelAssistantTurn[] | null>('admin_assistant_turns', { p_conversation_id: conversationId })) ?? [];
   },
 
-  async getStats(days = 30): Promise<PanelAssistantStats> {
-    return (await callOpsRpc('admin_assistant_stats', { p_days: days }, ASSISTANT_UNAVAILABLE)) as unknown as PanelAssistantStats;
+  async getStats(days = 30, audience: AssistantAudience = 'driver'): Promise<PanelAssistantStats> {
+    const args = { ...(audience === 'rider' ? { p_audience: audience } : null), p_days: days };
+    return (await callOpsRpc('admin_assistant_stats', args, ASSISTANT_UNAVAILABLE)) as unknown as PanelAssistantStats;
+  },
+};
+
+/** The one of the passenger app (00831): its own switch, limit and money. */
+export const riderAssistantService = {
+  /** With facts, also the first name and the conversation of the last hours. It asks nothing of the model. */
+  getMine: (withFacts = false) => mine<MyRiderAssistant>('get_my_rider_assistant', withFacts),
+  ask: (question: Question): Promise<AssistantReply<RiderAssistantAction>> => ask({ audience: 'rider' }, question),
+  rate,
+
+  /** What the passenger confirmed in the card, about one of their trips or none. Written once, as sendTicket of the drivers. */
+  async sendTicket(ticket: { id: string; category: TicketCategory; subject: string; text: string; rideId?: string }): Promise<string> {
+    return sent(await read<string | null>('send_rider_assistant_ticket', {
+      p_id: ticket.id, p_category: ticket.category, p_subject: ticket.subject, p_text: ticket.text, p_ride_id: ticket.rideId ?? null,
+    }));
   },
 };

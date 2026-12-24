@@ -1,9 +1,9 @@
 // ============================================================
-// TriciGo — the questions of the driver's Help (TG-32, 00800)
-// The app reads the published ones; the panel edits them in the three languages.
+// TriciGo — the questions of Help, of each app (TG-32, 00800; the passengers', 00831)
+// The apps read the published ones; the panel edits them in the three languages.
 // ============================================================
 
-import type { AssistantLocale, PanelSupportFaq, SupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
+import type { AssistantAudience, AssistantLocale, PanelSupportFaq, SupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError, isPostgrestTransportError, NetworkError } from '../errors';
 import { callOpsRpc, isMissingRpc } from './_ops-rpc';
@@ -21,39 +21,43 @@ async function listFrom<Row>(fn: string, args?: Record<string, unknown>): Promis
   return (data ?? []) as Row[];
 }
 
-export const supportFaqService = {
-  /** The published questions, in order. Throws when they cannot be read: an old list would lie. */
-  async getDriverFaqs(locale: AssistantLocale): Promise<SupportFaq[]> {
-    const { data, error } = await getSupabaseClient()
-      .from('support_faqs')
-      .select(`topic, question_${locale}, answer_${locale}`)
-      .eq('audience', 'driver')
-      .eq('is_active', true)
-      .order('sort_order')
-      .order('topic');
-    if (error) {
-      if (error.code === 'PGRST205' || error.code === '42P01') throw new AppError('support_faqs is not deployed yet', SUPPORT_FAQS_UNAVAILABLE, 503);
-      if (isPostgrestTransportError(error)) throw new NetworkError();
-      throw error;
-    }
-    return ((data ?? []) as unknown as Array<Record<string, string>>).map((row) => ({
-      topic: row.topic!, question: row[`question_${locale}`]!, answer: row[`answer_${locale}`]!,
-    }));
-  },
+/** The published questions of one app, in order. Throws when they cannot be read: an old list would lie. */
+async function published(audience: AssistantAudience, locale: AssistantLocale): Promise<SupportFaq[]> {
+  const { data, error } = await getSupabaseClient()
+    .from('support_faqs')
+    .select(`topic, question_${locale}, answer_${locale}`)
+    .eq('audience', audience)
+    .eq('is_active', true)
+    .order('sort_order')
+    .order('topic');
+  if (error) {
+    if (error.code === 'PGRST205' || error.code === '42P01') throw new AppError('support_faqs is not deployed yet', SUPPORT_FAQS_UNAVAILABLE, 503);
+    if (isPostgrestTransportError(error)) throw new NetworkError();
+    throw error;
+  }
+  return ((data ?? []) as unknown as Array<Record<string, string>>).map((row) => ({
+    topic: row.topic!, question: row[`question_${locale}`]!, answer: row[`answer_${locale}`]!,
+  }));
+}
 
-  /** Every topic, published or not, with who changed it last (the team of the panel). */
-  list: () => listFrom<PanelSupportFaq>('admin_support_faqs'),
+export const supportFaqService = {
+  getDriverFaqs: (locale: AssistantLocale) => published('driver', locale),
+  getRiderFaqs: (locale: AssistantLocale) => published('rider', locale),
+
+  /** Every topic of one app, published or not, with who changed it last (the team of the panel). */
+  list: async (audience: AssistantAudience = 'driver') => (await listFrom<PanelSupportFaq>('admin_support_faqs')).filter((faq) => faq.audience === audience),
 
   /** Every text the question has had, the newest first, with who wrote it. */
-  history: (topic: string) => listFrom<SupportFaqVersion>('admin_support_faq_history', { p_audience: 'driver', p_topic: topic }),
+  history: (topic: string, audience: AssistantAudience = 'driver') =>
+    listFrom<SupportFaqVersion>('admin_support_faq_history', { p_audience: audience, p_topic: topic }),
 
   /**
    * Saves a whole topic over the revision the editor was looking at; 0 creates it. If somebody saved
    * in between it throws an AppError `faq_changed` and nothing is written.
    */
-  async save(topic: string, revision: number, faq: SupportFaqDraft): Promise<number> {
+  async save(topic: string, revision: number, faq: SupportFaqDraft, audience: AssistantAudience = 'driver'): Promise<number> {
     const result = await callOpsRpc('admin_save_support_faq', {
-      p_audience: 'driver', p_topic: topic, p_expected_revision: revision, p_faq: faq,
+      p_audience: audience, p_topic: topic, p_expected_revision: revision, p_faq: faq,
     }, SUPPORT_FAQS_UNAVAILABLE);
     return result.revision as number;
   },

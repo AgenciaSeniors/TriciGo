@@ -1,8 +1,13 @@
-// The driver assistant (TG-38): what the app, the panel and the Edge Function driver-assistant share.
+// The assistants of the driver app (La Piquera) and of the passenger app (TG-38): what the apps, the
+// panel and the Edge Function driver-assistant share.
 // The function keeps its own copy (supabase/functions/driver-assistant/types.ts): Deno does not import
 // this package.
 
+/** Which app asks. */
+export type AssistantAudience = 'driver' | 'rider';
 export type AssistantCharacter = 'pancho' | 'yani' | 'rafa' | 'mariela';
+/** Who answers in a conversation: in the passenger app there are no characters. */
+export type AssistantVoice = AssistantCharacter | 'tricigo';
 export type AssistantLocale = 'es' | 'en' | 'pt';
 export type AssistantMood = 'normal' | 'glad' | 'serious';
 export type AssistantScreen = 'recharge' | 'documents' | 'vehicles' | 'connect';
@@ -28,20 +33,28 @@ export type AssistantAction =
   | { type: 'review' }
   | { type: 'incident'; rideId: string };
 
-export interface AssistantAnswer {
+export type RiderAssistantScreen = 'wallet' | 'recharge' | 'trips' | 'book';
+/** The same, in the passenger app. */
+export type RiderAssistantAction =
+  | { type: 'navigate'; screen: RiderAssistantScreen }
+  | { type: 'ride'; rideId: string }
+  | { type: 'ticket'; rideId?: string };
+
+export interface AssistantAnswer<Action = AssistantAction> {
   text: string;
   mood: AssistantMood;
   facts: AssistantFact[];
   source: AssistantSource | null;
-  action: AssistantAction | null;
+  action: Action | null;
 }
+export type RiderAssistantAnswer = AssistantAnswer<RiderAssistantAction>;
 
 export type AssistantProposalOutcome = 'confirmed' | 'cancelled';
 
-export interface AssistantTurn {
+export interface AssistantTurn<Action = AssistantAction> {
   id: string;
   question: string;
-  answer: AssistantAnswer;
+  answer: AssistantAnswer<Action>;
   helped: boolean | null;
   proposalOutcome: AssistantProposalOutcome | null;
   at: string;
@@ -111,16 +124,24 @@ export type MyAssistant =
   | { available: false; reason: 'off' | 'not_driver' | 'month_cap' | 'provider' }
   | ({ available: true; reason: null; limit: number; remaining: number } & Partial<AssistantFacts> & { conversation?: AssistantConversation | null });
 
+/** get_my_rider_assistant() (00831). */
+export type MyRiderAssistant =
+  | { available: false; reason: 'off' | 'not_rider' | 'month_cap' | 'provider' }
+  | {
+      available: true; reason: null; limit: number; remaining: number; firstName?: string | null;
+      conversation?: { id: string; turns: AssistantTurn<RiderAssistantAction>[] } | null;
+    };
+
 /** What driver-assistant answers. */
-export type AssistantReply =
+export type AssistantReply<Action = AssistantAction> =
   /** `closed`: it is the last answer. The provider turned the key away, and somebody in danger is answered all the same. */
-  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer; closed?: true }
+  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer<Action>; closed?: true }
   | { status: 'daily_limit'; limit: number }
   | { status: 'busy' }
   | { status: 'off' }
   | { status: 'unavailable' };
 
-/** One question of the driver's Help, in one language. */
+/** One question of Help, in one language. */
 export interface SupportFaq {
   topic: string;
   question: string;
@@ -143,7 +164,7 @@ export interface SupportFaqDraft {
   before_approval: boolean;
 }
 export interface PanelSupportFaq extends SupportFaqDraft {
-  audience: 'driver';
+  audience: AssistantAudience;
   topic: string;
   revision: number;
   updated_at: string;
@@ -161,8 +182,10 @@ export interface PanelAssistantConversation {
   conversation_id: string;
   driver_profile_id: string | null;
   driver_name: string | null;
+  /** From 00831 on. */
+  user_id?: string;
   is_test: boolean;
-  character: AssistantCharacter;
+  character: AssistantVoice;
   locale: AssistantLocale;
   turns: number;
   not_helped: number;
@@ -178,7 +201,7 @@ export interface PanelAssistantTurn {
   started_at: string;
   state: 'open' | 'answered' | 'failed' | 'abandoned';
   question: string;
-  answer: AssistantAnswer | null;
+  answer: AssistantAnswer<AssistantAction | RiderAssistantAction> | null;
   outcome: string | null;
   used_tools: string[];
   helped: boolean | null;
