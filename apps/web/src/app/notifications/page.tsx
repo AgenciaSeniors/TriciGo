@@ -35,6 +35,8 @@ interface InboxPage {
   rows: AppNotification[];
   /** There are older ones. */
   more: boolean;
+  /** What the page worked out after "Marcar todas": the server has not said yet what is left. */
+  unsure?: boolean;
 }
 
 /** In one request. The server gives 1,000 rows at most, and does not say when it cut the answer. */
@@ -108,13 +110,21 @@ function Inbox() {
         />
       </div>
       <div className={styles.after}>
-        <InboxList key={`${userId} ${filter}`} userId={userId} filter={filter} marked={marked} />
+        <InboxList key={`${userId} ${filter}`} userId={userId} filter={filter} marking={marking} marked={marked} unread={unread ?? 0} />
       </div>
     </AccountPage>
   );
 }
 
-function InboxList({ userId, filter, marked }: { userId: string | null; filter: Filter; marked: number }) {
+function InboxList({ userId, filter, marking, marked, unread }: {
+  userId: string | null;
+  filter: Filter;
+  /** "Marcar todas" is on its way to the server. */
+  marking: boolean;
+  /** How many times it was done. */
+  marked: number;
+  unread: number;
+}) {
   const { t } = useTranslation('web');
   // A new read brings as many as the person already opened. "Ver más" is a read
   // like the others, with more of them: only the newest answer counts, so an old
@@ -128,13 +138,24 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
 
   useEffect(() => (userId ? onNotification(userId, () => { void reload(); }) : undefined), [userId, reload]);
 
+  // What was here when "Marcar todas" was pressed: those are the ones that the server marked for sure.
+  const known = useRef(new Set<string>());
+  const here = useRef<AppNotification[]>([]);
+  here.current = inbox.data?.rows ?? [];
+  useEffect(() => {
+    if (marking) known.current = new Set(here.current.map((row) => row.id));
+  }, [marking]);
+
   // Only what is marked from now on: this list was read after what was marked before it opened.
   const seen = useRef(marked);
   useEffect(() => {
     if (marked === seen.current) return;
     seen.current = marked;
-    change((now) => (filter === 'unread' ? { rows: [], more: false } : { ...now, rows: now.rows.map((row) => ({ ...row, read: true })) }));
-    // One that arrived after the server marked them is not read: the list on the screen cannot tell.
+    change((now) => {
+      // One that arrived meanwhile stays as it came: only the server can say whether it was marked too.
+      const rows = now.rows.map((row) => (known.current.has(row.id) ? { ...row, read: true } : row));
+      return filter === 'unread' ? { rows: rows.filter((row) => !row.read), more: false, unsure: true } : { ...now, rows, unsure: true };
+    });
     void reload();
   }, [marked, filter, change, reload]);
 
@@ -148,8 +169,12 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
     return <WebErrorState title={t('notifications.error_loading')} onRetry={reload} retrying={inbox.busy} />;
   }
   if (!inbox.data) return <WebSkeletonRows count={5} />;
-  const { rows, more } = inbox.data;
+  const { rows, more, unsure } = inbox.data;
+  // The list could not be read again when it had to change: an empty one is not "you have none".
+  const outdated = inbox.stale && (unsure || (rows.length === 0 && unread > 0));
   if (rows.length === 0) {
+    if (outdated) return <WebErrorState title={t('notifications.error_loading')} onRetry={reload} retrying={inbox.busy} />;
+    if (unsure) return <WebSkeletonRows count={2} />;
     return filter === 'unread'
       ? <WebEmptyState icon="bell" title={t('account.inbox_unread_empty')} description={t('account.inbox_unread_empty_desc')} />
       : <WebEmptyState icon="bell" title={t('notifications.empty_title')} description={t('notifications.empty_description')} />;
@@ -157,6 +182,11 @@ function InboxList({ userId, filter, marked }: { userId: string | null; filter: 
   const missing = wanted > rows.length;
   return (
     <>
+      {outdated && (
+        <div className={styles.stack}>
+          <WebErrorState compact title={t('account.inbox_refresh_error')} onRetry={reload} retrying={inbox.busy} />
+        </div>
+      )}
       <InboxDays rows={rows} />
       {more && (
         <div className={styles.after}>

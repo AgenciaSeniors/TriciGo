@@ -17,7 +17,7 @@ import { useCompanyRecharge } from '@/components/company/useCompanyRecharge';
 import { AccountPage } from '@/components/ui/AccountPage';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Group';
-import { StateMessage } from '@/components/ui/StateMessage';
+import { CardMessage, StateMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
@@ -161,21 +161,31 @@ export default function CorporatePage() {
   // after a decline, as the other recharge pages (TG-133). The address keeps the
   // payment when another account signs in here: nothing is said of it until the
   // server says that it is of this account, and one of another is as if it were
-  // not there.
+  // not there. While that is not known, or cannot be read, the page only says
+  // that it is checking: no result, no reference, and no other payment.
   const searchParams = useSearchParams();
   const intentInAddress = searchParams?.get('intent') || '';
   const [notOurs, setNotOurs] = useState('');
-  const returnIntentId = userId && intentInAddress !== notOurs ? intentInAddress : '';
+  // Asked with another session, a payment of this account would look like somebody else's.
+  const returnIntentId = pageLive && intentInAddress !== notOurs ? intentInAddress : '';
+  useEffect(() => { if (!pageLive) setNotOurs(''); }, [pageLive]);
   const recharge = useRechargeResult(returnIntentId, userId ?? undefined);
   useEffect(() => {
     // Once it is out, `foreign` still speaks of it for one render: it must not come back.
     if (recharge.foreign && returnIntentId) setNotOurs(returnIntentId);
   }, [recharge.foreign, returnIntentId]);
   const returnResult = recharge.result;
+  const isOurs = !!returnIntentId && recharge.owned === 'yes';
+  const [askingOwner, setAskingOwner] = useState(false);
+  const askOwner = async () => {
+    setAskingOwner(true);
+    await recharge.askOwner();
+    setAskingOwner(false);
+  };
   // A credited recharge makes every balance on the page old: they are read again
   // at once. The payment says which company it was for, and its card says so; if
   // that cannot be read, the page does.
-  const credited = !!returnIntentId && returnResult === 'credited';
+  const credited = isOurs && returnResult === 'credited';
   const [recharged, setRecharged] = useState<{ accountId: string | null } | null>(null);
   useEffect(() => {
     if (!credited) return;
@@ -186,7 +196,7 @@ export default function CorporatePage() {
     return () => { cancelled = true; };
   }, [returnIntentId, credited]);
   const creditedSomewhere = credited && recharged !== null && !accounts.some((account) => account.id === recharged.accountId);
-  const notCharged = returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded';
+  const notCharged = isOurs && (returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded');
 
   // One payment at a time, whichever company it is for.
   const companyRecharge = useCompanyRecharge(pageLive ? userId : null);
@@ -233,8 +243,15 @@ export default function CorporatePage() {
   const reason = branch === 'rejected' && requestStatus ? rejectionReason(requestStatus.suspended_reason) : null;
   return (
     <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && t('corporate_form.intro')}>
+      {returnIntentId && !isOurs && (
+        <div className={styles.pageNotice}>
+          {recharge.owned === 'unread'
+            ? <WebErrorState compact title={t('account.company_payment_unread')} onRetry={() => { void askOwner(); }} retrying={askingOwner} />
+            : <div role="status"><CardMessage>{t('account.company_payment_asking')}</CardMessage></div>}
+        </div>
+      )}
       {/* No new link while the last payment can still be charged (TG-133). */}
-      {pageLive && (recharge.pending || recharge.unprocessed) && (
+      {isOurs && (recharge.pending || recharge.unprocessed) && (
         <div role="status" className={styles.pageNotice}>
           <Card padded>
             <p className={styles.text}>{t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge.${returnResult}`)}</p>
@@ -242,9 +259,9 @@ export default function CorporatePage() {
           </Card>
         </div>
       )}
-      {pageLive && notCharged && <div className={styles.pageNotice}><FormMessage tone="error">{t(`recharge.${returnResult}`)}</FormMessage></div>}
+      {notCharged && <div className={styles.pageNotice}><FormMessage tone="error">{t(`recharge.${returnResult}`)}</FormMessage></div>}
 
-      {pageLive && creditedSomewhere && <div className={styles.pageNotice}><FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage></div>}
+      {creditedSomewhere && <div className={styles.pageNotice}><FormMessage tone="success">{t('corporate_recharge_success')}</FormMessage></div>}
 
       {/* A form says it itself: what it holds is not lost. */}
       {!pageLive && !authLoading && branch === 'hidden' && (

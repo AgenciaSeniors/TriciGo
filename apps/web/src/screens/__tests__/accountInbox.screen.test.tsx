@@ -316,6 +316,71 @@ describe('the inbox', () => {
     await waitFor(() => expect(titles()).toEqual(['Aviso 1']));
   });
 
+  // Cross-review of #2063 (r3, B2): it said "1 sin leer" and "No tienes notificaciones sin leer" at once.
+  describe.each([['unread', ['Aviso 1']], ['all', ['Aviso 1', 'Aviso 2']]] as const)('when the list cannot be read again after marking them all (%s)', (filter, left) => {
+    let answer: (() => void) | undefined;
+    const theNewOne = () => row(1, { read: false });
+
+    /** Marks them all; the answer waits, and what comes after it cannot be read. */
+    async function mark(arrives: () => Promise<void>) {
+      answer = undefined;
+      rows[ANA.id] = [row(2, { read: false })];
+      backend.onPath('/rest/v1/notifications', (req) => {
+        const done = inbox(req);
+        return req.method === 'PATCH' ? new Promise<Response>((resolve) => { answer = () => resolve(done as Response); }) : done;
+      });
+      await open();
+      await press(getButton(web(`notifications.filter_${filter}`)));
+      await waitFor(() => expect(titles()).toEqual(['Aviso 2']));
+      await press(getButton(web('notifications.mark_all_read')));
+      await waitFor(() => expect(answer).toBeDefined());
+      await arrives();
+      // The list cannot be read; the count, which is another read, can.
+      backend.onPath('/rest/v1/notifications', (req) => (req.method === 'GET' ? json({ code: 'XX000', message: 'read failed' }, { status: 400 }) : inbox(req)));
+      await act(async () => { answer!(); });
+    }
+    const unreadOnes = () => [...document.querySelectorAll('main ul a')].filter((a) => a.textContent?.includes(web('account.inbox_unread_mark'))).map((a) => /Aviso \d+/.exec(a.textContent!)![0]);
+
+    it('one that had arrived stays, unread, and the page says that it could not refresh', async () => {
+      await mark(async () => {
+        rows[ANA.id]!.push(theNewOne());
+        await act(async () => { listeners.forEach((tell) => tell(theNewOne())); });
+        await waitFor(() => expect(titles()).toEqual(left));
+      });
+      await waitFor(() => expect(counter()).toBe(web('account.inbox_unread', { count: 1 })));
+      expect(titles()).toEqual(left);
+      expect(unreadOnes()).toEqual(['Aviso 1']);
+      await waitFor(() => expect(document.querySelector('main [role="alert"]')?.textContent).toContain(web('account.inbox_refresh_error')));
+
+      backend.onPath('/rest/v1/notifications', inbox);
+      await press(getButton(tr('common:retry')));
+      await waitFor(() => expect(document.querySelector('main [role="alert"]')).toBeNull());
+      expect(titles()).toEqual(left);
+    });
+
+    it('one that the list never got: it does not say that there is none', async () => {
+      await mark(async () => { rows[ANA.id]!.push(theNewOne()); });
+      await waitFor(() => expect(counter()).toBe(web('account.inbox_unread', { count: 1 })));
+      expect(screenText()).not.toContain(web('account.inbox_unread_empty'));
+      await waitFor(() => expect(document.querySelector('main [role="alert"]')).not.toBeNull());
+      backend.onPath('/rest/v1/notifications', inbox);
+      await press(getButton(tr('common:retry')));
+      await waitFor(() => expect(titles()).toEqual(left));
+    });
+  });
+
+  it('with none left to read, one that arrives and cannot be read is not "you have none"', async () => {
+    rows[ANA.id] = [row(2)];
+    await open();
+    await press(getButton(web('notifications.filter_unread')));
+    await waitFor(() => expect(screenText()).toContain(web('account.inbox_unread_empty')));
+    backend.onPath('/rest/v1/notifications', (req) => (req.method === 'GET' ? json({ code: 'XX000', message: 'read failed' }, { status: 400 }) : inbox(req)));
+    rows[ANA.id]!.push(row(1, { read: false }));
+    await act(async () => { listeners.forEach((tell) => tell(rows[ANA.id]![1]!)); });
+    await waitFor(() => expect(document.querySelector('main [role="alert"]')?.textContent).toContain(web('notifications.error_loading')));
+    expect(screenText()).not.toContain(web('account.inbox_unread_empty'));
+  });
+
   it('says that it could not mark them, and they stay unread', async () => {
     rows[ANA.id] = [row(1, { read: false })];
     failWrites = true;

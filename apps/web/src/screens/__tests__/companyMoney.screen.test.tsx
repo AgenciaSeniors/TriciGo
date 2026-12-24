@@ -18,7 +18,7 @@
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const navigation = vi.hoisted(() => ({
@@ -171,11 +171,81 @@ describe('back from a recharge that was credited', () => {
     expect(isDisabled(getButton(web('account.company_pay')))).toBe(false);
   });
 
-  it('says nothing while nobody can say whose it is', async () => {
+  /** Anything that would tell that there is a payment, whose, or how it went. */
+  const saysOfThePayment = () => [
+    ...['processing', 'confirming', 'unconfirmed', 'declined', 'canceled', 'closed', 'refunded'].map((one) => web(`recharge.${one}`)),
+    web('corporate_recharge_success'), web('recharge_check.left'), web('recharge_check.retry'), web('recharge_check.support'),
+    INTENT.slice(0, 8).toUpperCase(),
+  ].filter((said) => screenText().includes(said));
+  const canPay = async () => {
+    if (!field('recharge')) await press(await waitFor(() => getButton(web('corporate_recharge_btn'))));
+    await typeInto(field('recharge'), '1500');
+    return !isDisabled(getButton(web('account.company_pay')));
+  };
+
+  // Cross-review of #2063 (r3, B1): it showed "Pago en proceso", "Salí sin pagar" and the reference of Ana's payment.
+  it('while the next account cannot read whose it is, says only that it could not check, and offers no other payment', async () => {
+    await renderScreen(() => <SignedIn><CorporatePage /></SignedIn>);
+    await waitFor(() => expect(screenText()).toContain(web('recharge_check.left')));
     backend.onPath('/rest/v1/payment_intents', failed);
-    result = 'credited';
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    await waitFor(() => expect(screenText()).toContain(COMPANY.name));
+    await flush();
+    expect(saysOfThePayment()).toEqual([]);
+    await waitFor(() => expect(alerts().join()).toContain(web('account.company_payment_unread')));
+    expect(saysOfThePayment()).toEqual([]);
+    expect(await canPay()).toBe(false);
+
+    // "Reintentar": it is not of this account, so there is nothing to say and it can pay.
+    backend.onPath('/rest/v1/payment_intents', (req) => emptyRestResponse(req));
+    await press(getButton(tr('common:retry')));
+    await waitFor(() => expect(screenText()).not.toContain(web('account.company_payment_unread')));
+    expect(saysOfThePayment()).toEqual([]);
+    expect(await canPay()).toBe(true);
+  });
+
+  it.each(['credited', 'declined', 'processing'])('says nothing of one %s to whoever paid it either, until it is known; "Reintentar" shows it', async (answer) => {
+    const read = (req: FakeRequest) => restRowsResponse(req, [{ id: INTENT, user_id: ANA.id, corporate_account_id: null }]);
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/payment_intents', () => new Promise<Response>((resolve) => { release = () => resolve(failed()); }));
+    result = answer;
     await open();
-    expect(screenText()).not.toContain(web('corporate_recharge_success'));
+    await waitFor(() => expect(release).toBeDefined());
+    expect(screenText()).toContain(web('account.company_payment_asking'));
+    expect(saysOfThePayment()).toEqual([]);
+    expect(await canPay()).toBe(false);
+
+    await act(async () => { release!(); });
+    await waitFor(() => expect(alerts().join()).toContain(web('account.company_payment_unread')));
+    expect(saysOfThePayment()).toEqual([]);
+
+    backend.onPath('/rest/v1/payment_intents', read);
+    await press(getButton(tr('common:retry')));
+    await waitFor(() => expect(screenText()).toContain(web(answer === 'credited' ? 'corporate_recharge_success' : `recharge.${answer}`)));
+    expect(screenText()).not.toContain(web('account.company_payment_unread'));
+  });
+
+  it('is still of who paid it when that account comes back after another one', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    await open();
+    // Read with the session of Luis, the payment does not exist: it is not a reason to forget it.
+    backend.onPath('/rest/v1/payment_intents', (req) => emptyRestResponse(req));
+    await act(async () => { await backend.signIn({ id: LUIS, phone: '+5355550133' }); });
+    await waitFor(() => expect(screenText()).toContain(web('corporate_request.page_session_changed')));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: ANA.id, corporate_account_id: null }]));
+    await act(async () => { await backend.signIn(ANA); });
+    await waitFor(() => expect(screenText()).toContain(web('recharge_check.left')));
+    expect(await canPay()).toBe(false);
+  });
+
+  it('an address with the id of no payment does not stop the recharges', async () => {
+    navigation.params = new URLSearchParams({ intent: 'success' });
+    backend.onPath('/rest/v1/payment_intents', () => json({ code: '22P02', message: 'invalid input syntax for type uuid: "success"' }, { status: 400 }));
+    await open();
+    await waitFor(() => expect(screenText()).not.toContain(web('account.company_payment_asking')));
+    expect(await canPay()).toBe(true);
   });
 
   it('starts no other payment while this one can still be charged', async () => {
