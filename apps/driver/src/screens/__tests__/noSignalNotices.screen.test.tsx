@@ -50,6 +50,7 @@ vi.mock('@tricigo/api', async (original) => {
     subscribeToWaypoints: vi.fn(() => ({ unsubscribe: vi.fn() })) } };
 });
 
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import { DriverTripView } from '@/components/DriverTripView';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
@@ -209,6 +210,24 @@ describe('the offer card says why «Aceptar viaje» is off', () => {
     await signal(false);
     expectReadable(NO_SIGNAL, midnightEmber.map.bg.elevated);
     expectReadable(tr('home.offer_renewed', D), midnightEmber.map.bg.elevated);
+  });
+
+  it('and it looks off: grey without signal, orange again when it comes back (TG-113)', async () => {
+    await backendFor(null).signIn({ id: USER });
+    const offer = row('searching', { driver_id: null, offer_expires_at: new Date(Date.now() + 60_000).toISOString() } as Partial<Ride>);
+    await renderScreen(() => <IncomingRideCard ride={offer as never} onAccept={vi.fn()} onReject={vi.fn()} onExpire={vi.fn()} driverCustomRateCup={null} serviceConfig={null} />);
+    const accept = () => getButton(tr('home.accept', D));
+    const fill = () => hex(parseColor(getComputedStyle(accept()).backgroundColor)!).toLowerCase();
+    expect(fill()).toBe(midnightEmber.accent[500].toLowerCase());
+    await signal(false);
+    const { dark } = buttonDisabledColors;
+    expect(accept().getAttribute('aria-disabled')).toBe('true');
+    expect(fill()).toBe(dark.fill.toLowerCase());
+    expect(getComputedStyle(accept()).boxShadow).toBe('');
+    expectReadable(tr('home.accept_full', D), dark.fill);
+    await signal(true);
+    expect(fill()).toBe(midnightEmber.accent[500].toLowerCase());
+    expect(accept().getAttribute('aria-disabled')).not.toBe('true');
   });
 });
 
