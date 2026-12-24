@@ -493,6 +493,10 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
     const far = bannerRemaining();
     expect(far.distance).toBe('1.2 km');
     expect(screenText()).toContain(`${tr('trip.eta_driver_to_pickup', { ...D, minutes: far.minutes })} · ${far.distance}`);
+    // Whole, in as many lines as it needs: at 360 wide it ended in «2.…», without the distance.
+    const title = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].find((el) => el.textContent?.endsWith(` · ${far.distance}`));
+    expect(title).toBeDefined();
+    expect(getComputedStyle(title!).whiteSpace).not.toBe('nowrap');
     // The route turns halfway: ≈ 600 m are left of the first step.
     expect(meters(stepDistance())).toBeCloseTo(600, -1);
 
