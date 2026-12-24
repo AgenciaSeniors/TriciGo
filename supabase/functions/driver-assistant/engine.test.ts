@@ -283,6 +283,14 @@ describe('what the model can and cannot do', () => {
       ['es', 'payment', 'Consulta tu saldo antes de salir.'], ['es', 'documents', 'Con la foto lista, abre tus vehículos.'], ['en', 'payment', 'Check your balance.'], ['pt', 'payment', 'Confira o seu saldo.'],
       ['en', 'topup', 'Open the top-up screen and choose the amount.'], ['en', 'vehicles', 'Open my vehicles and select yours.'], ['en', 'payment', 'Go to your balance.'], ['en', 'approval', 'Open the wallet screen.'],
       ['pt', 'topup', 'Abra a tela de recarga e escolha o valor.'], ['pt', 'vehicles', 'Abra meus veículos e selecione o seu.'], ['pt', 'payment', 'Vá até o seu saldo.'], ['pt', 'approval', 'Abra a tela de recarga.'],
+      ['es', 'payment', 'En ganancias puedes ver lo que hiciste.'], ['es', 'vehicles', 'Puedes cambiar de vehículo en la app.'], ['es', 'documents', 'Cambia tu contraseña en los ajustes.'], ['es', 'topup', 'Dirígete a la zona de pagos.'],
+      ['es', 'coverage', 'Desliza hacia arriba para ver tus ofertas.'], ['es', 'notifications', 'Usa el interruptor de arriba.'], ['en', 'coverage', 'Swipe up to see your offers.'], ['en', 'payment', 'Your trip history is under Trips.'],
+      ['pt', 'payment', 'Em ganhos você vê a sua semana.'], ['pt', 'coverage', 'Deslize para cima para ver as ofertas.'],
+      // One word at a time: each of these only has the one that gives it away.
+      ...(['Eso se hace en la app.', 'Está en los ajustes.', 'El interruptor de arriba te pone disponible.', 'Usa la barra de abajo.', 'Cambia el modo.', 'Marca la casilla.', 'Desplázate hasta el final.', 'Las ganancias ves cada día.',
+        'Tus movimientos verás allí.', 'Tu saldo encuentras allí.'] as const).map((said): [Locale, string, string] => ['es', 'one_word', said]),
+      ...(['Scroll down.', 'Use the bar below.', 'Change the mode.', 'The switch is above.', 'That is done in the app.', 'It is in the settings.', 'Your balance is under Money.'] as const).map((said): [Locale, string, string] => ['en', 'one_word', said]),
+      ...(['Role até o fim.', 'Use a barra de baixo.', 'Mude o modo.', 'Altere o modo.', 'Marque a caixa.', 'Isso se faz no app.', 'Está nos ajustes.', 'O interruptor de cima.', 'O seu saldo verá ali.', 'O seu saldo encontra ali.'] as const).map((said): [Locale, string, string] => ['pt', 'one_word', said]),
     ])('nor one that the team wrote in its own words (%s, %s: %s)', async (locale, topic, closed) => {
       const faqs = [{ topic, question: '¿Q?', answer: `Uno. ${closed} Tres.` }];
       const { requests, result } = await run([answer({ frases: [`${topic}.2`, `${topic}.1`] })], {}, { approved: false, locale, faqs });

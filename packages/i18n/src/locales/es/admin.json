@@ -4399,6 +4399,8 @@
     "order": "Orden",
     "publish": "Publicada",
     "publish_help": "Se ve en Ayuda y la usa el asistente. Necesita los tres idiomas.",
+    "before_approval": "También para quien no está aprobado",
+    "before_approval_help": "El asistente se la lee a quien se está registrando o está suspendido, que no puede abrir Perfil, Ayuda ni Billetera. Márcala si lo que explica también le sirve.",
     "close": "Cerrar",
     "save": "Guardar",
     "saving": "Guardando…",

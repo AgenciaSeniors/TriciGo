@@ -12,8 +12,8 @@ import { formatAdminDate } from '@/lib/formatDate';
 export const LANGUAGES = ['es', 'en', 'pt'] as const;
 export const secondary = 'rounded-lg border border-line px-3.5 py-2 text-[13px] font-medium text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle';
 
-type Texts = Omit<SupportFaqVersion, 'revision' | 'is_active' | 'saved_at' | 'editor'>;
-/** What comes back with an earlier text. Whether it is published and its place in the list stay as they are. */
+type Texts = Omit<SupportFaqVersion, 'revision' | 'is_active' | 'before_approval' | 'saved_at' | 'editor'>;
+/** What comes back with an earlier text. Whether it is published, who it is for and its place in the list stay as they are. */
 export const textsOf = ({ question_es, answer_es, question_en, answer_en, question_pt, answer_pt, alternates }: Texts): Texts =>
   ({ question_es, answer_es, question_en, answer_en, question_pt, answer_pt, alternates });
 

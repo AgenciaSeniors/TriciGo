@@ -139,6 +139,8 @@ export interface SupportFaqDraft {
   alternates: string[];
   sort_order: number;
   is_active: boolean;
+  /** The assistant also uses it with who is registering, or suspended. */
+  before_approval: boolean;
 }
 export interface PanelSupportFaq extends SupportFaqDraft {
   audience: 'driver';

@@ -196,8 +196,8 @@ export async function oneWord(key: string, modelId: string, timeoutMs: number, f
     });
     if (REFUSALS.includes(word.status)) return 'refused';
     // Being polite is not answering: there has to be a message in it.
-    const answered = word.ok && typeof (await word.json())?.choices?.[0]?.message === 'object';
-    return answered ? 'ready' : null;
+    const message: unknown = word.ok ? (await word.json())?.choices?.[0]?.message : null;
+    return message && typeof message === 'object' ? 'ready' : null;
   } catch {
     return null;
   }

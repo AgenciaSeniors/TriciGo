@@ -363,20 +363,23 @@ SELECT rehearsal.fail('C5 the other character remembers, as another conversation
     jsonb_array_length(v -> 'history') = 2 AND NOT (v -> 'history') @> '[{"sameConversation": true}]', v ->> 'history') FROM rehearsal.b WHERE k = 'c3';
 SELECT rehearsal.fail('C10 the function knows who can open the whole app', v ->> 'approved' = 'true', v ->> 'approved') FROM rehearsal.b WHERE k = 'c1';
 DO $t$
-DECLARE v text;
+DECLARE v jsonb; v_topics text;
 BEGIN
   BEGIN
     UPDATE public.driver_profiles SET status = 'suspended' WHERE user_id = rehearsal.id(105);
-    v := rehearsal.start(105, 'c7') ->> 'approved';
+    v := rehearsal.start(105, 'c7');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
   END;
-  PERFORM rehearsal.fail('C10 and who cannot', v = 'false', v);
+  PERFORM rehearsal.fail('C10 and who cannot', v ->> 'approved' = 'false', v ->> 'approved');
+  SELECT string_agg(f ->> 'topic', ',' ORDER BY n) INTO v_topics FROM jsonb_array_elements(v -> 'faqs') WITH ORDINALITY AS a(f, n);
+  PERFORM rehearsal.fail('C11 and gets the questions that the team marked for them, and no other',
+    v_topics = 'approval,documents,notifications,topup,payment,pricing,vehicles,coverage', v_topics);
 END $t$;
 SELECT rehearsal.fail('C6 the published questions travel in the driver''s language', jsonb_array_length(v -> 'faqs') = 12
     AND v -> 'faqs' -> 0 ->> 'topic' = 'approval' AND v -> 'faqs' -> 0 -> 'alternates' = '["Sigo esperando la aprobación"]' AND v ->> 'model' = 'mistral-small-3.2-24b-instruct-2506', v ->> 'faqs') FROM rehearsal.b WHERE k = 'c1';
 UPDATE public.support_faqs SET is_active = false WHERE topic = 'approval';
-SELECT rehearsal.fail('C7 a withdrawn one does not', jsonb_array_length(r -> 'faqs') = 11 AND r -> 'faqs' -> 0 ->> 'question' = 'What if a document is rejected?', r -> 'faqs' ->> 0)
+SELECT rehearsal.fail('C7 a withdrawn one does not', jsonb_array_length(r -> 'faqs') = 7 AND r -> 'faqs' -> 0 ->> 'question' = 'What if a document is rejected?', r -> 'faqs' ->> 0)
   FROM public.assistant_begin_turn(rehearsal.id(105), gen_random_uuid(), 'rafa', 'en', 'hi', NULL, 1) r;
 UPDATE public.support_faqs SET is_active = true WHERE topic = 'approval';
 SELECT rehearsal.clean();

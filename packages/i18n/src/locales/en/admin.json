@@ -4399,6 +4399,8 @@
     "order": "Order",
     "publish": "Published",
     "publish_help": "It shows in Help and the assistant uses it. It needs the three languages.",
+    "before_approval": "Also for drivers who are not approved",
+    "before_approval_help": "The assistant reads it to drivers who are registering or suspended, who cannot open Profile, Help or Wallet. Check it if what it explains is useful to them too.",
     "close": "Close",
     "save": "Save",
     "saving": "Saving…",

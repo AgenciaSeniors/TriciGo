@@ -635,6 +635,7 @@ DECLARE
   v_turn         public.assistant_turns%ROWTYPE;
   v_left         integer;
   v_conversation uuid;
+  v_approved     boolean;
 BEGIN
   IF p_user_id IS NULL OR p_client_message_id IS NULL OR p_reserve_micro_usd IS NULL
      OR p_reserve_micro_usd <= 0 OR p_reserve_micro_usd > 1000000 THEN
@@ -690,11 +691,12 @@ BEGIN
   INSERT INTO public.assistant_turns (conversation_id, user_id, client_message_id, question, reserved_micro_usd)
   VALUES (v_conversation, p_user_id, p_client_message_id, p_question, p_reserve_micro_usd) RETURNING * INTO v_turn;
 
+  -- Who is not approved, or is suspended, only has the screens of the registration, and gets the
+  -- questions that the team marked for them.
+  v_approved := COALESCE((SELECT dp.status = 'approved' FROM public.driver_profiles dp WHERE dp.user_id = p_user_id), false);
   RETURN jsonb_build_object(
     'status', 'ok', 'turnId', v_turn.id, 'conversationId', v_conversation, 'remaining', v_left - 1,
-    'model', public.get_platform_config_text('driver_assistant_model'),
-    -- Who is not approved, or is suspended, only has the screens of the registration.
-    'approved', (SELECT dp.status = 'approved' FROM public.driver_profiles dp WHERE dp.user_id = p_user_id),
+    'model', public.get_platform_config_text('driver_assistant_model'), 'approved', v_approved,
     -- What was said, without the figures that were shown: only which facts they were.
     'history', (SELECT COALESCE(jsonb_agg(jsonb_build_object('question', h.question, 'text', h.answer ->> 'text',
                          'facts', h.fact_ids, 'sameConversation', h.same) ORDER BY h.started_at, h.id), '[]')
@@ -708,7 +710,7 @@ BEGIN
                       'question', CASE p_locale WHEN 'en' THEN f.question_en WHEN 'pt' THEN f.question_pt ELSE f.question_es END,
                       'answer', CASE p_locale WHEN 'en' THEN f.answer_en WHEN 'pt' THEN f.answer_pt ELSE f.answer_es END)
                       ORDER BY f.sort_order, f.topic), '[]')
-      FROM public.support_faqs f WHERE f.audience = 'driver' AND f.is_active));
+      FROM public.support_faqs f WHERE f.audience = 'driver' AND f.is_active AND (v_approved OR f.before_approval)));
 END
 $function$;
 

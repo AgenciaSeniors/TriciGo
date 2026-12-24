@@ -132,19 +132,20 @@ const CLOSED: Record<Locale, RegExp> = {
   pt: /\b(?:[Pp]erfil|Ajuda|Configurações|[Cc]arteira(?! de motorista)|Ganhos|[Tt]ransaç|Indicações|Recarregar|[Oo](?:n|ff)line|Meus (?:veículos|tickets)|Minhas (?:viagens|indicações)|[Cc]ontatos de confiança|Centro de Segurança|Notificações|sino|(?:tela|mapa) inicial|abra TriciCoin|Carga|[Tt]icket|dispositivos|painel da viagem)/,
 };
 export const needsApproval = (said: string, locale: Locale): boolean => CLOSED[locale].test(said);
-/** The team writes the published questions in its own words, and changes them without a deploy: no list
- *  of names has them all. So who cannot open the app yet reads what explains something, and of what
- *  says how to do it in the app, only what is about the registration and nothing else. */
+/** Which published questions are also for who cannot open the app yet is up to the team, who marks them
+ *  in the panel (before_approval, 00800): only those arrive here. This is the net under that, because one
+ *  of them can have a step that they cannot take. They read what explains something, and of what says
+ *  how to do it in the app, only what is about the registration and nothing else. */
 const words = (list: string): RegExp => new RegExp(`(?<!\\p{L})(?:${list})(?!\\p{L})`, 'iu');
 const STEP: Record<Locale, RegExp> = {
-  es: words('abr(?:e|a|ir)|entr(?:a|e|ar) (?:en|a|al)|v(?:e|é|aya|as|ete) (?:a|al|hasta)|toc(?:a|ar)|toque|(?:puls|presion|seleccion|ingres)(?:a|e|ar)|haz clic|eli(?:ge|ja)|elegir|escog(?:e|er)|escoja|busc(?:a|ar)|busque|acced(?:e|a|er)|pantalla|men[uú]|pestaña|secci[oó]n|bot[oó]n|[ií]cono'),
-  en: words('open|tap|press|click|enter|go (?:to|into)|head to|visit|choose|select|find|screen|menu|tab|section|button|icon'),
-  pt: words('abr(?:a|ir)|entr(?:e|ar) (?:em|no|na|nos|nas)|v(?:á|ai) (?:a|ao|à|até|em|para)|toque|tocar|aperte|pressione|clique|escolha|selecione|procure|busque|acesse|tela|menu|aba|seção|botão|ícone'),
+  es: words('abr(?:e|a|ir)|entr(?:a|e|ar) (?:en|a|al)|v(?:e|é|aya|as|ete) (?:a|al|hasta)|toc(?:a|ar)|toque|(?:puls|presion|seleccion|ingres|desliz|us|cambi)(?:a|e|ar)|haz clic|dir[ií]gete|despl[aá]zate|marca|en la app|ajustes|interruptor|eli(?:ge|ja)|elegir|escog(?:e|er)|escoja|busc(?:a|ar)|busque|acced(?:e|a|er)|pantalla|men[uú]|pestaña|secci[oó]n|bot[oó]n|[ií]cono'),
+  en: words('open|tap|press|click|enter|go (?:to|into)|head to|visit|choose|select|find|screen|menu|tab|section|button|icon|swipe|scroll|use|change|switch|in the app|settings'),
+  pt: words('abr(?:a|ir)|entr(?:e|ar) (?:em|no|na|nos|nas)|v(?:á|ai) (?:a|ao|à|até|em|para)|toque|tocar|aperte|pressione|clique|escolha|selecione|procure|busque|acesse|tela|menu|aba|seção|botão|ícone|deslize|role|use|mude|altere|marque|no app|ajustes|interruptor'),
 };
 const LOOK: Record<Locale, RegExp> = {
-  es: words('mir(?:a|e|ar)|revis(?:a|e|ar)|consult(?:a|e|ar)|compr(?:ueba|uebe|obar)|verifi(?:ca|que|car)'),
-  en: words('check|see|review|view|consult|look at'),
-  pt: words('confira|conferir|consulte|veja|ver|verifique|olhe'),
+  es: words('mir(?:a|e|ar)|revis(?:a|e|ar)|consult(?:a|e|ar)|compr(?:ueba|uebe|obar)|verifi(?:ca|que|car)|ver|ves|verás|encuentras'),
+  en: words('check|see|review|view|consult|look at|(?:is|are) under'),
+  pt: words('confira|conferir|consulte|veja|ver|vê|verá|verifique|olhe|encontra'),
 };
 const REGISTRATION: Record<Locale, RegExp> = {
   es: words('solicitud|documentos?|archivos?|fotos?|motivo|soporte|registro|datos personales|Abrir Ajustes'),

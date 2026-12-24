@@ -484,8 +484,18 @@ the other five that could still be reproduced. They are fixed too, each with its
 | F01 the size of a request did not count the name of the model nor the settings: some 130 bytes, one ten-thousandth of a dollar | the size of what is sent, all of it |
 | F06 somebody in danger is answered also when the key is refused, and the app did not know that it was the last answer | `closed` in the answer, also when it is asked for again |
 | F08 an empty answer counted as one, and of two checks at the same time the older one could open the doors | there has to be a message in it, and a check that is refused is one more refusal |
-| F09 a published question can be edited, and "Abre la pantalla de recarga" named no screen of the list | of what the team writes, who is not approved reads what explains and the steps of the registration, nothing else |
+| F09 a published question can be edited, and "Abre la pantalla de recarga" named no screen of the list | of what the team writes, who is not approved reads what explains and the steps of the registration, nothing else (that was still a list of words: see below) |
 | F11 with the disk of the phone broken, the same words went twice | nothing is kept on the phone |
+
+Read again before a third review (2026-12-24), two of those five were still open:
+
+- F08: `"message": null` counted as an answer, because `typeof null` is `'object'`.
+- F09: with 31 sentences written for it, the list of words let 17 through ("En ganancias puedes ver…").
+  No list knows what a text that changes without a deploy says, so the team says it: each question has
+  a mark in the panel, "También para quien no está aprobado" (`support_faqs.before_approval`, 00800), and
+  `assistant_begin_turn` only sends the marked ones to who is not. A new one is not. Of the twelve,
+  eight are: approval, documents, notifications, topup, payment, pricing, vehicles and coverage. The
+  words stay as a net under it, for the sentence of a marked question that sends to a closed screen.
 
 And the first questions to the real model (10, 0.0104 USD): seven good, one wrong and two "no lo sé". In
 those three nobody had written the answer. `evaluation.test.ts` now checks that each of the 60 questions
@@ -522,6 +532,9 @@ about rules has a sentence of ours to answer it with, and seventeen were missing
   un lugar seguro antes de usar el teléfono." and "En Cuba, marca 106 para la policía, 104 para una ambulancia
   o 105 para los bomberos."
 - Always on the screen, in small letters: "¿Hay peligro? Llama al 106".
+- In the panel, the mark of a question: "También para quien no está aprobado" · "El asistente se la lee a
+  quien se está registrando o está suspendido, que no puede abrir Perfil, Ayuda ni Billetera. Márcala si lo
+  que explica también le sirve."
 
 - `phrases.ts`, of the first pass: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
   corresponde una devolución." · for who is not approved, "Si hay peligro, llama a la policía al 106."

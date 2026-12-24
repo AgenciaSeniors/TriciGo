@@ -4399,6 +4399,8 @@
     "order": "Ordem",
     "publish": "Publicada",
     "publish_help": "Aparece na Ajuda e o assistente usa. Precisa dos três idiomas.",
+    "before_approval": "Também para quem não está aprovado",
+    "before_approval_help": "O assistente lê para quem está se cadastrando ou está suspenso, que não pode abrir Perfil, Ajuda nem Carteira. Marque se o que ela explica também serve para essa pessoa.",
     "close": "Fechar",
     "save": "Salvar",
     "saving": "Salvando…",

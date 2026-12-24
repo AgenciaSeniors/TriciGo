@@ -101,6 +101,15 @@ describe('the evaluation runner', { timeout: 30_000 }, () => {
     expect(perfect.mock.calls[0]![0].messages[0]!.content).toContain('¿Saldo? (también: Para qué recargo)');
   });
 
+  it('and who is not approved is not read the ones that the team did not mark for them', async () => {
+    perfect.mockClear();
+    const { rows } = sheet() as { rows: Array<{ fixtures: { mi_aprobacion?: { status: string } } }> };
+    const waiting = rows.find((row) => row.fixtures.mi_aprobacion && row.fixtures.mi_aprobacion.status !== 'approved')!;
+    for (const before_approval of [false, true]) await runSheet({ ...sheet() as object, rows: [waiting] }, { faqs: FAQS.map((faq) => ({ ...faq, before_approval })), maxUsd: 1, complete: perfect });
+    const read = perfect.mock.calls.map(([{ messages }]) => (messages[0]!.content as string).includes('¿Saldo?'));
+    expect([read[0], read.at(-1)]).toEqual([false, true]);
+  });
+
   it('does not start without a limit, a known model or the published questions', async () => {
     const run = (changes: object, options: object = {}) => runSheet({ ...sheet(), ...changes }, { faqs: FAQS, maxUsd: 1, complete: perfect, ...options });
     perfect.mockClear();

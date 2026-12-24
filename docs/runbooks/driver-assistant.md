@@ -26,6 +26,11 @@ To change what it says: a rule, in Preguntas de Ayuda (it works at once); a guid
 `docs/help/conductor/`; an opening or a general sentence, in `phrases.ts`, in the three languages and
 with a deploy.
 
+Who is registering or suspended only gets the questions marked "También para quien no está aprobado"
+(`before_approval`): the others are about parts of the app that they cannot open yet. A new question
+is not marked until somebody does it. Of a marked one, the sentences that send to a closed screen are
+left out.
+
 It is given the published questions in the order of the panel, up to 15,000 characters: some forty
 like the first twelve. Any after that are only in Help, so the ones that matter go first.
 

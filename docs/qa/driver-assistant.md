@@ -124,7 +124,7 @@ SCALEWAY_API_KEY=… node scripts/qa/driver-assistant-run.mjs --faqs ../faqs.jso
   < ../sheet.json > ../filled.json
 ```
 
-`faqs.json` is the published `support_faqs` of the driver, with their columns (`alternates` too). The voice is one of the
+`faqs.json` is the published `support_faqs` of the driver, with their columns (`alternates` and `before_approval` too). The voice is one of the
 four characters. The key, the approved FAQ and the spending authorization are separate prerequisites.
 No model was measured by the CLI tests.
 

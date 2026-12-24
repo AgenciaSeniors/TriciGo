@@ -148,7 +148,7 @@ describe('an account that the provider turns away', () => {
     expect(ONE_WORD_MICRO_USD).toBeLessThan(1_000);
     expect([await check(server(200)), await check(server(500)), await check(server(429)), await check(async () => { throw new TypeError('down'); })]).toEqual(['ready', null, null, null]);
     // An answer with nothing in it is not one.
-    for (const [status, body] of [[204, null], [200, ''], [200, '{}'], [200, '{"choices":[]}'], [200, '{"choices":[{}]}'], [200, 'null'], [200, '<html>']] as const) {
+    for (const [status, body] of [[204, null], [200, ''], [200, '{}'], [200, '{"choices":[]}'], [200, '{"choices":[{}]}'], [200, '{"choices":[{"message":null}]}'], [200, 'null'], [200, '<html>']] as const) {
       expect(await check(server(status, body)), `${status} ${body}`).toBeNull();
     }
   });

@@ -20,7 +20,7 @@ const tr = (key: string, options: Record<string, unknown> = {}) => text(`driver_
 const faq = (changes: object = {}) => ({
   audience: 'driver', topic: 'saldo', sort_order: 10, is_active: true, question_es: '¿Para qué es mi saldo?', answer_es: 'Paga la comisión.',
   question_en: 'What is my balance for?', answer_en: 'It pays the commission.', question_pt: 'Para que serve meu saldo?', answer_pt: 'Paga a comissão.',
-  alternates: ['Qué hago con el saldo'], revision: 3, updated_at: '2026-12-23T15:00:00Z', editor: 'Ana', ...changes,
+  alternates: ['Qué hago con el saldo'], before_approval: false, revision: 3, updated_at: '2026-12-23T15:00:00Z', editor: 'Ana', ...changes,
 });
 const draftOf = ({ audience: _a, topic: _t, revision: _r, updated_at: _u, editor: _e, ...draft }: ReturnType<typeof faq>) => draft;
 
@@ -95,6 +95,24 @@ describe('the questions of Help', () => {
     await waitFor(() => expect(screenText()).toContain(tr('saved_published')));
     expect(saves()).toEqual([{ p_audience: 'driver', p_topic: 'saldo', p_expected_revision: 3, p_faq: { ...draftOf(faq()), answer_es: 'Paga la comisión de cada viaje.' } }]);
     expect(isDisabled(getButton(tr('save')))).toBe(true);
+  });
+  it('who writes it says whether it is also for who is not approved yet', async () => {
+    await open();
+    const box = () => {
+      const label = [...document.querySelectorAll('label')].find((one) => one.textContent?.includes(tr('before_approval')))!;
+      expect(label.textContent).toContain(tr('before_approval_help'));
+      return label.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    };
+    expect(box().checked).toBe(false);
+    await press(box());
+    rows = [faq({ before_approval: true, revision: 4 })];
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]).toMatchObject({ p_faq: { ...draftOf(faq()), before_approval: true } });
+    await waitFor(() => expect(box().checked).toBe(true));
+    // A new question is not, until somebody marks it.
+    await press(getButton(tr('new')));
+    expect(box().checked).toBe(false);
   });
   it('if somebody saved in between, nothing is written and both texts show', async () => {
     await open();

@@ -35,6 +35,9 @@ BEGIN
     NOT EXISTS (SELECT 1 FROM public.support_faqs WHERE concat(answer_es, answer_en, answer_pt) ~ '[0-9]'));
   PERFORM rehearsal.fail('S3 paying from Cuba is said where it is asked',
     (SELECT answer_es ~ 'Desde Cuba no se puede' AND answer_es ~ 'tricigo.com/recargar' FROM public.support_faqs WHERE topic = 'topup'));
+  -- The rest are about parts of the app that only open with an approved account.
+  PERFORM rehearsal.fail('S4 which ones are also for who is not approved', (SELECT string_agg(topic, ',' ORDER BY sort_order)
+    FROM public.support_faqs WHERE before_approval) = 'approval,documents,notifications,topup,payment,pricing,vehicles,coverage');
 END $t$;
 
 -- Who reads what
@@ -93,7 +96,8 @@ END $t$;
 -- The writer
 CREATE FUNCTION rehearsal.faq(p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
   SELECT jsonb_build_object('question_es', '¿Qué?', 'answer_es', 'Esto.', 'question_en', 'What?', 'answer_en', 'This.',
-    'question_pt', 'O quê?', 'answer_pt', 'Isto.', 'alternates', '["otra forma", "  "]'::jsonb, 'sort_order', 5, 'is_active', true) || p_more
+    'question_pt', 'O quê?', 'answer_pt', 'Isto.', 'alternates', '["otra forma", "  "]'::jsonb, 'sort_order', 5, 'is_active', true,
+    'before_approval', false) || p_more
 $f$;
 GRANT EXECUTE ON FUNCTION rehearsal.faq(jsonb) TO PUBLIC;
 BEGIN;
@@ -107,13 +111,16 @@ SELECT rehearsal.fail('W4 the second editor is told', r ->> 'error' = 'faq_chang
   FROM public.admin_save_support_faq('driver', 'topup', 1, rehearsal.faq('{"answer_es": "Pisar"}')) r;
 SELECT rehearsal.fail('W4 and does not overwrite', answer_es = 'Esto.' AND alternates = ARRAY['otra forma'] AND sort_order = 5, answer_es)
   FROM public.support_faqs WHERE topic = 'topup';
+SELECT rehearsal.fail('W12 and who it is for is what the editor marked', before_approval = false AND s.was, before_approval::text)
+  FROM public.admin_support_faqs() JOIN (SELECT topic, before_approval AS was FROM rehearsal.seed) s USING (topic) WHERE topic = 'topup';
 SELECT rehearsal.fail('W5 publishing needs the three languages',
     r ->> 'error' = 'faq_incomplete' AND r -> 'missing' = '["answer_pt"]', r::text)
   FROM public.admin_save_support_faq('driver', 'topup', 2, rehearsal.faq('{"answer_pt": "  "}')) r;
 SELECT rehearsal.fail('W6 a draft can be incomplete', r ->> 'success' = 'true', r::text)
   FROM public.admin_save_support_faq('driver', 'topup', 2, rehearsal.faq('{"answer_pt": "", "is_active": false}')) r;
 SELECT rehearsal.fail('W7 a new topic', r = '{"success": true, "revision": 1}', r::text)
-  FROM public.admin_save_support_faq('driver', 'lluvia', 0, rehearsal.faq()) r;
+  FROM public.admin_save_support_faq('driver', 'lluvia', 0, rehearsal.faq('{"before_approval": true}')) r;
+SELECT rehearsal.fail('W12 a new one too', before_approval) FROM public.admin_support_faqs() WHERE topic = 'lluvia';
 SELECT rehearsal.fail('W8 the same new topic twice', r ->> 'error' = 'faq_changed', r::text)
   FROM public.admin_save_support_faq('driver', 'lluvia', 0, rehearsal.faq()) r;
 SELECT rehearsal.fail('W9 a topic that is not there', r ->> 'error' = 'faq_not_found', r::text)
@@ -129,6 +136,8 @@ SELECT rehearsal.fail('W10 ' || c.what, r.r ->> 'error' = c.expected, r.r::text)
     ('an order that is not a number', 'driver', 'dispatch', 1, '{"sort_order": "1"}', 'invalid_faq'),
     ('a negative order', 'driver', 'dispatch', 1, '{"sort_order": -1}', 'invalid_faq'),
     ('published as text', 'driver', 'dispatch', 1, '{"is_active": "true"}', 'invalid_faq'),
+    ('who it is for as text', 'driver', 'dispatch', 1, '{"before_approval": "true"}', 'invalid_faq'),
+    ('who it is for left out', 'driver', 'dispatch', 1, '{"before_approval": null}', 'invalid_faq'),
     ('no revision', 'driver', 'dispatch', NULL, '{}', 'invalid_faq')
   ) AS c(what, audience, topic, revision, more, expected),
   LATERAL (SELECT public.admin_save_support_faq(c.audience, c.topic, c.revision, rehearsal.faq(c.more)) AS r) r;
@@ -191,8 +200,8 @@ SELECT rehearsal.fail('H1 every text it had, the newest first, and who wrote it'
     string_agg(concat_ws(' ', h.revision, h.editor, h.is_active, left(h.answer_es, 9)), ' | ' ORDER BY h.n))
   FROM (SELECT *, row_number() OVER () AS n FROM public.admin_support_faq_history('driver', 'offers')) h;
 SELECT rehearsal.fail('H2 the first one is the text of the migration, in the three languages and with its date',
-    count(*) = 1 AND bool_and((h.question_es, h.answer_es, h.question_en, h.answer_en, h.question_pt, h.answer_pt, h.alternates, h.saved_at)
-      = (s.question_es, s.answer_es, s.question_en, s.answer_en, s.question_pt, s.answer_pt, s.alternates, s.updated_at)), count(*)::text)
+    count(*) = 1 AND bool_and((h.question_es, h.answer_es, h.question_en, h.answer_en, h.question_pt, h.answer_pt, h.alternates, h.before_approval, h.saved_at)
+      = (s.question_es, s.answer_es, s.question_en, s.answer_en, s.question_pt, s.answer_pt, s.alternates, s.before_approval, s.updated_at)), count(*)::text)
   FROM public.admin_support_faq_history('driver', 'offers') h JOIN rehearsal.seed s ON s.topic = 'offers' WHERE h.revision = 1;
 SELECT rehearsal.fail('H3 bringing it back is one more save, with the same rules', r = '{"success": true, "revision": 4}', r::text)
   FROM public.admin_support_faq_history('driver', 'offers') h

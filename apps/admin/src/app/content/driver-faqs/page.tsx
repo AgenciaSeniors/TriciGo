@@ -39,10 +39,11 @@ interface Editing {
 const toDraft = (faq: PanelSupportFaq): Draft => ({
   topic: faq.topic, question_es: faq.question_es, answer_es: faq.answer_es, question_en: faq.question_en, answer_en: faq.answer_en,
   question_pt: faq.question_pt, answer_pt: faq.answer_pt, alternates: faq.alternates, sort_order: faq.sort_order, is_active: faq.is_active,
+  before_approval: faq.before_approval,
 });
 const blank = (faqs: readonly PanelSupportFaq[]): Draft => ({
   topic: '', question_es: '', answer_es: '', question_en: '', answer_en: '', question_pt: '', answer_pt: '', alternates: [],
-  sort_order: Math.min(Math.max(0, ...faqs.map((faq) => faq.sort_order)) + 10, 9999), is_active: false,
+  sort_order: Math.min(Math.max(0, ...faqs.map((faq) => faq.sort_order)) + 10, 9999), is_active: false, before_approval: false,
 });
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 /**
@@ -289,13 +290,15 @@ export default function DriverFaqsPage() {
               </label>
             </div>
 
-            <label className="flex items-start gap-2.5">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-600" disabled={locked} checked={editing.draft.is_active} onChange={(event) => change({ is_active: event.target.checked })} />
-              <span className="flex flex-col">
-                <span className={label}>{t('driver_faqs.publish')}</span>
-                <span className="text-[12px] text-ink-muted">{t('driver_faqs.publish_help')}</span>
-              </span>
-            </label>
+            {([['is_active', 'publish'], ['before_approval', 'before_approval']] as const).map(([field, key]) => (
+              <label key={field} className="flex items-start gap-2.5">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600" disabled={locked} checked={editing.draft[field]} onChange={(event) => change({ [field]: event.target.checked })} />
+                <span className="flex flex-col">
+                  <span className={label}>{t(`driver_faqs.${key}`)}</span>
+                  <span className="text-[12px] text-ink-muted">{t(`driver_faqs.${key}_help`)}</span>
+                </span>
+              </label>
+            ))}
 
             {problem ? <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-[13px] font-medium text-red-700 dark:text-red-400">{problem}</p> : null}
             <div className="flex flex-wrap justify-end gap-2">
