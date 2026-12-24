@@ -6,9 +6,13 @@
 // those files do, including what surprises: a promise that resolves when the
 // download starts, a region that ends without a single event, a delete that
 // answers well and deletes nothing, an event that says "complete" with the style
-// still on its way. The library's own JS manager
+// still on its way, or with tile packs that could not be fetched. The library's own JS manager
 // (src/modules/offline/offlineManager.ts) runs for real on top of it, so a test
 // sees the events that manager drops.
+//
+// What those files pass on without a change comes from Mapbox's own store: its
+// words, and that a tile pack it cannot fetch is not an error. That is read in
+// mapbox-common 24.18.2, the one of Maps 11.18.2 (see offlineManagerFacts.test.ts).
 //
 // What stays on the phone when the app dies (regions, tile packs, styles) is
 // apart from what lives in the process (`known`, the running loads).
@@ -32,6 +36,11 @@ type Corner = [number, number];
 const PROGRESS = 'MapboxOfflineRegionProgress';
 const ERROR = 'MapboxOfflineRegionError';
 
+/** What Mapbox's store says when a load of the same region takes the place of this one. */
+const REPLACED = 'Group load with same identifier started';
+/** What it says when it cannot even ask which tile packs there are. The end is the text of the network client. */
+const NO_STYLE = "Failed to resolve tileset descriptors: Couldn't connect to server";
+
 /** Bytes per tile pack, by index zoom. Round numbers, not measured: only the tests read them. */
 const PACK_BYTES: Record<string, number> = { 6: 3_000_000, 11: 500_000, 12: 400_000 };
 const bytesOf = (tilePack: string): number => PACK_BYTES[tilePack.split('/')[1]!] ?? 0;
@@ -52,6 +61,8 @@ interface Load {
   /** Progress already sent to JS. Android sends no event at the end without one. */
   told: boolean;
   fetchedBytes: number;
+  /** Tile packs that could not be fetched. The load goes on without them. */
+  errored: Set<string>;
   /** Waiting for its style, which takes `styleMs`. */
   styleAsked?: boolean;
 }
@@ -115,7 +126,7 @@ export class FakePhone {
   platform: 'android' | 'ios' = 'android';
   /** Whether Mapbox answers. */
   online = true;
-  /** Without signal the SDK reports an error, or says nothing and waits. */
+  /** Without signal the SDK gives up on each tile pack, or says nothing and waits. */
   offlineLoads: 'fail' | 'hang' = 'fail';
   /** Time to fetch one tile pack or one style. */
   fetchMs = 1_000;
@@ -137,8 +148,8 @@ export class FakePhone {
   lateNext: Partial<Record<NativeCall['op'], number>> = {};
   /** Ends the load of these packs with that message when it gets to fetch something. */
   failLoads = new Map<string, string>();
-  /** Tile packs the server never gives, by their place in what a region needs: the load ends with that message there. */
-  badTilePack: { place: number; message: string } | null = null;
+  /** A tile pack the server never gives, by its place in what a region needs. */
+  badTilePack: number | null = null;
   /** Ends the load of these packs with that message after fetching something that is not kept. */
   wastedLoads = new Map<string, string>();
   /** iOS: ends the style load of these packs with that message. */
@@ -348,9 +359,9 @@ export class FakePhone {
     if (running) {
       running.canceled = true;
       this.loads.delete(id);
-      setTimeout(() => this.emit(ERROR, { name: id, message: 'Tile region load was canceled' }), 0);
+      setTimeout(() => this.emit(ERROR, { name: id, message: REPLACED }), 0);
     }
-    const load: Load = { id, canceled: false, told: false, fetchedBytes: 0 };
+    const load: Load = { id, canceled: false, told: false, fetchedBytes: 0, errored: new Set() };
     this.loads.set(id, load);
     if (this.platform === 'ios') this.loadStyleApart(id);
     setTimeout(() => this.step(load), this.fetchMs);
@@ -363,7 +374,7 @@ export class FakePhone {
       const { _rnmapbox: own } = JSON.parse(region.metadata) as { _rnmapbox: { zoomRange: Corner } };
       region.needs = tilePacksOf(region.styleURI, region.ne, region.sw, ...own.zoomRange);
     }
-    const missing = region.needs.find((p) => !this.tilePacks.has(p));
+    const missing = region.needs.find((p) => !this.tilePacks.has(p) && !load.errored.has(p));
     const style = this.platform === 'android' && !this.styles.has(region.styleURI) && !(missing && this.styleLast);
     if (!missing && !style) return this.end(load, region);
     const again = () => setTimeout(() => this.step(load), this.fetchMs);
@@ -375,7 +386,8 @@ export class FakePhone {
 
     if (!this.online) {
       if (this.offlineLoads === 'hang') return void again();
-      return this.fail(load, 'Failed to load tile pack: the Internet connection appears to be offline');
+      if (style) return this.fail(load, NO_STYLE);
+      return this.giveUpOn(missing!, load, region);
     }
     const refusal = this.failLoads.get(load.id);
     if (refusal) return this.fail(load, refusal);
@@ -385,10 +397,11 @@ export class FakePhone {
       this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: bytesOf(missing), state: this.label(region) });
       return this.fail(load, waste);
     }
-    if (missing && this.badTilePack && region.needs[this.badTilePack.place] === missing) return this.fail(load, this.badTilePack.message);
+    if (missing && this.badTilePack !== null && region.needs[this.badTilePack] === missing) return this.giveUpOn(missing, load, region);
+    // Not what the store says: for a full phone it is "Load was canceled", the words of a cancel. The app does not tell one from the other yet.
     if (this.freePacks <= 0) return this.fail(load, 'No space left on device');
     if (new Set([...this.regions.values()].flatMap((r) => r.needs)).size > this.packLimit) {
-      return this.fail(load, 'Tile region requires more tiles than the tile count limit allows');
+      return this.fail(load, `The tile region '${load.id}' can't be loaded because it would increase the number of mapbox tiles to 751, which is beyond the maximum allowed 750 tiles.`);
     }
     if (style) {
       this.styles.add(region.styleURI);
@@ -400,14 +413,27 @@ export class FakePhone {
     this.fetched.push(style ? region.styleURI : missing!);
     this.freePacks--;
     load.told = true;
-    this.emit(PROGRESS, { name: load.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: this.label(region) });
+    this.emit(PROGRESS, { ...this.progress(load, region), state: this.label(region) });
     again();
   }
 
+  /** A tile pack that cannot be fetched is counted, and nothing else: no error, no text, and the load goes on. */
+  private giveUpOn(tilePack: string, load: Load, region: Region): void {
+    load.errored.add(tilePack);
+    load.told = true;
+    this.emit(PROGRESS, { ...this.progress(load, region), state: this.label(region) });
+    setTimeout(() => this.step(load), this.fetchMs);
+  }
+
+  private progress(load: Load, region: Region): Payload {
+    return { name: load.id, ...this.counts(region), erroredResourceCount: load.errored.size, loadedResourceSize: load.fetchedBytes };
+  }
+
+  /** The end is "complete" also for a load that is short of tile packs. */
   private end(load: Load, region: Region): void {
     this.loads.delete(load.id);
     // "tile region completed, but got no progress information": nothing reaches JS.
-    if (load.told || this.tellsAll) this.emit(PROGRESS, { name: region.id, ...this.counts(region), loadedResourceSize: load.fetchedBytes, state: 'complete' });
+    if (load.told || this.tellsAll) this.emit(PROGRESS, { ...this.progress(load, region), state: 'complete' });
   }
 
   private fail(load: Load, message: string): void {
