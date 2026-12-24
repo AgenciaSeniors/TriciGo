@@ -5,7 +5,6 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
-import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
@@ -16,6 +15,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
+import { CompanyStaff } from '@/components/CompanyStaff';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
 import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
@@ -27,7 +27,7 @@ import Toast from 'react-native-toast-message';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
-import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
+import type { CorporateAccount, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
   triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
@@ -125,31 +125,35 @@ export default function CorporateProfileScreen() {
   }, [refetchAccounts]);
   useRefreshOnFocus(refetchCorporate);
 
-  // Role map: accountId -> role (loaded eagerly)
-  const [roleMap, setRoleMap] = useState<Record<string, CorporateEmployeeRole | null>>({});
+  // The role of each person in each company, by roleKey: the role of whoever
+  // was signed in before is never the one of the next person (TG-444).
+  // undefined: on its way. null: it could not be read.
+  const [roles, setRoles] = useState<Record<string, CorporateEmployeeRole | null | undefined>>({});
+  const [rolesVersion, setRolesVersion] = useState(0);
+  const roleKey = (accountId: string) => `${userId}:${accountId}`;
 
   useEffect(() => {
-    if (!userId || accounts.length === 0) return;
-    Promise.all(
-      accounts.map(async (acc) => {
-        const role = await corporateService.getEmployeeRole(acc.id, userId);
-        return [acc.id, role] as const;
-      }),
-    ).then((entries) => {
-      setRoleMap(Object.fromEntries(entries));
-    });
-  }, [userId, accounts]);
+    if (!userId) return;
+    let cancelled = false;
+    for (const acc of accounts) {
+      const key = `${userId}:${acc.id}`;
+      void corporateService.getEmployeeRole(acc.id, userId).then((role) => {
+        if (cancelled) return;
+        // They are in the list because of that same row: no role is a read that
+        // failed, and it does not take the page away from its admin.
+        setRoles((prev) => ({ ...prev, [key]: role ?? prev[key] ?? null }));
+      });
+    }
+    return () => { cancelled = true; };
+  }, [userId, accounts, rolesVersion]);
 
-  // Employee management state
+  const readRoleAgain = (accountId: string) => {
+    setRoles((prev) => ({ ...prev, [roleKey(accountId)]: undefined }));
+    setRolesVersion((v) => v + 1);
+  };
+
+  // The company whose staff is open
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
-  const [employees, setEmployees] = useState<CorporateEmployeeWithUser[]>([]);
-  const [loadingEmployees, setLoadingEmployees] = useState(false);
-
-  // Add employee sheet
-  const [addSheetVisible, setAddSheetVisible] = useState(false);
-  const [newPhone, setNewPhone] = useState('');
-  const [newRole, setNewRole] = useState<CorporateEmployeeRole>('employee');
-  const [addingEmployee, setAddingEmployee] = useState(false);
 
   // Policy editor state
   const [policyExpanded, setPolicyExpanded] = useState<string | null>(null);
@@ -186,75 +190,6 @@ export default function CorporateProfileScreen() {
   const [reportsExpanded, setReportsExpanded] = useState<string | null>(null);
   const [employeeReports, setEmployeeReports] = useState<EmployeeReport[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
-
-  const loadEmployees = useCallback(async (accountId: string) => {
-    setLoadingEmployees(true);
-    try {
-      const emps = await corporateService.getEmployees(accountId);
-      setEmployees(emps);
-    } catch {
-      setEmployees([]);
-    } finally {
-      setLoadingEmployees(false);
-    }
-  }, []);
-
-  const handleToggleEmployees = (accountId: string) => {
-    if (expandedAccountId === accountId) {
-      setExpandedAccountId(null);
-      setEmployees([]);
-    } else {
-      setExpandedAccountId(accountId);
-      loadEmployees(accountId);
-    }
-  };
-
-  const handleAddEmployee = async () => {
-    if (!expandedAccountId || !newPhone.trim() || !userId) return;
-    setAddingEmployee(true);
-    try {
-      await corporateService.addEmployee(expandedAccountId, newPhone.trim(), newRole, userId);
-      setAddSheetVisible(false);
-      setNewPhone('');
-      setNewRole('employee');
-      await loadEmployees(expandedAccountId);
-    } catch (err) {
-      const code = err instanceof Error ? err.message : '';
-      Alert.alert(
-        t('common:errors.generic_title', { defaultValue: 'Error' }),
-        code === 'USER_NOT_FOUND'
-          ? t('corporate.employee_not_found', { defaultValue: 'No hay ninguna cuenta TriciGo con ese teléfono confirmado.' })
-          : code === 'EMPLOYEE_ALREADY_EXISTS'
-            ? t('corporate.employee_exists', { defaultValue: 'Esa persona ya es empleada de esta empresa.' })
-            : getErrorMessage(err),
-      );
-    } finally {
-      setAddingEmployee(false);
-    }
-  };
-
-  const handleRemoveEmployee = (empUserId: string, empName: string) => {
-    if (!expandedAccountId) return;
-    Alert.alert(
-      t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' }),
-      t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
-      [
-        { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
-        {
-          text: t('common:delete', { defaultValue: 'Eliminar' }),
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await corporateService.removeEmployee(expandedAccountId, empUserId);
-              await loadEmployees(expandedAccountId);
-            } catch (err) {
-              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
-            }
-          },
-        },
-      ],
-    );
-  };
 
   const handleToggleBilling = useCallback(async (accountId: string) => {
     if (billingExpanded === accountId) {
@@ -701,7 +636,8 @@ export default function CorporateProfileScreen() {
       )}
 
       {accounts.map((acc) => {
-        const isAdmin = roleMap[acc.id] === 'admin';
+        const role = roles[roleKey(acc.id)];
+        const isAdmin = role === 'admin';
         const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
@@ -723,7 +659,8 @@ export default function CorporateProfileScreen() {
             )}
           </View>
 
-          {acc.monthly_budget_trc > 0 && (
+          {/* What the company has to spend is for who manages it (TG-444); the rest is what somebody needs to know to ride. */}
+          {isAdmin && acc.monthly_budget_trc > 0 && (
             <View className="mb-3">
               <Text variant="caption" color="secondary">
                 {t('corporate.budget_remaining')}
@@ -772,82 +709,16 @@ export default function CorporateProfileScreen() {
             </View>
           )}
 
-          {/* Employee management toggle */}
-          <Pressable
-            onPress={() => handleToggleEmployees(acc.id)}
-            className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
-            accessibilityRole="button"
-            accessibilityLabel={t('corporate.employees_section', { defaultValue: 'Empleados' })}
-          >
-            <View className="flex-row items-center gap-2">
-              <Ionicons name="people-outline" size={18} color={colors.neutral[500]} />
-              <Text variant="body" className="font-medium">
-                {t('corporate.employees_section', { defaultValue: 'Empleados' })}
-              </Text>
-            </View>
-            <Ionicons
-              name={expandedAccountId === acc.id ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={colors.neutral[400]}
+          {userId && (
+            <CompanyStaff
+              key={roleKey(acc.id)}
+              account={acc}
+              userId={userId}
+              role={role}
+              expanded={expandedAccountId === acc.id}
+              onToggle={() => setExpandedAccountId((now) => (now === acc.id ? null : acc.id))}
+              onReadRole={() => readRoleAgain(acc.id)}
             />
-          </Pressable>
-
-          {/* Expanded employees list */}
-          {expandedAccountId === acc.id && (
-            <View className="mt-2">
-              {loadingEmployees ? (
-                <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                  {t('common:loading', { defaultValue: 'Cargando...' })}
-                </Text>
-              ) : employees.length === 0 ? (
-                <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                  {t('corporate.no_employees', { defaultValue: 'No hay empleados registrados' })}
-                </Text>
-              ) : (
-                employees.map((emp) => (
-                  <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
-                    <View className="flex-1 mr-2">
-                      <Text variant="bodySmall" className="font-medium">
-                        {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
-                      </Text>
-                      <View className="flex-row items-center gap-2">
-                        <Text variant="caption" color="secondary">
-                          {formatPhoneForDisplay(emp.users?.phone)}
-                        </Text>
-                        <StatusBadge
-                          label={emp.role}
-                          variant={emp.role === 'admin' ? 'info' : 'neutral'}
-                        />
-                        {!emp.is_active && (
-                          <StatusBadge label={t('corporate.inactive', { defaultValue: 'Inactivo' })} variant="error" />
-                        )}
-                      </View>
-                    </View>
-                    {isAdmin && emp.user_id !== userId && emp.user_id !== acc.created_by && emp.is_active && (
-                      <Pressable
-                        onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone))}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
-                      >
-                        <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />
-                      </Pressable>
-                    )}
-                  </View>
-                ))
-              )}
-
-              {isAdmin && (
-                <Button
-                  title={t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
-                  variant="outline"
-                  size="md"
-                  fullWidth
-                  onPress={() => { setNewPhone(''); setNewRole('employee'); setAddSheetVisible(true); }}
-                  className="mt-3"
-                />
-              )}
-            </View>
           )}
 
           {/* Policy editor section (admin only) */}
@@ -1242,58 +1113,6 @@ export default function CorporateProfileScreen() {
         </Card>
         );
       })}
-
-      {/* Add employee bottom sheet */}
-      <BottomSheet visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
-        <Text className="text-lg font-bold mb-4">
-          {t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
-        </Text>
-
-        <Input
-          label={t('corporate.employee_phone', { defaultValue: 'Teléfono del empleado' })}
-          placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
-          value={newPhone}
-          onChangeText={setNewPhone}
-          keyboardType="phone-pad"
-        />
-
-        <Text variant="bodySmall" color="secondary" className="mt-3 mb-2">
-          {t('corporate.employee_role', { defaultValue: 'Rol' })}
-        </Text>
-        <View className="flex-row gap-2">
-          {(['employee', 'admin'] as const).map((role) => (
-            <Pressable
-              key={role}
-              onPress={() => setNewRole(role)}
-              className={`flex-1 py-2 rounded-lg border items-center ${
-                newRole === role
-                  ? 'bg-primary-500/10 border-primary-500'
-                  : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
-              }`}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: newRole === role }}
-            >
-              <Text variant="bodySmall" color={newRole === role ? 'accent' : 'secondary'}>
-                {role === 'admin'
-                  ? t('corporate.role_admin', { defaultValue: 'Administrador' })
-                  : t('corporate.role_employee', { defaultValue: 'Empleado' })}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <View className="mt-4">
-          <Button
-            title={t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={addingEmployee}
-            disabled={addingEmployee || !newPhone.trim()}
-            onPress={handleAddEmployee}
-          />
-        </View>
-      </BottomSheet>
     </Screen>
   );
 }
