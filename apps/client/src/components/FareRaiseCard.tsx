@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -19,6 +19,8 @@ interface FareRaiseCardProps {
   ride: Ride;
   /** Re-reads the ride so the new price shows at once, not at the next 3 s poll. */
   onRaised: () => void;
+  /** The card came up. Once each time it does, not when its options, price or notice change. */
+  onShown?: () => void;
 }
 
 const KNOWN_ERRORS = new Set(['fare_changed', 'rider_balance_too_low', 'too_soon']);
@@ -27,7 +29,7 @@ const KNOWN_ERRORS = new Set(['fare_changed', 'rider_balance_too_low', 'too_soon
  * "Sube tu oferta" (TG-34, 00708). From 45 s of searching, the rider raises the fare by a step;
  * every driver who had the offer gets it again at the new price.
  */
-export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
+export function FareRaiseCard({ ride, onRaised, onShown }: FareRaiseCardProps) {
   const { t } = useTranslation('rider');
   const [config, setConfig] = useState<(FareRaiseConfig & { enabled: boolean }) | null>(null);
   const [now, setNow] = useState(() => serverNowMs());
@@ -45,10 +47,9 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
     return () => clearInterval(id);
   }, []);
 
-  if (!config) return null;
   const raisePct = ride.fare_raise_pct ?? 0;
   const raiseCup = ride.fare_raise_cup ?? 0;
-  const state = fareRaiseCardState(
+  const state = !config ? 'hidden' : fareRaiseCardState(
     {
       enabled: config.enabled,
       status: ride.status,
@@ -61,7 +62,13 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
     },
     config,
   );
-  if (state === 'hidden') return null;
+  const shown = state !== 'hidden';
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  useEffect(() => {
+    if (shown) onShownRef.current?.();
+  }, [shown]);
+  if (!config || !shown) return null;
 
   const options = fareRaiseOptions({ fareCup: ride.estimated_fare_cup, raisePct, raiseCup }, config);
   // What the rider pays: the server raises the fare before the discount and leaves the discount as it was (TG-36).

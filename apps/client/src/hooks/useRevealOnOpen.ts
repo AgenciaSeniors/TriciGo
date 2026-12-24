@@ -28,13 +28,22 @@ export function revealSection(list: ScrollView | null, section: View | null, roo
  * it into view when it opens (TG-84). Only then, so it never moves a list the
  * rider has scrolled since. `listRef` goes on the ScrollView and `sectionRef` on
  * the View that appears, with `collapsable={false}`.
+ *
+ * `open` is whether the section is open or, where one can follow another, which
+ * one is: an id or a count that changes with each. A second section of the same
+ * list takes the first one's `listRef` as `sharedListRef`.
  */
-export function useRevealOnOpen(open: boolean, roomBelow: number) {
-  const listRef = useRef<ScrollView>(null);
+export function useRevealOnOpen(
+  open: boolean | number | string | null | undefined,
+  roomBelow: number,
+  sharedListRef?: RefObject<ScrollView | null>,
+) {
+  const ownListRef = useRef<ScrollView>(null);
+  const listRef = sharedListRef ?? ownListRef;
   const sectionRef = useRef<View>(null);
   useEffect(() => {
     if (open) revealSection(listRef.current, sectionRef.current, roomBelow);
-  }, [open, roomBelow]);
+  }, [open, roomBelow, listRef]);
   return { listRef, sectionRef };
 }
 

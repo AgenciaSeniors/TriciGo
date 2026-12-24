@@ -5549,6 +5549,9 @@ function RadarPulseAnimation() {
 
 // ── Searching View ─────────────────────────────────────────
 
+/** Left under a card that arrives while the rider waits, over the fixed buttons. */
+const ARRIVED_CARD_ROOM = 12;
+
 function SearchingView() {
   const { t } = useTranslation('rider');
   // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
@@ -5588,6 +5591,13 @@ function SearchingView() {
     activeRide?.id ?? null,
     activeRide?.status === 'searching',
   );
+
+  // TG-34: "Sube tu oferta" came in at 45 s under the end of the list, behind "Pide ayuda" and
+  // "Cancelar viaje" (iPhone 17). Each card that arrives is brought into view once, when it does.
+  const [fareRaiseShows, setFareRaiseShows] = useState(0);
+  const onFareRaiseShown = useCallback(() => setFareRaiseShows((n) => n + 1), []);
+  const { listRef: searchListRef, sectionRef: fareRaiseRef } = useRevealOnOpen(fareRaiseShows, ARRIVED_CARD_ROOM);
+  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, searchListRef);
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
@@ -5820,6 +5830,7 @@ function SearchingView() {
   return (
     <View className="flex-1">
       <ScrollView
+        ref={searchListRef}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingTop: 16 }}
         showsVerticalScrollIndicator={false}
@@ -5929,7 +5940,7 @@ function SearchingView() {
       {!acceptedDriver ? (
         <>
           {proposal && (
-            <View className="w-full px-8 mb-4">
+            <View ref={proposalRef} collapsable={false} className="w-full px-8 mb-4">
               <ServiceProposalCard
                 proposal={proposal}
                 paymentMethod={activeRide?.payment_method}
@@ -5939,16 +5950,19 @@ function SearchingView() {
             </View>
           )}
           {activeRide && (
-            <FareRaiseCard
-              key={activeRide.id}
-              ride={activeRide}
-              onRaised={() => {
-                if (!customerId) return;
-                void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
-                  if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
-                }).catch(() => {});
-              }}
-            />
+            <View ref={fareRaiseRef} collapsable={false} className="w-full">
+              <FareRaiseCard
+                key={activeRide.id}
+                ride={activeRide}
+                onShown={onFareRaiseShown}
+                onRaised={() => {
+                  if (!customerId) return;
+                  void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
+                    if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
+                  }).catch(() => {});
+                }}
+              />
+            </View>
           )}
           <Animated.View style={{ opacity: searchFadeAnim }}>
             <Text variant="bodySmall" color="secondary" className="mb-2 text-center">
