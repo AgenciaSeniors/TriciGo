@@ -19,6 +19,7 @@ const open = () => renderScreen(() => <AdminToastProvider><Segments /></AdminToa
 function card(segment: string) {
   const group = getByText(label(`segments.desc_${segment}`)).parentElement!;
   const button = group.querySelector('button')!;
+  expect(group.textContent).toContain(label(`segments.type_${segment}`));
   expect(button.textContent).toBe(label('segments.view_users'));
   return { group, button };
 }
@@ -40,6 +41,26 @@ beforeEach(() => {
 });
 
 describe('passenger segments', () => {
+  it('limits confirmed email width without losing the full address or adding an empty tab stop', async () => {
+    const email = `${'w'.repeat(60)}@${'m'.repeat(40)}.example.org`;
+    backend.onPath(users, () => json([{ ...passenger(1, 2), email }, passenger(2, 2)]));
+    await open();
+    await press(card('never_rode').button);
+
+    const [first, second] = document.querySelectorAll('tbody tr');
+    const cell = first!.querySelectorAll('td')[2]!;
+    const empty = second!.querySelectorAll('td')[2]!;
+    expect(cell.title).toBe(email);
+    expect(cell.querySelector<HTMLElement>('.truncate')!.style.maxWidth).toBe('14rem');
+    const address = cell.querySelector<HTMLElement>('[tabindex="0"]')!;
+    address.focus();
+    expect(document.activeElement).toBe(address);
+    expect(address.textContent).toBe(email);
+    expect(empty.textContent).toBe('—');
+    expect(empty.querySelector('[tabindex]')).toBeNull();
+    expect(queryAllByText(email).some(el => el.closest('li'))).toBe(true);
+  });
+
   it.each(Object.entries(counts))('%s uses its own count and drops the province filter', async (segment, count) => {
     backend.onPath(users, req => (req.body as Query).p_segment === 'by_province'
       ? json([passenger(99)]) : json(Array.from({ length: count }, (_, i) => passenger(i, count))));
@@ -191,7 +212,9 @@ describe('passenger segments', () => {
     await selectOption(provinceSelect(), '');
     pending.release(json([{ ...passenger(2), last_pickup_province: 'CU-04' }]));
     await flush();
-    expect(screenText()).toContain(label('segments.empty_title'));
+    // No province chosen is not a segment without people.
+    expect(screenText()).toContain(label('segments.pick_province_title'));
+    expect(screenText()).not.toContain(label('segments.empty_title'));
     expect(screenText()).not.toContain('Viajero');
     expect(isDisabled(card('by_province').button)).toBe(true);
     expect(isDisabled(exportButton(0))).toBe(true);

@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 // PostgREST returns the jsonb value as-is, including objects, lists and null.
@@ -252,7 +253,7 @@ export default function PlatformConfigPage() {
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [replacingSecrets, setReplacingSecrets] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [invitingDrivers, setInvitingDrivers] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -325,7 +326,6 @@ export default function PlatformConfigPage() {
       }
       setSavedKey(key);
       showToast('success', t('platform_config.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch {
       setErrorKey(key);
     } finally {

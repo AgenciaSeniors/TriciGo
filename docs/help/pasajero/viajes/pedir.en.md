@@ -22,6 +22,8 @@
 
 If the price is missing, check both locations and your connection. **Retry** recalculates the fare. Wait for the price before requesting the ride. If the trip is over 50 km, the app says so and the button shows **The trip is too long**: change the pickup or the destination.
 
+If the search says **We couldn't search. Check your connection.**, check your connection and tap **Retry**. Meanwhile you can use **Pick on the map**. If it says **We couldn't search. Showing saved results.**, you can choose one of those places.
+
 ## On the website
 
 On the home page, select **Book a ride** and sign in if prompted. Under **Where should we pick you up?** and **Where are you going?**, choose a result for each address. Check the vehicle, **Estimated fare** and **Payment method**. To send the request, select the button that starts with **Request** and shows the vehicle and the price.

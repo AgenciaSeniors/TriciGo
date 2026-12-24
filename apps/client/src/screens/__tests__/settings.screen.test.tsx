@@ -404,6 +404,95 @@ describe('rider notification categories', () => {
   const stored = (name: string) => AsyncStorage.getItem(`@tricigo/notif_${name}`);
   const writes = () => backend.requests.filter(r => r.method === 'PATCH');
 
+  const promos = () => control('promos');
+  const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
+
+  async function expectPromos(enabled: boolean) {
+    await flush();
+    expect({ checked: promos().checked, stored: await stored('promos') })
+      .toEqual({ checked: enabled, stored: String(enabled) });
+  }
+
+  // TG-181: release each PATCH independently of the order of the taps.
+  async function startPromoChanges(initial: boolean, count: number) {
+    const replies: ((response: Response) => void)[] = [];
+    backend.onPath(read, () => json({ ...allOn, promotions: initial }));
+    backend.onPath(update, ({ body }) => {
+      if (body && typeof body === 'object' && 'promotions' in body) {
+        return new Promise<Response>(resolve => { replies.push(resolve); });
+      }
+      return json(body);
+    });
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+    for (let i = 0; i < count; i++) await toggle(promos());
+    expect(replies).toHaveLength(count);
+    return async (index: number, response: Response) => {
+      await act(async () => replies[index]!(response));
+      await flush();
+    };
+  }
+
+  it.each([true, false])('ignores a late failure after two successful saves starting at %s', async (initial) => {
+    const reply = await startPromoChanges(initial, 3);
+    await toggle(control('rides'));
+    await reply(1, json({ promotions: initial }));
+    await reply(2, json({ promotions: !initial }));
+    await reply(0, unavailable());
+    await expectPromos(!initial);
+    expect(control('rides').checked).toBe(false);
+    expect(await stored('rides')).toBe('false');
+  });
+
+  it('keeps the first save when it succeeds after the second fails', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+  });
+
+  it('keeps the second save when the third fails and the first succeeds last', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(2, unavailable());
+    await expectPromos(true);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when both saves fail in reverse order', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the last confirmed choice when the next two saves fail', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(0, json({ promotions: false }));
+    await reply(1, unavailable());
+    await reply(2, unavailable());
+    await expectPromos(false);
+  });
+
+  it('rolls back to the newer success even if an older success arrives later', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+    await reply(2, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when neither save succeeds', async () => {
+    const reply = await startPromoChanges(false, 2);
+    await reply(0, unavailable());
+    await reply(1, unavailable());
+    await expectPromos(false);
+  });
+
   it.each(categories)('turning off %s only changes %s for the current rider', async (name, column) => {
     backend.onPath(read, () => json(allOn));
     backend.onPath(update, () => json({ ...allOn, [column]: false }));

@@ -9,7 +9,9 @@ import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
+import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { formatAdminDate } from '@/lib/formatDate';
 import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
@@ -51,6 +53,9 @@ export default function BusinessDetailPage() {
   const [showSuspendModal, setShowSuspendModal] = useState(false);
   const [commissionInput, setCommissionInput] = useState<string>('');
   const [savingCommission, setSavingCommission] = useState(false);
+
+  const closeReject = () => { setShowRejectModal(false); setRejectReason(''); };
+  const closeSuspend = () => { setShowSuspendModal(false); setSuspendReason(''); };
 
   async function fetchData() {
     if (!id) return;
@@ -98,12 +103,12 @@ export default function BusinessDetailPage() {
   }
 
   async function handleReject() {
-    if (!id || !adminUserId || !account) return;
+    if (!id || !adminUserId || !account || actionLoading || !isReasonValid(rejectReason)) return;
     setActionLoading(true);
     try {
-      if (hasFleet) await onboardingService.reviewFleetAccount(id, 'rejected', account.status, rejectReason);
-      else await corporateService.rejectAccount(id, adminUserId, rejectReason);
-      setShowRejectModal(false);
+      if (hasFleet) await onboardingService.reviewFleetAccount(id, 'rejected', account.status, rejectReason.trim());
+      else await corporateService.rejectAccount(id, adminUserId, rejectReason.trim());
+      closeReject();
       await fetchData();
       showToast('success', t('businesses.rejected_success', { defaultValue: 'Empresa rechazada' }));
     } catch (err) {
@@ -112,11 +117,11 @@ export default function BusinessDetailPage() {
   }
 
   async function handleSuspend() {
-    if (!id || !adminUserId) return;
+    if (!id || !adminUserId || actionLoading || !isReasonValid(suspendReason)) return;
     setActionLoading(true);
     try {
-      await corporateService.suspendAccount(id, adminUserId, suspendReason);
-      setShowSuspendModal(false);
+      await corporateService.suspendAccount(id, adminUserId, suspendReason.trim());
+      closeSuspend();
       await fetchData();
       showToast('success', t('businesses.suspended_success', { defaultValue: 'Empresa suspendida' }));
     } catch (err) {
@@ -409,68 +414,52 @@ export default function BusinessDetailPage() {
       </div>
 
       {/* Reject modal */}
-      {showRejectModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center overflow-y-auto p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="reject-modal-title" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-            <h3 id="reject-modal-title" className="text-lg font-bold mb-4">{t('businesses.reject')}</h3>
-            <textarea
-              className="w-full border rounded-lg p-3 text-sm mb-4"
-              rows={3}
-              placeholder={t('businesses.reject_reason', { defaultValue: 'Motivo del rechazo' })}
-              aria-label={t('businesses.reject_reason', { defaultValue: 'Motivo del rechazo' })}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-            />
-            <div className="flex gap-2 justify-end">
-              <button
-                className="px-4 py-2 text-sm bg-surface-sunken text-ink rounded-lg"
-                onClick={() => setShowRejectModal(false)}
-              >
-                {t('common.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg disabled:opacity-50"
-                onClick={handleReject}
-                disabled={actionLoading}
-              >
-                {t('businesses.reject')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminDialog
+        open={showRejectModal}
+        title={t('businesses.reject')}
+        onClose={closeReject}
+        busy={actionLoading}
+        actions={
+          <>
+            <DialogButton onClick={closeReject} disabled={actionLoading}>{t('common.cancel')}</DialogButton>
+            <DialogButton tone="danger" onClick={handleReject} disabled={actionLoading || !isReasonValid(rejectReason)}>{t('businesses.reject')}</DialogButton>
+          </>
+        }
+      >
+        <textarea
+          className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm"
+          rows={3}
+          placeholder={t('businesses.reject_reason', { defaultValue: 'Motivo del rechazo' })}
+          aria-label={t('businesses.reject_reason', { defaultValue: 'Motivo del rechazo' })}
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          disabled={actionLoading}
+        />
+      </AdminDialog>
 
       {/* Suspend modal */}
-      {showSuspendModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center overflow-y-auto p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="suspend-modal-title" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-            <h3 id="suspend-modal-title" className="text-lg font-bold mb-4">{t('businesses.suspend')}</h3>
-            <textarea
-              className="w-full border rounded-lg p-3 text-sm mb-4"
-              rows={3}
-              placeholder={t('businesses.suspend_reason', { defaultValue: 'Motivo de la suspensión' })}
-              aria-label={t('businesses.suspend_reason', { defaultValue: 'Motivo de la suspensión' })}
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-            />
-            <div className="flex gap-2 justify-end">
-              <button
-                className="px-4 py-2 text-sm bg-surface-sunken text-ink rounded-lg"
-                onClick={() => setShowSuspendModal(false)}
-              >
-                {t('common.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg disabled:opacity-50"
-                onClick={handleSuspend}
-                disabled={actionLoading}
-              >
-                {t('businesses.suspend')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminDialog
+        open={showSuspendModal}
+        title={t('businesses.suspend')}
+        onClose={closeSuspend}
+        busy={actionLoading}
+        actions={
+          <>
+            <DialogButton onClick={closeSuspend} disabled={actionLoading}>{t('common.cancel')}</DialogButton>
+            <DialogButton tone="danger" onClick={handleSuspend} disabled={actionLoading || !isReasonValid(suspendReason)}>{t('businesses.suspend')}</DialogButton>
+          </>
+        }
+      >
+        <textarea
+          className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm"
+          rows={3}
+          placeholder={t('businesses.suspend_reason', { defaultValue: 'Motivo de la suspensión' })}
+          aria-label={t('businesses.suspend_reason', { defaultValue: 'Motivo de la suspensión' })}
+          value={suspendReason}
+          onChange={(e) => setSuspendReason(e.target.value)}
+          disabled={actionLoading}
+        />
+      </AdminDialog>
     </div>
   );
 }
