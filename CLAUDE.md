@@ -2418,7 +2418,7 @@ FROM cancellation_rating_events ORDER BY created_at DESC LIMIT 20;
 
 ### Quien pidió el viaje es su pasajero, aunque su cuenta sea de conductor (00826, TG-474)
 
-`enforce_ride_transition` decide qué puede hacer una persona con un viaje según el rol de su cuenta, salvo que lo maneje. Un conductor que pedía un viaje como pasajero contaba como `driver`, y `searching → canceled` es solo del pasajero: `cancel_ride` lo aceptaba y el trigger lo rechazaba con «Invalid ride transition from searching to canceled for role driver». El 2026-12-23 dos personas tocaron Cancelar 27 y 18 veces, y sus viajes siguieron sonando en otros teléfonos 18 y 56 minutos. Desde la 00826, quien pidió el viaje cuenta como `customer`, salvo que además lo maneje (también con el perfil suspendido). Una regla nueva sobre un viaje mira el lado de la persona en ese viaje (`customer_id`, el conductor asignado), nunca `users.role` solo. Cuerpo tras 00826 (md5): `e1fcdfde…`; una migración que redefina la función parte de ahí y conserva su línea `-- 00826`. Ensayo: `supabase/tests/00826/run.sh`. **Estado:** sin aplicar en prod.
+`enforce_ride_transition` decide qué puede hacer una persona con un viaje según el rol de su cuenta, salvo que lo maneje. Un conductor que pedía un viaje como pasajero contaba como `driver`, y `searching → canceled` es solo del pasajero: `cancel_ride` lo aceptaba y el trigger lo rechazaba con «Invalid ride transition from searching to canceled for role driver». El 2026-12-23 dos personas tocaron Cancelar 27 y 18 veces, y sus viajes siguieron sonando en otros teléfonos 18 y 56 minutos. Desde la 00826, quien pidió el viaje cuenta como `customer`, salvo que además lo maneje (también con el perfil suspendido). Una regla nueva sobre un viaje mira el lado de la persona en ese viaje (`customer_id`, el conductor asignado), nunca `users.role` solo. Cuerpo tras 00826 (md5): `e1fcdfde…`; una migración que redefina la función parte de ahí y conserva su línea `-- 00826`. Ensayo: `supabase/tests/00826/run.sh`. **Estado:** aplicada en prod el 2026-12-24 (`20261224143633`). QA Moto canceló con `cancel_ride` y con `cancel_scheduled_ride`, en un bloque revertido, el viaje que había pedido; antes de aplicarla las dos fallaban.
 
 ### Pausa de ofertas a conductores que cancelan, y el motivo (00726, TG-64)
 
@@ -4557,7 +4557,7 @@ Las conexiones de PostgREST cargan `safeupdate` (`session_preload_libraries` del
     -- What is between parentheses goes first: the WHERE of a subquery is not the one of the UPDATE.
     AND regexp_replace(regexp_replace(regexp_replace(m[1], '\([^()]*\)', '', 'g'), '\([^()]*\)', '', 'g'), '\([^()]*\)', '', 'g') !~* '\mwhere\M';
   ```
-- Cuerpo tras 00825 (md5): `recompute_cup_from_usd_prices` `eb5304aa…`. **Estado:** sin aplicar en prod.
+- Cuerpos tras 00825 (md5): `recompute_cup_from_usd_prices` `eb5304aa…` y `check_prices_follow_rate` `54dd12d2…`. **Estado:** aplicada en prod el 2026-12-24 (`20261224143634`, job 116). La tasa que `sync-exchange-rate` guardó a las 14:45:09 UTC actualizó los precios en esa misma escritura, sin el aviso de los días anteriores.
 
 ### Una función de cron no atrapa sus propios errores (00640, 2026-10-08)
 
