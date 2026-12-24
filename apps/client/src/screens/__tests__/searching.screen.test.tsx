@@ -541,6 +541,50 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     expect(scrollTo.mock.calls).toEqual([[{ y: scrollThatShows(raiseCard, LIST_BOTTOM.withHelp), animated: true }]]);
   });
 
+  // With both cards up, the last option of the raise came to rest where "Aceptar" had been, and raising
+  // the offer asks for no confirmation.
+  it('"Sube tu oferta" does not take the list from a proposal of support that is waiting for an answer', async () => {
+    backend.onPath('/rest/v1/rpc/respond_ride_service_proposal', () => json({ status: 'rejected' }));
+    raiseCard = { top: 856, height: 270 };
+    await openSearch();
+    proposal = supportProposal('p1');
+    await waitSeconds(6);
+    const shown = [[{ y: scrollThatShows(proposalCard, LIST_BOTTOM.cancelOnly), animated: true }]];
+    expect(scrollTo.mock.calls).toEqual(shown);
+
+    await waitSeconds(42);
+    expect(screenText()).toContain(PROPOSAL);
+    expect(screenText()).toContain(RAISE);
+    expect(scrollTo.mock.calls).toEqual(shown);
+
+    // Nor when the proposal is answered: the raise arrived a while ago.
+    proposal = null;
+    await press(getButton(text('home.support_proposal_reject')));
+    await waitSeconds(6);
+    expect(screenText()).not.toContain(PROPOSAL);
+    expect(screenText()).toContain(RAISE);
+    expect(scrollTo.mock.calls).toEqual(shown);
+  });
+
+  // What the app takes as the server's clock can jump with a late answer, and the card goes and comes back.
+  it('a card that goes and comes back in the same search does not move the list again', async () => {
+    await openSearch();
+    await waitSeconds(48);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    scrolled = 0;
+    try {
+      noteServerDate(new Date(Date.now() - 60_000).toUTCString(), Date.now());
+      await waitSeconds(2);
+      expect(screenText()).not.toContain(RAISE);
+      resetServerClock();
+      await waitSeconds(2);
+      expect(screenText()).toContain(RAISE);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+    } finally {
+      resetServerClock();
+    }
+  });
+
   it('a card that is already in view does not move the list', async () => {
     raiseCard = { top: 300, height: 270 };
     await openSearch();

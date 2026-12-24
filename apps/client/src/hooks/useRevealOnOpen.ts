@@ -30,7 +30,7 @@ export function revealSection(list: ScrollView | null, section: View | null, roo
  * the View that appears, with `collapsable={false}`.
  *
  * `open` is whether the section is open or, where one can follow another, which
- * one is: an id or a count that changes with each. A second section of the same
+ * one is: a value that is another for each, like an id. A second section of the same
  * list takes the first one's `listRef` as `sharedListRef`.
  */
 export function useRevealOnOpen(

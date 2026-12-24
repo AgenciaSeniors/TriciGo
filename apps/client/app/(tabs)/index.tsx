@@ -90,7 +90,7 @@ import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
 import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
-import { searchMessagePhase } from '@tricigo/utils';
+import { searchMessagePhase, searchStartedAtMs } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
@@ -5594,10 +5594,14 @@ function SearchingView() {
 
   // TG-34: "Sube tu oferta" came in at 45 s under the end of the list, behind "Pide ayuda" and
   // "Cancelar viaje" (iPhone 17). Each card that arrives is brought into view once, when it does.
-  const [fareRaiseShows, setFareRaiseShows] = useState(0);
-  const onFareRaiseShown = useCallback(() => setFareRaiseShows((n) => n + 1), []);
-  const { listRef: searchListRef, sectionRef: fareRaiseRef } = useRevealOnOpen(fareRaiseShows, ARRIVED_CARD_ROOM);
+  /** The search whose raise card arrived: the card can go and come back in the same one. */
+  const [fareRaiseArrival, setFareRaiseArrival] = useState<number | null>(null);
+  const { listRef: searchListRef, sectionRef: fareRaiseRef } = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM);
   const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, searchListRef);
+  const onFareRaiseShown = () => {
+    // Never away from a proposal the rider is answering: "+30 %" came to rest under "Aceptar".
+    if (activeRide && !proposalRef.current) setFareRaiseArrival(searchStartedAtMs(activeRide));
+  };
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
