@@ -54,6 +54,9 @@ const RETURN_TEXT: Record<RechargeReturnStatus, string> = {
   refunded: 'corporate.return_refunded',
 };
 
+/** After any other status the payment can still be charged, and the page does not offer to pay again (TG-133). */
+const RETURN_SETTLED: readonly RechargeReturnStatus[] = ['credited', 'refunded', 'canceled', 'declined', 'closed'];
+
 /** Put a word in bold inside a translated sentence: `{{name}}` is replaced by this mark, then split on it. */
 const NAME_MARK = '\u2063';
 
@@ -453,13 +456,15 @@ export default function CorporateProfileScreen() {
 
   // Back from NETOPIA with ?intent=<id> (forwarded by the bridge route,
   // apps/client/app/app/client/profile/corporate.tsx). The check waits for the
-  // companies. A credited payment opens its company and reads its balance again.
+  // companies. A credited payment reads its company's balance again, and opens it if
+  // no other is open: an amount typed for one company must not end up in another.
   const { intent: returnIntent } = useLocalSearchParams<{ intent?: string }>();
   const { status: returnStatus, companyId: returnCompanyId } = useRechargeReturn(returnIntent, userId, accounts.length > 0);
+  const returnPending = returnStatus !== null && !RETURN_SETTLED.includes(returnStatus);
   const creditedCompanyId = returnStatus === 'credited' ? returnCompanyId : null;
   useEffect(() => {
     if (!creditedCompanyId) return;
-    setBillingExpanded(creditedCompanyId);
+    setBillingExpanded((open) => open ?? creditedCompanyId);
     void readBilling(creditedCompanyId);
     void readCreditedWallet(creditedCompanyId);
   }, [creditedCompanyId, readBilling, readCreditedWallet]);
@@ -1080,9 +1085,14 @@ export default function CorporateProfileScreen() {
                             size="md"
                             fullWidth
                             loading={recharging}
-                            disabled={recharging || !rechargeAmount.trim()}
+                            disabled={recharging || returnPending || !rechargeAmount.trim()}
                             onPress={() => handleRecharge(acc.id)}
                           />
+                          {returnPending && (
+                            <Text variant="caption" color="secondary" className="mt-1">
+                              {t('corporate.return_pay_wait')}
+                            </Text>
+                          )}
                         </View>
                       </View>
 

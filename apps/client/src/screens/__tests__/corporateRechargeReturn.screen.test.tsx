@@ -13,7 +13,7 @@
 
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, flush, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -30,6 +30,7 @@ import { useAuthStore } from '@/stores/auth.store';
 
 const PAYER = '00000000-0000-4000-8000-00000000c001';
 const OTHER = '00000000-0000-4000-8000-00000000c002';
+const COMPANY_2 = '00000000-0000-4000-8000-00000000c0b2';
 const COMPANY = '00000000-0000-4000-8000-00000000c0a1';
 const INTENT = 'e0000000-0000-4000-8000-000000000001';
 const INTENT_2 = 'e0000000-0000-4000-8000-000000000002';
@@ -238,6 +239,61 @@ describe('back from the payment page of a company recharge', () => {
     expect(screenText()).toMatch(/30[.,]?345 TriciCoin/);
   });
 
+  it.each([
+    ['declined', 23],
+    ['canceled', 4],
+  ])('%s, with NETOPIA saying that it ended, and a paid notice after it: credited too', async (word, closed) => {
+    payment = { user_id: PAYER, status: 'failed', closed };
+    await comeBack();
+    expect(said()).toContain(r(`return_${word}`));
+    payment = { user_id: PAYER, status: 'completed' };
+    balance = 27345;
+    await advance(5_000);
+    expect(said()).toContain(CREDITED());
+    expect(screenText()).toMatch(NEW_BALANCE);
+  });
+
+  it('before 00736 is applied, the row of the payer answers', async () => {
+    resultAnswer = () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 });
+    payment.status = 'failed';
+    await comeBack();
+    expect(said()).toContain(r('return_confirming'));
+    credit();
+    await advance(5_000);
+    expect(said()).toContain(CREDITED());
+  });
+
+  it.each([
+    ['still being checked', 'pending', undefined, true, true],
+    ['in process', 'pending', undefined, false, true],
+    ['declined once', 'failed', undefined, false, true],
+    ['without a notice for a day', 'expired', undefined, false, true],
+    ['ended without a charge', 'failed', 23, false, false],
+    ['credited', 'completed', undefined, false, false],
+  ])('a payment %s: "Recargar" is offered only when it cannot be charged any more', async (_what, status, closed, held, blocked) => {
+    payment = { user_id: PAYER, status, closed };
+    if (held) rowAnswer = () => new Promise<Response>(() => undefined);
+    await comeBack();
+    if (status !== 'completed') await press(getButton(r('billing_section')));
+    await flush();
+    await typeInto(getField(r('recharge_amount_usd')), '500');
+    expect(isDisabled(getButton(r('recharge_btn')))).toBe(blocked);
+    expect(screenText().includes(r('return_pay_wait'))).toBe(blocked);
+  });
+
+  it('credited while an amount is typed for another company: that company stays open', async () => {
+    companies = [company, { ...company, id: COMPANY_2, name: 'Empresa Dos' }];
+    await comeBack();
+    await press(queryAllButtons(r('billing_section'))[1]!);
+    await flush();
+    await typeInto(getField(r('recharge_amount_usd')), '500');
+    credit();
+    await advance(5_000);
+    expect(screenText()).toContain(CREDITED());
+    const text = screenText();
+    expect(text.indexOf(r('recharge_btn'))).toBeGreaterThan(text.indexOf('Empresa Dos'));
+  });
+
   it('a first decline is not a result: the paid notice that comes later is credited on the page', async () => {
     payment.status = 'failed';
     await comeBack();
@@ -302,6 +358,31 @@ describe('back from the payment page of a company recharge', () => {
     expect(screenText()).toContain(r(`return_${word}`));
     expect(said()).not.toContain(CREDITED());
     expect(balanceReads()).toBe(0);
+    const asked = resultReads();
+    await advance(10_000);
+    if (word === 'refunded') expect(resultReads()).toBe(asked);
+    else expect(resultReads()).toBeGreaterThan(asked);
+  });
+
+  it.each(['the row', 'the result'])('another payment while %s of the first is on its way: its late answer changes nothing', async (what) => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const late: Answer = async (req) => {
+      await held;
+      return what === 'the row' ? restRowsResponse(req, [{ id: INTENT, user_id: OTHER, status: 'completed' }]) : json('credited');
+    };
+    if (what === 'the row') rowAnswer = late;
+    else resultAnswer = late;
+    await comeBack();
+    rowAnswer = resultAnswer = null;
+    setSearchParams({ intent: INTENT_2 });
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(screenText()).toContain(r('return_processing'));
+    answer();
+    await flush();
+    expect(screenText()).toContain(r('return_processing'));
+    expect(screenText()).not.toContain(CREDITED());
   });
 
   it('a payment of another person says nothing, whatever its result, and is not asked about again', async () => {
@@ -383,9 +464,14 @@ describe('back from the payment page of a company recharge', () => {
     expect(resultReads()).toBe(asked);
     expect(screenText()).toContain(r('return_processing'));
 
-    await act(async () => { refocusScreens(); });
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    resultAnswer = async () => { await held; return json(resultOf(payment)); };
+    await act(async () => { refocusScreens(); refocusScreens(); });
     await flush();
     expect(resultReads()).toBe(asked + 1);
+    answer();
+    await flush();
     asked += 1;
     credit();
     await act(async () => { refocusScreens(); });
