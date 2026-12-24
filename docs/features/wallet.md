@@ -23,11 +23,21 @@ is separate from reading a balance or a receipt.
 
 Under its title, a movement shows the text stored with it (00820): the
 reference of a ride, the note the team wrote in an adjustment or the code of a
-bonus. A gift shows the note of who sent it, also when it was the team. A text
-that only repeats the title is not shown. The person reads a note of the team
-exactly as it was written, so it must not have anything internal: the panel
-says so next to the field. The rule is `movementNote`
-(`packages/utils/src/ledger.ts`), for both apps, the web and the exported file.
+bonus. A gift shows the note of who sent it, also when it was the team. The
+person reads a note of the team exactly as it was written, so it must not have
+anything internal: the panel says so next to the field.
+
+The server decides which texts are shown, by where the movement comes from: the
+first part of its idempotency key (`admin_adjust:…`), which each function that
+moves money sets with its own name. `_wallet_movement_text_shown` (00820) has
+the list. The technical ones (the cargo bonus, a recharge, what a migration
+moved) and any origin that is not in the list keep their title and their amount
+and show no text. A new function that writes for the person must add its origin
+to that list in its own migration; without it, its text never shows.
+
+The apps, the web and the exported file only format what arrives, with
+`movementNote` (`packages/utils/src/ledger.ts`): plain text, and nothing when it
+only repeats the title.
 
 ## Receipts
 

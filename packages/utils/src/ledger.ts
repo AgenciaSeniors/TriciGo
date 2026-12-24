@@ -245,20 +245,10 @@ const JOINERS = /[\u200c\u200d\ufe0e\ufe0f]/g;
 const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-9]+/g, ' ').trim();
 
 /**
- * What the server writes only to say the kind of the movement, in Spanish: the title already says it,
- * in the language of the person.
- */
-const SAYS_ONLY_THE_KIND: ReadonlySet<string> = new Set([
-  'Ajuste por tipo de cambio (ancla USD)', // revalue_anchored_wallets (00458)
-  'Reversión de regalo', // admin_reverse_gift (00468)
-  'Penalización por cancelación de viaje', // apply_cancellation_penalty (00177)
-  'Transferencia P2P', // transfer_wallet_p2p (00211)
-].map(onlyWords));
-
-/**
  * The second line of a movement in the history, under its title: the note of a gift, or the text the
  * server stores with the movement (00820; a gift from the team has only that one). Null when there is
- * none, or when it only repeats `title`.
+ * none, or when it only repeats `title`. The server sends only the texts written for the person: which
+ * ones is decided there (`_wallet_movement_text_shown`), never here.
  *
  * People write some of these texts: show it as plain text (never as HTML, never as a link), cut at
  * MOVEMENT_NOTE_LINES. It comes back in one line and without hidden characters: some turn the
@@ -273,7 +263,7 @@ export function movementNote(
   if (!note.replace(JOINERS, '').trim()) return null;
   if (movement.kind === 'gift') return note;
   const words = onlyWords(note);
-  if (words && (SAYS_ONLY_THE_KIND.has(words) || ` ${onlyWords(title)} `.includes(` ${words} `))) return null;
+  if (words && ` ${onlyWords(title)} `.includes(` ${words} `)) return null;
   return note;
 }
 

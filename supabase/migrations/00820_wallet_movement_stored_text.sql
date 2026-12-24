@@ -4,9 +4,17 @@
 -- of the ride ('Pago de viaje #1a2b3c4d'), the note the team wrote in an adjustment, the code of a
 -- bonus. Eduardo decided it on 2026-12-23 knowing that the person reads the note as the team wrote it.
 --
+-- On 2026-12-24 he left out the technical ones ('Bonus cargo +5% (OTP validado + foto delivery)').
+--
 -- get_my_wallet_movements (00778) left it out on purpose. It returns one more field, `description`:
 --   * the text of a movement of the caller's own personal wallet, the only rows the function has:
 --     the owner check, the filters, the pages and the refusals are the ones of 00778;
+--   * only when the movement comes from a place that writes for the person. The place is the first part
+--     of the movement's idempotency key ('admin_adjust:…'), which every function that moves money sets
+--     with its own name; the type and the reference do not tell the cargo bonus from the refund of a
+--     dispute. The list is _wallet_movement_text_shown. A place that is not in it, a new one included,
+--     gives NULL: its title and its amount are as always. A function that writes for the person joins
+--     the list in its own migration;
 --   * NULL for a gift from one person to another. Its text is the sender's note, and 00778 already
 --     returns it in gift_note, only to the two people of that gift. A gift that the team sends from the
 --     panel (admin_send_gift, 00415) has no gift_note there: its text comes here;
@@ -21,24 +29,55 @@
 
 SET LOCAL lock_timeout = '5s';
 
+DO $list$
+BEGIN
+  EXECUTE replace($sql$
+CREATE OR REPLACE FUNCTION public._wallet_movement_text_shown(p_key text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  -- Which movements show their stored text, by where they come from (00820). Not here, and why:
+  --   * technical: cargo_bonus, account_deletion_zero, stripe_recharge_*, recharge_refund_*, recharge,
+  --     tropipay, quota_*, stripe_quota_*, redemption_approve, cancel_fee (it ends in a code) and what
+  --     the migrations moved (backfill_8c, tricicoin_*, 00300_*, 00386_*, cargo_bonus_relocate);
+  --   * they only say what the title says: fx_reval, gift_reversal, cancel_penalty;
+  --   * what one person wrote to another: gift (its note is gift_note) and p2p, from before the gifts.
+  SELECT split_part(p_key, ':', 1) = ANY (ARRAY[
+    -- the reference of a ride
+    'ride_payment', 'ride_split_payment', 'ride_driver_credit', 'mixed_wallet_debit', 'mixed_driver_credit',
+    'corporate_ride_payment', 'tropipay_ride', 'cash_commission', 'insurance_premium', 'dispute_refund', 'tip',
+    -- why there is a credit, in words, without a ride's number
+    'promo_subsidy', 'cancel_fee_driver', 'driver_approval_bonus',
+    -- the code of a promotion
+    'referral_bonus', 'referral_bonus_driver', 'referral_bonus_admin', 'referral_welcome', 'signup_driver_bonus',
+    -- the note of the team: an adjustment, and a gift from the panel
+    'admin_adjust', 'admin_gift'
+  ])
+$function$;
+$sql$, chr(13), '');
+END
+$list$;
+
 DO $patch$
 DECLARE
   c_fn      constant text := 'public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)';
   c_old_md5 constant text := '1886f2d4635693a74fc372d5a00aa01c';
-  c_new_md5 constant text := 'b21dafd14c56ed1e83228426e86070b8';
+  c_new_md5 constant text := '29d1fb5b6bf3f03673f84172ac8ffbad';
   c_edits   constant text[] := ARRAY[
     'has_more boolean)',
     'has_more boolean, description text)',
 
     'lt.created_by AS creator,',
-    'lt.created_by AS creator, lt.description AS words,',
+    'lt.created_by AS creator, lt.idempotency_key AS made_by, lt.description AS words,',
 
     'g.reversed,
          p.more',
     'g.reversed,
          p.more,
-         -- 00820: the stored text. A gift between two people says its note in gift_note, only to them.
-         CASE WHEN p.k <> ''gift'' OR p.ref IS DISTINCT FROM ''wallet_transfer'' THEN NULLIF(btrim(left(btrim(p.words, E'' \t\r\n''), 500), E'' \t\r\n''), '''') END'
+         -- 00820: the stored text, of the movements that write for the person.
+         CASE WHEN public._wallet_movement_text_shown(p.made_by) THEN NULLIF(btrim(left(btrim(p.words, E'' \t\r\n''), 500), E'' \t\r\n''), '''') END'
   ];
   v_fn    regprocedure := to_regprocedure(c_fn);
   v_md5   text;
@@ -76,17 +115,23 @@ BEGIN
 END
 $patch$;
 
+REVOKE ALL ON FUNCTION public._wallet_movement_text_shown(text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) TO authenticated;
 
 COMMENT ON FUNCTION public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid) IS
   '00778 and 00820 (TG-122): signed nonzero movements of one of the caller''s personal wallets, filtered '
   'and paged by (created_at, id), at most 1000 rows with has_more; or one received gift by transfer id. '
-  'Each with its stored text (a gift between two people, with its note instead). No peer ids, names, balances or metadata.';
+  'Each with its stored text when it writes for the person, by _wallet_movement_text_shown (a gift between two '
+  'people, with its note instead). No peer ids, names, balances or metadata.';
+COMMENT ON FUNCTION public._wallet_movement_text_shown(text) IS
+  '00820 (TG-122): whether the history shows the stored text of a movement, by the first part of its idempotency key. '
+  'A place that is not in the list is not shown.';
 
 DO $check$
 DECLARE
-  c_fn  constant regprocedure := 'public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)'::regprocedure;
+  c_fn   constant regprocedure := 'public.get_my_wallet_movements(uuid, text, integer, timestamptz, uuid, uuid)'::regprocedure;
+  c_list constant regprocedure := 'public._wallet_movement_text_shown(text)'::regprocedure;
   v_md5 text;
   v_def boolean;
   v_vol "char";
@@ -94,7 +139,7 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), prosecdef, provolatile, array_to_string(proconfig, ',')
     INTO v_md5, v_def, v_vol, v_cfg FROM pg_proc WHERE oid = c_fn;
-  IF v_md5 IS DISTINCT FROM 'b21dafd14c56ed1e83228426e86070b8' THEN
+  IF v_md5 IS DISTINCT FROM '29d1fb5b6bf3f03673f84172ac8ffbad' THEN
     RAISE EXCEPTION '00820 check: % has md5 %', c_fn, v_md5;
   END IF;
   IF NOT v_def OR v_vol <> 's' OR v_cfg IS DISTINCT FROM 'search_path=pg_catalog, pg_temp' THEN
@@ -111,6 +156,12 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('authenticated', c_fn, 'EXECUTE') THEN
     RAISE EXCEPTION '00820 check: authenticated must run %', c_fn;
+  END IF;
+  IF has_function_privilege('anon', c_list, 'EXECUTE') OR has_function_privilege('authenticated', c_list, 'EXECUTE') THEN
+    RAISE EXCEPTION '00820 check: a client can run %', c_list;
+  END IF;
+  IF public._wallet_movement_text_shown('admin_adjust:x') IS NOT TRUE OR public._wallet_movement_text_shown('a_new_place:x') IS NOT FALSE THEN
+    RAISE EXCEPTION '00820 check: % must show a note of the team and hide a place it does not know', c_list;
   END IF;
 END
 $check$;

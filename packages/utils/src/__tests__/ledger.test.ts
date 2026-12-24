@@ -295,17 +295,6 @@ describe('movementNote', () => {
     expect(says('Ajuste', 'Aj')).toBe('Aj');
   });
 
-  it('does not repeat, in Spanish, the kind that the title says in another language', () => {
-    for (const title of ['Ajuste por tipo de cambio', 'Exchange rate adjustment', 'Ajuste cambial']) {
-      expect(says(title, 'Ajuste por tipo de cambio (ancla USD)', 'fx')).toBeNull();
-    }
-    expect(says('Gift reversed', 'Reversión de regalo', 'gift_reversal')).toBeNull();
-    expect(says('Cancellation penalty', 'Penalización por cancelación de viaje', 'penalty')).toBeNull();
-    expect(says('Transfer sent', 'Transferencia P2P', 'transfer')).toBeNull();
-    // Another text of the same kinds is shown.
-    expect(says('Exchange rate adjustment', 'Corrección de la tasa del 3/12', 'fx')).toBe('Corrección de la tasa del 3/12');
-  });
-
   it('is the note of a gift, and the stored text of a gift from the team', () => {
     expect(says('Regalo recibido', null, 'gift', 'Para el café')).toBe('Para el café');
     expect(says('Regalo recibido', 'otro texto', 'gift', 'Para el café')).toBe('Para el café');

@@ -91,8 +91,8 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
     expect(lines('Bonificación')).toEqual(['Bonificación', 'Bono de referido - codigo ROSA12', 'Hoy']);
   });
 
-  it('is not repeated when it says what the title says, in any language', async () => {
-    const rows = [row('1', 'fx', 'Ajuste por tipo de cambio (ancla USD)'), row('2', 'gift_reversal', 'Reversión de regalo'), row('3', 'commission', 'Comisión')];
+  it('a movement whose text the server keeps has its title and its amount alone, and one that repeats the title too', async () => {
+    const rows = [row('1', 'fx', null), row('2', 'gift_reversal', null), row('3', 'commission', 'Comisión')];
     await open(rows, 'Ajuste por tipo de cambio');
     for (const title of ['Ajuste por tipo de cambio', 'Regalo revertido', 'Comisión']) expect(lines(title), title).toEqual([title, 'Hoy']);
   });
@@ -100,10 +100,9 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
   it.each([['en', 'Adjustment', 'Exchange-rate adjustment'], ['pt', 'Ajuste', 'Ajuste de câmbio']])(
     'in %s the title is in that language and the text stays as it was written', async (language, adjustment, exchange) => {
       await i18n.changeLanguage(language);
-      await open([row('1', 'adjustment', TEAM_NOTE), row('2', 'fx', 'Ajuste por tipo de cambio (ancla USD)')], TEAM_NOTE);
+      await open([row('1', 'adjustment', TEAM_NOTE), row('2', 'fx', null)], TEAM_NOTE);
       expect(lines(adjustment).slice(0, 2)).toEqual([adjustment, TEAM_NOTE]);
       expect(lines(exchange)).toHaveLength(2);
-      expect(screenText()).not.toContain('ancla');
     });
 
   it('in a gift the note is the one shown, once, and never the stored text', async () => {

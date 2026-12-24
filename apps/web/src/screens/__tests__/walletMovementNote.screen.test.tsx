@@ -68,11 +68,10 @@ describe('/wallet: the text stored with a movement', { timeout: 30_000 }, () => 
   });
 
   it.each([['es', 'Ajuste por tipo de cambio'], ['en', 'Exchange rate adjustment'], ['pt', 'Ajuste por taxa de câmbio']])(
-    'in %s it is not repeated when it says what the title says', async (language, title) => {
+    'in %s a movement whose text the server keeps has its title and its amount alone', async (language, title) => {
       await i18n.changeLanguage(language);
-      await open([row('1', 'fx', 'Ajuste por tipo de cambio (ancla USD)')], title);
+      await open([row('1', 'fx', null)], title);
       expect(lines(title)).toHaveLength(2);
-      expect(screenText()).not.toContain('ancla');
     });
 
   it('in a gift it is its note, never the stored text', async () => {

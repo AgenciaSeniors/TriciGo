@@ -86,11 +86,11 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
     expect(lines('Ingreso por viaje').slice(0, 2)).toEqual(['Ingreso por viaje', 'Ganancia conductor viaje #e1000000']);
   });
 
-  it('is not repeated when it says what the title says, in any language', async () => {
+  it('a movement whose text the server keeps has its title alone, and one that repeats the title too', async () => {
     await i18n.changeLanguage('en');
-    await open(screen, [row('1', 'fx', 'Ajuste por tipo de cambio (ancla USD)'), row('2', 'adjustment', TEAM_NOTE)], TEAM_NOTE);
+    await open(screen, [row('1', 'fx', null), row('2', 'adjustment', TEAM_NOTE), row('3', 'commission', 'commission')], TEAM_NOTE);
     expect(lines(/exchange/i)).toHaveLength(2);
-    expect(screenText()).not.toContain('ancla');
+    expect(lines('Commission')).toHaveLength(2);
     expect(lines('Adjustment')[1]).toBe(TEAM_NOTE);
   });
 
@@ -139,9 +139,8 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
   it.each([['es', 'Regalo revertido'], ['en', 'Gift reversed'], ['pt', 'Presente revertido']])(
     'in %s a gift that was taken back says so, once', async (language, title) => {
       await i18n.changeLanguage(language);
-      await open(screen, [row('1', 'gift_reversal', 'Reversión de regalo', { net_amount: -600 })], title);
+      await open(screen, [row('1', 'gift_reversal', null, { net_amount: -600 })], title);
       expect(lines(title)).toHaveLength(2);
-      expect(screenText()).not.toContain('Reversión de regalo');
     });
 
   it('without it (00820 not applied, or nothing stored) the row is as it was', async () => {
@@ -173,7 +172,7 @@ describe('TriciCoin of the driver', { timeout: 30_000 }, () => {
   it('the exported file has it in "Descripción", and it cannot run as a formula', async () => {
     await open('TriciCoin', [
       row('1', 'adjustment', 'Error del 3/12, corregido'), row('2', 'adjustment', '=HYPERLINK("https://evil.example")'),
-      row('3', 'gift', 'texto del regalo', { gift_note: 'Para el café' }), row('4', 'fx', 'Ajuste por tipo de cambio (ancla USD)'), row('5', 'bonus', null),
+      row('3', 'gift', 'texto del regalo', { gift_note: 'Para el café' }), row('4', 'fx', null), row('5', 'bonus', null),
     ], 'corregido');
     await press(getButton('Exportar CSV'));
     await waitFor(() => expect(output.write).toHaveBeenCalledTimes(1));
