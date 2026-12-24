@@ -103,6 +103,12 @@ describe('sync-weather-forecast', () => {
     expect(Date.parse(String(stored()[0]!.fetched_at))).toBeGreaterThan(Date.now() - 60_000);
   });
 
+  it('with clouds in the code, what falls in the three hours decides', async () => {
+    owm[String(HAVANA_POINTS[1]!.lat)] = [step({ weather: [{ id: 804 }], pop: 1, rain: { '3h': 24 } })];
+    await run();
+    expect(stored()[0]).toMatchObject({ multiplier: 2, condition: 'heavy_rain' });
+  });
+
   it('uses the chance and the cold that the team set, also as the panel saves them (text)', async () => {
     owm[String(HAVANA_POINTS[0]!.lat)] = [step({ weather: [{ id: 500 }], pop: 0.45 })];
     await run();

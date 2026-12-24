@@ -18,7 +18,8 @@
 -- The price is still worked out when booking and does not change afterwards. Nothing on the server
 -- charges by this function, so the apps that do not know it go on as they are.
 --
--- The rows are never deleted: 8 a day, and they say later how good the forecast was.
+-- One row per step, 8 a day, never deleted: each hour the newer reading replaces it, so what stays is the
+-- last one before its hour. What a ride paid is in the ride (rides.surge_multiplier).
 --
 -- Order: deploy sync-weather-forecast first, or its job answers 404 until it is there.
 
@@ -62,8 +63,9 @@ BEGIN
   IF lower((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = 'weather_surge_enabled')) = 'false' THEN
     RETURN jsonb_build_object('multiplier', 1, 'source', 'off', 'condition', NULL);
   END IF;
+  -- The step that ends after the ride begins: one at 14:00 sharp is in 14:00-17:00, not in 11:00-14:00.
   SELECT * INTO v_row FROM public.weather_forecast f
-   WHERE f.slot_at >= p_at AND f.slot_at < p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
+   WHERE f.slot_at > p_at AND f.slot_at <= p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
    ORDER BY f.slot_at LIMIT 1;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('multiplier', 1, 'source', 'none', 'condition', NULL);

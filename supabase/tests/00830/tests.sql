@@ -51,8 +51,10 @@ SELECT rehearsal.same('T04 from the two hours on, the forecast: the rain of now 
 SELECT rehearsal.same('T05 a storm in three days raises, on a dry day too',
   rehearsal.surge('70 hours', '[{"in": "69 hours", "multiplier": 1, "condition": "clear"}, {"in": "72 hours", "multiplier": 2.2, "condition": "storm"}, {"in": "75 hours", "multiplier": 1.3, "condition": "drizzle"}]',
                   '{"weather_surge_multiplier": "1.0"}'), 2.2, 'forecast', 'storm');
-SELECT rehearsal.same('T06 the hour on the edge belongs to the step that ends then',
-  rehearsal.surge('72 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}, {"in": "75 hours", "multiplier": 1}]'), 2.2, 'forecast', 'storm');
+SELECT rehearsal.same('T06 a ride on the edge is in the three hours that begin then: not in the storm that has just ended',
+  rehearsal.surge('72 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}, {"in": "75 hours", "multiplier": 1, "condition": "clear"}]'), 1, 'forecast', 'clear');
+SELECT rehearsal.same('T06 and in the one that begins, that it is',
+  rehearsal.surge('72 hours', '[{"in": "72 hours", "multiplier": 1, "condition": "clear"}, {"in": "75 hours", "multiplier": 2.2, "condition": "storm"}]'), 2.2, 'forecast', 'storm');
 SELECT rehearsal.same('T07 a step of another moment is not used', rehearsal.surge('72 hours', '[{"in": "75 hours 1 second", "multiplier": 2.2}, {"in": "71 hours", "multiplier": 2}]'), 1, 'none');
 SELECT rehearsal.same('T08 beyond the forecast there is no surcharge, although it rains now', rehearsal.surge('6 days', '[{"in": "72 hours", "multiplier": 2.2}]'), 1, 'none');
 SELECT rehearsal.same('T09 a forecast of more than six hours ago is not one', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "fetched": "6 hours 1 minute"}]'), 1, 'none');
