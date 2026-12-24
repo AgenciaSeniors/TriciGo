@@ -20,10 +20,10 @@ const PROBLEMS: ReadonlyArray<{ type: IncidentType; labelKey: string }> = [
   { type: 'safety_concern', labelKey: 'assistant.problem_other' },
 ];
 /** What each one says once it is with the team: in its card, or in a notice if the driver left. */
-const SENT: Record<WriteAction['type'], { title: string; body: string }> = {
-  ticket: { title: 'assistant.sent_ticket', body: 'assistant.sent_ticket_body' },
-  review: { title: 'assistant.sent_review', body: 'assistant.sent_review_body' },
-  incident: { title: 'assistant.sent_incident', body: 'assistant.sent_incident_body' },
+const SENT: Record<WriteAction['type'], { titleKey: string; bodyKey: string }> = {
+  ticket: { titleKey: 'assistant.sent_ticket', bodyKey: 'assistant.sent_ticket_body' },
+  review: { titleKey: 'assistant.sent_review', bodyKey: 'assistant.sent_review_body' },
+  incident: { titleKey: 'assistant.sent_incident', bodyKey: 'assistant.sent_incident_body' },
 };
 const REFUSED: Record<ReviewRequestRefusal, string> = {
   too_soon: 'assistant.review_too_soon', documents_pending: 'assistant.review_documents', not_under_review: 'assistant.review_not_under', not_driver: 'assistant.review_not_under',
@@ -80,8 +80,8 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
     return () => { here.current = false; };
   }, []);
   /** For who is no longer looking at the card, and only for them. */
-  const tell = (type: 'success' | 'error' | 'info', title: string, body?: string) => {
-    if (!here.current && useAuthStore.getState().user?.id === userId) Toast.show({ type, text1: t(title), text2: body && t(body) });
+  const tell = (type: 'success' | 'error' | 'info', text1: string, text2?: string) => {
+    if (!here.current && useAuthStore.getState().user?.id === userId) Toast.show({ type, text1, text2 });
   };
   const category = ticketCategory(facts);
   const trip = facts.find((fact) => TRIP_FACT.test(fact.id));
@@ -106,7 +106,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
         if ('refused' in result) {
           setRefusedKey(REFUSED[result.refused]);
           setState('closed');
-          tell('info', REFUSED[result.refused]);
+          tell('info', t(REFUSED[result.refused]));
           onProgress?.('refused');
           return;
         }
@@ -114,11 +114,11 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
       }
       onOutcome('confirmed');
       setState('sent');
-      tell('success', SENT[action.type].title, SENT[action.type].body);
+      tell('success', t(SENT[action.type].titleKey), t(SENT[action.type].bodyKey));
     } catch (error) {
       console.warn('[Assistant] the card was not sent:', action.type, error instanceof Error ? error.name : 'error');
       setState('failed');
-      tell('error', 'assistant.card_failed');
+      tell('error', t('assistant.card_failed'));
     } finally {
       sending.current = false;
     }
@@ -134,11 +134,11 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} accessibilityLiveRegion="polite">
             <Ionicons name="checkmark-circle" size={24} color={palette.bg.paper === '#FFFBF5' ? '#0F6B3A' : '#6BD79A'} />
             <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', flexShrink: 1 }}>
-              {t(SENT[action.type].title)}
+              {t(SENT[action.type].titleKey)}
             </Text>
           </View>
           <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>
-            {t(SENT[action.type].body)}
+            {t(SENT[action.type].bodyKey)}
           </Text>
         </SoftBox>
         {ticketId && onSeeTicket ? <Choice arrow title={t('assistant.see_ticket')} onPress={() => onSeeTicket(ticketId)} testID="assistant-see-ticket" /> : null}

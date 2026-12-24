@@ -34,6 +34,19 @@ with the driver's session, after they tap Confirm. Trying again after a lost con
 it twice. Whoever asks for a review is not approved yet and cannot open that ticket in the app: decide
 in their page, or write to them on WhatsApp.
 
+## Trying the real model
+
+No model has been asked anything yet: every test uses a fake provider. On 2026-12-23 the account existed and its
+four models answered 423, because it had no payment method. In this order:
+
+1. Eduardo adds the payment method at Scaleway and creates the key, limited to Generative APIs.
+2. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
+3. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
+   driver, nothing is written. First with `--max-usd 0.06`, which is one or two questions: `provider_http` in the
+   `outcome` means that the account or the key do not work yet.
+4. Then the 90 questions with `--max-usd 1`, and a person grades them.
+5. Only after that, the migrations, the function and the mode `test` with a phone.
+
 ## Before turning it on
 
 1. **Provider.** Account of the Romanian company at Scaleway, and their written confirmation that the
@@ -42,7 +55,7 @@ in their page, or write to them on WhatsApp.
    of the Edge Functions. It is never pasted in a chat, a ticket or a file.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
-   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the eight of the folder,
+   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
@@ -71,7 +84,7 @@ When the cap is reached the team gets one mail that month (`business_notificatio
 | What is seen | What to look at |
 | --- | --- |
 | Nobody sees it | `driver_assistant_mode`; the provider (below); month cap reached; the driver is not a driver or is blocked |
-| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) or `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list). Empty `problem` and an old `ready_at`: their server does not answer |
+| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list) or `refused` (the key works, but a question was turned away: an account without a card answers 423; out of money, 402). With `refused`, every check asks for one word, and the doors open again when it is answered. Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
 | A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
