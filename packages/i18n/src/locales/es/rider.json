@@ -284,6 +284,7 @@
     "payment_cash_hint": "Al conductor",
     "payment_balance": "Saldo: {{amount}}",
     "payment_mixed_hint": "TriciCoin + efectivo",
+    "promo_applied_line": "Código {{code}}: −{{amount}}",
     "share_ride_seats_q": "¿Cuántos van contigo?",
     "share_discount": "Compartir viaje",
     "select_locations": "Selecciona recogida y destino",
