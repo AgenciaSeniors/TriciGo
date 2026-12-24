@@ -100,7 +100,7 @@ export default function ContentPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('content.editing_eyebrow', { defaultValue: 'Contenido · editando' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {meta.title}
           </h1>
           {meta.subtitle && (
@@ -199,7 +199,7 @@ export default function ContentPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('content.page_eyebrow', { defaultValue: 'Contenido · CMS' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('content.title', { defaultValue: 'Páginas legales y FAQ' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -253,7 +253,7 @@ export default function ContentPage() {
                     <FileText className="h-4 w-4" strokeWidth={1.8} />
                   </span>
                   <div className="flex-1">
-                    <h2 className="font-display text-[15px] font-semibold text-ink">{meta.title}</h2>
+                    <h2 className="font-display text-title font-semibold text-ink">{meta.title}</h2>
                     <p className="text-[11.5px] text-ink-muted">{meta.subtitle || item.slug}</p>
                   </div>
                 </div>

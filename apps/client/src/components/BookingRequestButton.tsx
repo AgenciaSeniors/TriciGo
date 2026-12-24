@@ -9,7 +9,12 @@ import { colors } from '@tricigo/theme';
  * used to wrap, and the price ended up split under the label. The label shrinks
  * before it wraps; the price never does. The accessible name is the whole text,
  * as before ("Solicitar viaje Triciclo · 1,250 CUP").
+ *
+ * Dark ink on the orange (TG-399): white on primary-500 is 3.3:1 and fails the
+ * 4.5:1 that normal text needs; neutral-950 reads at 5.7:1, and at 4.7:1 on the
+ * pressed primary-600, the same ink as the shared primary Button.
  */
+const INK = colors.neutral[950];
 export function BookingRequestButton({
   label,
   price,
@@ -49,18 +54,18 @@ export function BookingRequestButton({
             opacity: off ? 0.5 : 1,
           }}
         >
-          {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : null}
+          {loading ? <ActivityIndicator color={INK} size="small" /> : null}
           <Text
             testID="booking-request-label"
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.75}
-            style={{ flexShrink: 1, color: '#FFFFFF', fontSize: 17, fontWeight: '700', textAlign: price ? 'left' : 'center' }}
+            style={{ flexShrink: 1, color: INK, fontSize: 17, fontWeight: '700', textAlign: price ? 'left' : 'center' }}
           >
             {label}
           </Text>
           {price ? (
-            <Text testID="booking-request-price" numberOfLines={1} style={{ flexShrink: 0, color: '#FFFFFF', fontSize: 17, fontWeight: '800' }}>
+            <Text testID="booking-request-price" numberOfLines={1} style={{ flexShrink: 0, color: INK, fontSize: 17, fontWeight: '800' }}>
               {price}
             </Text>
           ) : null}

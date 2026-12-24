@@ -21,7 +21,7 @@ it.each(['light', 'dark'] as const)('the numbers of an emergency are readable at
   await waitFor(() => getButton(/106/));
   const page = parseColor(scheme === 'light' ? '#FFFFFF' : '#111111')!;
   for (const [pressed, red] of [[false, '#DC2626'], [true, '#991B1B']] as const) {
-    const nw = await compileNativewind(allClasses(container), undefined, pressed);
+    const nw = await compileNativewind(allClasses(container), { pressed });
     for (const number of [/106$/, /104$/, /105$/]) {
       const label = getByText(number);
       const fill = backgroundBehind(label, nw, scheme, page);

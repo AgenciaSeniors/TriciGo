@@ -1156,6 +1156,9 @@
     "action_insert_platform_config": "Added platform setting",
     "action_update_platform_config": "Changed platform setting",
     "action_delete_platform_config": "Deleted platform setting",
+    "action_insert_feature_flag": "Added a feature flag",
+    "action_update_feature_flag": "Changed a feature flag",
+    "action_delete_feature_flag": "Deleted a feature flag",
     "action_update_cms_content": "Edited content",
     "action_update_signup_driver_bonus": "Changed signup code bonus",
     "target_driver_document": "Document",
@@ -1177,6 +1180,7 @@
     "target_acquisition_code": "Signup code",
     "target_service_type": "Service type",
     "target_platform_config": "Platform setting",
+    "target_feature_flag": "Feature flag",
     "target_cms_content": "Content",
     "action_vehicle_no_plate": "Marked vehicle as having no plate",
     "action_approve_vehicle": "Approved vehicle",
@@ -1218,6 +1222,7 @@
     "ledger_unlinked": "Not linked to a movement",
     "amount_unknown": "Amount and direction unavailable",
     "checking": "Checking movement…",
+    "field_key": "Previous name",
     "field_status": "Status",
     "field_driver_status": "Driver status",
     "field_bonus": "Approval bonus",
@@ -1524,9 +1529,10 @@
     "min_help": "It is also the floor: a ride with a lower price is rejected.",
     "error_name": "Enter a name.",
     "error_amount": "Enter a whole number, 0 or more.",
+    "error_amount_high": "That is too high: the maximum is {{max}}.",
     "error_passengers": "Enter a whole number from 0 to {{max}}.",
     "deactivate_title": "Deactivate {{name}}?",
-    "deactivate_confirm": "The app and the web stop quoting it, so nobody can request it. Rides of this service that were already requested cannot be accepted or charged until you turn it back on: wait for them to finish.",
+    "deactivate_confirm": "The app and the web stop quoting it and nobody can request it. Rides of this service that were already requested continue: they can be accepted and charged.",
     "activate_title": "Activate {{name}}?",
     "activate_confirm": "The app and the web quote it again. If the service has other conditions, such as a pilot being online, they still apply."
   },
@@ -4321,6 +4327,11 @@
     "alert_data": "Alert data",
     "evidence_truncated": "Only part of the data is shown.",
     "fit_points": "Fit points"
+  },
+  "panel_map": {
+    "incomplete": "Parts of the map are missing: they could not be loaded.",
+    "improve": "Improve this map",
+    "logo": "Mapbox (opens its site)"
   },
   "metrics": {
     "choose_period": "Choose the period",

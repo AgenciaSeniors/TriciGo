@@ -119,7 +119,10 @@ function valueOf(raw: unknown): Rgba | null {
  * for the color a list of them paints in a scheme. By default, pressed and focused states
  * (`active:`, `focus:`) are left out: they describe another moment.
  */
-export async function compileNativewind(classes: Iterable<string>, appConfig = tailwindConfig, pressed = false) {
+export async function compileNativewind(
+  classes: Iterable<string>,
+  { pressed = false, appConfig = tailwindConfig }: { pressed?: boolean; appConfig?: typeof tailwindConfig } = {},
+) {
   const list = [...new Set(classes)];
   const config = { ...appConfig, content: [{ raw: list.join(' '), extension: 'html' }] };
   // With no classes Tailwind only warns that the content is empty.

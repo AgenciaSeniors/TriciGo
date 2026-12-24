@@ -24,7 +24,7 @@ it.each(['light', 'dark'] as const)('SOS and the numbers of an emergency are rea
   const { container } = await renderScreen(SafetyScreen);
   await waitFor(() => getButton(/^SOS/));
   for (const [pressed, red] of [[false, '#DC2626'], [true, '#991B1B']] as const) {
-    const nw = await compileNativewind(allClasses(container), undefined, pressed);
+    const nw = await compileNativewind(allClasses(container), { pressed });
     for (const title of ['safety.police_number', 'safety.ambulance_number', 'safety.fire_number', 'safety.sos_title']) {
       const label = getByText(tr(title));
       const fill = backgroundBehind(label, nw, scheme, page);
