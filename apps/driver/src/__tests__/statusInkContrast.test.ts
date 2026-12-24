@@ -9,24 +9,29 @@
 //
 // The surface behind each text comes from the elements around it in its own file
 // (their bg-* classes and their inline backgroundColor), never from the ink that
-// won: a box that stays light in the dark theme is measured as it is.
+// won: a box that stays light in the dark theme is measured as it is. A <Card> has
+// the background of its variant, and theme="light" or "dark" fixes it.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as theme from '@tricigo/theme';
-import { colors, cubanDark } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { compileNativewind, contrast, hex, over, parseColor, type NativewindResolver, type Rgba, type Scheme } from '../screens/__tests__/support/nativewindColors';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'];
 const STATUS = /^(dark:)?text-(red|green|amber|orange|yellow|blue|sky)-\d+$/;
+/** The two status colours of <Text>: their ink follows the phone's theme, so what is behind has to follow it too. */
+const STATUS_COLORS = ['error', 'success'];
 
 /** What is behind a text with no painted box around it: a white card in light, the navy card in dark. */
 const PAGE: Record<Scheme, Rgba> = { light: parseColor('#FFFFFF')!, dark: parseColor(cubanDark.bg.elev1)! };
 /** No screen draws these three. */
 const UNUSED = ['MultiCurrencyPrice.tsx', 'QuotaCard.tsx', 'StatCard.tsx'].map((f) => `packages/ui/src/${f}`);
+
+const CARD = readFileSync(join(ROOT, 'packages/ui/src/Card.tsx'), 'utf8');
 
 /** An element around the text: its class lists, one per way it can be drawn, and its inline background. */
 interface Box { classes: string[][]; inline: Record<Scheme, Rgba[]> | 'unknown' | null }
@@ -60,16 +65,19 @@ function inlineColors(node: ts.Expression): Record<Scheme, Rgba[]> | null {
   if (ts.isConditionalExpression(node)) {
     const [yes, no] = [inlineColors(node.whenTrue), inlineColors(node.whenFalse)];
     if (!yes || !no) return null;
-    if (node.condition.getText() === 'isDark') return { light: no.light, dark: yes.dark };
+    if (/^(isDark|mode === 'dark')$/.test(node.condition.getText())) return { light: no.light, dark: yes.dark };
     return { light: [...yes.light, ...no.light], dark: [...yes.dark, ...no.dark] };
   }
-  let value: unknown = ts.isStringLiteralLike(node) ? node.text : undefined;
+  const paint = (value: unknown) => (typeof value === 'string' ? parseColor(value) : null);
+  let [light, dark] = ts.isStringLiteralLike(node) ? [paint(node.text), paint(node.text)] : [null, null];
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const path = node.getText().replace(/\[['"]?([\w-]+)['"]?\]/g, '.$1').split('.');
-    value = path.reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), theme);
+    const at = (root: unknown, keys: string[]) =>
+      paint(keys.reduce<unknown>((o, key) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[key] : undefined), root));
+    // What useTokens gives a screen, and the palette of the shared ones: one per theme.
+    [light, dark] = /^(tokens|palette)$/.test(path[0]!) ? [at(cubanLight, path.slice(1)), at(cubanDark, path.slice(1))] : [at(theme, path), at(theme, path)];
   }
-  const color = typeof value === 'string' ? parseColor(value) : null;
-  return color && { light: [color], dark: [color] };
+  return light && dark && { light: [light], dark: [dark] };
 }
 
 /** The value of `color` in a style attribute. */
@@ -81,6 +89,16 @@ function styleColor(attr: ts.JsxAttribute): ts.Expression | undefined {
   };
   look(attr);
   return found;
+}
+
+/** The background of a <Card>, which it takes from its props (packages/ui/src/Card.tsx). */
+function cardBox(attr: (name: string) => ts.JsxAttributeValue | undefined, has: (name: string) => boolean): Pick<Box, 'classes' | 'inline'> {
+  const text = (name: string) => { const v = attr(name); return v && ts.isStringLiteral(v) ? v.text : undefined; };
+  if (text('theme') === 'light') return { classes: [['bg-white']], inline: null };
+  const forced = parseColor(/elevated: \{ backgroundColor: '(#\w+)'/.exec(CARD)![1]!)!;
+  if (text('theme') === 'dark' || has('forceDark')) return { classes: [[]], inline: { light: [forced], dark: [forced] } };
+  const own = new RegExp(`^  ${text('variant') ?? 'elevated'}: '([^']+)'`, 'm').exec(CARD)![1]!;
+  return { classes: [own.split(/\s+/)], inline: null };
 }
 
 /** The elements around a node, the nearest first. */
@@ -98,6 +116,10 @@ function boxesAround(node: ts.Node): Box[] {
     };
     const style = attr('style');
     if (style) look(style);
+    if (at.openingElement.tagName.getText() === 'Card') {
+      out.push(cardBox(attr, (name) => at.openingElement.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText() === name)));
+      continue;
+    }
     out.push({ classes: (className ? classLists(className) : ['']).map((list) => list.split(/\s+/).filter(Boolean)), inline });
   }
   return out;
@@ -120,7 +142,7 @@ function inksOf(path: string): Ink[] {
             line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
             color,
             classes,
-            status: classes.some((c) => STATUS.test(c)),
+            status: STATUS_COLORS.includes(color) || classes.some((c) => STATUS.test(c)),
             inline: inkNode ? inlineColors(inkNode) : null,
             fixed: inkNode !== undefined,
             around: [{ classes: [classes], inline: null }, ...boxesAround(node.parent && ts.isJsxElement(node.parent) ? node.parent : node)],
@@ -168,6 +190,7 @@ describe('status inks in className (TG-100)', () => {
   beforeAll(async () => {
     nw = await compileNativewind([
       ...Object.values(TEXT_COLORS).flat(),
+      'bg-green-100', 'bg-amber-100', 'bg-red-100',
       ...texts.flatMap((i) => [...i.classes, ...i.around.flatMap((box) => box.classes.flat())]),
     ]);
   });
@@ -189,7 +212,7 @@ describe('status inks in className (TG-100)', () => {
   }
 
   it('finds them in the two apps and in the shared package', () => {
-    for (const dir of ['apps/client/', 'packages/ui/']) expect(inks.some((i) => i.file.startsWith(dir)), dir).toBe(true);
+    for (const dir of ['apps/client/', 'apps/driver/', 'packages/ui/']) expect(inks.some((i) => i.file.startsWith(dir)), dir).toBe(true);
   });
 
   it('the promo line of the rider home on the web reads in both themes', () => {
@@ -214,6 +237,20 @@ describe('status inks in className (TG-100)', () => {
       const found = fixed.filter(({ surface }) => hex(surface) === box);
       expect(found.flatMap(({ inks: paints }) => paints.map(hex)), box).toEqual(expect.arrayContaining(expected));
       for (const { surface, inks: paints } of found) for (const paint of paints) expect(contrast(paint, surface), `${hex(paint)} on ${box}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // The state of a trip: the box and the ink come from one table.
+  it('the state of a driver trip reads on its box in both themes', () => {
+    const source = readFileSync(join(ROOT, 'apps/driver/app/trip/[id].tsx'), 'utf8');
+    const pills = [...source.matchAll(/bg: '(bg-\w+-\d+)', ink: (colors\.\w+\.\w+)/g)];
+    expect(pills).toHaveLength(3);
+    expect(source).toContain('style={{ color: statusPill.ink }}');
+    for (const [, bg, token] of pills) {
+      const ink = parseColor(token!.split('.').reduce<unknown>((o, key) => (o as Record<string, unknown>)[key], theme) as string)!;
+      for (const scheme of ['light', 'dark'] as const) {
+        expect(contrast(ink, nw.resolve([bg!], 'backgroundColor', scheme)!.color), `${token} on ${bg} in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

@@ -230,6 +230,7 @@ export default function DriverGiftScreen() {
             </View>
             {balanceFailed ? (
               <GiftLoadError
+                ink={colors.error.dark}
                 message={
                   balance === null
                     ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
@@ -385,7 +386,7 @@ export default function DriverGiftScreen() {
               </Pressable>
             ) : codeFailed ? (
               <View className="mb-3">
-                <GiftLoadError message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
+                <GiftLoadError ink={colors.error.dark} message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
               </View>
             ) : (
               <ActivityIndicator color={colors.primary[500]} style={{ marginBottom: 12 }} />
