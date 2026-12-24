@@ -18,7 +18,7 @@ import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from 
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { colors } from '@tricigo/theme';
-import { clearGeocodeCache } from '@/services/geocodeCache';
+import { clearGeocodeCache, setCachedResults } from '@/services/geocodeCache';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import { contrast, over, sameColour } from './colour';
 
@@ -105,6 +105,50 @@ describe('the first search after a quiet while (P33)', () => {
     expect(asked.filter((r) => r.path.includes('pois'))).toHaveLength(2);
     // The token of the session and not the public key, which goes in its own header.
     for (const { headers } of asked) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+  });
+});
+
+describe('the name of who found the place', () => {
+  const GOOGLE = { place_name: 'Café Licencia', address: 'Calle 23 #1, La Habana', latitude: 23.14, longitude: -82.38, category: 'cafe', source: 'google' };
+  const typed = (query: string) => typeInto(getField(FIELD), query);
+
+  it('stays with a saved place of Google when the connection is lost', async () => {
+    backend.onFunction('search-places-google', () => (connected ? json({ data: [GOOGLE] }) : noInternet()));
+    await openSearch();
+    await search('cafe licencia');
+    await waitFor(() => getByText('Café Licencia'), 4000);
+    expect(screenText()).toContain('Powered by Google');
+    connected = false;
+    clearPoiCaches();
+    await typed('');
+    expect(screenText()).not.toContain('Powered by Google');
+    await typed('cafe licencia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(getByText('Café Licencia')).toBeTruthy();
+    expect(screenText()).toContain('Powered by Google');
+  });
+
+  it('is not said of a saved place that is ours', async () => {
+    places = { 'cafe nuestro': ['Café Nuestro'] };
+    await openSearch();
+    await search('cafe nuestro');
+    await waitFor(() => getByText('Café Nuestro'), 4000);
+    connected = false;
+    clearPoiCaches();
+    await typed('');
+    await typed('cafe nuestro');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(getByText('Café Nuestro')).toBeTruthy();
+    expect(screenText()).not.toContain('Powered by');
+  });
+
+  it('is said of a place saved by an app that did not keep who found it', async () => {
+    await setCachedResults('cafe viejo', [{ address: 'Calle 23 #1, La Habana', displayName: 'Café Viejo', latitude: 23.14, longitude: -82.38, category: 'cafe' }]);
+    connected = false;
+    await openSearch();
+    await typed('cafe viejo');
+    await waitFor(() => getByText('Café Viejo'), 4000);
+    expect(screenText()).toContain('Powered by Google');
   });
 });
 

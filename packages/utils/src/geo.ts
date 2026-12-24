@@ -928,6 +928,11 @@ export interface AddressSearchResult {
    * repeated rows apart by it (see `asReceived`); it is never shown.
    */
   received?: { address: string; displayName?: string };
+  /**
+   * Who found the row. It is saved with it: a list that shows a place of Google or Mapbox has to name
+   * them, also without connection.
+   */
+  provider?: SearchBoxResult['source'];
 }
 
 /* ─── Nominatim throttle ─── */
@@ -3329,7 +3334,7 @@ export async function searchAddress(
 
   // Try Mapbox first (faster, no rate limit)
   const mapboxResults = await searchAddressMapbox(query, proximity, limit, outcome);
-  if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
+  if (mapboxResults.length > 0) return mapboxResults.map((row) => ({ ...cleanFallbackRow(row), provider: 'mapbox' }));
 
   // Fallback to Nominatim
   try {
