@@ -152,8 +152,8 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
             gap: '0.4rem',
             padding: '0.75rem',
             borderRadius: '0.75rem',
-            background: 'rgba(255,77,0,0.08)',
-            border: '1px solid var(--primary, #FF4D00)',
+            background: 'var(--primary-alpha-10)',
+            border: '1px solid var(--primary)',
           }}
         >
           <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -208,7 +208,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
                 padding: '0.6rem',
                 borderRadius: '0.6rem',
                 border: 'none',
-                background: 'var(--primary, #FF4D00)',
+                background: 'var(--primary)',
                 color: 'var(--on-primary)',
                 cursor: busy ? 'default' : 'pointer',
                 opacity: busy ? 0.6 : 1,
@@ -234,7 +234,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
               textAlign: 'center',
               padding: '0.7rem',
               borderRadius: '0.6rem',
-              border: '1px solid var(--primary, #FF4D00)',
+              border: '1px solid var(--primary)',
               background: 'var(--bg-card)',
               color: 'var(--text-primary)',
               fontSize: '0.88rem',

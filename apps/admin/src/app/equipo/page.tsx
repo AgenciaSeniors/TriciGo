@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 
 const ROLES: TeamRole[] = ['super_admin', 'admin', 'operator', 'marketing'];
@@ -237,7 +238,7 @@ export default function TeamPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('team.eyebrow', { defaultValue: 'Sistema · equipo' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('team.title', { defaultValue: 'Equipo' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -273,7 +274,7 @@ export default function TeamPage() {
       </form>
 
       <section className="flex flex-col gap-2">
-        <h2 className="font-display text-[18px] font-semibold text-ink">{t('team.members', { defaultValue: 'Miembros' })}</h2>
+        <h2 className="font-display text-title-lg font-semibold text-ink">{t('team.members', { defaultValue: 'Miembros' })}</h2>
         <DataTable
           columns={memberColumns}
           rows={listing?.members ?? []}
@@ -286,7 +287,7 @@ export default function TeamPage() {
       </section>
 
       <section className="flex flex-col gap-2">
-        <h2 className="font-display text-[18px] font-semibold text-ink">{t('team.invitations', { defaultValue: 'Invitaciones pendientes' })}</h2>
+        <h2 className="font-display text-title-lg font-semibold text-ink">{t('team.invitations', { defaultValue: 'Invitaciones pendientes' })}</h2>
         <DataTable
           columns={invitationColumns}
           rows={listing?.invitations ?? []}
@@ -309,7 +310,7 @@ export default function TeamPage() {
             <DialogButton
               tone="primary"
               onClick={() => void confirmRoleChange()}
-              disabled={changingRole || !roleChange || roleChange.reason.trim().length < 5 || roleChange.role === roleChange.member.role}
+              disabled={changingRole || !roleChange || !isReasonValid(roleChange.reason, 5) || roleChange.role === roleChange.member.role}
             >
               {changingRole ? t('common.saving') : t('team.save', { defaultValue: 'Guardar' })}
             </DialogButton>

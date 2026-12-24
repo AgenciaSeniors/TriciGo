@@ -10,6 +10,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
+import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -42,6 +43,8 @@ import { createShareReadGuard, keepShareToken, shareOrCopy, withoutShareToken } 
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import './track.css';
 
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
@@ -57,18 +60,9 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
 /** The server takes a rider's cancel in these (and the app offers it in the same ones). */
 const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
 
-function MapLoadingFallback() {
-  const { t } = useTranslation('web');
-  return (
-    <div style={{ width: '100%', height: '300px', background: 'var(--bg-light)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('web.loading_map', { defaultValue: 'Cargando mapa...' })}</span>
-    </div>
-  );
-}
-
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
-  loading: () => <MapLoadingFallback />,
+  loading: () => <MapLoading />,
 });
 
 /* ── SVG Icons ── */
@@ -91,7 +85,7 @@ const IconWhatsApp = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" /></svg>
 );
 const IconStar = ({ filled }: { filled: boolean }) => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill={filled ? '#F59E0B' : 'none'} stroke={filled ? '#F59E0B' : '#d1d5db'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+  <svg width="13" height="13" viewBox="0 0 24 24" fill={filled ? 'var(--warning)' : 'none'} stroke={filled ? 'var(--warning)' : 'var(--text-tertiary)'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
 );
 const IconClock = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
@@ -773,7 +767,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
     driverLocation: progressDriverLocation,
     routeCoordinates: tripRoute?.coordinates ?? null,
     totalDistanceM: tripRoute?.distanceM ?? null,
-    etaMinutes: dynamicEtaMin ?? (ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null),
+    // Of the whole trip: the hook takes off the part already driven.
+    etaMinutes: ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null,
     rideStatus: ride?.status ?? null,
   });
 
@@ -862,7 +857,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       <div className="track-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ padding: '2rem', textAlign: 'center' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: '#00C853' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('track.loading_trip_data', { defaultValue: 'Cargando datos del viaje...' })}</p>
         </div>
@@ -874,7 +869,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   if (error || !ride) {
     return (
       <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-        <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(239,68,68,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div className="track-notice--error" style={{ width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <IconX />
         </div>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
@@ -912,16 +907,19 @@ function TrackedRide({ rideId, userId, authLoading }: {
     && ride.status === 'in_progress'
     && haversineDistance({ latitude: driverLocation.lat, longitude: driverLocation.lng }, { latitude: dropoffLat, longitude: dropoffLng }) < PROXIMITY_THRESHOLD_M;
 
+  // Measured from where the driver is; without a position, the part of the estimate that is left.
+  const tripMinutesLeft = dynamicEtaMin ?? tripProgress.etaMinutes;
+
   const statusBadgeClass = ride.status === 'completed' ? 'track-status-badge--completed'
     : ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Viaje completado' })
-    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando conductor' })
-    : t('track.step_in_progress', { defaultValue: 'Viaje en curso' });
+  // The step the list below marks: it said "Viaje en curso" while the driver was still coming.
+  const statusLabel = statusSteps.find((step) => step.key === ride.status)?.label;
 
   return (
     <div className="track-page">
+      <MapThemeStyle />
       <div className="track-layout">
         {/* ═══ LEFT: Map Hero ═══ */}
         <div className="track-map-hero">
@@ -932,7 +930,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
             dropoffLng={dropoffLng}
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
-            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
+            // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            etaMinutes={dynamicEtaMin}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
               latitude: w.location.latitude,
@@ -948,28 +949,18 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {/* Minutes measured from the driver's position, and to where (D06). Without
               a position there is none: the badge used to show the length of the
               trip while nobody had accepted it yet. */}
-          {dynamicEtaMin != null && ['accepted', 'driver_en_route', 'in_progress'].includes(ride.status) && (
-            <div className="track-eta-badge">
+          {dynamicEtaMin != null && ['accepted', 'driver_en_route'].includes(ride.status) && (
+            <div className="track-eta-badge" data-covers-map>
               <IconClock />
-              <span>
-                {ride.status === 'in_progress'
-                  ? t('track.eta_dropoff', { min: dynamicEtaMin })
-                  : t('track.eta_pickup', { min: dynamicEtaMin })}
-              </span>
+              <span>{t('track.eta_pickup', { min: dynamicEtaMin })}</span>
             </div>
           )}
 
           {/* Nearby drivers count during searching */}
           {ride.status === 'searching' && (
-            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, background: 'rgba(0,0,0,0.7)', color: '#fff', padding: '6px 12px', borderRadius: 20, fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: (searchingDrivers.length > 0 || nearbyVehicles.length > 0) ? '#00C853' : 'var(--primary, #FF4D00)',
-                display: 'inline-block',
-                animation: (searchingDrivers.length === 0 && nearbyVehicles.length === 0) ? 'searchPulse 1.5s ease-in-out infinite' : 'none',
-              }} />
+            <div className="track-eta-badge" role="status" data-covers-map>
+              <span className="track-search-dot" aria-hidden="true" />
+              <span>
               {searchingDrivers.length > 0
                 ? t('track.drivers_reviewing', { count: searchingDrivers.length })
                 : searchRound > 0
@@ -977,6 +968,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   : nearbyVehicles.length > 0
                     ? t('track.drivers_nearby', { defaultValue: '{{count}} conductores cerca', count: nearbyVehicles.length })
                     : t('rider:searching.no_drivers_yet', { defaultValue: 'Buscando conductores cercanos...' })}
+              </span>
             </div>
           )}
 
@@ -984,20 +976,22 @@ function TrackedRide({ rideId, userId, authLoading }: {
               during the trip (parity con TripProgressBar móvil; useTripProgress
               proyecta el GPS del conductor sobre la polyline → % monótono). */}
           {tripProgress.isActive && (
-            <div style={{ position: 'absolute', bottom: 'var(--track-map-overlay-bottom, 16px)', left: 16, right: 16, background: 'var(--bg-card)', borderRadius: 12, padding: '0.7rem 0.9rem', boxShadow: '0 4px 16px rgba(0,0,0,0.18)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <div className="track-trip-progress" data-covers-map>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 12, marginBottom: 8 }}>
+                <span style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   {tripProgress.progressPercent >= 100
                     ? t('track.progress_arrived', { defaultValue: 'Llegando al destino' })
-                    : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
+                    : tripMinutesLeft != null && tripMinutesLeft > 0
+                      ? t('track.eta_dropoff', { min: tripMinutesLeft })
+                      : t('track.progress_en_route', { defaultValue: 'En camino al destino' })}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  {tripProgress.distanceRemainingKm} km
-                  {tripProgress.etaMinutes != null && tripProgress.etaMinutes > 0 ? ` · ~${tripProgress.etaMinutes} min` : ''}
-                </span>
+                {/* Without the route yet, the distance is not zero: it is not known. */}
+                {tripProgress.distanceRemainingM > 0 && (
+                  <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>{tripProgress.distanceRemainingKm} km</span>
+                )}
               </div>
               <div style={{ height: 6, borderRadius: 999, background: 'var(--switch-off)', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary, #FF4D00)', borderRadius: 999, transition: 'width 0.5s ease' }} />
+                <div style={{ height: '100%', width: `${tripProgress.progressPercent}%`, background: 'var(--primary)', borderRadius: 999, transition: 'width 0.5s ease' }} />
               </div>
             </div>
           )}
@@ -1036,7 +1030,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             </div>
           ) : isDisputed ? (
             <div className="track-disputed-card track-card">
-              <div className="track-canceled-icon" style={{ background: 'rgba(245,158,11,0.1)' }}>
+              <div className="track-canceled-icon track-notice--warning">
                 <IconAlert />
               </div>
               <div className="track-canceled-title">{t('track.disputed', { defaultValue: 'Viaje en disputa' })}</div>
@@ -1128,7 +1122,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {/* Proximity banner — el conductor entró en ~300m del punto activo
               (parity con ProximityBanner del client). */}
           {(showArrivingPickup || showApproachingDropoff) && (
-            <div className="track-card" style={{ background: 'rgba(0,200,83,0.1)', border: '1px solid rgba(0,200,83,0.4)', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="track-card track-notice--brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: '1.2rem' }} aria-hidden="true">📍</span>
               <span style={{ flex: 1, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                 {showArrivingPickup
@@ -1140,9 +1134,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
           {/* Driver GPS unavailable — rider consent (parity con RideActiveView) */}
           {ride.driver_gps_status === 'unavailable' && (
-            <div className="track-card" style={{ background: 'rgba(220,38,38,0.08)', border: '1px solid rgba(220,38,38,0.35)' }}>
+            <div className="track-card track-notice--error">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <span style={{ color: '#dc2626', flexShrink: 0 }}><IconAlert /></span>
+                <span style={{ color: 'var(--ride-canceled-text)', flexShrink: 0 }}><IconAlert /></span>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                   {t('track.gps_unavailable_title', { defaultValue: 'El GPS de tu conductor no está disponible' })}
                 </span>
@@ -1156,7 +1150,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   {t('track.gps_continue', { defaultValue: 'Continuar igual' })}
                 </button>
                 <button type="button" onClick={() => { rideService.riderRespondToGpsUnavailable(rideId, false).then(() => fetchRide()).catch(() => {}); }}
-                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: '#dc2626', color: '#fff', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
+                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--error-button-bg)', color: '#fff', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
                   {t('track.gps_cancel_free', { defaultValue: 'Cancelar sin cargo' })}
                 </button>
               </div>
@@ -1165,7 +1159,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
           {/* Passenger confirmation of the driver's finish request. */}
           {!isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`) && (
-            <div className="track-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
+            <div className="track-card track-notice--brand">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                 <span style={{ color: 'var(--primary-text)', flexShrink: 0 }} aria-hidden="true"><IconNavigate /></span>
                 <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700 }}>
@@ -1181,7 +1175,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               </p>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(true); }}
-                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 700, opacity: finishBusy ? 0.7 : 1 }}>
+                  style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 700, opacity: finishBusy ? 0.7 : 1 }}>
                   {t('track.finish_yes', { defaultValue: 'Sí, llegué' })}
                 </button>
                 <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(false); }}
@@ -1211,8 +1205,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
               Muestra "Visto hace X" cuando la señal está vieja o el conductor
               no se mueve. */}
           {driverActive && (driverStuck || driverPos.isStale || !driverPos.position) && (
-            <div className="track-card" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-              <span style={{ color: '#f59e0b', flexShrink: 0 }}><IconAlert /></span>
+            <div className="track-card track-notice--warning" style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+              <span style={{ color: 'var(--warning-text)', flexShrink: 0 }}><IconAlert /></span>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
                   {driverStuck
@@ -1250,7 +1244,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               si el viaje sigue sin calificar (parity liviano con el rating
               reminder de useRide.ts, sin la notificación local). */}
           {showRatingReminder && canRate && (
-            <div className="track-card" style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.4)', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="track-card track-notice--brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: '1.2rem' }} aria-hidden="true">⭐</span>
               <span style={{ flex: 1, fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                 {t('track.rating_reminder', { defaultValue: 'No olvides calificar tu viaje' })}
@@ -1258,7 +1252,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               <button
                 type="button"
                 onClick={() => { ratingCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setShowRatingReminder(false); }}
-                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: '#f59e0b', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
+                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
               >
                 {t('track.rate_now', { defaultValue: 'Calificar' })}
               </button>
@@ -1325,7 +1319,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                     const current = !!wp.arrived_at && !wp.departed_at;
                     return (
                       <div key={wp.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700, background: done ? '#00C853' : current ? 'var(--primary, #FF4D00)' : 'var(--bg-light)', color: done ? '#fff' : current ? 'var(--on-primary)' : 'var(--text-tertiary)', border: (done || current) ? 'none' : '1px solid var(--border)' }}>
+                        <span style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700, background: done || current ? 'var(--primary)' : 'var(--bg-light)', color: done || current ? 'var(--on-primary)' : 'var(--text-tertiary)', border: (done || current) ? 'none' : '1px solid var(--border)' }}>
                           {done ? <IconCheck /> : idx + 1}
                         </span>
                         <span style={{ flex: 1, fontSize: '0.82rem', color: done ? 'var(--text-tertiary)' : 'var(--text-primary)', textDecoration: done ? 'line-through' : 'none' }}>
@@ -1383,7 +1377,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               )}
 
               {maxStopsReached && (
-                <p style={{ fontSize: '0.78rem', color: '#dc2626', margin: '0.5rem 0 0', textAlign: 'center' }}>
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
                   {t('track.max_stops', { defaultValue: 'Máximo de paradas alcanzado' })}
                 </p>
               )}
@@ -1461,7 +1455,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   title={t('rider:delivery.tap_to_copy', { defaultValue: 'Toca para copiar' })}
                   style={{
                     width: '100%', margin: '0 0 12px', padding: '12px',
-                    background: 'rgba(255,77,0,0.06)', border: '1px solid var(--primary)',
+                    background: 'var(--primary-alpha-10)', border: '1px solid var(--primary)',
                     borderRadius: 'var(--radius-md)', cursor: 'pointer',
                   }}
                 >
@@ -1496,7 +1490,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 )}
                 <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
                   {deliveryDetails.package_category && (
-                    <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, background: 'rgba(255,77,0,0.1)', color: 'var(--primary-text)', padding: '3px 10px', borderRadius: 'var(--radius-full)' }}>
+                    <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, background: 'var(--primary-alpha-10)', color: 'var(--primary-text)', padding: '3px 10px', borderRadius: 'var(--radius-full)' }}>
                       {t(`book.category_${deliveryDetails.package_category}`, { defaultValue: deliveryDetails.package_category.replace(/_/g, ' ') })}
                     </span>
                   )}
@@ -1600,7 +1594,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   type="button"
                   onClick={handleEmailReceipt}
                   disabled={sendingEmail || receiptEmailed}
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0.65rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: receiptEmailed ? 'rgba(0,200,83,0.1)' : 'var(--bg-card)', cursor: (sendingEmail || receiptEmailed) ? 'default' : 'pointer', fontSize: '0.82rem', fontWeight: 600, color: receiptEmailed ? '#00C853' : 'var(--text-primary)', opacity: sendingEmail ? 0.6 : 1 }}
+                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0.65rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: receiptEmailed ? 'var(--primary-alpha-10)' : 'var(--bg-card)', cursor: (sendingEmail || receiptEmailed) ? 'default' : 'pointer', fontSize: '0.82rem', fontWeight: 600, color: receiptEmailed ? 'var(--primary-text)' : 'var(--text-primary)', opacity: sendingEmail ? 0.6 : 1 }}
                 >
                   {receiptEmailed
                     ? <><IconCheck /> {t('track.receipt_emailed', { defaultValue: 'Enviado' })}</>
@@ -1644,7 +1638,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 >
                   <IconChat /> {t('track.chat', { defaultValue: 'Mensajes' })}
                   {unreadChatCount > 0 && (
-                    <span style={{ position: 'absolute', top: 4, right: 8, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#dc2626', color: '#fff', fontSize: '0.7rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
+                    <span style={{ position: 'absolute', top: 4, right: 8, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: 'var(--error-button-bg)', color: '#fff', fontSize: '0.7rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
                       {unreadChatCount > 9 ? '9+' : unreadChatCount}
                     </span>
                   )}
@@ -1691,7 +1685,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   type="button"
                   className="track-action-btn track-action-btn--sos"
                   style={{
-                    background: '#dc2626',
+                    background: 'var(--error-button-bg)',
                     color: 'white',
                     fontWeight: 700,
                     border: 0,
@@ -1751,14 +1745,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
                             t('track.sos_contacts_notified', {
                               count: res.contacts_notified,
                             }),
-                            '#16a34a',
+                            'var(--success-button-bg)',
                           );
                         } else {
                           showSosToast(
                             t('track.sos_contacts_not_reached', {
                               defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.',
                             }),
-                            '#dc2626',
+                            'var(--error-button-bg)',
                           );
                         }
                       }),
@@ -1772,7 +1766,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                         });
                         Object.assign(toast.style, {
                           position: 'fixed', bottom: '5rem', left: '50%', transform: 'translateX(-50%)',
-                          background: '#dc2626', color: 'white', padding: '0.75rem 1.5rem',
+                          background: 'var(--error-button-bg)', color: 'white', padding: '0.75rem 1.5rem',
                           borderRadius: '0.75rem', fontSize: '0.875rem', fontWeight: '600',
                           zIndex: '9999', boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
                         });
@@ -1835,7 +1829,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           onClick={() => { if (!addingStop) setPendingStop(null); }}
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
         >
-          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg-card, #fff)', borderRadius: 16, padding: 20, maxWidth: 380, width: '100%', boxShadow: '0 10px 40px rgba(0,0,0,0.25)' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg-card)', borderRadius: 16, padding: 20, maxWidth: 380, width: '100%', boxShadow: '0 10px 40px rgba(0,0,0,0.25)' }}>
             <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 6px', color: 'var(--text-primary)' }}>
               {t('track.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </h3>
@@ -1883,7 +1877,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 type="button"
                 onClick={confirmAddStop}
                 disabled={addingStop}
-                style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: addingStop ? 'not-allowed' : 'pointer', fontSize: '0.85rem', fontWeight: 700, opacity: addingStop ? 0.7 : 1 }}
+                style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', cursor: addingStop ? 'not-allowed' : 'pointer', fontSize: '0.85rem', fontWeight: 700, opacity: addingStop ? 0.7 : 1 }}
               >
                 {addingStop ? t('track.adding_stop', { defaultValue: 'Agregando...' }) : t('track.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
               </button>
@@ -1895,7 +1889,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
       {/* Map picker for the add-stop flow (parity con el map-picker móvil). */}
       {showStopMap && (
         <StopPickerMap
-          center={{ latitude: pickupLat, longitude: pickupLng }}
+          // Where the ride is now: the stop goes ahead of it.
+          center={driverLocation ? { latitude: driverLocation.lat, longitude: driverLocation.lng } : { latitude: pickupLat, longitude: pickupLng }}
+          number={waypoints.length + 1}
           onConfirm={handleSelectStop}
           onClose={() => setShowStopMap(false)}
         />

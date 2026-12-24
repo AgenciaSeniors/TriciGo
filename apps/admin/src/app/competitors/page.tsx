@@ -126,7 +126,7 @@ export default function CompetitorsPage() {
         <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-ink-subtle">
           {t('competitors.eyebrow', { defaultValue: 'Inteligencia de precios' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-tight text-ink">
+        <h1 className="font-display text-page font-semibold tracking-tight text-ink">
           {t('competitors.title', { defaultValue: 'Precios de la competencia' })}
         </h1>
         <p className="mt-1 text-[12.5px] text-ink-muted">

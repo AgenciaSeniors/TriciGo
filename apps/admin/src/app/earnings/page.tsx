@@ -82,7 +82,7 @@ export default function EarningsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">{t('earnings.page_eyebrow')}</p>
-          <h1 className="font-display text-[26px] font-semibold text-ink md:text-[30px]">{t('earnings.title')}</h1>
+          <h1 className="font-display text-page font-semibold text-ink md:text-page-lg">{t('earnings.title')}</h1>
           <p className="mt-1 text-[12.5px] text-ink-muted">{t('earnings.metrics_description')}</p>
         </div>
         {earnings && <span className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] text-ink">
