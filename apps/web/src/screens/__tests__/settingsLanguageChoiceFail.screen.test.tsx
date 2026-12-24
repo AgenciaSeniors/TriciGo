@@ -83,6 +83,9 @@ beforeEach(async () => {
       ? restRowsResponse(req, [{ id: RIDER.id, full_name: 'Ana Pérez', phone: RIDER.phone, marketing_opt_in: null }])
       : json([]),
   );
+  backend.onPath('/rest/v1/customer_profiles', (req) =>
+    restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, default_payment_method: 'cash' }]),
+  );
   await backend.signIn(RIDER);
 
   // The screen-test setup loads every language (initI18n). Drop English and
