@@ -71,7 +71,7 @@ const CODES = new Set([
   // 00726
   'not_found',
   'DRIVER_CANCELLATIONS_UNAVAILABLE',
-  // adminService: the server answered an update without the row (RLS, or the row is gone).
+  // Service types and zones: the server answered an update without the row (RLS, or the row is gone).
   'NOTHING_WRITTEN',
 ]);
 
