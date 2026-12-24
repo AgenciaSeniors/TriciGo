@@ -559,6 +559,8 @@ describe('/wallet', () => {
 describe('/profile/corporate', () => {
   it('a decline waits for the result too', async () => {
     await backend.signIn(USER);
+    // Nothing is said of a payment until the server says that it is of this account.
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: USER.id, status: 'pending' }]));
     onResult(() => json('confirming'));
     openAt(`/profile/corporate?intent=${INTENT}`);
     await renderScreen(CorporatePage);

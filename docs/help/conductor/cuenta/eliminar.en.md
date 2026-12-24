@@ -20,6 +20,12 @@ Check your balance before confirming. Deletion is permanent and you will lose th
 
 On the website, go to [tricigo.com/account/delete](https://tricigo.com/account/delete). While signed in, type `ELIMINAR` and select **Delete my account**. If you cannot sign in, that page has an **Email support** option.
 
+## If you sign in with Apple
+
+On iPhone, the Apple sheet opens after you confirm. Follow the steps so that TriciGo is also removed from your Apple Account.
+
+On Android and on the website you have to remove it yourself. You will see a notice before you delete the account, and Apple explains how to do it on [its help page](https://support.apple.com/102571). You will also see a notice if you close the Apple sheet or if something fails. Your TriciGo account can be deleted all the same.
+
 ## If it does not let you delete it
 
 The notice gives the reason. It can be an active or scheduled ride, an open report or dispute, a debt or an unfinished payment. Sort it out and try again.

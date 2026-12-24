@@ -1223,7 +1223,7 @@
     "result_title_approved": "Your request was already approved",
     "result_title_rejected": "Your request was rejected",
     "result_name": "Company: {{name}}",
-    "result_pending_desc": "An administrator will review it within 24 business hours, and you'll get a notification when it's approved.",
+    "result_pending_desc": "An administrator will review it within 1–2 business days. You'll see the result on this screen.",
     "result_approved_desc": "You can now use your corporate account from your profile.",
     "result_rejected_desc": "See the reason in your profile. If you correct the details, you can send a new request.",
     "result_recovered_note": "You had already sent this request.",

@@ -239,7 +239,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
             <Text
               variant="body"
               className="font-semibold"
-              style={{ color: midnightEmber.screen.text.inverse }}
+              style={{ color: midnightEmber.screen.text.onAccent }}
             >
               {t('earnings.save_goal_short', { defaultValue: 'Guardar' })}
             </Text>

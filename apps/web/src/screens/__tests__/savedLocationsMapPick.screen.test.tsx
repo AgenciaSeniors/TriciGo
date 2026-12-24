@@ -71,8 +71,7 @@ const addressField = () => getField(tr('web.address', { ns: 'common' })) as HTML
 async function editMuseo() {
   await renderScreen(SavedLocationsPage);
   await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
-  const edit = [...document.querySelectorAll('button')].find((b) => b.querySelector('svg') && b.parentElement?.textContent?.includes('Museo'));
-  await press(edit as HTMLElement);
+  await press(getButton(tr('web.edit_location_named', { ns: 'common', name: 'Museo' })));
   await flush();
 }
 async function clickMapOldPoint() {
