@@ -62,6 +62,8 @@ export const mapStandIn = {
   mapProps: {} as Record<string, unknown>,
   /** What the map says is in its middle, when it is asked. */
   center: null as null | [number, number],
+  /** When set, how the map answers `getCenter` instead of `center` (an answer that takes its time, an error). */
+  answerCenter: null as null | (() => Promise<[number, number] | null>),
   puck: null as Record<string, unknown> | null,
   images: new Set<string>(),
   drag: {} as Record<string, (payload: unknown) => void>,
@@ -109,6 +111,7 @@ export function resetMapStandIn() {
   mapStandIn.setCamera.length = 0;
   mapStandIn.mapProps = {};
   mapStandIn.center = null;
+  mapStandIn.answerCenter = null;
   mapStandIn.puck = null;
   mapStandIn.images = new Set();
   mapStandIn.drag = {};
@@ -131,7 +134,7 @@ function MapView(props: Record<string, unknown> & { children?: ReactNode }) {
   mapStandIn.mapProps = props;
   mapStandIn.styleURL = styleURL;
   useImperativeHandle(props.ref as Ref<unknown>, () => ({
-    getCenter: async () => mapStandIn.center,
+    getCenter: async () => (mapStandIn.answerCenter ? mapStandIn.answerCenter() : mapStandIn.center),
     getPointInView: async () => null,
     queryRenderedFeaturesInRect: async () => null,
   }), []);

@@ -287,6 +287,85 @@ describe('"Confirmar" while the map is still loading its streets', () => {
     await wait(4_000);
     expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([HOTEL_NACIONAL]);
   });
+
+  // rider-map-v5 B2: an answer about the middle asked before the rider moved the map again came back as the point.
+  describe('an answer of the map from before it moved again', () => {
+    /** Each `getCenter` waits for the test: `answer(i, centre)` answers the i-th one. */
+    function slowCenter() {
+      const asked: Array<(centre: [number, number] | null) => void> = [];
+      mapStandIn.answerCenter = () => new Promise((resolve) => { asked.push(resolve); });
+      return async (i: number, centre: [number, number] | null) => { await act(async () => { asked[i]!(centre); }); };
+    }
+    const stop = async () => { await act(async () => { void (mapStandIn.mapProps.onMapIdle as () => void)(); }); };
+    const move = async () => { await act(async () => (mapStandIn.mapProps.onCameraChanged as () => void)()); };
+    const at = (point: { latitude: number; longitude: number }): [number, number] => [point.longitude, point.latitude];
+
+    it('is dropped, and "Confirmar" waits for the map to say where its middle is now', async () => {
+      const onConfirm = vi.fn();
+      await open({ onConfirm, initialLocation: HOTEL_NACIONAL });
+      await finishStyle();
+      const answer = slowCenter();
+      await stop();
+      await move();
+      await answer(0, at(CAPITOLIO));
+      mapStandIn.answerCenter = null;
+      await press(confirmButton());
+      await wait(4_000);
+      expect(onConfirm).not.toHaveBeenCalled();
+      mapStandIn.center = at(HOTEL_NACIONAL);
+      await press(confirmButton());
+      await wait(4_000);
+      expect(onConfirm.mock.calls.map(([, point]) => point)).toEqual([HOTEL_NACIONAL]);
+    });
+
+    it('arriving after the answer of the new stop does not take its place', async () => {
+      const onConfirm = vi.fn();
+      await open({ onConfirm, initialLocation: HOTEL_NACIONAL });
+      await finishStyle();
+      const answer = slowCenter();
+      await stop();
+      await move();
+      await stop();
+      await answer(1, at(HOTEL_NACIONAL));
+      await answer(0, at(CAPITOLIO));
+      mapStandIn.answerCenter = null;
+      await press(confirmButton());
+      await wait(4_000);
+      expect(onConfirm.mock.calls.map(([, point]) => point)).toEqual([HOTEL_NACIONAL]);
+    });
+  });
+
+  // rider-map-v5 B3: the camera says it changed when it opens, or on a zoom, without moving its middle.
+  it.each([
+    ['cannot say where its middle is', async () => null],
+    ['fails when asked', async () => { throw new Error('no'); }],
+  ] as const)('a camera change that brings the same middle keeps the point to confirm, also when the map %s', async (_what, answerCenter) => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    mapStandIn.answerCenter = answerCenter;
+    await act(async () => (mapStandIn.mapProps.onCameraChanged as (state: unknown) => void)({
+      properties: { center: [CAPITOLIO.longitude, CAPITOLIO.latitude], zoom: 17, heading: 0, pitch: 0, bounds: { ne: [0, 0], sw: [0, 0] } },
+      gestures: { isGestureActive: false },
+    }));
+    await act(async () => (mapStandIn.mapProps.onMapIdle as () => void)());
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, point]) => point)).toEqual([CAPITOLIO]);
+  });
+
+  it('a camera move to another middle sends the middle it says, even when getCenter cannot', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await act(async () => (mapStandIn.mapProps.onCameraChanged as (state: unknown) => void)({
+      properties: { center: [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude], zoom: 16, heading: 0, pitch: 0, bounds: { ne: [0, 0], sw: [0, 0] } },
+      gestures: { isGestureActive: true },
+    }));
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, point]) => point)).toEqual([HOTEL_NACIONAL]);
+  });
 });
 
 describe('without a map', () => {

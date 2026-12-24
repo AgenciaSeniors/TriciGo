@@ -96,6 +96,13 @@ function PickupOnNeedle({ tokens }: { tokens: MapThemeTokens }) {
   );
 }
 
+/** A [longitude, latitude] pair from the map, as a point; null when it is not one. */
+function mapPoint(value: unknown): GeoPoint | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const point = { latitude: value[1], longitude: value[0] };
+  return isFinitePoint(point) ? point : null;
+}
+
 export function ConfirmLocationScreen({
   mode,
   initialLocation,
@@ -131,6 +138,10 @@ export function ConfirmLocationScreen({
   // Whether `centerRef` is the point under the pin: from the start when the map opens on a given one,
   // and if not, once the map says where its middle is. Until then it is only a guess.
   const placedRef = useRef(given !== null);
+  // Counts the camera moves: an answer of getCenter asked before the last one is not about the point under the pin.
+  const cameraMoveRef = useRef(0);
+  /** Where the pin was when the map last stopped: stopping somewhere else is felt. */
+  const stoppedAtRef = useRef<GeoPoint>(centerRef.current);
   /** The point `display` is the address of. */
   const displayOfRef = useRef<GeoPoint | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
@@ -259,16 +270,18 @@ export function ConfirmLocationScreen({
     };
   }, []);
 
-  /** The point under the pin, asked to the map. If it does not say, the last one it said, or null if it never did. */
+  /**
+   * The point under the pin, asked to the map. If it does not say, the last one it said since the camera
+   * last moved, or null. An answer asked before a camera move is about another point, and is dropped
+   * (cross-review of #2074, rider-map-v5 B2).
+   */
   const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
+    const move = cameraMoveRef.current;
     try {
-      const center: unknown = await mapRef.current?.getCenter?.();
-      if (Array.isArray(center) && center.length === 2) {
-        const point = { latitude: center[1], longitude: center[0] };
-        if (isFinitePoint(point)) {
-          centerRef.current = point;
-          placedRef.current = true;
-        }
+      const point = mapPoint(await mapRef.current?.getCenter?.());
+      if (point && move === cameraMoveRef.current) {
+        centerRef.current = point;
+        placedRef.current = true;
       }
     } catch { /* the last one it said */ }
     return placedRef.current ? centerRef.current : null;
@@ -277,8 +290,9 @@ export function ConfirmLocationScreen({
   // Geocode when map stops moving — get center from MapView ref
   const handleMapIdle = useCallback(async () => {
     setLifted(false);
-    const previous = centerRef.current;
-    const { latitude, longitude } = await askCenter() ?? previous;
+    const previous = stoppedAtRef.current;
+    const { latitude, longitude } = await askCenter() ?? centerRef.current;
+    stoppedAtRef.current = { latitude, longitude };
     // Only when the pin actually landed somewhere else. A map that
     // settles a metre after the finger lifts should stay silent.
     if (haversineDistance(previous, { latitude, longitude }) > 15) void triggerSelection();
@@ -468,11 +482,15 @@ export function ConfirmLocationScreen({
         zoomEnabled={true}
         pitchEnabled={true}
         rotateEnabled={true}
-        onCameraChanged={() => {
+        onCameraChanged={(state?: { properties?: { center?: unknown } }) => {
           setLifted(true);
-          // The pin is over another point now: the last middle the map said is not the one under it, and
-          // "Confirmar" waits for the map to say the new one (cross-review of #2074, rider-map-v4 B2).
-          placedRef.current = false;
+          // The pin is over the middle the camera says now, also when it did not move (opening, a zoom). A
+          // move that does not say where leaves "Confirmar" waiting for the map to say it, and the answers asked
+          // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
+          cameraMoveRef.current += 1;
+          const point = mapPoint(state?.properties?.center);
+          if (point) centerRef.current = point;
+          placedRef.current = point !== null;
         }}
         onMapIdle={handleMapIdle}
       >
