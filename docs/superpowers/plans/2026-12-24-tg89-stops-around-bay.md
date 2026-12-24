@@ -39,4 +39,11 @@ today (median) and 1.0 km with the migration. It stays a little under the road o
 
 1. Merge and apply 00829: nothing changes, the switch does not exist.
 2. #2076 and the version of the apps that carries it.
-3. Create the switch and turn it on, at a quiet hour.
+3. Wait until few people use an older version (`app_opens`). An older app prices the direct trip
+   through the tunnel, and the server takes it as paid the way round: a stop on the far side would
+   then add less than today.
+4. Create the switch and turn it on, at a quiet hour.
+
+Better before step 4, in its own change: adding a stop to a company's ride above its cap leaves the
+stop without a surcharge, because the trigger that prices the stops swallows the refusal (00341,
+00625). It happens today; with the way round the amounts are 14 times larger.

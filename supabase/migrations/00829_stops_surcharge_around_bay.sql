@@ -30,8 +30,17 @@
 --
 -- LIMITS
 --   * The rate per km is still the one in service_type_configs, not the band's.
+--   * TURN THE SWITCH ON ONLY WHEN FEW PEOPLE USE A VERSION WITHOUT #2076. The direct trip counts
+--     as already paid the way round. An older app prices it through the tunnel, so a stop on the far
+--     side adds little to a base that is too low: Cathedral to El Morro by Guanabacoa loses the
+--     7,100 CUP the stop adds today. The same happens for one quote when the router does not give
+--     the way round. Such an app also shows the distance through the tunnel beside the new fare.
 --   * Whoever sees a quote with a stop across the bay at the very moment the switch is turned on
 --     and requests it seconds later is charged with the new rule. Turn it on at a quiet hour.
+--   * A leg between two points of the far side is still a straight line, also over the water from
+--     Regla to Casablanca, so nobody's trip on one side changes. In 2 % of random trips a second
+--     stop there makes the surcharge smaller, by 4,138 CUP at most.
+--   * A ride whose vehicle support changes keeps the rule it was requested with.
 --
 -- A later migration that redefines _waypoint_pricing or preview_stops_surcharge must start from
 -- these bodies and keep the lines marked 00829.
@@ -40,8 +49,9 @@
 --   default, no rewrite); gives way after 500 ms: run it again.
 --
 -- ROLLBACK: turn vehicle_routes_enabled off: new rides are priced as before, and the ones already
---   requested keep the price they were shown. To undo it all, re-create the two functions from
---   00633 and 00816, then
+--   requested keep the price they were shown. To undo it all, with no ride under way that has
+--   stops (theirs would be measured again), re-create preview_stops_surcharge from 00633 and
+--   _waypoint_pricing from 00386 with the line of 00816 (md5 eea411ce...), then
 --   ALTER TABLE public.ride_pricing_snapshots DROP COLUMN stops_around_bay;
 --   DROP FUNCTION public._stops_around_bay_on();
 --   DROP FUNCTION public._vehicle_path_m(text, geometry);
@@ -149,7 +159,7 @@ GRANT EXECUTE ON FUNCTION public._stops_around_bay_on() TO anon, authenticated, 
 ALTER TABLE public.ride_pricing_snapshots ADD COLUMN IF NOT EXISTS stops_around_bay boolean;
 ALTER TABLE public.ride_pricing_snapshots ALTER COLUMN stops_around_bay SET DEFAULT public._stops_around_bay_on();
 COMMENT ON COLUMN public.ride_pricing_snapshots.stops_around_bay IS
-  '00829: vehicle_routes_enabled when the ride was requested. The surcharge of its stops keeps that rule (_waypoint_pricing).';
+  '00829: vehicle_routes_enabled when the ride was requested. The surcharge of its stops keeps that rule (_waypoint_pricing). It means something only in the estimate row.';
 
 -- ── 3. The charge ──
 CREATE OR REPLACE FUNCTION public._waypoint_pricing(p_ride_id uuid, p_extra_lat double precision DEFAULT NULL::double precision, p_extra_lng double precision DEFAULT NULL::double precision)
