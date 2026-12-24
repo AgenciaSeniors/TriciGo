@@ -11,7 +11,7 @@ import { router } from 'expo-router';
 import * as Router from 'expo-router';
 import { getSupabaseClient } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
@@ -158,6 +158,16 @@ describe('while working', () => {
     const read = screenText();
     expect(read.indexOf('No se lee el número')).toBeLessThan(read.indexOf(tr('assistant.entry_documents')));
     expect(read.indexOf(tr('assistant.entry_documents'))).toBeLessThan(read.indexOf('otra.jpg'));
+    // The one of a vehicle that is no longer theirs is not on the screen, and it takes nothing with it.
+    backend.onPath('/rest/v1/driver_documents', (request) => restRowsResponse(request, [
+      document_({ document_type: 'vehicle_registration', vehicle_id: '00000000-0000-4000-8000-00000000d0d0', file_name: 'vieja.jpg', rejection_reason: 'Es de otro' }),
+      document_({ id: 'd-2', document_type: 'national_id', file_name: 'otra.jpg', rejection_reason: 'Está vencido' }),
+    ]));
+    await cleanupScreens();
+    await renderScreen(DocumentsScreen);
+    await waitFor(() => expect(screenText()).toContain('otra.jpg'));
+    expect(screenText()).not.toContain('vieja.jpg');
+    expect((await shown()).textContent).toContain(tr('assistant.entry_documents'));
   });
   it('the home has it on the map, and never over an offer', { timeout: 30_000 }, async () => {
     useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
