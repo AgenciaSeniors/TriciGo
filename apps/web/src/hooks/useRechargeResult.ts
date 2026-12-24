@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { paymentService, type RechargeCheck, type RechargeResult } from '@tricigo/api';
+import { stillSignedIn } from '@/lib/useSession';
 
 /** Every 3 s for two minutes: NETOPIA's notice usually takes seconds. */
 const FAST_MS = 3000;
@@ -26,14 +27,30 @@ export interface RechargeStatus {
   check: () => Promise<RechargeCheck>;
   /** The server says that the payment is not of `ownerId`: forget it. */
   foreign: boolean;
+  /**
+   * With an `ownerId`: whether the server said that the payment is of that account. Until 'yes' it
+   * may be somebody else's: /profile/corporate says nothing of it, not even that it is in process,
+   * and shows no reference, but it does not offer to pay again either. 'unread': it could not be asked.
+   */
+  owned: 'yes' | 'asking' | 'unread';
+  /** Ask now whose it is, without waiting for the next read. Over when that read is. */
+  askOwner: () => Promise<void>;
 }
 
-/** Whose payment it is: null when this session cannot see one with that id, undefined when it could not be read. */
-async function ownerOf(intentId: string): Promise<string | null | undefined> {
+/**
+ * Whose payment it is: null when `ownerId` has none with that id, undefined when it could not be read.
+ * The database shows a payment only to its account. Asked without its session (another account, or one
+ * that could not be renewed), it answers "none" too, and that is no reason to forget the payment.
+ */
+async function ownerOf(intentId: string, ownerId: string): Promise<string | null | undefined> {
   try {
-    return (await paymentService.getPaymentIntent(intentId))?.user_id ?? null;
-  } catch {
-    return undefined;
+    await stillSignedIn(ownerId);
+    const owner = (await paymentService.getPaymentIntent(intentId))?.user_id;
+    if (!owner) await stillSignedIn(ownerId);
+    return owner ?? null;
+  } catch (err) {
+    // 22P02: the address does not have the id of any payment, and asking again will not change it.
+    return (err as { code?: string } | null)?.code === '22P02' ? null : undefined;
   }
 }
 
@@ -57,12 +74,16 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
   const [notStarted, setNotStarted] = useState(false);
   const [foreign, setForeign] = useState(false);
   const owned = useRef(false);
+  /** What is known of the owner, and for which payment and account: the one before never answers for the next. */
+  const question = `${ownerId ?? ''} ${intentId}`;
+  const [known, setKnown] = useState<{ question: string; owned: RechargeStatus['owned'] }>({ question: '', owned: 'asking' });
   // A read that left before check() answered must not bring the older result back.
   const generation = useRef(0);
   const latestIntent = useRef(intentId);
   latestIntent.current = intentId;
   // Starts the reads again; set by the effect of the intent on screen.
   const resume = useRef<() => void>(() => {});
+  const readNow = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     setResult('processing');
@@ -71,18 +92,16 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
     owned.current = !ownerId;
     if (!intentId) return;
     let stopped = false;
-    let reading = false;
+    let reading: Promise<void> | null = null;
     let reads = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const read = async () => {
-      if (stopped || reading) return;
+    const readOnce = async () => {
       clearTimeout(timer);
-      reading = true;
       reads += 1;
       const mine = generation.current;
-      if (!owned.current) {
-        const owner = await ownerOf(intentId);
+      if (!owned.current && ownerId) {
+        const owner = await ownerOf(intentId, ownerId);
         if (stopped) return;
         if (owner !== undefined && owner !== ownerId) {
           stopped = true;
@@ -90,14 +109,20 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
           return;
         }
         owned.current = owner !== undefined;
+        setKnown({ question, owned: owned.current ? 'yes' : 'unread' });
       }
       const next = owned.current ? await paymentService.getRechargeResult(intentId) : null;
-      reading = false;
       if (stopped) return;
       const current = mine === generation.current;
       if (next && current) setResult(next);
       if (current && (next === 'credited' || next === 'refunded')) stopped = true;
       else if (reads < MAX_READS) timer = setTimeout(read, reads < FAST_READS ? FAST_MS : SLOW_MS);
+    };
+    /** One at a time: whoever asks meanwhile waits for the one on its way. */
+    const read = (): Promise<void> => {
+      if (stopped) return Promise.resolve();
+      reading ??= readOnce().finally(() => { reading = null; });
+      return reading;
     };
     const onVisible = () => {
       if (!document.hidden) void read();
@@ -112,17 +137,24 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
       timer = setTimeout(read, FAST_MS);
     };
 
+    // The person is here: the reads that ran out start over.
+    readNow.current = () => {
+      reads = 0;
+      return read();
+    };
     void read();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
       resume.current = () => {};
+      readNow.current = async () => {};
       generation.current += 1;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [intentId, ownerId]);
+  }, [intentId, ownerId, question]);
 
+  const askOwner = useCallback(() => readNow.current(), []);
   const check = useCallback(async () => {
     // It may close the payment: not before knowing that it is of this account. The reads find out.
     if (!owned.current) {
@@ -143,5 +175,6 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
   }, [intentId]);
 
   const unprocessed = notStarted && (result === 'processing' || result === 'unconfirmed');
-  return { result, pending: !!intentId && !SETTLED.includes(result) && !unprocessed, unprocessed, check, foreign };
+  const ownership = !ownerId ? 'yes' : known.question === question ? known.owned : 'asking';
+  return { result, pending: !!intentId && !SETTLED.includes(result) && !unprocessed, unprocessed, check, foreign, owned: ownership, askOwner };
 }

@@ -18,7 +18,7 @@
 }
 ---
 
-Se você não consegue entrar na conta, abra o [Suporte](https://tricigo.com/support) no navegador. Você pode ler as perguntas frequentes, escrever por e-mail ou WhatsApp e ligar sem entrar na conta. Nunca compartilhe seu código de acesso.
+Se você não consegue entrar na conta, abra o [Suporte](https://tricigo.com/support) no navegador. Você pode ler as perguntas frequentes e escrever por e-mail ou WhatsApp sem entrar na conta. Nunca compartilhe seu código de acesso.
 
 ## Pelo app
 
@@ -32,15 +32,17 @@ Durante uma viagem, o app não mostra **Perfil**. Se precisar do suporte nesse m
 
 ## Pelo site
 
-Entre na sua conta em [Suporte](https://tricigo.com/support). Em **Seus chamados**, escolha **+ Novo chamado**. Selecione a categoria e preencha o assunto e a descrição. O site exige os dois campos. Clique em **Enviar chamado**.
+Entre na sua conta em [Suporte](https://tricigo.com/support). Em **Seus chamados**, escolha **Novo chamado**. Selecione a categoria e preencha o assunto e a descrição. O site exige os dois campos. Clique em **Enviar chamado**.
 
-Se o formulário fechar, o chamado foi enviado. Se continuar aberto com o seu texto, o site não conseguiu confirmar: copie o que você escreveu, recarregue a página e confira a lista antes de enviar de novo.
+Se aparecer **Recebemos seu chamado. Vamos responder aqui mesmo.**, ele foi enviado. Se o formulário continuar aberto com o seu texto, o site não conseguiu confirmar: copie o que você escreveu, recarregue a página e confira a lista antes de enviar de novo.
+
+A resposta do suporte aparece no chamado sem recarregar a página.
 
 ## Se sua resposta não aparecer
 
-Se aparecer o aviso "Não foi possível enviar sua mensagem", o texto continua no campo de resposta, mas a conversa não se atualiza sozinha. Atualize a conversa quando tiver conexão e envie de novo só se a mensagem não aparecer.
+Se aparecer o aviso "Não foi possível enviar sua mensagem", o texto continua no campo de resposta. Atualize a conversa quando tiver conexão e envie de novo só se a mensagem não aparecer.
 
 - No app, vá um instante à tela inicial do celular e volte ao TriciGo. Seu texto continua lá.
-- No site, copie seu texto e recarregue a página.
+- No site, mude para outra aba por um instante e volte. Seu texto continua lá.
 
 Se o campo ficou vazio e não há nenhum aviso, a mensagem foi enviada. Atualize a conversa do mesmo jeito para vê-la e não envie de novo.

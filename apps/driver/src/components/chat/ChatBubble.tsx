@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { midnightEmberScreen } from '@tricigo/theme';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
@@ -32,9 +32,7 @@ export function ChatBubble({
   theme = 'dark',
 }: ChatBubbleProps) {
   const isDark = theme === 'dark';
-  const timestampStyle = isDark
-    ? (isOwn ? styles.ownTimestampDark : styles.otherTimestampDark)
-    : (isOwn ? styles.ownTimestampLight : styles.otherTimestampLight);
+  const timestampStyle = isOwn ? styles.ownText : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight);
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
@@ -60,9 +58,7 @@ export function ChatBubble({
               <Ionicons
                 name={DELIVERY_ICON[delivery]}
                 size={14}
-                color={isDark
-                  ? (delivery === 'read' ? '#BFDBFE' : 'rgba(255,255,255,0.8)')
-                  : midnightEmberScreen.text.primary}
+                color={midnightEmberScreen.text.onAccent}
               />
             </View>
           )}
@@ -97,7 +93,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   ownBubble: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
     borderBottomRightRadius: 4,
   },
   otherBubbleDark: {
@@ -114,7 +110,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter',
   },
   ownText: {
-    color: '#FFFFFF',
+    color: midnightEmberScreen.text.onAccent,
   },
   otherTextDark: {
     color: '#F1F1F3',
@@ -131,13 +127,6 @@ const styles = StyleSheet.create({
   timestamp: {
     fontSize: 11,
     fontFamily: 'Inter',
-  },
-  ownTimestampDark: {
-    color: 'rgba(255,255,255,0.85)',
-  },
-  // Even opaque white reaches only 3.33:1 against the orange bubble.
-  ownTimestampLight: {
-    color: midnightEmberScreen.text.primary,
   },
   otherTimestampDark: {
     color: 'rgba(255,255,255,0.6)',

@@ -69,6 +69,12 @@ describe('business page with enlarged text', () => {
     return root.querySelector('main')!;
   }
 
+  it('says the invoice is downloaded: nobody sends it at the end of the month', () => {
+    const text = page().textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('descargas la factura de cada mes');
+    expect(text).not.toMatch(/recib\w+ la factura/);
+  });
+
   // /refunds: TriciCoin is not refunded, with two exceptions. This page used to say "en cualquier momento".
   it('promises no refund of the balance and links the policy', () => {
     const answer = Array.from(page().querySelectorAll('h3')).find(h => h.textContent === '¿Qué pasa con el saldo no consumido?')!.nextElementSibling!;
