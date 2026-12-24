@@ -120,6 +120,12 @@ export function webCamera({ centerCoordinate, zoomLevel, pitch, heading, padding
   };
 }
 
+/** What a map of mapbox-gl shows, in the words of the other library. */
+export function viewOnWeb(map: any): CameraStop {
+  const { lng, lat } = map.getCenter();
+  return { centerCoordinate: [lng, lat], zoomLevel: map.getZoom(), heading: map.getBearing(), pitch: map.getPitch() };
+}
+
 const webPadding = (padding: NonNullable<CameraStop['padding']>) => ({
   top: padding.paddingTop,
   right: padding.paddingRight,

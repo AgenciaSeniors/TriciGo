@@ -6,7 +6,7 @@
 // stacks, delays and takes pictures as the real one does (support/fakeMapbox).
 // ============================================================
 
-import { act, useState } from 'react';
+import { act, createRef, useState } from 'react';
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
@@ -30,7 +30,7 @@ import {
 import { phoneSchemeStore } from '@/stores/theme.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
-import { RideMapView } from '@/components/RideMapView';
+import { RideMapView, type RideMapViewRef } from '@/components/RideMapView';
 import { fakeMap, type FakeFeature, type FakeLayer } from './support/fakeMapbox';
 
 vi.mock('@/lib/nativeMapbox', async () => ({
@@ -541,6 +541,9 @@ describe('the buildings', () => {
   });
 });
 
+/** The card of the detail on a phone of 360: 14 points of page on each side. */
+const CARD_SIZE = { width: 332, height: 180 };
+
 describe('the camera', () => {
   it('goes with the vehicle at its pace, in the map the header and the sheet leave free', async () => {
     await renderMap(tripAt('driver_en_route', at(0, 0)));
@@ -628,6 +631,109 @@ describe('the camera', () => {
     expect(bounds).toBeUndefined();
   });
 
+  // Found by the cross-review of #2053: the phone goes dark at its own hour, and the map that the driver
+  // was looking around went back to the vehicle, close up and tilted.
+  describe('when another theme makes another map', () => {
+    const LOOKED = { center: [-82.3912, 23.1183] as [number, number], zoom: 13.4, heading: 37, pitch: 12 };
+    const goDark = async () => {
+      const { starts } = fakeMap;
+      await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+      expect(fakeMap.starts, 'another map').toBe(starts + 1);
+    };
+
+    it.each<[string, Props]>([
+      ['a trip', tripAt('in_progress', at(600, 400))],
+      ['a trip on the way to the pickup', tripAt('accepted', at(0, 100))],
+      ['a trip that opened without a position', tripAt('in_progress', at(0, 0), { driverLocation: null })],
+      ['the home', { driverLocation: at(0, 0), vehicleType: 'moto', recenterBottom: 376 }],
+      ['a finished ride', detail],
+    ])('it opens where the driver was looking: %s', async (_place, props) => {
+      await renderMap(props);
+      await fakeMap.loads();
+      await advance(3000);
+      await fakeMap.touch();
+      await setProps({ followMode: false });
+      await fakeMap.drags(LOOKED);
+      const before = fakeMap.view();
+      expect(before).toMatchObject(LOOKED);
+      await goDark();
+      expect(fakeMap.view(), 'in its first picture').toEqual(before);
+      await fakeMap.loads();
+      await advance(3000);
+      expect(fakeMap.view()).toEqual(before);
+      // And with another one after it.
+      await act(async () => phoneSchemeStore.setState({ scheme: 'light' }));
+      expect(fakeMap.view()).toEqual(before);
+    });
+
+    it('goes on as before: the sheet moves it, and the driver takes it back', async () => {
+      await renderMap(tripAt('in_progress', at(600, 400)));
+      await fakeMap.loads();
+      await advance(3000);
+      await fakeMap.touch();
+      await setProps({ followMode: false });
+      await fakeMap.drags(LOOKED);
+      await goDark();
+      await fakeMap.loads();
+      await setProps({ driverLocation: at(640, 400) });
+      expect(fakeMap.view(), 'a position of the driver does not').toMatchObject(LOOKED);
+      await act(async () => useTripSheetStore.setState({ height: 420 }));
+      expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingBottom: 436 } });
+      await setProps({ followMode: true });
+      await advance(3000);
+      const { center, zoom, pitch } = fakeMap.view();
+      expect(center[0]).toBeCloseTo(at(640, 400).longitude, 5);
+      expect([zoom, pitch]).toEqual([17.5, 45]);
+    });
+
+    it('obeys what it is told in that same moment', async () => {
+      await renderMap({ ...detail, routeCoordinates: null });
+      await fakeMap.loads();
+      await advance(3000);
+      await fakeMap.drags(LOOKED);
+      const detour = [PICKUP, at(300, 4000), at(5000, 4000), DROPOFF];
+      await act(async () => {
+        phoneSchemeStore.setState({ scheme: 'dark' });
+        void setProps({ routeCoordinates: detour });
+      });
+      expect(fakeMap.starts).toBe(2);
+      expectInside(detour, CARD_SIZE, { left: 36, right: 296, top: 56, bottom: 152 });
+    });
+
+    it('stays with the vehicle while the camera goes with it, whatever a map said before', async () => {
+      await renderMap(tripAt('in_progress', at(600, 400)));
+      await fakeMap.loads();
+      await fakeMap.touch();
+      await setProps({ followMode: false });
+      await fakeMap.drags(LOOKED);
+      await setProps({ followMode: true });
+      await advance(3000);
+      expect(fakeMap.props!.onCameraChanged, 'and nobody asks for every frame of it').toBeUndefined();
+      await goDark();
+      expect(fakeMap.view().center[0]).toBeCloseTo(at(600, 400).longitude, 5);
+      expect(fakeMap.view().zoom).toBe(17.5);
+    });
+
+    it('does not take for the driver\'s what a map says while it opens', async () => {
+      await renderMap(detail);
+      const before = fakeMap.view(CARD_SIZE);
+      await fakeMap.tell('onCameraChanged', { properties: { center: [0, 0], zoom: 0, heading: 0, pitch: 0 } });
+      await fakeMap.tell('onCameraChanged', {});
+      await goDark();
+      expect(fakeMap.view(CARD_SIZE)).toEqual(before);
+    });
+
+    it('keeps the place it was taken to from the home', async () => {
+      const map = createRef<RideMapViewRef>();
+      await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', recenterBottom: 376, ref: map });
+      await fakeMap.loads();
+      await act(async () => map.current!.flyTo(PICKUP.latitude, PICKUP.longitude, 16));
+      expect(fakeMap.orders.at(-1)!.method).toBe('setCamera');
+      await goDark();
+      expect(fakeMap.view()).toMatchObject({ center: [PICKUP.longitude, PICKUP.latitude], zoom: 16, padding: { paddingBottom: 376 } });
+    });
+  });
+
   it('shows the whole trip when it opens without a position, unless a finger is on the map', async () => {
     await renderMap(tripAt('in_progress', at(0, 0), { driverLocation: null }));
     const PHONE = { width: 360, height: 800 };
@@ -659,8 +765,7 @@ describe('the camera', () => {
     expect(fakeMap.props!.surfaceView).toBe(true);
   });
 
-  // The card of the detail on a phone of 360: 14 points of page on each side.
-  const CARD = { width: 332, height: 180 };
+  const CARD = CARD_SIZE;
   /** What the pin (48 over its point) and the discs leave. */
   const FREE = { left: 36, right: 296, top: 56, bottom: 152 };
   const SANTIAGO = { latitude: 20.0217, longitude: -75.8294 };
@@ -722,6 +827,8 @@ describe('the camera', () => {
     await renderMap(detail);
     await fakeMap.loads();
     const orders = fakeMap.cameras.length;
+    // The first second is when the view of a new step is on its way: here there is no step.
+    await advance(3000);
     await setProps({ pickupLocation: { ...PICKUP }, dropoffLocation: { ...DROPOFF } });
     expect(fakeMap.cameras).toHaveLength(orders);
   });

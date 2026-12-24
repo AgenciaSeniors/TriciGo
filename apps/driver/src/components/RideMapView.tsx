@@ -9,6 +9,7 @@ import React, {
   useState,
   type ReactElement,
   type Ref,
+  type RefObject,
 } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +27,7 @@ import { loadNativeMapbox } from '@/lib/nativeMapbox';
 import { useReduceMotion } from '@/lib/useReduceMotion';
 import { MapRoundButton } from './MapRoundButton';
 import { MAP_MARKER_IMAGES } from './mapMarkerImages';
-import { DriverCamera, goToStop, useCameraStop, type DriverCameraProps, type DriverCameraRef } from './map/DriverCamera';
+import { DriverCamera, useCameraStop, type DriverCameraProps, type DriverCameraRef, type SeenView } from './map/DriverCamera';
 import { MapCover, type MapStop } from './map/MapCover';
 import { DROPOFF_IMAGE, DemandCount, PopularPlace, RiderMarker } from './map/MapMarkers';
 import {
@@ -39,12 +40,12 @@ import {
   RouteLine,
   TripPlaces,
 } from './map/NativeLayers';
-import { PAGE_MAP_PADDING, tripViewFor, type CameraPadding } from './map/mapCamera';
+import { PAGE_MAP_PADDING, tripViewFor, type CameraPadding, type CameraStop } from './map/mapCamera';
 import { DROPOFF_PIN, demandRadius, toPosition } from './map/mapLayers';
 import { isDriven, measureRoute, routeKindFor } from './map/routeGeometry';
 import { useMapLoad } from './map/useMapLoad';
 import { useVehicleFrame, useVehicleTracker, type VehicleTracker } from './map/vehicleTracker';
-import { drawDriverMap, webCamera, type DriverPicture } from './map/webMap';
+import { drawDriverMap, viewOnWeb, webCamera, type DriverPicture } from './map/webMap';
 
 /** What a page leaves on each side of its map (`px-4`, on the phone), until the map says how wide it is. */
 const PAGE_MARGIN = 14;
@@ -174,6 +175,11 @@ function usePlace(point: GeoPoint | null | undefined): GeoPoint | null {
   const latitude = point?.latitude;
   const longitude = point?.longitude;
   return useMemo(() => usablePosition(latitude, longitude), [latitude, longitude]);
+}
+
+/** What @rnmapbox/maps says of its camera. Without properties when the map is already gone. */
+interface MapState {
+  properties?: { center: [number, number]; zoom: number; heading: number; pitch: number };
 }
 
 /** A view on the map. `key` changes with what it shows: the phone takes its picture once. */
@@ -314,6 +320,24 @@ function RideMapViewInner(
   }, [status, followMode]);
 
   const mapKey = `${theme}-${load.attempt}`;
+  // Where a finger leaves the map. Until one touches it, what a map says of its camera is how it opens.
+  const seen = useRef<SeenView | null>(null);
+  const touchedMap = useRef<string | null>(null);
+  const onTouch = () => {
+    touchedMap.current = mapKey;
+    onUserInteraction?.();
+  };
+  const onMoved = useCallback((view: CameraStop) => {
+    if (touchedMap.current !== mapKey || !seen.current) return;
+    seen.current = { ...seen.current, view: { ...seen.current.view, ...view } };
+  }, [mapKey]);
+  const onCameraChanged = useCallback(({ properties }: MapState) => {
+    if (!properties?.center) return;
+    const { center: [longitude, latitude], zoom, heading, pitch } = properties;
+    onMoved({ centerCoordinate: [longitude, latitude], zoomLevel: zoom, heading, pitch });
+  }, [onMoved]);
+  // It says it in every frame: only while the camera does not go with the vehicle.
+  const following = status !== null && followMode && vehicle !== null;
   return (
     <View
       // In a page, the corners of the cards around it.
@@ -327,10 +351,12 @@ function RideMapViewInner(
           key={mapKey}
           ref={camera}
           camera={cameraProps}
+          seen={seen}
           tracker={tracker}
           picture={{ theme, route, pickup, dropoff, vehicleType, nearby: nearbyDrivers ?? [], demand: demandHotspots ?? [] }}
           marks={marks}
-          onTouch={onUserInteraction}
+          onTouch={onTouch}
+          onMoved={onMoved}
           onStyleLoaded={styleLoaded}
           onDrawn={load.onFullyDrawn}
         />
@@ -355,9 +381,10 @@ function RideMapViewInner(
         onMapLoadingError={load.onError}
         // BUG-291 v2: a finger on the map, not onRegionWillChange, which also fires with the
         // camera's own moves. On every touch: each one starts the parent's 8 s wait again.
-        onTouchStart={onUserInteraction ? () => onUserInteraction() : undefined}
+        onTouchStart={onTouch}
+        onCameraChanged={following ? undefined : onCameraChanged}
       >
-        <DriverCamera ref={camera} {...cameraProps} />
+        <DriverCamera ref={camera} seen={seen} {...cameraProps} />
         {/* From the bottom up. Every layer stays mounted: see NativeLayers. */}
         <BasePaint theme={theme} />
         <Buildings theme={theme} />
@@ -422,25 +449,27 @@ async function addWebImages(map: any) {
 
 interface WebMapProps {
   camera: DriverCameraProps;
+  seen: RefObject<SeenView | null>;
   tracker: VehicleTracker;
   picture: Omit<DriverPicture, 'vehicle' | 'drivenM'>;
   marks: Mark[];
-  onTouch?: () => void;
+  onTouch: () => void;
+  onMoved: (view: CameraStop) => void;
   onStyleLoaded: () => void;
   onDrawn: () => void;
 }
 
 /** The preview of the app in a browser. */
 const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
-  { camera, tracker, picture, marks, onTouch, onStyleLoaded, onDrawn },
+  { camera, seen, tracker, picture, marks, onTouch, onMoved, onStyleLoaded, onDrawn },
   ref,
 ) {
   const container = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<any>(null);
-  const { opening, stop } = useCameraStop(camera);
+  const { opening, stop, goTo } = useCameraStop(camera, seen);
   const frame = useVehicleFrame(tracker);
-  const said = useRef({ onTouch, onStyleLoaded, onDrawn });
-  said.current = { onTouch, onStyleLoaded, onDrawn };
+  const said = useRef({ onTouch, onMoved, onStyleLoaded, onDrawn });
+  said.current = { onTouch, onMoved, onStyleLoaded, onDrawn };
 
   useEffect(() => {
     if (!container.current) return undefined;
@@ -454,10 +483,14 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
       interactive: true,
     });
     if (padding) created.setPadding(padding);
-    const touched = () => said.current.onTouch?.();
+    const touched = () => said.current.onTouch();
     created.on('mousedown', touched);
     created.on('touchstart', touched);
     created.on('wheel', touched);
+    // `originalEvent`: a finger or the mouse, not an order of the app.
+    created.on('moveend', (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent) said.current.onMoved(viewOnWeb(created));
+    });
     created.on('idle', () => said.current.onDrawn());
     created.on('style.load', () => {
       said.current.onStyleLoaded();
@@ -478,13 +511,12 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
   useEffect(() => {
     if (map && stop) map.easeTo(webCamera(stop));
   }, [map, stop]);
-  const { status, padding } = camera;
   useImperativeHandle(ref, () => ({
     goTo(target, zoomLevel) {
-      const order = goToStop(status, target, padding, zoomLevel);
+      const order = goTo(target, zoomLevel);
       if (order) map?.easeTo(webCamera(order));
     },
-  }), [map, status, padding]);
+  }), [map, goTo]);
 
   return (
     <>

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_THEME, mapBasePaint, type MapThemeName } from '@tricigo/utils';
 import { measureRoute } from '../routeGeometry';
-import { drawDriverMap, webCamera, type DriverPicture, type WebMapHandle } from '../webMap';
+import { drawDriverMap, viewOnWeb, webCamera, type DriverPicture, type WebMapHandle } from '../webMap';
 
 const RIDE = [{ latitude: 23.13, longitude: -82.36 }, { latitude: 23.13, longitude: -82.35 }];
 
@@ -81,6 +81,11 @@ describe('the map in a browser', () => {
     const moto = icon();
     drawDriverMap(gl.map, { ...first, vehicleType: 'triciclo' });
     expect(icon(), 'the type arrives after the vehicle').not.toBe(moto);
+  });
+
+  it('says what it shows in the words the camera is told', () => {
+    const map = { getCenter: () => ({ lng: -82.39, lat: 23.12 }), getZoom: () => 13.4, getBearing: () => 37, getPitch: () => 12 };
+    expect(webCamera(viewOnWeb(map))).toEqual({ center: [-82.39, 23.12], zoom: 13.4, bearing: 37, pitch: 12 });
   });
 
   it('gives the camera the same order in the other library\'s words, without what is not said', () => {

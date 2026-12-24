@@ -44,6 +44,8 @@ and the home and the trip stay dark, so there is no half state on screen.
 | Street names and the route | the line over the names, or the names over the line | the names over it: the driver reads the street they are on, and no name is cut in half |
 | No signal | a spinner, a grid, or the truth | the route the phone already has, the live position on it, why, and what to do. Without a position it says so instead of "live" |
 | A position far from the last one | glide there, or appear there | a glide is measured along the line, not straight: the two arms of a U are 100 m apart and 2 km of street. Over 400 m, or over 60 m after 10 s without a position, the vehicle, the route and the camera appear in their place |
+| A route the vehicle has no history on (a new one, or the whole trip that replaces the live one near the destination) | from its beginning, or from where the vehicle is | from the position and the heading: a street and its way back are closer than the GPS error. What was driven counts only on that same line |
+| The theme changes while the driver looks around the map | back to the vehicle, or stay | stay: another theme is another map, and it opens with the centre, zoom, turn and tilt of the one it replaces |
 | The GPS is lost in the middle of a trip | show the whole trip, or keep the view | keep it, also with a finger on the map. The whole trip is only for a trip that opens without a position |
 | The phone's own hour for its dark theme | listen for it, or ask | the app forces its light scheme, so the phone sends nothing. It is asked on coming back to the app, when the notification shade closes, and every 5 minutes with the app in front |
 | Tile that does not come | start the map again, or keep it | keep it. iOS reports every single tile |
@@ -67,7 +69,8 @@ and the home and the trip stay dark, so there is no half state on screen.
   `lineMetrics`. `measureRoute` measures it the same way, so the line starts under the
   vehicle also in the middle of a curve.
 - **A camera order with only padding fights the finger.** While the driver looks around the
-  camera gets no order at all.
+  camera gets no order at all. An order given before the finger is not repeated either, also
+  after the map is made again (`useCameraStop`).
 - **Android never fires `onMapLoadingError` with this SDK, and iOS fires it for each tile.**
   Time and the phone's own connection decide what to show.
 

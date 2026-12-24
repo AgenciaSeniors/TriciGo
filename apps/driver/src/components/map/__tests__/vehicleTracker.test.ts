@@ -136,6 +136,28 @@ describe('the vehicle on the map', () => {
     expect(said.at(-1)!.glideMs, 'the camera goes there too').toBe(0);
   });
 
+  it('near the end of a U glides on where it was when the line of the whole ride comes back', () => {
+    const corners = [at(0), at(0, 1000), at(20, 1000), at(20)];
+    const last = measureRoute([at(20, 300), at(20)], 'navigation')!;
+    for (const y of [75, 63, 51]) { tracker.update(at(20, y), 180, last); pass(1000); }
+    const whole = measureRoute(corners, 'navigation')!;
+    tracker.update(at(20, 51), 180, whole);
+    pass(16);
+    // The street already driven does not come back, not for one frame, and the vehicle does not leave its arm.
+    let shown = tracker.drivenM(whole);
+    expect(shown).toBeCloseTo(1969, 0);
+    tracker.update(at(20, 40), 180, whole);
+    expect(said.at(-1)!.glideMs, 'it glides').toBeGreaterThan(0);
+    for (let ms = 0; ms < 1000; ms += 16) {
+      pass(16);
+      expect(tracker.drivenM(whole)).toBeGreaterThanOrEqual(shown - 0.01);
+      shown = tracker.drivenM(whole);
+      const { coordinate } = tracker.frame()!;
+      expect(haversineDistance(coordinate, { ...coordinate, longitude: at(20).longitude })).toBeLessThan(0.5);
+    }
+    expect(shown).toBeCloseTo(1980, 0);
+  });
+
   it('a short wait does not send it to the other arm: there was no time to go round', () => {
     const narrow = measureRoute([at(0), at(0, 1000), at(20, 1000), at(20)], 'navigation')!;
     tracker.update(at(0, 100), 0, narrow);
