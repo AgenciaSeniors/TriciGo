@@ -105,7 +105,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (read.status === 'error') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
           <ScreenHeader
             title={t('penalties.title', { defaultValue: 'Penalidades' })}
@@ -118,7 +118,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 px-5 flex-1">
         <ScreenHeader

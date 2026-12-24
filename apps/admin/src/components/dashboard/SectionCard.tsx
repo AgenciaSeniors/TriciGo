@@ -35,7 +35,7 @@ export function SectionCard({
               {eyebrow}
             </p>
           )}
-          <h2 className="font-display text-[1.0625rem] font-semibold tracking-tight text-ink">
+          <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
             {title}
           </h2>
           {description && <p className="mt-1 text-xs text-ink-muted">{description}</p>}

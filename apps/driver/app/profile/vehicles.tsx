@@ -117,7 +117,7 @@ export default function VehiclesScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error && !vehicles) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
@@ -139,7 +139,7 @@ export default function VehiclesScreen() {
       : null;
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
         <ProfileScreenHeader
           title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}

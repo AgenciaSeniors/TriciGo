@@ -135,7 +135,10 @@
     "show_less": "Show less",
     "showing": "Showing",
     "uploading": "Uploading…",
-    "more_actions": "More actions"
+    "more_actions": "More actions",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "changes_saved": "Changes saved"
   },
   "header": {
     "panel_label": "Admin header",
@@ -1153,6 +1156,9 @@
     "action_insert_platform_config": "Added platform setting",
     "action_update_platform_config": "Changed platform setting",
     "action_delete_platform_config": "Deleted platform setting",
+    "action_insert_feature_flag": "Added a feature flag",
+    "action_update_feature_flag": "Changed a feature flag",
+    "action_delete_feature_flag": "Deleted a feature flag",
     "action_update_cms_content": "Edited content",
     "action_update_signup_driver_bonus": "Changed signup code bonus",
     "target_driver_document": "Document",
@@ -1174,6 +1180,7 @@
     "target_acquisition_code": "Signup code",
     "target_service_type": "Service type",
     "target_platform_config": "Platform setting",
+    "target_feature_flag": "Feature flag",
     "target_cms_content": "Content",
     "action_vehicle_no_plate": "Marked vehicle as having no plate",
     "action_approve_vehicle": "Approved vehicle",
@@ -1215,6 +1222,7 @@
     "ledger_unlinked": "Not linked to a movement",
     "amount_unknown": "Amount and direction unavailable",
     "checking": "Checking movement…",
+    "field_key": "Previous name",
     "field_status": "Status",
     "field_driver_status": "Driver status",
     "field_bonus": "Approval bonus",
@@ -1506,15 +1514,27 @@
   },
   "service_types": {
     "title": "Service types",
-    "col_slug": "Slug",
-    "col_name_es": "Name ES",
     "col_base": "Base",
-    "col_per_km": "Per KM",
-    "col_per_min": "Per Min",
-    "col_min": "Min",
+    "col_per_km": "Per km",
+    "col_per_min": "Per minute",
+    "col_min": "Minimum",
     "col_passengers": "Passengers",
-    "col_active": "Active",
-    "no_service_types": "No service types"
+    "col_active": "Status",
+    "no_service_types": "No service types",
+    "col_name": "Name",
+    "description": "The vehicles people can request, and the price that applies when no pricing rule covers the time. It is kept in dollars: the CUP follows the ElToque rate.",
+    "edit_title": "Edit {{name}}",
+    "edit_help": "Enter today's price in CUP. Its value in dollars is what is kept, and the CUP is recalculated with the ElToque rate.",
+    "per_km_help": "It is also what the detour of extra stops costs, at any hour.",
+    "min_help": "It is also the floor: a ride with a lower price is rejected.",
+    "error_name": "Enter a name.",
+    "error_amount": "Enter a whole number, 0 or more.",
+    "error_amount_high": "That is too high: the maximum is {{max}}.",
+    "error_passengers": "Enter a whole number from 0 to {{max}}.",
+    "deactivate_title": "Deactivate {{name}}?",
+    "deactivate_confirm": "The app and the web stop quoting it and nobody can request it. Rides of this service that were already requested continue: they can be accepted and charged.",
+    "activate_title": "Activate {{name}}?",
+    "activate_confirm": "The app and the web quote it again. If the service has other conditions, such as a pilot being online, they still apply."
   },
   "pricing": {
     "follows_moto": "Follows the moto price",
@@ -1564,14 +1584,20 @@
   },
   "zones": {
     "title": "Operational zones",
-    "map_note": "Polygon editing available in a future version with map integration.",
+    "map_note": "Here you change the name and the status of each zone. Its boundaries are not edited from the panel.",
     "type_operational": "Operational",
     "type_restricted": "Restricted",
     "col_name": "Name",
     "col_type": "Type",
     "col_surge_multiplier": "Surge multiplier",
-    "col_active": "Active",
-    "no_zones": "No zones configured"
+    "col_active": "Status",
+    "no_zones": "No zones configured",
+    "edit_title": "Edit {{name}}",
+    "error_name": "Enter a name.",
+    "deactivate_title": "Deactivate {{name}}?",
+    "deactivate_confirm": "If it has a minimum fare, it stops applying to new rides. Rides already requested keep their price.",
+    "activate_title": "Activate {{name}}?",
+    "activate_confirm": "If it has a minimum fare, it applies to new rides."
   },
   "surge_zones": {
     "title": "Dynamic pricing zones",
@@ -1608,7 +1634,8 @@
     "turn_on": "Turn on",
     "turn_off": "Turn off",
     "turn_on_confirm": "The feature turns on for everyone who uses TriciGo, without a new release.",
-    "turn_off_confirm": "The feature turns off for everyone who uses TriciGo, without a new release."
+    "turn_off_confirm": "The feature turns off for everyone who uses TriciGo, without a new release.",
+    "requires_super_admin": "Only a super admin can make changes on this page. Your account can see the values."
   },
   "settings": {
     "title": "Settings",
@@ -1643,7 +1670,8 @@
     "automation": "Automation Rules",
     "automation_desc": "Configure auto-approval and auto-resolve rules",
     "cities": "Cities",
-    "cities_desc": "Manage cities and operational areas"
+    "cities_desc": "Manage cities and operational areas",
+    "super_admin_only": "Only a super admin can change these values. Your account can see them."
   },
   "cities": {
     "title": "Cities",
@@ -1732,7 +1760,7 @@
     "severity_high": "High",
     "severity_critical": "Critical",
     "empty_unresolved_title": "No active alerts",
-    "empty_unresolved_body": "Nothing pending review. The system did not detect recent fraud.",
+    "empty_unresolved_body": "Nothing pending review.",
     "empty_all_title": "No alerts recorded",
     "empty_all_body": "No alerts to show in this scope yet.",
     "section_eyebrow": "Antifraud",
@@ -1768,6 +1796,8 @@
     "status_dismissed": "Dismissed",
     "empty_title": "No cases to review",
     "empty_body": "No suspicious pairs detected. Good sign.",
+    "empty_pending_title": "No pending cases",
+    "empty_pending_body": "To find a case that was already reviewed, open “All”.",
     "action_review": "Review",
     "action_dismiss": "Dismiss",
     "action_warning": "Warn",
@@ -4033,7 +4063,8 @@
     "driver_license_missing": "The driver's newest driver's license is missing or not verified.",
     "plate_in_use_elsewhere": "Another account is online with that plate right now. Confirm it once they go offline.",
     "invalid_decision": "That decision doesn't exist.",
-    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team."
+    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team.",
+    "NOTHING_WRITTEN": "It was not saved: your account can no longer change it, or the row no longer exists. Reload the page."
   },
   "labels": {
     "other": "Other",
@@ -4297,6 +4328,11 @@
     "evidence_truncated": "Only part of the data is shown.",
     "fit_points": "Fit points"
   },
+  "panel_map": {
+    "incomplete": "Parts of the map are missing: they could not be loaded.",
+    "improve": "Improve this map",
+    "logo": "Mapbox (opens its site)"
+  },
   "metrics": {
     "choose_period": "Choose the period",
     "last_days": "Last {{count}} days",
@@ -4343,5 +4379,15 @@
     "csv_yes": "Yes",
     "csv_no": "No",
     "csv_unknown": "unknown"
+  },
+  "photo_crop": {
+    "title": "Frame the photo",
+    "description": "Drag the photo or move it with the arrow keys, and use the slider to zoom in. What is inside the frame is exactly what the passenger will see.",
+    "frame": "Photo framing: move it with the arrow keys",
+    "zoom": "Zoom in",
+    "use": "Use this photo",
+    "error_read": "The image could not be read.",
+    "error_browser": "The browser did not allow the image to be processed.",
+    "error_crop": "The image could not be cropped."
   }
 }

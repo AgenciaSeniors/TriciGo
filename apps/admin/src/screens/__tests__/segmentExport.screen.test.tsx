@@ -19,6 +19,7 @@ const open = () => renderScreen(() => <AdminToastProvider><Segments /></AdminToa
 function card(segment: string) {
   const group = getByText(label(`segments.desc_${segment}`)).parentElement!;
   const button = group.querySelector('button')!;
+  expect(group.textContent).toContain(label(`segments.type_${segment}`));
   expect(button.textContent).toBe(label('segments.view_users'));
   return { group, button };
 }
