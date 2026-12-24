@@ -35,6 +35,8 @@ import { ScheduleRideField } from '@/components/ScheduleRideField';
 import { serverNowMs } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 import { EndpointCard } from './EndpointCard';
 import { RequestBar } from './RequestBar';
@@ -42,32 +44,9 @@ import { PreferencesIcon, SeatsIcon } from './icons';
 import './book.css';
 
 /* Dynamic import — Mapbox GL JS requires `window` */
-function MapLoadingFallback() {
-  const { t } = useTranslation('web');
-  return (
-    <div
-      style={{
-        height: 420,
-        width: '100%',
-        borderRadius: 'var(--radius-md)',
-        border: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg-hover)',
-        color: 'var(--text-secondary)',
-        fontSize: 'var(--text-base)',
-        boxShadow: 'var(--shadow-md)',
-      }}
-    >
-      {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
-    </div>
-  );
-}
-
 const BookingMap = dynamic(() => import('./BookingMap'), {
   ssr: false,
-  loading: () => <MapLoadingFallback />,
+  loading: () => <div className="booking-map-canvas"><MapLoading style={{ borderRadius: 12 }} /></div>,
 });
 
 // Each service with the keys of its name and its line, and their Spanish defaults.
@@ -662,6 +641,8 @@ export default function BookPage() {
       };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
+      // Each setter reads the other end as it was before the draft: with both, nothing is left to choose.
+      if (ok(d.pickup) && ok(d.dropoff)) setSelectionStep('done');
       if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1698,6 +1679,7 @@ export default function BookPage() {
         <SplitInviteBanner userId={user?.id ?? null} />
 
         {/* On a desktop: the map on the left, the form on the right (V09). */}
+        <MapThemeStyle />
         <div className="book-layout">
         {/* ═══ Address Autocomplete (WF-2) ═══ */}
         <div className="book-addresses" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
@@ -1833,6 +1815,7 @@ export default function BookPage() {
               <EndpointCard
                 key={idx}
                 side="stop"
+                number={idx + 1}
                 label={t('book.stop_number', { defaultValue: 'Parada {{n}}', n: idx + 1 })}
                 name={shownName(wp.label)}
                 action={(

@@ -21,6 +21,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { MapLoading } from '@/components/MapStatus';
 import { ScheduledRideCard } from '@/components/ScheduledRideCard';
 import { isWaitingForItsTime } from '@tricigo/utils';
 import { Wordmark } from '@/components/ui/Wordmark';
@@ -31,10 +32,10 @@ import '../../track/[id]/track.css';
 import '../rides.css';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
-// props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
+// props (parity con el mapa del detalle de viaje móvil). ssr:false (Mapbox).
 const TrackingMap = dynamic(() => import('../../track/TrackingMap'), {
   ssr: false,
-  loading: () => <div style={{ width: '100%', height: 200, background: 'var(--bg-light)', borderRadius: '0.75rem' }} />,
+  loading: () => <MapLoading />,
 });
 
 type CargoDetails = {
@@ -365,6 +366,7 @@ export default function RideDetailPage() {
                       dropoffLng={dLng}
                       vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
                       rideStatus={ride.status}
+                      inPage
                       trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />

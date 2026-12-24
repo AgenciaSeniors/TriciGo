@@ -10,6 +10,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
+import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -53,6 +54,8 @@ import { useOneAtATime } from '@/lib/useOneAtATime';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import './track.css';
 
 // Inline "hace X" formatter (parity con formatTimeAgo de @tricigo/utils, que
@@ -68,14 +71,9 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
 /** The server takes a rider's cancel in these (and the app offers it in the same ones). */
 const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
 
-function MapLoadingFallback() {
-  const { t } = useTranslation('web');
-  return <div className="track-map-loading">{t('web.loading_map', { defaultValue: 'Cargando mapa...' })}</div>;
-}
-
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
-  loading: () => <MapLoadingFallback />,
+  loading: () => <MapLoading />,
 });
 
 /* ── Main Page ── */
@@ -970,6 +968,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   return (
     <main className="track-page">
+      <MapThemeStyle />
       <div className="track-layout">
         <div className="track-map-hero">
           <TrackingMap
@@ -979,7 +978,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
             dropoffLng={dropoffLng}
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
-            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
+            // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            etaMinutes={dynamicEtaMin}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
               latitude: w.location.latitude,
@@ -1530,7 +1532,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
       {showStopMap && (
         <StopPickerMap
-          center={{ latitude: pickupLat, longitude: pickupLng }}
+          // Where the ride is now: the stop goes ahead of it.
+          center={driverLocation ? { latitude: driverLocation.lat, longitude: driverLocation.lng } : { latitude: pickupLat, longitude: pickupLng }}
+          number={waypoints.length + 1}
           onConfirm={handleSelectStop}
           onClose={() => setShowStopMap(false)}
         />

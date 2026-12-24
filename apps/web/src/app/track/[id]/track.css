@@ -17,32 +17,22 @@
   font-family: inherit;
 }
 
+/* --map-page-header is the measured height of the header (lib/map/useRideCamera). */
 .track-layout {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 440px;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--map-page-header, 69px));
 }
 
 .track-map-hero {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: var(--map-page-header, 69px);
+  height: calc(100vh - var(--map-page-header, 69px));
 }
 
 .track-map-hero .mapboxgl-map {
   border-radius: 0 !important;
-}
-
-.track-map-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-  font-size: 0.875rem;
 }
 
 /* Always at hand while there is a driver, over the map, as in the app. It starts under the site's
@@ -487,13 +477,16 @@
   flex-shrink: 0;
   width: 12px;
   height: 12px;
-  border: 3px solid var(--text-primary);
+  border: 3px solid;
 }
+/* The colours of their pins on the map (lib/map/theme.ts). */
 .track-route-dot--pickup {
   border-radius: 50%;
+  border-color: var(--map-pickup-disc);
 }
 .track-route-dot--dropoff {
-  background: var(--text-primary);
+  border-color: var(--map-dropoff-fill);
+  background: var(--map-dropoff-fill);
 }
 .track-route-line {
   flex: 1;
@@ -869,8 +862,8 @@
   font-size: 0.875rem;
 }
 .track-dialog-note--ok {
-  border-color: rgba(0, 200, 83, 0.4);
-  background: rgba(0, 200, 83, 0.1);
+  border-color: var(--primary);
+  background: var(--primary-alpha-10);
 }
 .track-dialog-error {
   margin: 0 0 12px;
@@ -956,6 +949,35 @@
     padding-bottom: max(20px, env(safe-area-inset-bottom));
     border-radius: 20px 20px 0 0;
   }
+}
+
+/* ── Choosing a stop on the map (StopPickerMap) ── */
+.track-dialog--map {
+  max-width: 480px;
+}
+.track-dialog-map {
+  height: 320px;
+  height: clamp(200px, 48vh, 360px);
+  border-radius: 12px;
+}
+.track-dialog-picked {
+  /* Two lines from the start: the buttons do not move when the address comes. */
+  min-height: 2.8em;
+  margin: 12px 0 4px;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.track-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.track-dialog-row > .track-dialog-btn {
+  flex: 1 1 140px;
+  width: auto;
+  margin-top: 0;
 }
 
 /* ── Rating: a card only when RateDriverCard has something to show ── */

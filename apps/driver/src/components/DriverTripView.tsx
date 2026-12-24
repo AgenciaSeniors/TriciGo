@@ -1393,7 +1393,6 @@ export function DriverTripView() {
                   fontWeight: '700',
                   marginBottom: 4,
                 }}
-                numberOfLines={1}
               >
                 {primary}
               </Text>
@@ -1407,7 +1406,7 @@ export function DriverTripView() {
                   <Text
                     variant="bodySmall"
                     style={{ color: midnightEmber.map.text.secondary, flex: 1 }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {secondaryAddress}
                   </Text>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslation } from '@tricigo/i18n/web';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 
 interface RouteCardProps {
   /** The addresses come already written for reading (useShownAddress). */
@@ -18,6 +19,7 @@ export function RouteCard({ from, to, fromNote, toNote, plain = false }: RouteCa
   const { t } = useTranslation('web');
   return (
     <div className={plain ? 'track-route' : 'track-card track-route'}>
+      <MapThemeStyle />
       <div className="track-route-dots" aria-hidden="true">
         <span className="track-route-dot track-route-dot--pickup" />
         <span className="track-route-line" />

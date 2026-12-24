@@ -161,13 +161,13 @@
   background: var(--text-tertiary);
 }
 
-/* The colors of the two pins of the map. */
+/* The colors of the two pins of the map (lib/map/theme.ts). */
 .book-endpoint-dot--pickup {
-  background: var(--success);
+  background: var(--map-pickup-disc);
 }
 
 .book-endpoint-dot--dropoff {
-  background: var(--error);
+  background: var(--map-dropoff-fill);
 }
 
 .book-endpoint-label {

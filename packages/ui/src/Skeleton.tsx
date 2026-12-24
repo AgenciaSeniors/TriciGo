@@ -4,8 +4,8 @@ import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 
 /**
- * The pulse, from max down to min and back. colors.skeleton reaches 3:1 against
- * every surface a placeholder is drawn on at min (TG-115); the old pulse went
+ * The pulse, from max down to min and back. colors.skeleton is seen on
+ * every surface a placeholder is drawn on, also at min (TG-115); the old pulse went
  * down to 0.4 and left the bars at about 1.05:1.
  */
 export const SKELETON_OPACITY = { min: 0.85, max: 1 } as const;

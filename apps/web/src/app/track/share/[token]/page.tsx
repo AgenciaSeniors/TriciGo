@@ -12,8 +12,10 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
 import type { PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView } from '@tricigo/types';
-import { rideDriverMarkerType } from '@tricigo/utils';
+import { rideDriverMarkerType, serviceMarkerType } from '@tricigo/utils';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { copyText } from '@/lib/rideShare';
 import { useShareAction } from '@/lib/useShareAction';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -25,7 +27,7 @@ import { TrackLoading, TrackUnavailable } from '../../TrackState';
 import { LinkIcon, WhatsAppIcon } from '../../icons';
 import '../../[id]/track.css';
 
-const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false });
+const TrackingMap = dynamic(() => import('../../TrackingMap'), { ssr: false, loading: () => <MapLoading /> });
 
 /** A ride in one of these is over: its link says so and shows nothing else. */
 const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
@@ -328,6 +330,7 @@ function SharedTrip({ token }: { token: string }) {
 
   return (
     <main className="track-page">
+      <MapThemeStyle />
       <div className="track-layout">
         <div className="track-map-hero">
           <TrackingMap
@@ -339,7 +342,7 @@ function SharedTrip({ token }: { token: string }) {
             driverLat={driverLocation?.lat}
             driverLng={driverLocation?.lng}
             driverHeading={driverLocation?.heading ?? undefined}
-            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+            vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
             waypoints={ride.waypoints}
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}

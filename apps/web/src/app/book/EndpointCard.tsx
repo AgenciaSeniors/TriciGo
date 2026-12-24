@@ -9,6 +9,8 @@ export function endpointLines(name: string, full?: string | null): { name: strin
 
 interface EndpointCardProps {
   side: 'pickup' | 'dropoff' | 'stop';
+  /** Of a stop: its number on the map. */
+  number?: number;
   label: string;
   name: string;
   address?: string | null;
@@ -17,13 +19,15 @@ interface EndpointCardProps {
 }
 
 /** Where the ride starts, stops or ends, with the note for the driver below. */
-export function EndpointCard({ side, label, name, address, action, children }: EndpointCardProps) {
+export function EndpointCard({ side, number, label, name, address, action, children }: EndpointCardProps) {
   const { shownAddress } = useShownAddress();
   const lines = endpointLines(name, address ? shownAddress(address) : null);
   return (
     <div className="book-endpoint">
       <div className="book-endpoint-head">
-        <span aria-hidden="true" className={`book-endpoint-dot book-endpoint-dot--${side}`} />
+        {number
+          ? <span aria-hidden="true" className="map-key-stop">{number}</span>
+          : <span aria-hidden="true" className={`book-endpoint-dot book-endpoint-dot--${side}`} />}
         <div>
           <span className="book-endpoint-label">{label}</span>
           <p className="book-endpoint-name">{lines.name}</p>
