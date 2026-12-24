@@ -183,10 +183,12 @@ export interface OfflineFailure {
  * What the SDK's error is about. Only its text reaches JavaScript, so this reads the words of
  * Mapbox's store. A tile pack it cannot fetch is no error for it, and has no words: see `check` in
  * offlineMapSync.ts. `canceled` is not a failure: a newer load of the same pack took its place.
+ * `stopped` is a load without room on the phone, or one that was canceled: the store has one text for both.
  */
-export function offlineFailureReason(message: string): OfflineFailureReason | 'canceled' {
+export function offlineFailureReason(message: string): OfflineFailureReason | 'canceled' | 'stopped' {
+  if (/load was cancel/i.test(message)) return 'stopped';
   if (/cancel|same identifier/i.test(message)) return 'canceled';
-  if (/no space|disk[ _]?(is )?full|not enough (space|storage)|enospc/i.test(message)) return 'no-space';
+  if (/no space|disk space|disk quota|disk[ _]?(is )?full|not enough (space|storage)|enospc/i.test(message)) return 'no-space';
   if (/tile.*(limit|exceed|maximum allowed)|(limit|exceed).*tile/i.test(message)) return 'limit';
   if (/network|internet|offline|connect|host|timed? ?out|unreachable|socket|\bdns\b|\bssl\b|\btls\b/i.test(message)) return 'network';
   return 'other';
