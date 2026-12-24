@@ -19,7 +19,7 @@ const ride = (status: string) => ({
   pickup_address: 'El Capitolio', dropoff_address: 'Hotel Nacional',
 });
 const driver = {
-  driver_id: 'd1', user_id: 'u1', full_name: 'Ana Prueba', phone: '+5355500100', status: 'approved', is_online: true, is_on_break: false,
+  driver_id: 'd1', user_id: 'u1', full_name: 'Ana Prueba', phone: '+5350000000', status: 'approved', is_online: true, is_on_break: false,
   last_heartbeat_at: '2099-01-01T00:00:00Z', lat: 23.13, lng: -82.38, current_heading: null, current_ride_id: null, current_ride_status: null,
 };
 
