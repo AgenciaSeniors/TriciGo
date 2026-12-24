@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
