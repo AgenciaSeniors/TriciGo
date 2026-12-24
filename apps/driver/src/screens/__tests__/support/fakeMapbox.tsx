@@ -65,7 +65,7 @@ export interface FakeAnnotation {
 }
 
 interface Size { width: number; height: number }
-interface FakeView { center: [number, number]; zoom: number; padding: Record<string, number> }
+interface FakeView { center: [number, number]; zoom: number; heading: number; pitch: number; padding: Record<string, number> }
 
 type MapProps = Record<string, unknown> & { styleURL?: string; localizeLabels?: { locale: string } };
 
@@ -90,6 +90,8 @@ function follows(view: FakeView, stop: Style, knowsSize: boolean, size: Size): F
     return {
       center: (stop.centerCoordinate as [number, number] | undefined) ?? view.center,
       zoom: (stop.zoomLevel as number | undefined) ?? view.zoom,
+      heading: (stop.heading as number | undefined) ?? view.heading,
+      pitch: (stop.pitch as number | undefined) ?? view.pitch,
       padding,
     };
   }
@@ -97,7 +99,7 @@ function follows(view: FakeView, stop: Style, knowsSize: boolean, size: Size): F
   const [[left, bottom], [right, top]] = [onWorld(box.sw, 0), onWorld(box.ne, 0)];
   const free = [size.width - padding.paddingLeft! - padding.paddingRight!, size.height - padding.paddingTop! - padding.paddingBottom!];
   const zoom = Math.log2(Math.min(free[0]! / (right - left), free[1]! / (bottom - top)));
-  return { center: [(box.sw[0] + box.ne[0]) / 2, (box.sw[1] + box.ne[1]) / 2], zoom, padding };
+  return { ...view, center: [(box.sw[0] + box.ne[0]) / 2, (box.sw[1] + box.ne[1]) / 2], zoom, padding };
 }
 
 export const fakeMap = {
@@ -150,14 +152,15 @@ export const fakeMap = {
     return found;
   },
   camera: (): Style => fakeMap.cameras.at(-1) ?? {},
+  /** What the map shows after every order and every finger. */
+  view(size: Size = { width: 360, height: 800 }): FakeView {
+    const nowhere: FakeView = { center: [0, 0], zoom: 0, heading: 0, pitch: 0, padding: { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 } };
+    const first = (told[0]?.stop.defaultSettings as Style | undefined) ?? {};
+    return told.reduce((view, order) => follows(view, order.stop, order.sized, size), follows(nowhere, first, false, size));
+  },
   /** Where the camera leaves a place, in points from the top left corner of a map of this size seen from above. */
   onScreen(place: { latitude: number; longitude: number }, size: Size): { x: number; y: number } {
-    const nowhere: FakeView = { center: [0, 0], zoom: 0, padding: { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 } };
-    const first = (told[0]?.stop.defaultSettings as Style | undefined) ?? {};
-    const { center, zoom, padding } = told.reduce(
-      (view, order) => follows(view, order.stop, order.sized, size),
-      follows(nowhere, first, false, size),
-    );
+    const { center, zoom, padding } = fakeMap.view(size);
     const [[x, y], [middleX, middleY]] = [onWorld([place.longitude, place.latitude], zoom), onWorld(center, zoom)];
     return {
       x: x - middleX + (padding.paddingLeft! + size.width - padding.paddingRight!) / 2,
@@ -180,6 +183,12 @@ export const fakeMap = {
     await fakeMap.tell('onDidFinishRenderingMapFully');
   },
   touch: () => fakeMap.tell('onTouchStart'),
+  /** A finger leaves the map somewhere else, and the map says so if it is asked. */
+  async drags(to: { center: [number, number]; zoom: number; heading: number; pitch: number }) {
+    await fakeMap.touch();
+    told.push({ stop: { centerCoordinate: to.center, zoomLevel: to.zoom, heading: to.heading, pitch: to.pitch }, sized });
+    await fakeMap.tell('onCameraChanged', { properties: to, gestures: { isGestureActive: true } });
+  },
 };
 
 /** The map a part is in. It stops being `alive` before its parts go. */
