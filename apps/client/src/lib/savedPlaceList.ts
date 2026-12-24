@@ -1,29 +1,50 @@
+import { customerService } from '@tricigo/api';
 import type { SavedLocation } from '@tricigo/types';
 
 type Change = (current: SavedLocation[]) => SavedLocation[] | null;
+
+interface Server {
+  load(): Promise<{ profileId: string; places: SavedLocation[] }>;
+  save(profileId: string, places: SavedLocation[]): Promise<unknown>;
+}
+
+interface SavedPlaces {
+  /** Null until a read brings them. */
+  places: SavedLocation[] | null;
+  /** How many changes were saved: each one makes the reads on their way old. */
+  saved: number;
+}
+
+type ReadResult = { shown: boolean } | { error: unknown };
 
 const samePlace = (a: SavedLocation, b: SavedLocation) =>
   a.label === b.label && a.address === b.address && a.latitude === b.latitude && a.longitude === b.longitude
   && (a.kind ?? null) === (b.kind ?? null) && (a.details ?? null) === (b.details ?? null);
 
 /**
- * The rider's saved places, as the server last had them, and the changes to them (TG-458).
+ * The saved places of one account, as the server last had them, and the changes to them (TG-458).
  *
  * Every change sends the whole list. Worked out from the list on the screen, the second of two
  * changes that crossed on a slow connection undid the first. Here a change waits for the one before
- * it and starts from the list that one left. The web does the same (TG-135).
+ * it and starts from the list that one left. It never starts from a list nobody read, nor from one
+ * in doubt: after a write that failed the server may have it or not, so the next change reads first.
  *
  * Places have no id, so each one gets a key in memory, never stored. An edit keeps it, and so does a
- * place that comes back unchanged in a new read.
+ * place that comes back in a new read, also when that read is ahead of the write's own answer.
  *
  * Two devices at once, or the app and the web, can still undo each other: that needs the server.
  */
-export function createSavedPlaceList() {
-  let list: SavedLocation[] = [];
-  let lastWrite: Promise<unknown> = Promise.resolve();
+export function createSavedPlaceList(server: Server) {
+  let state: SavedPlaces = { places: null, saved: 0 };
+  let profileId = '';
+  const listeners = new Set<() => void>();
+  const show = (next: SavedPlaces) => {
+    state = next;
+    listeners.forEach((listener) => listener());
+  };
+
   let lastKey = 0;
   const keys = new WeakMap<SavedLocation, number>();
-
   const keyOf = (place: SavedLocation): number => {
     const known = keys.get(place);
     if (known !== undefined) return known;
@@ -31,34 +52,90 @@ export function createSavedPlaceList() {
     return lastKey;
   };
 
+  // Reads are numbered as they start. One older than the newest that answered, or than the last
+  // change saved, holds the places of before (TG-390).
+  let started = 0;
+  let newest = 0;
+  // What the last write sent, while its answer is pending or in doubt: the server may have it.
+  let sent: SavedLocation[] = [];
+  let failedAt: number | null = null;
+  let writing = 0;
+  let lastWrite: Promise<unknown> = Promise.resolve();
+
+  /** `first`: the screen waits for this read, so the ones before it no longer count, answered or not. */
+  const read = async ({ first = false } = {}): Promise<ReadResult> => {
+    const mine = ++started;
+    if (first) newest = mine;
+    let got: Awaited<ReturnType<Server['load']>>;
+    try {
+      got = await server.load();
+    } catch (error) {
+      return mine < newest ? { shown: false } : { error };
+    }
+    if (mine < newest) return { shown: false };
+    newest = mine;
+    // The version on its way and the one on the screen of a same place share its key.
+    let known = [...sent, ...(state.places ?? [])];
+    for (const place of got.places) {
+      const same = known.find((old) => samePlace(old, place));
+      if (!same) continue;
+      const key = keyOf(same);
+      known = known.filter((old) => keyOf(old) !== key);
+      keys.set(place, key);
+    }
+    if (failedAt !== null && mine > failedAt) {
+      failedAt = null;
+      sent = [];
+    }
+    profileId = got.profileId;
+    show({ ...state, places: got.places });
+    return { shown: true };
+  };
+
   return {
     keyOf,
-
-    /** The list a read brought. */
-    read(places: SavedLocation[]): void {
-      const left = [...list];
-      for (const place of places) {
-        const at = left.findIndex((old) => samePlace(old, place));
-        if (at >= 0) keys.set(place, keyOf(left.splice(at, 1)[0]!));
-      }
-      list = places;
+    read,
+    current: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
     },
+    /** Nobody looks at it and nothing is on its way. */
+    idle: () => listeners.size === 0 && writing === 0,
 
     /**
      * Sends one change, after the ones before it. `change` gets the list they left and returns the
-     * new one, or null to send nothing. Resolves with the list that was saved, or null. Throws when
-     * `send` does, and the list stays as it was.
+     * new one, that same one when it already has the change, or null when its place is gone.
+     * Resolves with the list the server has, or null. Throws when a read or the write fails.
      */
-    write(change: Change, send: (next: SavedLocation[]) => Promise<unknown>): Promise<SavedLocation[] | null> {
-      const run = lastWrite.catch(() => undefined).then(async () => {
-        const next = change(list);
-        if (!next) return null;
-        await send(next);
-        list = next;
+    write(change: Change): Promise<SavedLocation[] | null> {
+      writing += 1;
+      const run = lastWrite.then(async () => {
+        while (state.places === null || failedAt !== null) {
+          const result = await read();
+          if ('error' in result) throw result.error;
+        }
+        const next = change(state.places);
+        if (!next || next === state.places) return next;
+        sent = next;
+        try {
+          await server.save(profileId, next);
+        } catch (error) {
+          failedAt = started;
+          throw error;
+        }
+        sent = [];
+        newest = ++started;
+        show({ places: next, saved: state.saved + 1 });
         return next;
-      });
-      lastWrite = run;
+      }).finally(() => { writing -= 1; });
+      lastWrite = run.catch(() => undefined);
       return run;
+    },
+
+    /** The list with `entry` at the end. The same place is not added twice: a retry may find it there. */
+    adding(entry: SavedLocation): Change {
+      return (current) => (current.some((place) => samePlace(place, entry)) ? current : [...current, entry]);
     },
 
     /** `entry` in the place of the one with this key, which it keeps. Null when it is gone. */
@@ -80,4 +157,24 @@ export function createSavedPlaceList() {
       };
     },
   };
+}
+
+export type SavedPlaceList = ReturnType<typeof createSavedPlaceList>;
+
+const lists = new Map<string, SavedPlaceList>();
+
+/** The list of this account: the same one while a screen shows it or a change is on its way. */
+export function savedPlaceListOf(userId: string): SavedPlaceList {
+  for (const [id, list] of lists) if (list.idle()) lists.delete(id);
+  const known = lists.get(userId);
+  if (known) return known;
+  const list = createSavedPlaceList({
+    load: async () => {
+      const profile = await customerService.ensureProfile(userId);
+      return { profileId: profile.id, places: profile.saved_locations ?? [] };
+    },
+    save: (profileId, places) => customerService.updateProfile(profileId, { saved_locations: places }),
+  });
+  lists.set(userId, list);
+  return list;
 }

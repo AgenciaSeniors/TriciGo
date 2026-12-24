@@ -40,8 +40,12 @@ let stored: SavedLocation[];
 let slow: boolean;
 /** The places of the other account, which nothing here may change. */
 let others: SavedLocation[];
-let pending: { sent: string[]; ok: () => Promise<void>; fail: () => Promise<void> }[];
+/** `apply`: the server has it, its answer has not come. `lost`: it has it, and the answer is an error. */
+let pending: { sent: string[]; apply: () => void; ok: () => Promise<void>; fail: () => Promise<void>; lost: () => Promise<void> }[];
+/** While set, the reads wait for it. */
+let readGate: Promise<void> | null;
 let backend: FakeSupabase;
+let unmount: () => Promise<void>;
 const labels = (list: SavedLocation[]) => list.map((l) => l.label);
 const onServer = () => labels(stored);
 
@@ -50,11 +54,13 @@ beforeEach(async () => {
   slow = true;
   others = ['Playa', 'Taller', 'Finca'].map(place);
   pending = [];
+  readGate = null;
   backend = installFakeSupabase();
   await recentAddressService.add('Avenida 5ta, Playa', 23.12, -82.43);
   const profile = () => ({ id: 'cp-1', user_id: USER.id, default_payment_method: 'cash', saved_locations: stored });
-  backend.onPath('/rest/v1/customer_profiles', (req) => {
+  backend.onPath('/rest/v1/customer_profiles', async (req) => {
     const isOther = req.path.includes(OTHER.id) || req.path.includes('cp-2');
+    if (req.method !== 'PATCH' && readGate) await readGate;
     if (req.method !== 'PATCH') return json([isOther ? { ...profile(), id: 'cp-2', user_id: OTHER.id, saved_locations: others } : profile()]);
     const next = (req.body as { saved_locations: SavedLocation[] }).saved_locations;
     if (isOther) { others = next; return json(profile()); }
@@ -65,12 +71,14 @@ beforeEach(async () => {
       pending.push({
         sent: labels(next),
         ok: () => settle(commit()),
+        apply: () => { commit(); },
         fail: () => settle(json({ message: 'offline' }, { status: 503 })),
+        lost: () => { commit(); return settle(json({ message: 'offline' }, { status: 503 })); },
       });
     });
   });
   useAuthStore.getState().setUser(USER as never);
-  await renderScreen(SavedLocationsScreen);
+  unmount = (await renderScreen(SavedLocationsScreen)).unmount;
   await waitFor(() => expect(screenText()).toContain('Calle de Oficina'));
 });
 
@@ -220,5 +228,101 @@ describe('Saved places: a save that ends late', () => {
     await flush();
     await answerAll();
     expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina', 'Nuevo']);
+  });
+});
+
+describe('Saved places: a refresh that is ahead of the write', () => {
+  // The server has the change and the refresh brings it, but the write has not been answered yet.
+  it('a place just added can be deleted', async () => {
+    await fillNew('Nuevo');
+    await save();
+    await press(getButton(tr('cancel')));
+    pending[0]!.apply();
+    await act(async () => { app.pull(); });
+    await waitFor(() => expect(queryAllButtons(tr('delete'))).toHaveLength(4));
+    await remove(3);
+    await answerAll();
+    expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina']);
+    expect(queryAllButtons(tr('delete'))).toHaveLength(3);
+  });
+
+  it('a place just edited can be deleted', async () => {
+    await openEditor(1);
+    await typeInto(getField(tr('profile.location_label')), 'Piscina');
+    await save();
+    await press(getButton(tr('cancel')));
+    pending[0]!.apply();
+    await act(async () => { app.pull(); });
+    await waitFor(() => expect(screenText()).toContain('Piscina'));
+    await remove(1);
+    await answerAll();
+    expect(onServer()).toEqual(['Casa', 'Oficina']);
+    expect(screenText()).not.toContain('Piscina');
+  });
+});
+
+describe('Saved places: without a list to start from', () => {
+  it('back to the first account before its places are read: a new place never replaces them', async () => {
+    let release!: () => void;
+    readGate = new Promise<void>((resolve) => { release = resolve; });
+    await act(async () => { useAuthStore.getState().setUser(OTHER as never); });
+    await act(async () => { useAuthStore.getState().setUser(USER as never); });
+    await fillNew('Nuevo');
+    await save();
+    expect(pending).toHaveLength(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await answerAll();
+    expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina', 'Nuevo']);
+    expect(labels(others)).toEqual(['Playa', 'Taller', 'Finca']);
+  });
+
+  it('a form opened with one account is not saved in another', async () => {
+    slow = false;
+    await fillNew('Privado');
+    await act(async () => { useAuthStore.getState().setUser(OTHER as never); });
+    await waitFor(() => expect(onScreen()).toEqual(['Playa', 'Taller', 'Finca']));
+    expect(screenText()).not.toContain('Avenida 5ta');
+    for (const button of queryAllButtons(tr('save'))) await press(button);
+    await flush();
+    expect(labels(others)).toEqual(['Playa', 'Taller', 'Finca']);
+    expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina']);
+  });
+});
+
+describe('Saved places: the screen opened again with a delete on its way', () => {
+  it('the next delete does not bring that place back', async () => {
+    await remove(1);
+    await unmount();
+    unmount = (await renderScreen(SavedLocationsScreen)).unmount;
+    await waitFor(() => expect(screenText()).toContain('Calle de Oficina'));
+    await remove(0);
+    await answerAll();
+    expect(onServer()).toEqual(['Oficina']);
+    expect(onScreen()).toEqual(['Oficina']);
+  });
+});
+
+describe('Saved places: a write whose answer was lost', () => {
+  it('a delete the server did keeps done when the next one goes', async () => {
+    await remove(1);
+    await remove(0);
+    await pending[0]!.lost();
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await pending[1]!.ok();
+    expect(onServer()).toEqual(['Oficina']);
+    expect(onScreen()).toEqual(['Oficina']);
+  });
+
+  it('a new place the server has is not added again by the retry', async () => {
+    await fillNew('Nuevo');
+    await save();
+    await pending[0]!.lost();
+    expect(getField(tr('profile.location_label')).value).toBe('Nuevo');
+    await save();
+    await answerAll();
+    expect(pending).toHaveLength(1);
+    expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina', 'Nuevo']);
+    expect(lastToast()).toMatchObject({ type: 'success' });
   });
 });
