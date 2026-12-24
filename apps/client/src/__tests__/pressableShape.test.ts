@@ -25,6 +25,18 @@ it.each([
   ['src/components/BookingStopRows.tsx', "t('ride.add_stop'"],
   // Seen on the emulator (P21): 16 by 17 on Android, with no background.
   ['app/(tabs)/profile.tsx', 'name="pencil"'],
+  // Seen on the iPhone 17 (TG-466): it touched the edge of its card, 29 points tall.
+  ['app/(tabs)/wallet.tsx', 'openReceiptNative(receipt.pdf_storage_path!'],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
+});
+
+// White on the amber of the pill reads at 1.8:1.
+it('the receipt pill is written in black, like in the driver app', () => {
+  const code = source('app/(tabs)/wallet.tsx');
+  const from = code.indexOf('openReceiptNative(receipt.pdf_storage_path!');
+  const pill = code.slice(from, code.indexOf('</Pressable>', from));
+  expect(pill).toContain('backgroundColor: tokens.accent.warm');
+  expect(pill.match(/color(?:=\{|: )colors\.brand\.black/g)).toHaveLength(2);
+  expect(pill).not.toMatch(/#fff/i);
 });

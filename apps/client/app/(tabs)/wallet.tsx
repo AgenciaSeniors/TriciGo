@@ -1408,37 +1408,39 @@ function NativeWalletScreen() {
             <Pressable
               onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
               disabled={openingReceipt === receipt.receipt_no}
-              style={({ pressed }) => [
-                { paddingHorizontal: 14, paddingBottom: 12, marginTop: -4 },
-                pressed && { opacity: 0.65 },
-              ]}
+              // A plain style: iOS dropped this layout from a style function, and the pill touched the
+              // edge of the card and was 29 points tall. The 44 points overlap the row's own margin.
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, marginTop: -12, marginBottom: 2 }}
               accessibilityRole="button"
               accessibilityLabel={t('wallet.download_receipt_aria', { defaultValue: 'Descargar comprobante {{no}}', no: receipt.receipt_no })}
             >
-              <View
-                style={{
-                  alignSelf: 'flex-start',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: tokens.accent.warm,
-                  borderRadius: 9999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  marginLeft: 52,
-                }}
-              >
-                <Ionicons
-                  name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
-                  size={11}
-                  color="#FFFFFF"
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
-                  {openingReceipt === receipt.receipt_no
-                    ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
-                    : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
-                </Text>
-              </View>
+              {({ pressed }) => (
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    opacity: pressed ? 0.65 : 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: tokens.accent.warm,
+                    borderRadius: 9999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    marginLeft: 52,
+                  }}
+                >
+                  <Ionicons
+                    name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
+                    size={11}
+                    color={colors.brand.black}
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text style={{ color: colors.brand.black, fontSize: 11, fontWeight: '700' }}>
+                    {openingReceipt === receipt.receipt_no
+                      ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
+                      : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           )}
         </View>
