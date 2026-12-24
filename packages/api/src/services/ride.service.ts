@@ -2952,6 +2952,10 @@ export const rideService = {
    * function does not exist), fallback al flujo legacy de query
    * directa a `promotions` — sigue funcionando porque la policy
    * vieja `promo_select` aún existe pre-migración.
+   *
+   * `valid: false` is a refusal of the code, with its reason. An answer that says nothing about the
+   * code (no body, another shape, no session) throws, like a call that failed: the app takes the
+   * home's code out of the field when it is refused (TG-84).
    */
   async validatePromoCode(params: {
     code: string;
@@ -2971,7 +2975,7 @@ export const rideService = {
       p_fare_amount: params.fareAmount,
     });
 
-    if (!rpcError && rpcData && typeof rpcData === 'object') {
+    if (!rpcError) {
       const result = rpcData as {
         valid?: boolean;
         promotion_id?: string;
@@ -2979,8 +2983,8 @@ export const rideService = {
         type?: Promotion['type'];
         discount_amount?: number;
         error?: string;
-      };
-      if (result.valid) {
+      } | null;
+      if (result?.valid) {
         return {
           valid: true,
           // Minimal Promotion stub — callers only need id + code + type.
@@ -2992,18 +2996,17 @@ export const rideService = {
           discountAmount: result.discount_amount ?? 0,
         };
       }
-      return {
-        valid: false,
-        discountAmount: 0,
-        error: result.error ?? 'invalid',
-      };
+      if (result?.valid !== false || !result.error || result.error === 'unauthenticated' || result.error === 'forbidden') {
+        throw new Error(`validate_promo_code: the code was not checked (${result?.error ?? 'unexpected answer'})`);
+      }
+      return { valid: false, discountAmount: 0, error: result.error };
     }
 
     // Tolerate missing RPC (migration 00321 not yet applied).
     const isMissingFn =
-      rpcError?.code === 'PGRST202' ||
-      /function .* does not exist|could not find the function/i.test(rpcError?.message ?? '');
-    if (rpcError && !isMissingFn) {
+      rpcError.code === 'PGRST202' ||
+      /function .* does not exist|could not find the function/i.test(rpcError.message ?? '');
+    if (!isMissingFn) {
       throw rpcError;
     }
 
@@ -3055,10 +3058,10 @@ export const rideService = {
 
   /**
    * 00665: the promotion linked to the code the user registered with. Null only
-   * when the server says there is none (the function missing before the
-   * migration, PGRST202, counts: that server applies none). Throws when it could
-   * not be read, so a caller that puts another promotion in its place can tell
-   * the two apart.
+   * when the server says there is none: an empty list (the function missing before
+   * the migration, PGRST202, counts: that server applies none). Throws when it could
+   * not be read, an answer with no list included, so a caller that puts another
+   * promotion in its place can tell the two apart.
    */
   async readMySignupPromotion(): Promise<SignupPromotion | null> {
     const supabase = getSupabaseClient();
@@ -3068,7 +3071,7 @@ export const rideService = {
       logger.warn('get_my_signup_promotion_failed', { error: error.message });
       throw error;
     }
-    if (data == null || (Array.isArray(data) && data.length === 0)) return null;
+    if (Array.isArray(data) && data.length === 0) return null;
     const row = (Array.isArray(data) ? data[0] : null) as {
       code?: string;
       type: Promotion['type'];

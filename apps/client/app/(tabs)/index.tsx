@@ -26,6 +26,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { partnerDiscountWins } from '@/lib/bookingDiscount';
 import { fareRouteOf, isSelectedFarePending, pricedStops, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
@@ -3922,7 +3923,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    void confirmRide({ partnerDiscountCup });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4099,7 +4100,8 @@ function SelectingView({ openPicker, homePromoCode }: {
   // know, so there nothing is promised.
   const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
-  const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
+  const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
+  const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
   const mixedWalletCup = Math.round(netCup * draft.walletRatio);
@@ -5237,7 +5239,7 @@ function SelectingView({ openPicker, homePromoCode }: {
                   <FareLines
                     fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                     tricicoin={draft.paymentMethod === 'tricicoin'}
-                    discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                    discountFrom={placeWins ? partnerDiscount?.place_name
                       : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                     waitTerms={selectedEstimate.wait_terms}
                     scheduled={!!draft.scheduledAt}
@@ -5437,7 +5439,8 @@ function SelectingView({ openPicker, homePromoCode }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
-          {/* The discount of the price on the button: none for a trip with no price, as in the fare box. */}
+          {/* The discount of the price on the button, once a code gives one: none for a trip with no price,
+              and the place's when it is larger, as in the fare box. */}
           {selectedEstimate && !tooClose && promoDiscountCup > 0 && (
             <Text
               testID="fare-promo-line"
@@ -5445,7 +5448,9 @@ function SelectingView({ openPicker, homePromoCode }: {
               style={{ color: tokens.ink.primary, marginTop: 4, fontWeight: '700', textAlign: 'center' }}
               accessibilityLiveRegion="polite"
             >
-              {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
+              {placeWins
+                ? `${t('home.partner_discount_line', { place: partnerDiscount?.place_name ?? '', defaultValue: 'Descuento por ir a {{place}}' })}: −${formatFare(partnerDiscountCup)}`
+                : signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
                 ? t('ride.signup_promo_applied', {
                     code: signupPromo.signupCode,
                     amount: formatFare(promoDiscountCup),

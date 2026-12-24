@@ -97,6 +97,8 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  // Nobody registered with a code that has a promotion: the server says so with an empty list.
+  backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([]));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) =>
     json(PLACES.filter((p) => JSON.stringify(req.body).includes(p.name))
@@ -859,7 +861,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        promoEntry: { id: -1, origin: 'home', autoCheck: false },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false },
         promoCode: ' review25 ',
       });
     });
@@ -1340,12 +1342,11 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(fares()).toEqual([1250, 1250]);
       expect(getField('Ingresa un código').value).toBe('HOME10');
       await tapAndCheck([1250, 1250, 1450], 'Solicitar viaje Auto · 1,305 CUP');
-      // An answer to a tap ends the checks the sheet makes by itself (TG-84 c2, B1): another
-      // vehicle has its own price and the code waits for the next tap.
+      // Accepted at the tap: the discount follows the price again (TG-84 c3, R1).
       await press(card('Triciclo'));
-      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
       await sleep(50);
-      expect(fares()).toEqual([1250, 1250, 1450]);
+      expect(fares()).toEqual([1250, 1250, 1450, 1250]);
       expect(getField('Ingresa un código').value).toBe('HOME10');
     });
 

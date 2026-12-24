@@ -227,14 +227,16 @@ export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed';
 /**
  * The code in the field. `id` changes with every write, also one with the same text: an answer
  * asked for another entry is not this one's. `origin: null` is a booking's field nobody wrote yet,
- * the only one the home may fill in. `autoCheck`: the sheet may still check it by itself. An answer
- * to a tap, or an automatic check that failed or was refused, takes that away until the rider writes
- * the field again; a vehicle, payment or destination change, or opening the sheet, gives nothing back.
+ * the only one the home may fill in. `autoCheck`: the sheet may check it by itself. The last answer
+ * decides: an accepted code is checked again on another price, and one that was refused or could not
+ * be checked waits for a tap; a vehicle, payment or destination change, or opening the sheet, gives
+ * nothing back. `tapped`: the rider tapped "Aplicar" on it, so a refusal is said and not hidden.
  */
 export interface PromoEntry {
   id: number;
   origin: PromoOrigin | null;
   autoCheck: boolean;
+  tapped: boolean;
 }
 
 /**
@@ -245,8 +247,9 @@ export interface PromoEntry {
 export type FirstBookingProof = 'pending' | 'failed' | 'empty' | 'completed';
 
 let promoEntrySeq = 0;
+let motoReplacementSeq = 0;
 function newPromoEntry(origin: PromoOrigin | null): PromoEntry {
-  return { id: ++promoEntrySeq, origin, autoCheck: true };
+  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false };
 }
 
 /** A new code in the field: no answer about it, and no check of an earlier one counts for it. */
@@ -273,14 +276,15 @@ export function isLastingPromoRefusal(r: PromoResult | null): boolean {
  * request. A discount counts only on the fare it was computed from (TG-84): the
  * trip is priced again every 60 s. A rejection is about the code and the rider,
  * so it holds at any fare. The code and the booking need no check here: another
- * code or another booking clears the result. A code of the home on hold gives none.
+ * code or another booking clears the result. A code of the home on hold gives no
+ * discount, but what a tap answered about it stays on screen.
  */
 export function promoResultOf(
   s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult' | 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>,
 ): PromoResult | null {
   const r = s.promoResult;
-  if (!r || promoCodeHeld(s)) return null;
-  return r.valid && r.fareCup !== promoFareOf(s) ? null : r;
+  if (!r) return null;
+  return r.valid && (promoCodeHeld(s) || r.fareCup !== promoFareOf(s)) ? null : r;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -371,7 +375,7 @@ interface RideState {
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
   bookingStep: 'selecting' | null;
-  motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
+  motoReplacement: { id: number; guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
   startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
   finishMotoReplacement: () => void;
@@ -475,10 +479,10 @@ interface RideState {
   prefillHomePromo: (code: string) => void;
   /** The home's code goes out of the field, and the home does not fill it in again in this booking. */
   removeHomePromo: () => void;
-  /** A tap on a held home code: from then on it is the rider's own. */
-  adoptPromoCode: (entryId: number) => void;
-  /** The sheet stops checking this entry by itself until the rider writes the field again. */
-  endPromoAutoCheck: (entryId: number) => void;
+  /** A tap on "Aplicar". A held home code is the rider's own from then on. */
+  tapPromoCode: (entryId: number) => void;
+  /** Whether the sheet may check this entry by itself: what its last answer decided. */
+  setPromoAutoCheck: (entryId: number, autoCheck: boolean) => void;
   /** A change of vehicle, payment or route: a discount goes (it was for another fare), a refusal stays. */
   dropPromoDiscount: () => void;
   setHomeHistory: (userId: string | null, proof: FirstBookingProof) => void;
@@ -602,7 +606,7 @@ export const useRideStore = create<RideState>((set, get) => {
     };
     s.setActiveRide(null);
     set({
-      motoReplacement: { guestRequired, pausedBooking },
+      motoReplacement: { id: ++motoReplacementSeq, guestRequired, pausedBooking },
       flowStep: 'selecting',
       bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
       draft: {
@@ -1041,12 +1045,12 @@ export const useRideStore = create<RideState>((set, get) => {
     }),
   removeHomePromo: () =>
     set((s) => (s.promoEntry.origin === 'home' && s.promoCode ? writePromoField('', 'home') : s)),
-  adoptPromoCode: (entryId) =>
-    set((s) => (s.promoEntry.id === entryId && s.promoEntry.origin === 'home'
-      ? { promoEntry: { ...s.promoEntry, origin: 'typed' } } : s)),
-  endPromoAutoCheck: (entryId) =>
-    set((s) => (s.promoEntry.id === entryId && s.promoEntry.autoCheck
-      ? { promoEntry: { ...s.promoEntry, autoCheck: false } } : s)),
+  tapPromoCode: (entryId) =>
+    set((s) => (s.promoEntry.id === entryId
+      ? { promoEntry: { ...s.promoEntry, tapped: true, ...(promoCodeHeld(s) && { origin: 'typed' as const }) } } : s)),
+  setPromoAutoCheck: (entryId, autoCheck) =>
+    set((s) => (s.promoEntry.id === entryId && s.promoEntry.autoCheck !== autoCheck
+      ? { promoEntry: { ...s.promoEntry, autoCheck } } : s)),
   dropPromoDiscount: () =>
     set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
   setHomeHistory: (userId, proof) =>

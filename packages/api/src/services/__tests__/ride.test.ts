@@ -2723,6 +2723,21 @@ describe('rideService.validatePromoCode', () => {
     expect(result.discountAmount).toBe(0);
   });
 
+  // TG-84: the app takes the home's code out of the field when the server refuses it. Only an
+  // answer about the code is a refusal; the rest did not check it.
+  it.each([
+    ['no body', null],
+    ['an empty object', {}],
+    ['a list', []],
+    ['a refusal without its reason', { valid: false }],
+    ['no session', { valid: false, error: 'unauthenticated' }],
+    ['another account', { valid: false, error: 'forbidden' }],
+  ])('throws when the answer is not about the code: %s', async (_, data) => {
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('validate_promo_code');
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
   it('rethrows non-missing RPC errors instead of falling back', async () => {
     mockRpc.mockResolvedValueOnce({
       data: null,
@@ -4125,7 +4140,6 @@ describe('rideService.readMySignupPromotion', () => {
 
   it.each([
     ['no rows', { data: [], error: null }],
-    ['an empty answer', { data: null, error: null }],
     ['the function missing', { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }],
   ])('is null when the server has none: %s', async (_, answer) => {
     mockRpc.mockResolvedValueOnce(answer);
@@ -4135,6 +4149,7 @@ describe('rideService.readMySignupPromotion', () => {
 
   it.each([
     ['an error', { data: null, error: { code: 'XX000', message: 'temporary outage' } }],
+    ['no body', { data: null, error: null }],
     ['an answer that is no list', { data: {}, error: null }],
     ['a row without its code', { data: [{ type: 'fixed_discount', signup_code: 'X' }], error: null }],
   ])('throws when it could not be read: %s', async (_, answer) => {
