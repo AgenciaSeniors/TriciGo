@@ -178,7 +178,7 @@ export default function DriverDevicesScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-12">
           <ProfileScreenHeader

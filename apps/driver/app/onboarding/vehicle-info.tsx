@@ -24,7 +24,7 @@ import { Switch } from '@tricigo/ui/Switch';
 import { driverService } from '@tricigo/api';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
-import { liveFieldErrors } from '@/components/vehicle/VehicleFields';
+import { liveFieldErrors, vehicleExample } from '@/components/vehicle/VehicleFields';
 import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -154,6 +154,7 @@ export default function VehicleInfoScreen() {
   }, [bicycleSupported, selectedSlug, setVehicle]);
   const selectedConfig = VEHICLE_CONFIGS.find((c) => c.serviceSlug === selectedSlug) || null;
   const vehicleType = selectedConfig?.vehicleType || null;
+  const example = vehicleExample(vehicleType);
 
   const [make, setMake] = useState(vehicle.make);
   const [model, setModel] = useState(vehicle.model);
@@ -432,10 +433,10 @@ export default function VehicleInfoScreen() {
                     style={{ backgroundColor: midnightEmber.map.bg.surface }}
                   >
                     <View ref={fieldRef('make')} collapsable={false}>
-                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={shownErrors.make} variant="dark" />
+                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={example ? t('profile.vehicle_example', { value: example.make }) : t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={shownErrors.make} variant="dark" />
                     </View>
                     <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={shownErrors.model} variant="dark" />
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={example ? t('profile.vehicle_example', { value: example.model }) : t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={shownErrors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
                       {!isBicycle && (

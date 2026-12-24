@@ -360,12 +360,3 @@ describe('TG-100 the destructive menu row on a forced-dark list', () => {
     expect(src).not.toContain('colors.error.light');
   });
 });
-
-describe('TG-100 the home error box keeps the dark red', () => {
-  it('the bg-red-50 box (light in both themes) draws its text in colors.error.dark', () => {
-    const src = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
-    const box = /<View className="bg-red-50[^"]*"[^>]*>[\s\S]*?<Text\b([^>]*)>/.exec(src);
-    expect(box?.[1]).toContain('color="error"');
-    expect(box?.[1]).toContain('style={{ color: colors.error.dark }}');
-  });
-});

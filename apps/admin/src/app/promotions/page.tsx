@@ -5,16 +5,18 @@ import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
 import type { Promotion, PromotionType } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, promotionLinkStatus } from '@tricigo/utils';
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { PeriodCell } from '@/components/data/PeriodCell';
+import { StatusBadge } from '@/components/data/StatusBadge';
 import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { contentWindow } from '@/lib/contentWindow';
-import { formatAdminDate } from '@/lib/formatDate';
+import { formatAdminDate, formatAdminDay } from '@/lib/formatDate';
 import { usePanelCan } from '@/lib/usePanelCan';
 
 type FormState = {
@@ -499,9 +501,12 @@ export default function PromotionsAdminPage() {
         id: 'type',
         header: t('promotions.col_type', { defaultValue: 'Tipo' }),
         cell: (p) => (
-          <span className="flex min-w-0 flex-col">
-            <span className="text-ink">{typeLabel(p.type)}</span>
-            <span className="font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
+          // One line on a wide screen, but the bonus: its label is too long to keep whole.
+          <span className={`flex flex-wrap items-baseline gap-x-1.5 ${p.type === 'bonus_credit' ? '' : 'xl:min-w-max'}`}>
+            <span className="text-ink">
+              {p.type === 'fixed_discount' ? t('promotions.type_fixed_short', { defaultValue: 'Fijo' }) : typeLabel(p.type)}
+            </span>
+            <span className="whitespace-nowrap font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
           </span>
         ),
         hideBelow: 'md',
@@ -509,17 +514,14 @@ export default function PromotionsAdminPage() {
       {
         id: 'is_active',
         header: t('promotions.col_status', { defaultValue: 'Estado' }),
-        cell: (p) =>
-          p.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-              {t('promotions.status_active', { defaultValue: 'Activa' })}
-            </span>
-          ) : p.pending_approval ? (
+        // The dates and the uses count too: with the switch alone, one that has not started or has
+        // already ended read "Activa" (TG-142).
+        cell: (p) => {
+          const status = promotionLinkStatus(p);
+          return (
             <span className="flex flex-col items-start gap-1">
-              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
-                {t('promotions.status_pending', { defaultValue: 'Pendiente de aprobación' })}
-              </span>
-              {canWrite && (
+              <StatusBadge domain="promotion" status={status} labelOnly />
+              {status === 'pending' && canWrite && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -532,18 +534,15 @@ export default function PromotionsAdminPage() {
                 </button>
               )}
             </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-              {t('promotions.status_inactive', { defaultValue: 'Inactiva' })}
-            </span>
-          ),
+          );
+        },
         width: '170px',
       },
       {
         id: 'uses',
         header: t('promotions.col_uses', { defaultValue: 'Usos' }),
         cell: (p) => (
-          <span className="font-mono text-ink-muted">
+          <span className="font-mono text-ink-muted xl:whitespace-nowrap">
             {p.current_uses}
             {p.max_uses != null ? ` / ${p.max_uses}` : ''}
           </span>
@@ -554,22 +553,18 @@ export default function PromotionsAdminPage() {
       {
         id: 'valid',
         header: t('promotions.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'lg',
       },
       {
         id: 'created_at',
         header: t('promotions.col_created', { defaultValue: 'Creada' }),
-        cell: (p) => <span className="text-ink-muted">{formatAdminDate(p.created_at)}</span>,
-        hideBelow: 'lg',
+        cell: (p) => (
+          <span className="whitespace-nowrap text-ink-muted" title={formatAdminDate(p.created_at)}>{formatAdminDay(p.created_at)}</span>
+        ),
+        hideBelow: 'xl',
         sortKey: 'created_at',
-        width: '170px',
+        width: '110px',
       },
     ],
     [t, typeLabel, discountLabel, handleToggleActive, canWrite],
@@ -582,7 +577,7 @@ export default function PromotionsAdminPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('promotions.page_eyebrow', { defaultValue: 'Crecimiento · códigos promo' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('promotions.title', { defaultValue: 'Promociones' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">

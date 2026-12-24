@@ -30,6 +30,7 @@ const LIGHT_RED_VALUE = /\bcolors\.error\.DEFAULT\b|\bstate\.danger\b|#ef4444\b(
 
 /** Texts that read with the light red, as `file: what the code says`, and why. */
 const READS: Record<string, string> = {
+  'apps/client/app/profile/devices.tsx: color: danger': 'error.dark in light; the light red only on the dark page, 5.12:1',
   'apps/driver/app/(tabs)/profile.tsx: color: logoutColor': 'error.dark in light; the light red only on the dark card, 4.73:1',
   'apps/driver/src/components/earnings/PerformanceMetricsSection.tsx: color: cancellationOverPolicy ? midnightEmber.state.danger : midnightEmber.screen.text.primary':
     'a bold number of 24 px: 3.76:1, and a large text needs 3:1',
@@ -52,7 +53,6 @@ const PENDING: Record<string, string[]> = {
   // Actions, amounts and statuses in red, not errors: 3.76:1 or less on their light surfaces.
   'apps/client/app/(tabs)/index.tsx': ["color: '#ef4444'"],
   'apps/client/app/(tabs)/rides.tsx': ["color: isCompleted ? '#22c55e' : '#ef4444'"],
-  'apps/client/app/profile/devices.tsx': ["color: '#EF4444'"],
   'apps/client/src/components/RideActiveView.tsx': ["color: isDark ? '#FCA5A5' : '#EF4444'"],
   'apps/client/src/components/profile/ProfileRow.tsx': ['color: labelColor'],
   'apps/driver/app/(tabs)/profile.tsx': ["color: '#EF4444'"],

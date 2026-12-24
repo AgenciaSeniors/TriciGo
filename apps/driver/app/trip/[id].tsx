@@ -8,15 +8,17 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
+import { driverFare, driverFareRows, fareAmount, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
+import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
+import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
 
 /** The promo or partner part of a ride's discount, as complete_ride_and_pay computes v_promo_disc. */
 function promoDiscountOf(ride: RideWithDriver): number {
@@ -25,7 +27,7 @@ function promoDiscountOf(ride: RideWithDriver): number {
 
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { t } = useTranslation('driver');
+  const { t, i18n } = useTranslation('driver');
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
 
@@ -35,6 +37,7 @@ export default function TripDetailScreen() {
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
   // TG332-R1-01: the promo subsidy the server credited for this ride (CUP); null = could not be read.
   const [promoSubsidy, setPromoSubsidy] = useState<number | null>(0);
+  const [readingSubsidy, setReadingSubsidy] = useState(false);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -110,12 +113,20 @@ export default function TripDetailScreen() {
     return () => { cancelled = true; };
   }, [id]);
 
+  async function retrySubsidy() {
+    setReadingSubsidy(true);
+    try {
+      setPromoSubsidy(await rideService.getDriverPromoSubsidy(id));
+    } catch { /* still not known: the notice stays */ }
+    setReadingSubsidy(false);
+  }
+
   async function handleEmailReceipt() {
     if (!ride || receiptInFlight.current) return;
     receiptInFlight.current = true;
     setSendingReceipt(true);
     try {
-      await notificationService.sendRideReceipt(ride.id, 'driver');
+      await notificationService.sendRideReceipt(ride.id, 'driver', i18n.language);
       Toast.show({ type: 'success', text1: t('trip.email_receipt_sent') });
     } catch (err) {
       const reason = rideReceiptErrorReason(err);
@@ -169,56 +180,35 @@ export default function TripDetailScreen() {
     disputed: { bg: 'bg-amber-100', text: 'text-amber-800', label: t('trips_history.disputed', { defaultValue: 'En disputa' }) },
     canceled: { bg: 'bg-red-100', text: 'text-red-700', label: t('trips_history.canceled') },
   }[rowStatus];
-  // BUG-fare-display-parity: prefer snapshot `commission_amount` directo,
-  // fallback a recalc con rate snapshoteada o live. Antes recalculaba
-  // siempre `fare * rate`, causando drift de centavos cuando el snapshot
-  // tenía el monto exacto en CUP enteros.
-  const commissionRate = pricing?.commission_rate ?? 0.15;
-  // TG332-R1-01: the commission is shown as deducted only when a 'final' snapshot
-  // confirms it (CLAUDE.md, TG-123). An 'estimate' snapshot's commission was never
-  // charged, and computing one from the rate would present a guess as definitive,
-  // so without a final snapshot the card keeps the charged fare and leaves out the
-  // commission, the deduction line and what the driver keeps.
-  const commissionConfirmed = paid && pricing?.snapshot_type === 'final' && pricing.commission_amount != null;
-  const commissionAmount = commissionConfirmed ? (pricing?.commission_amount ?? 0) : 0;
-  // Tip: 100% para el driver, suma al neto. Antes "Ganancia neta" omitía
-  // el tip aunque se renderizaba como banner separado más abajo.
-  const tipAmount = ride.tip_amount ?? 0;
-  // TG332-R1-01: the promo subsidy is part of what the driver keeps, and only when the server
-  // posted it (getDriverPromoSubsidy). If it could not be read, no total is shown as definitive.
-  const subsidyAmount = paid ? (promoSubsidy ?? 0) : 0;
-  const subsidyKnown = !paid || promoSubsidy !== null;
-  const netEarnings = fare - commissionAmount + tipAmount + subsidyAmount;
-  // TG-332: final_fare_cup = agreed price (snapshot) - discount + waiting charge
-  // (complete_ride_and_pay), so the trip-fare line is the fare without the wait.
-  const waitCharge = Math.max(0, Math.min(ride.wait_time_charge_cup ?? 0, fare));
-  const tripFare = fare - waitCharge;
-  const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1);
-  const durationMin = Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60);
+  // TG-332, TG-36: the lines, the amounts and what the driver keeps come from driverFare, the same
+  // as the PDF, the e-mail and the end of the trip. The commission is only the one a 'final'
+  // snapshot confirms (an 'estimate' one was never charged), and the subsidy only the one the
+  // server posted: without them the card leaves out the deduction and what the driver keeps.
+  const income = driverFare({ ...ride, final_fare_cup: fare }, {
+    commissionCup: pricing?.snapshot_type === 'final' ? pricing.commission_amount : null,
+    commissionRate: pricing?.commission_rate ?? null,
+    subsidyCup: promoSubsidy,
+  });
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
-  type FareRow = { key: string; label: string; value: string; tone: 'main' | 'muted' | 'warn' | 'minus' | 'plus' | 'total' };
-  const rows: FareRow[] = [];
-  if (paid) {
-    rows.push({ key: 'trip_fare', label: t('trip.trip_fare'), value: formatCUP(tripFare), tone: 'main' });
-    if (waitCharge > 0) rows.push({ key: 'wait', label: t('trip.wait_charge'), value: `+${formatCUP(waitCharge)}`, tone: 'main' });
-  }
-  rows.push({ key: 'distance', label: t('trip.distance_time'), value: t('trip.distance_time_value', { km: distanceKm, min: durationMin }), tone: 'muted' });
-  if ((ride.surge_multiplier ?? 1) > 1) {
-    rows.push({ key: 'surge', label: t('trip.surge', { defaultValue: 'Mal tiempo' }), value: `${(ride.surge_multiplier ?? 1).toFixed(1)}x`, tone: 'warn' });
-  }
-  const moneyRows: FareRow[] = [];
-  if (paid) {
-    moneyRows.push({ key: 'total', label: t('trip.total_fare', { defaultValue: 'Tarifa total' }), value: formatCUP(fare), tone: 'main' });
-    if (commissionConfirmed) moneyRows.push({
-      key: 'commission',
-      label: t('trip.platform_commission_pct', { pct: Math.round(commissionRate * 100) }),
-      value: `-${formatCUP(commissionAmount)} ${t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}`,
-      tone: 'minus',
-    });
-    if (tipAmount > 0) moneyRows.push({ key: 'tip', label: t('trip.tip', { defaultValue: 'Propina' }), value: `+${formatCUP(tipAmount)}`, tone: 'plus' });
-    if (subsidyAmount > 0) moneyRows.push({ key: 'subsidy', label: t('trip.promo_subsidy'), value: `+${formatCUP(subsidyAmount)}`, tone: 'plus' });
-  }
+  const lines = (paid ? driverFareRows(income) : []).map((row) => ({
+    key: row.word,
+    label: t(`trip.${row.word}`, row.vars),
+    value: row.word.startsWith('platform_commission')
+      ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
+      : row.amount,
+  }));
+  const totalAt = paid ? lines.findIndex((line) => line.key === 'total_fare') : 0;
+  const distanceKm = ((ride.actual_distance_m ?? ride.estimated_distance_m ?? 0) / 1000).toFixed(1);
+  const durationMin = Math.round((ride.actual_duration_s ?? ride.estimated_duration_s ?? 0) / 60);
+  const rows = [
+    ...lines.slice(0, totalAt),
+    { key: 'distance', label: t('trip.distance_time'), value: t('trip.distance_time_value', { km: distanceKm, min: durationMin }) },
+    ...((ride.surge_multiplier ?? 1) > 1
+      ? [{ key: 'surge', label: t('trip.surge', { defaultValue: 'Mal tiempo' }), value: `${(ride.surge_multiplier ?? 1).toFixed(1)}x` }]
+      : []),
+  ];
+  const moneyRows = lines.slice(totalAt);
   const heading = paid
     ? formatCUP(fare)
     : charge.kind === 'not_charged'
@@ -229,23 +219,18 @@ export default function TripDetailScreen() {
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = commissionConfirmed && subsidyKnown ? { label: t('trip.you_keep'), value: formatCUP(netEarnings) } : null;
+  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: fareAmount(income.keepsCup) } : null;
+  const mixed = paid ? paidMixed(ride) : null;
+  const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
   const fareCardLabel = [
     paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': '),
     ...[...rows, ...moneyRows, ...(keepRow ? [keepRow] : [])].map((r) => `${r.label}: ${r.value}`),
+    ...(mixedNote ? [mixedNote] : []),
   ].join(', ');
-  const toneText: Record<FareRow['tone'], { variant: 'caption' | 'bodySmall'; className?: string; color?: 'primary' }> = {
-    main: { variant: 'caption', color: 'primary' },
-    muted: { variant: 'caption', color: 'primary', className: 'opacity-40' },
-    warn: { variant: 'caption', className: 'text-orange-700 dark:text-orange-400' },
-    minus: { variant: 'bodySmall', className: 'text-red-700 dark:text-red-400' },
-    plus: { variant: 'bodySmall', className: 'text-green-600' },
-    total: { variant: 'bodySmall', color: 'primary' },
-  };
-  const isCash = ride.payment_method === 'cash' || ride.payment_method === 'mixed';
-  const paymentLabel = ride.payment_method === 'mixed'
-    ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
-    : ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin');
+  const paymentLabel = paymentMethodLabel(t, ride.payment_method);
+  // The card is white in every theme, so its text cannot follow the theme.
+  const ink = { color: midnightEmber.screen.text.primary };
+  const softInk = { color: midnightEmber.screen.text.secondary };
 
   return (
     <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
@@ -273,17 +258,17 @@ export default function TripDetailScreen() {
         />
         <View className="h-4" />
 
-        {/* Route */}
+        {/* Route. The marks are the map's: a black disc with a hole, and orange for the destination. */}
         <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
           <View className="flex-row items-start mb-3" accessible={true} accessibilityLabel={t('a11y.pickup_address', { ns: 'common', address: ride.pickup_address })}>
-            <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
+            <View className="w-3 h-3 rounded-full border-4 border-neutral-950 mt-1 mr-3" />
             <View className="flex-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.pickup_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.pickup_address}</Text>
             </View>
           </View>
           <View className="flex-row items-start" accessible={true} accessibilityLabel={t('a11y.dropoff_address', { ns: 'common', address: ride.dropoff_address })}>
-            <View className="w-3 h-3 rounded-full bg-neutral-400 mt-1 mr-3" />
+            <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
             <View className="flex-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.dropoff_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.dropoff_address}</Text>
@@ -293,59 +278,56 @@ export default function TripDetailScreen() {
 
         {/* Fare + Commission */}
         <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={fareCardLabel}>
-          <Text variant="h2" color="accent" className="text-center mb-1">{heading}</Text>
+          <Text variant="h2" className="text-center mb-1" style={ink}>{heading}</Text>
           {headingNote && (
-            <Text variant="caption" color="primary" className="text-center opacity-60">{headingNote}</Text>
+            <Text variant="caption" className="text-center" style={softInk}>{headingNote}</Text>
           )}
           <View className="h-3" />
 
-          {/* TG-332: the fare is the price agreed when the ride was requested
-              (estimate snapshot, strict pricing parity), plus the waiting charge.
-              Recomputing base + km x rate + min x rate from the stored rates never
-              added up to it (3,040 showed as 0 + 1,565 + 0), so, like the rider's
-              detail and the web, each line here is an amount the ride already has
-              and they add up: trip fare + wait = total; total - commission + tip =
-              what the driver keeps. Distance and time are information only. */}
-          {rows.map((r) => {
-            const tone = toneText[r.tone];
-            const labelClass = r.tone === 'main' ? 'opacity-60' : tone.className;
-            return (
-              <View key={r.key} className="flex-row justify-between mb-1">
-                <Text variant={tone.variant} color={tone.color} className={labelClass}>{r.label}</Text>
-                <Text variant={tone.variant} color={tone.color} className={tone.className}>{r.value}</Text>
-              </View>
-            );
-          })}
+          {/* TG-332: every line is an amount the ride has, and they add up: trip fare + wait =
+              total; total - commission + tip + subsidy = what the driver keeps. Recomputing
+              base + km x rate + min x rate from the stored rates never added up to the price
+              agreed at request time (strict pricing parity). Distance and time are information. */}
+          {rows.map((r) => (
+            <View key={r.key} className="flex-row justify-between mb-1">
+              <Text variant="bodySmall" className="shrink" style={softInk}>{r.label}</Text>
+              <Text variant="bodySmall" className="shrink text-right" style={ink}>{r.value}</Text>
+            </View>
+          ))}
 
           {paid && (
             <>
               <View className="h-px bg-[#E2E8F0] my-2" />
-              {moneyRows.map((r) => {
-                const tone = r.tone === 'main' ? toneText.total : toneText[r.tone];
-                const isPlus = r.tone === 'plus';
-                return (
-                  <View key={r.key} className="flex-row justify-between mb-2">
-                    <Text variant="bodySmall" color={isPlus ? undefined : 'primary'} className={isPlus ? tone.className : 'opacity-60'}>{r.label}</Text>
-                    <Text variant="bodySmall" color={tone.color} className={tone.className}>{r.value}</Text>
-                  </View>
-                );
-              })}
+              {moneyRows.map((r) => (
+                <View key={r.key} className="flex-row justify-between mb-2">
+                  <Text variant="bodySmall" className="shrink" style={softInk}>{r.label}</Text>
+                  <Text variant="bodySmall" className="shrink text-right" style={ink}>{r.value}</Text>
+                </View>
+              ))}
               {keepRow && (
                 <>
                   <View className="h-px bg-[#E2E8F0] my-2" />
                   <View className="flex-row justify-between mb-2">
-                    <Text variant="bodySmall" color="primary">{keepRow.label}</Text>
-                    <Text variant="bodySmall" color="primary">{keepRow.value}</Text>
+                    <Text variant="body" className="shrink font-semibold" style={ink}>{keepRow.label}</Text>
+                    <Text variant="body" className="shrink text-right font-semibold" style={ink}>{keepRow.value}</Text>
                   </View>
-                  <Text variant="caption" color="primary" className="opacity-40 mt-1">
+                  <Text variant="caption" className="mt-1" style={softInk}>
                     {/* La comisión de un viaje cobrado se descuenta del saldo TriciCoin del conductor. */}
-                    {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
+                    {t('trip.commission_deducted', { defaultValue: 'La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
                   </Text>
                 </>
               )}
+              {mixedNote && <Text variant="caption" className="mt-1" style={softInk}>{mixedNote}</Text>}
             </>
           )}
         </Card>
+
+        {/* Outside the card, which a screen reader hears as one: its button would not be reachable. */}
+        {paid && promoSubsidy === null && (
+          <View className="mb-4">
+            <SubsidyUnreadNotice retrying={readingSubsidy} onRetry={retrySubsidy} />
+          </View>
+        )}
 
         {isPaidTrip(ride) && (
           <Button

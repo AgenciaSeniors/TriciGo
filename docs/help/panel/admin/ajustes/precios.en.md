@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check a service fare and the exchange rate",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-pricing"
@@ -14,9 +14,11 @@
 }
 ---
 
-1. In **Settings**, open **Service types**. Find the service and check **Active** and **Passengers**. If bicycle delivery shows **Follows the moto price**, check the motorcycle fares too.
-2. Return to **Settings** and open **Pricing rules**. Select the service. In the table, check **Zone**, **Time Window**, any listed days and **Active**. Compare the base fare, per-kilometre rate, per-minute rate and minimum in the same row.
-3. The **Pricing matrix** summarizes tricycles, motorcycles and cars. It uses a page of rules without the service filter. If you see a dash (—) or a different price, look up the rule in the table and check the other pages. The matrix may show a rule from another zone.
-4. In **Settings**, open **Exchange rate**. **Current rate** shows how many CUP equal one US dollar. Check **Source** and **Updated**. **Stale** means the reading is more than 24 hours old. Check **Rate history** and reload the page before relying on that figure.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-Prices keep a reference value in US dollars, so their CUP equivalent can change. Only a super admin can save changes to service types and pricing rules. When checking the rate, avoid **Set rate**. Confirming a change affects new rides and top-ups.
+1. In **Ajustes**, open **Tipos de servicio**. Find the service and check **Estado** and **Pasajeros**. **Editar** opens a window with its prices: an empty field or one with decimals is not saved. **Desactivar** asks first: nobody can request that vehicle. Rides already requested continue: they can be accepted and charged. If bicycle delivery shows **Sigue el precio de la moto**, check the motorcycle fares too.
+2. Return to **Ajustes** and open **Reglas de tarifa**. Select the service. In the table, check **Horario**, any listed days and **Activo**. Compare the base fare, per-kilometre rate, per-minute rate and minimum in the same row.
+3. The **Matriz de precios** sums up the base fare and per-kilometer rate for tricycles, motorcycles and cars. It uses a single page of rules, without the service filter. It also does not tell apart an inactive rule or one that applies only on certain days. If you see a dash (—) or a different price, go by the table and check the other pages.
+4. In **Ajustes**, open **Tasa de cambio**. **Tasa actual** shows how many CUP equal one US dollar. Check **Fuente** and **Actualizado**. **Desactualizado** means the reading is more than 24 hours old. Check **Historial de tasas** and reload the page before relying on that figure.
+
+Prices keep a reference value in US dollars, so their CUP equivalent can change. Only a super admin can save changes to service types and pricing rules. Any admin can change the exchange rate, so avoid **Establecer tasa** when you are only checking it. A change affects new rides and top-ups, and that night the wallet balances too.

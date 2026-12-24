@@ -165,6 +165,10 @@ describe('"¿Volver a …?" on the home (TG-83)', () => {
     expect(screenText()).not.toContain(tr('ride.too_close_cta', { ns: 'rider' }));
     // The route pill is there for a trip that can be priced.
     expect(screenText()).toMatch(/\d+\.\d km · ~\d+ min/);
+    const pill = getByText(/\d+\.\d km · ~\d+ min/);
+    const ink = toHex(getComputedStyle(pill).color);
+    const fill = toHex(getComputedStyle(pill.parentElement!).backgroundColor);
+    expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
   }, 30000);
 
   it('away from the last destination, still offers it', async () => {

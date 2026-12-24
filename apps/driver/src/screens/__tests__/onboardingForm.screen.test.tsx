@@ -15,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getButton,
   getField,
@@ -99,6 +100,25 @@ beforeEach(() => {
 afterEach(() => {
   offsetTopSpy?.mockRestore();
   offsetTopSpy = null;
+});
+
+it('preserves a deferred invitation until a later load confirms eligibility', async () => {
+  useAuthStore.getState().setUser(GOOGLE_DRIVER);
+  const key = 'pending_referral_code';
+  await AsyncStorage.setItem(key, 'TEST1234');
+  const apply = vi.fn(() => json('applied'));
+  backend.onPath('/rest/v1/rpc/apply_signup_code', apply);
+  backend.onPath('/rest/v1/referrals', () => json({ message: 'Unavailable' }, { status: 503 }));
+  const { unmount } = await renderScreen(PersonalInfoScreen);
+  expect(await AsyncStorage.getItem(key)).toBe('TEST1234');
+  expect(apply).not.toHaveBeenCalled();
+  expect(screenText()).toContain(tr('profile.invite_code_label'));
+  await unmount();
+  backend.onPath('/rest/v1/referrals', () => json([]));
+  await renderScreen(PersonalInfoScreen);
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(await AsyncStorage.getItem(key)).toBeNull();
+  expect(screenText()).toContain(tr('profile.invite_code_source_applied'));
 });
 
 describe('personal info: "Siguiente" with an error', () => {
@@ -259,7 +279,8 @@ describe('vehicle info', { timeout: 30_000 }, () => {
 
     expect(moto.style.borderTopColor).toBe(rgb(midnightEmber.accent[500]));
     expect(screenText()).not.toContain('Custom');
-    expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
+    // The example of the chosen type, not one list for all (TG-396).
+    expect(() => getField(tr('profile.vehicle_example', { ns: 'driver', value: 'Yamaha' }))).not.toThrow();
   });
 
   it('"Siguiente" focuses the first invalid field when all required fields are filled', async () => {

@@ -27,7 +27,8 @@ it.each([1, 19, 20, 21, 39, 40, 41])('stops at the last visible company of %i', 
   for (let offset = 0; offset < count; offset += 20) {
     if (offset) await press(next());
     const expected = rows.slice(offset, offset + 20).map(row => row.id);
-    const ids = Array.from(document.querySelectorAll('a[href^="/businesses/"]'), a => a.getAttribute('href')!.split('/').pop());
+    // The phone cards: the table links the name of each company too, and CSS shows one of the two.
+    const ids = Array.from(document.querySelectorAll('ul a[href^="/businesses/"]'), a => a.getAttribute('href')!.split('/').pop());
     expect.soft(isDisabled(next())).toBe(offset + 20 >= count);
     expect.soft(ids).toEqual(expected);
     expect.soft(lookups.splice(0)).toEqual([expected, expected]);

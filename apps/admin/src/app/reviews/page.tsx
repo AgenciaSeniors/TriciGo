@@ -411,7 +411,7 @@ export default function ReviewsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('reviews.page_eyebrow', { defaultValue: 'Gente · reseñas' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('reviews.title', { defaultValue: 'Reseñas' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -511,6 +511,13 @@ export default function ReviewsPage() {
           icon: StarOff,
           title: t('reviews.empty_title', { defaultValue: 'Sin reseñas aún' }),
           body: t('reviews.empty_body', { defaultValue: 'Cuando lleguen las primeras opiniones, van a aparecer aquí.' }),
+        }}
+        filtered={ratingFilter !== 'all' || Boolean(dateFrom || dateTo)}
+        onClearFilters={() => {
+          setRatingFilter('all');
+          setDateFrom('');
+          setDateTo('');
+          setPage(0);
         }}
         sort={sort}
         onSortChange={setSort}

@@ -183,12 +183,12 @@ export function renderTemplate(
     }
     case 'ride_driver_receipt': {
       const d = data as unknown as RideDriverReceiptData;
-      return { subject: subjectOverride ?? rideDriverReceiptSubject, html: rideDriverReceiptHtml(d) };
+      return { subject: subjectOverride ?? rideDriverReceiptSubject(d.locale), html: rideDriverReceiptHtml(d) };
     }
     case 'ride_receipt': {
       const d = data as RideReceiptData;
       return {
-        subject: subjectOverride ?? rideReceiptSubject,
+        subject: subjectOverride ?? rideReceiptSubject(d.locale),
         html: rideReceiptHtml(d),
       };
     }

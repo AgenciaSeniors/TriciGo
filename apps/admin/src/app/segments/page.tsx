@@ -16,21 +16,21 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { AppError, campaignService, cityService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
+import { AppError, campaignService, type SegmentCountKey, type SegmentUser } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
+import { pickupProvinceLabel, pickupProvinceOptions } from '@/lib/labels';
 import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 // The passenger segments of Campaigns (00707): the server decides who is in each one
 // (admin_segment_counts / admin_segment_users), so this page shows who a campaign would reach.
-type SegmentType = SegmentCountKey | 'by_city';
-
-type City = { id: string; name: string; slug: string };
+type SegmentType = SegmentCountKey | 'by_province';
 
 const PAGE_SIZE = 20;
 
@@ -41,7 +41,7 @@ const SEGMENT_ORDER: SegmentType[] = [
   'new_users',
   'power_users',
   'inactive',
-  'by_city',
+  'by_province',
 ];
 
 const SEGMENT_META: Record<
@@ -54,7 +54,7 @@ const SEGMENT_META: Record<
   new_users: { icon: Sparkles, tone: 'success' },
   power_users: { icon: Flame, tone: 'primary' },
   inactive: { icon: Snowflake, tone: 'warning' },
-  by_city: { icon: MapPinned, tone: 'info' },
+  by_province: { icon: MapPinned, tone: 'info' },
 };
 
 const EMPTY_COUNTS: Record<SegmentType, number | null> = {
@@ -64,37 +64,15 @@ const EMPTY_COUNTS: Record<SegmentType, number | null> = {
   new_users: null,
   power_users: null,
   inactive: null,
-  by_city: null,
+  by_province: null,
 };
 
 export default function SegmentsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
 
-  const segmentLabel = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Nunca pidieron',
-      missed_ride: 'Sin chofer',
-      lapsed: 'Viajaron, +30 días sin pedir',
-      new_users: 'Recién llegados',
-      power_users: 'Power users',
-      inactive: 'Inactivos',
-      by_city: 'Por provincia',
-    };
-    return t(`segments.type_${type}`, { defaultValue: fallbacks[type] });
-  };
-  const segmentDescription = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Se registraron y nunca pidieron un viaje.',
-      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
-      lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
-      new_users: 'Se registraron en los últimos 7 días.',
-      power_users: 'Pidieron más de 10 viajes.',
-      inactive: 'No pidieron nada en 30 días. Incluye a quien nunca pidió.',
-      by_city: 'Pasajeros de una provincia.',
-    };
-    return t(`segments.desc_${type}`, { defaultValue: fallbacks[type] });
-  };
+  const segmentLabel = (type: SegmentType): string => t(`segments.type_${type}`);
+  const segmentDescription = (type: SegmentType): string => t(`segments.desc_${type}`);
 
   const [error, setError] = useState<string | null>(null);
   const [counts, setCounts] = useState<Record<SegmentType, number | null>>(EMPTY_COUNTS);
@@ -108,17 +86,19 @@ export default function SegmentsPage() {
   const [page, setPage] = useState(0);
   const [exporting, setExporting] = useState(false);
 
-  const [cities, setCities] = useState<City[]>([]);
-  const [selectedCityId, setSelectedCityId] = useState('');
+  const [selectedProvince, setSelectedProvince] = useState('');
 
   // Only the latest request may fill the table: switching segments fast must not show an older page.
   const requestRef = useRef(0);
   // A preview is independent of other lists. The same province can be selected twice (TG-289).
   const previewRef = useRef(0);
 
+  // On a phone the list opens under eight cards: without this, «Ver usuarios» seemed to do nothing.
+  const listRef = useRef<HTMLDivElement>(null);
+  const reveal = () => listRef.current?.scrollIntoView?.({ block: 'start' });
   useEffect(() => {
-    cityService.getAllCities().then(setCities).catch(() => {});
-  }, []);
+    if (activeSegment) reveal();
+  }, [activeSegment]);
 
   // A missing segment RPC carries a specific code even though its status is 503.
   const segmentErrorMessage = useCallback((err: unknown) => {
@@ -145,23 +125,23 @@ export default function SegmentsPage() {
     void loadCounts();
   }, [loadCounts]);
 
-  const loadUsers = useCallback(async (segment: SegmentType, pageNum: number, cityId: string) => {
+  const loadUsers = useCallback(async (segment: SegmentType, pageNum: number, province: string) => {
     const request = ++requestRef.current;
     setUsersLoading(true);
     setUsersError(null);
     try {
       const result = await campaignService.segmentUsers(segment, {
-        cityId: segment === 'by_city' ? cityId : null,
+        province: segment === 'by_province' ? province : null,
         limit: PAGE_SIZE,
         offset: pageNum * PAGE_SIZE,
       });
       if (request !== requestRef.current) return;
       setUsers(result.users);
       setTotal(result.total);
-      if (segment === 'by_city') {
+      if (segment === 'by_province') {
         // Only a list we actually display supersedes the pending one-row preview.
         previewRef.current += 1;
-        setCounts((prev) => ({ ...prev, by_city: result.total }));
+        setCounts((prev) => ({ ...prev, by_province: result.total }));
       }
     } catch (err) {
       if (request !== requestRef.current) return;
@@ -176,26 +156,27 @@ export default function SegmentsPage() {
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
     setPage(0);
-    if (segment === 'by_city' && !selectedCityId) {
+    reveal();
+    if (segment === 'by_province' && !selectedProvince) {
       setUsers([]);
       setTotal(0);
       return;
     }
-    void loadUsers(segment, 0, selectedCityId);
+    void loadUsers(segment, 0, selectedProvince);
   };
 
   const handlePageChange = (next: number) => {
     if (!activeSegment) return;
     setPage(next);
-    void loadUsers(activeSegment, next, selectedCityId);
+    void loadUsers(activeSegment, next, selectedProvince);
   };
 
-  const handleCityChange = (cityId: string) => {
-    setSelectedCityId(cityId);
+  const handleProvinceChange = (province: string) => {
+    setSelectedProvince(province);
     const preview = ++previewRef.current;
-    setCounts((prev) => ({ ...prev, by_city: null }));
-    if (!cityId) {
-      if (activeSegment === 'by_city') {
+    setCounts((prev) => ({ ...prev, by_province: null }));
+    if (!province) {
+      if (activeSegment === 'by_province') {
         // Drop the previous province's list, and any page of it still on its way.
         requestRef.current += 1;
         setUsers([]);
@@ -206,14 +187,14 @@ export default function SegmentsPage() {
       }
       return;
     }
-    if (activeSegment === 'by_city') {
+    if (activeSegment === 'by_province') {
       setPage(0);
-      void loadUsers('by_city', 0, cityId);
+      void loadUsers('by_province', 0, province);
     } else {
       campaignService
-        .segmentUsers('by_city', { cityId, limit: 1 })
+        .segmentUsers('by_province', { province, limit: 1 })
         .then((r) => {
-          if (previewRef.current === preview) setCounts((prev) => ({ ...prev, by_city: r.total }));
+          if (previewRef.current === preview) setCounts((prev) => ({ ...prev, by_province: r.total }));
         })
         .catch(() => {});
     }
@@ -228,12 +209,12 @@ export default function SegmentsPage() {
 
   const handleExportCSV = async () => {
     if (!activeSegment || exporting) return;
-    if (activeSegment === 'by_city' && !selectedCityId) return;
+    if (activeSegment === 'by_province' && !selectedProvince) return;
     setExporting(true);
     try {
       const all = await campaignService.exportSegment(
         activeSegment,
-        activeSegment === 'by_city' ? selectedCityId : null,
+        activeSegment === 'by_province' ? selectedProvince : null,
       );
       exportToCsv(
         all as unknown as Record<string, unknown>[],
@@ -247,7 +228,11 @@ export default function SegmentsPage() {
             label: t('segments.csv_last_ride', { defaultValue: 'Último pedido' }),
             format: (v) => (typeof v === 'string' ? v.split('T')[0] ?? '' : ''),
           },
-          { key: 'city_name', label: t('segments.csv_city', { defaultValue: 'Ciudad' }) },
+          {
+            key: 'last_pickup_province',
+            label: t('segments.csv_province', { defaultValue: 'Provincia de la última recogida' }),
+            format: (v) => (typeof v === 'string' ? pickupProvinceLabel(t, v) : ''),
+          },
           {
             key: 'marketing_opt_in',
             label: t('segments.csv_marketing', { defaultValue: 'Acepta novedades' }),
@@ -285,7 +270,17 @@ export default function SegmentsPage() {
     {
       id: 'email',
       header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
-      cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
+      // Match Users on desktop. A native title alone would leave a keyboard
+      // user with only the ellipsis. The card already wraps at its own width.
+      truncate: { maxWidth: '14rem', text: (u) => u.email },
+      cell: (u) => u.email ? (
+        <span
+          tabIndex={0}
+          className="block [overflow-wrap:anywhere] lg:truncate lg:focus:whitespace-normal focus-visible:px-1 focus-visible:-outline-offset-2"
+        >
+          {u.email}
+        </span>
+      ) : <span className="text-ink-subtle">—</span>,
       hideBelow: 'lg',
       secondary: true,
     },
@@ -305,16 +300,17 @@ export default function SegmentsPage() {
       width: '170px',
     },
     {
-      id: 'city_name',
-      header: t('segments.col_city', { defaultValue: 'Ciudad' }),
-      cell: (u) => u.city_name ?? <span className="text-ink-subtle">—</span>,
+      id: 'last_pickup_province',
+      header: t('segments.col_province', { defaultValue: 'Última recogida' }),
+      cell: (u) => <span className="text-ink-muted">{pickupProvinceLabel(t, u.last_pickup_province)}</span>,
       hideBelow: 'lg',
-      width: '150px',
+      width: '170px',
     },
   ];
 
+  const waitingForProvince = activeSegment === 'by_province' && !selectedProvince;
   const canExport =
-    !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_city' || !!selectedCityId);
+    !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_province' || !!selectedProvince);
 
   return (
     <div className="flex flex-col gap-5">
@@ -322,7 +318,7 @@ export default function SegmentsPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('segments.page_eyebrow', { defaultValue: 'Crecimiento · segmentos' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('segments.title', { defaultValue: 'Segmentos' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -334,13 +330,10 @@ export default function SegmentsPage() {
         <TestAccountsNote />
       </div>
 
-      {error && (
-        <div role="alert" className="admin-card border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-600 dark:text-red-400">
-          {error}
-        </div>
-      )}
+      {error && <AdminErrorBanner message={error} onRetry={() => void loadCounts()} />}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {/* As many columns as fit, four at most: with enlarged text, four fixed ones cut the figures. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(14rem,21%)),1fr))] gap-4">
         {SEGMENT_ORDER.map((type) => {
           const meta = SEGMENT_META[type];
           const Icon = meta.icon;
@@ -355,25 +348,23 @@ export default function SegmentsPage() {
             >
               <KpiCard
                 label={segmentLabel(type)}
-                value={countsLoading && type !== 'by_city' ? '—' : count == null ? '—' : String(count)}
+                value={countsLoading && type !== 'by_province' ? '—' : count == null ? '—' : String(count)}
                 tone={meta.tone}
                 icon={Icon}
               />
 
               <p className="text-[12px] leading-snug text-ink-muted">{segmentDescription(type)}</p>
 
-              {type === 'by_city' && (
+              {type === 'by_province' && (
                 <select
-                  value={selectedCityId}
-                  onChange={(e) => handleCityChange(e.target.value)}
-                  aria-label={t('segments.choose_city_aria', { defaultValue: 'Seleccionar ciudad' })}
+                  value={selectedProvince}
+                  onChange={(e) => handleProvinceChange(e.target.value)}
+                  aria-label={t('campaigns.field_province', { defaultValue: 'Provincia de la última recogida' })}
                   className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
                 >
-                  <option value="">{t('segments.choose_city_placeholder', { defaultValue: 'Elige una ciudad' })}</option>
-                  {cities.map((city) => (
-                    <option key={city.id} value={city.id}>
-                      {city.name}
-                    </option>
+                  <option value="">{t('campaigns.placeholder_province', { defaultValue: 'Elige una provincia' })}</option>
+                  {pickupProvinceOptions(t).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
               )}
@@ -381,7 +372,9 @@ export default function SegmentsPage() {
               <button
                 type="button"
                 onClick={() => handleViewUsers(type)}
-                disabled={type === 'by_city' && !selectedCityId}
+                disabled={type === 'by_province' && !selectedProvince}
+                // Eight buttons say «Ver usuarios»: the name adds whose.
+                aria-label={`${t('segments.view_users', { defaultValue: 'Ver usuarios' })}: ${segmentLabel(type)}`}
                 className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {t('segments.view_users', { defaultValue: 'Ver usuarios' })}
@@ -392,10 +385,20 @@ export default function SegmentsPage() {
       </div>
 
       {activeSegment && (
+        <div ref={listRef} className="scroll-mt-4">
         <SectionCard
           eyebrow={t('segments.section_result_eyebrow', { defaultValue: 'Resultado' })}
           title={segmentLabel(activeSegment)}
-          description={t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })}
+          // «0 personas» only when the server said so, not while it is asked nor when it did not answer.
+          description={
+            usersError
+              ? t('pagination.total_unavailable')
+              : usersLoading
+                ? t('common.loading')
+                : waitingForProvince
+                  ? undefined
+                  : t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })
+          }
         >
           <div className="mb-3 flex justify-end">
             <button
@@ -418,17 +421,22 @@ export default function SegmentsPage() {
             loading={usersLoading}
             error={usersError}
             onRetry={() => {
-              if (activeSegment) void loadUsers(activeSegment, page, selectedCityId);
+              if (activeSegment) void loadUsers(activeSegment, page, selectedProvince);
             }}
-            empty={{
-              icon: UsersIcon,
-              title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
-              body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
-            }}
+            empty={
+              waitingForProvince
+                ? { icon: MapPinned, title: t('segments.pick_province_title'), body: t('segments.pick_province_body') }
+                : {
+                    icon: UsersIcon,
+                    title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
+                    body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
+                  }
+            }
             pagination={{ page, pageSize: PAGE_SIZE, total }}
             onPaginationChange={(next) => handlePageChange(next.page)}
           />
         </SectionCard>
+        </div>
       )}
 
       {!activeSegment && (

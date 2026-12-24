@@ -58,7 +58,7 @@ export const midnightEmberMap = {
     tertiary: '#6B7F8F',
     inverse: '#070A12',
     /** Texto sobre accent (orange). */
-    onAccent: '#FFFFFF',
+    onAccent: '#111111',
   },
   line: {
     /** Líneas crema tibia (cubanDark.line) — no blanco frío. */
@@ -82,7 +82,7 @@ export const midnightEmberScreen = {
     /** 4.8:1 on `sunken`, 5.3:1 on white (was #94A3B8, 2.3–2.6:1). TG-100. */
     tertiary: '#5E6D82',
     inverse: '#FFFFFF',
-    onAccent: '#FFFFFF',
+    onAccent: '#111111',
   },
   line: {
     hairline: '#F1F5F9',
@@ -276,18 +276,19 @@ export const driverText = {
   },
 
   // ── Buttons ───────────────────────────────
+  // The line is taller than the letters: at 1.0 Android cut the j, the g and the p.
   buttonLg: {
     fontFamily: 'Inter',
     fontSize: 16,
     fontWeight: '600' as const,
-    lineHeight: 16, // 16 × 1.0
+    lineHeight: 21, // 16 × 1.3
     letterSpacing: 0.2,
   },
   buttonMd: {
     fontFamily: 'Inter',
     fontSize: 14,
     fontWeight: '600' as const,
-    lineHeight: 14, // 14 × 1.0
+    lineHeight: 18, // 14 × 1.3
     letterSpacing: 0.2,
   },
 } as const;

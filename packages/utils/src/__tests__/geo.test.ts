@@ -8,6 +8,7 @@ import {
   estimateDuration,
   calculateTripDuration,
   vehicleTripMinutes,
+  addedTripMinutes,
   SPEED_PROFILES,
   adjustETAForVehicle,
   HAVANA_PRESETS,
@@ -42,16 +43,16 @@ import {
 } from '../geo';
 
 describe('haversineDistance', () => {
-  it('calculates distance between Capitolio and Hotel Nacional (~3.8km)', () => {
+  it('calculates distance between Capitolio and Hotel Nacional (~2.4km)', () => {
     const capitolio = HAVANA_PRESETS.find((p) => p.label === 'Capitolio')!;
     const hotelNacional = HAVANA_PRESETS.find((p) => p.label === 'Hotel Nacional')!;
     const distance = haversineDistance(
       { latitude: capitolio.latitude, longitude: capitolio.longitude },
       { latitude: hotelNacional.latitude, longitude: hotelNacional.longitude },
     );
-    // ~3.8 km straight-line distance
-    expect(distance).toBeGreaterThan(3000);
-    expect(distance).toBeLessThan(5000);
+    // ~2.4 km straight-line distance
+    expect(distance).toBeGreaterThan(2000);
+    expect(distance).toBeLessThan(3000);
   });
 
   it('returns 0 for identical points', () => {
@@ -268,6 +269,51 @@ describe('calculateTripDuration', () => {
     for (const profile of Object.values(SPEED_PROFILES)) {
       expect(profile.suburban).toBeGreaterThanOrEqual(profile.urban);
     }
+  });
+});
+
+describe('addedTripMinutes (TG-353)', () => {
+  it('is the difference of the two totals with the vehicle speed, not 25 km/h', () => {
+    // Cross-review: 4001 m to 8000 m added 10 min in the web preview for every vehicle.
+    const triciclo = addedTripMinutes(4001, 3999, 'triciclo_basico');
+    const moto = addedTripMinutes(4001, 3999, 'moto_standard');
+    expect(triciclo).toBe(vehicleTripMinutes(8000, 'triciclo_basico')! - vehicleTripMinutes(4001, 'triciclo_basico')!);
+    expect(moto).toBe(vehicleTripMinutes(8000, 'moto_standard')! - vehicleTripMinutes(4001, 'moto_standard')!);
+    expect(triciclo).toBe(15);
+    expect(moto).toBe(13);
+  });
+
+  it('crosses the 8 km urban tier like the trip does', () => {
+    expect(addedTripMinutes(7000, 3000, 'moto_standard')).toBe(
+      vehicleTripMinutes(10000, 'moto_standard')! - vehicleTripMinutes(7000, 'moto_standard')!,
+    );
+  });
+
+  it('is never negative and unknown without a distance', () => {
+    expect(addedTripMinutes(5000, 0, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(5000, -300, 'moto_standard')).toBe(0);
+    expect(addedTripMinutes(null, 1000, 'moto_standard')).toBeNull();
+    expect(addedTripMinutes(5000, Number.NaN, 'moto_standard')).toBeNull();
+  });
+
+  it('counts from the minutes the trip shows when it has them (cross-review r9, R1)', () => {
+    // A car trip of 6000 m (914 s) moved to a triciclo keeps its 914 s: the stop takes it to the
+    // triciclo's minutes for 7000 m, 10 more than the 16 it shows.
+    expect(vehicleTripMinutes(7000, 'triciclo_basico')).toBe(26);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 914)).toBe(10);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 1320)).toBe(4);
+    // Without stored minutes, or with ones the trip cannot show, the vehicle's.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', null)).toBe(
+      vehicleTripMinutes(7000, 'triciclo_basico')! - vehicleTripMinutes(6000, 'triciclo_basico')!,
+    );
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 0)).toBe(addedTripMinutes(6000, 1000, 'triciclo_basico'));
+    // No detour: the server keeps the 914 s, so nothing is added (cross-review r10, R1).
+    expect(addedTripMinutes(6000, 0, 'triciclo_basico', 914)).toBe(0);
+    expect(addedTripMinutes(6000, -5, 'triciclo_basico', 914)).toBe(0);
+    // Any detour moves the trip to the vehicle's minutes for the new distance.
+    expect(addedTripMinutes(6000, 1, 'triciclo_basico', 914)).toBe(vehicleTripMinutes(6001, 'triciclo_basico')! - 16);
+    // Stored minutes longer than the new total: nothing added, never negative.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 5000)).toBe(0);
   });
 });
 
