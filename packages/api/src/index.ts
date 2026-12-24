@@ -118,6 +118,8 @@ export {
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
+export { MAX_ASSISTANT_QUESTION, useAssistantChat } from './hooks/useAssistantChat';
+export type { AssistantChat, AssistantExchange } from './hooks/useAssistantChat';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';

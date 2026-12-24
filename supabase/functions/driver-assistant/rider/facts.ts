@@ -95,6 +95,7 @@ function rides(data: Data, locale: Locale): Reading {
       amount !== null && ride.charge !== 'not_charged' && `${formatNumber(amount)} CUP${estimated ? { es: ' (estimado)', en: ' (estimate)', pt: ' (estimado)' }[locale] : ''}`,
       ride.charge === 'charged' && PAID[String(ride.payment)]?.[locale],
     ].filter(Boolean).join(' · '));
+    if (out.rides[id]) out.facts.at(-1)!.rideId = out.rides[id];
     return id;
   };
 

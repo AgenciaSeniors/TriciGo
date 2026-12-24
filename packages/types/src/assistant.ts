@@ -17,6 +17,8 @@ export interface AssistantFact {
   id: string;
   label: string;
   value: string;
+  /** The trip it is, for the passenger app to open it. */
+  rideId?: string;
 }
 
 /** The official text behind an answer. */

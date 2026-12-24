@@ -123,7 +123,9 @@ describe('riderAssistantService', () => {
     rpc.mockResolvedValueOnce(ok({ available: true, reason: null, limit: 20, remaining: 18 })).mockResolvedValueOnce(MISSING);
     expect(await riderAssistantService.getMine(true)).toMatchObject({ available: true });
     expect(await riderAssistantService.getMine()).toEqual({ available: false, reason: 'off' });
-    expect(rpc.mock.calls).toEqual([['get_my_rider_assistant', { p_with_facts: true }], ['get_my_rider_assistant', { p_with_facts: false }]]);
+    rpc.mockResolvedValueOnce(ok(null));
+    expect(await riderAssistantService.getMine()).toEqual({ available: false, reason: 'off' });
+    expect(rpc.mock.calls.slice(0, 2)).toEqual([['get_my_rider_assistant', { p_with_facts: true }], ['get_my_rider_assistant', { p_with_facts: false }]]);
   });
   it('says from which app the question comes, and no character', async () => {
     invoke.mockResolvedValue({ data: { status: 'busy' }, error: null });

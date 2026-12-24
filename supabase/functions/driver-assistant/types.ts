@@ -19,6 +19,8 @@ export interface Fact {
   id: string;
   label: string;
   value: string;
+  /** The trip it is, so that the passenger app opens it with a tap. Never sent to the model. */
+  rideId?: string;
 }
 
 /** The official text an answer leans on: a published question or a driver guide, as it was published. */

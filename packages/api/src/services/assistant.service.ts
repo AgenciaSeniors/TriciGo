@@ -52,7 +52,7 @@ function sent(id: string | null): string {
 /** Off for a database that does not have it yet; without a network, nobody knows. */
 async function mine<T>(name: string, withFacts: boolean): Promise<T | { available: false; reason: 'off' }> {
   try {
-    return await read<T>(name, { p_with_facts: withFacts });
+    return (await read<T | null>(name, { p_with_facts: withFacts })) ?? { available: false, reason: 'off' };
   } catch (error) {
     if (error instanceof AppError && error.code === ASSISTANT_UNAVAILABLE) return { available: false, reason: 'off' };
     throw error;

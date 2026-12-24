@@ -2336,6 +2336,14 @@ export const rideService = {
     return data ? transformRideCoordinates(data as Record<string, unknown>) : null;
   },
 
+  /** Where some rides of the caller went, to recognise them in a list: only the ones the caller can read. */
+  async getRideDestinations(rideIds: readonly string[]): Promise<Record<string, string>> {
+    if (!rideIds.length) return {};
+    const { data, error } = await getSupabaseClient().from('rides').select('id, dropoff_address').in('id', [...rideIds]);
+    if (error) throw error;
+    return Object.fromEntries((data ?? []).filter((ride) => ride.dropoff_address).map((ride) => [ride.id as string, ride.dropoff_address as string]));
+  },
+
   async getRideGuestDetails(rideId: string) {
     const { data, error } = await getSupabaseClient()
       .rpc('get_ride_guest_details', { p_ride_id: rideId })

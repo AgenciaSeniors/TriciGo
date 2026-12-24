@@ -198,6 +198,11 @@ describe('what is offered under the answer', () => {
     expect(await offered({ accion: 'ticket', viaje: 'V9' })).toEqual({ type: 'ticket' });
     expect(await offered({ accion: 'revision' })).toBeNull();
   });
+  it('each trip that is shown can be opened, and its id never goes to the model', async () => {
+    const { result, requests } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['abajo'], datos: ['V1'] })], data);
+    expect(result.answer!.facts[0]).toMatchObject({ id: 'V1', rideId: '11111111-1111-4111-8111-111111111111' });
+    expect(JSON.stringify(requests)).not.toContain('11111111-1111-4111-8111-111111111111');
+  });
   it('a complaint has a way to a person, and the trip next to it', async () => {
     const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['reclamo'], accion: 'abrir_viaje', viaje: 'V1' })], data);
     expect(result.answer).toMatchObject({ action: { type: 'ride' }, facts: [{ id: 'V1' }] });
