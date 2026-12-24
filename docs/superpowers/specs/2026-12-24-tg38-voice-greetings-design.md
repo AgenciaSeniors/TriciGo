@@ -9,10 +9,12 @@
 
 - When the driver taps "Hablar con Pancho", he arrives and says his greeting once, with the mouth following the sound. A round
   button on the picture says it again, or stops it.
-- What he says is written on the picture while he says it. The written greeting below, with the driver's name and what matters of
+- What he says is written on the picture while he says it, in two parts, below the mouth: all of it at once would cover it. On a short
+  phone the character stands up to 16 points higher for that. The written greeting below, with the driver's name and what matters of
   the account, stays: the recording is always the same and knows nothing of the account.
 
-**It does not sound by itself** when the news is serious (rejected, suspended, a document rejected), with a screen reader on, with an
+**It does not sound by itself** when the news is serious (rejected, suspended, a document rejected, and also a balance that does not
+reach, a frozen wallet or a pause: whatever the character says with a serious face), when the account could not be read, with a screen reader on, with an
 offer on the way, or when the assistant is opened again without choosing. With serious news there is no button either.
 **It stops** at a question, at the keyboard, when leaving the screen or the app, with an offer, and when the phone takes the sound away
 (a call).

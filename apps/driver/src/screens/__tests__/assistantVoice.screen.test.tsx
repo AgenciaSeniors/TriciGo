@@ -192,11 +192,19 @@ describe('the mouth', () => {
     let mouth: -1 | 0 | 1 | 2 = 1;
     const Stage = () => <CharacterStage character="yani" mode="talk" height={300} label="Yani" voice={{ text: 'Oye', mouth: () => mouth }} />;
     await renderScreen(Stage);
-    await waitFor(() => expect(mouths()).toEqual(['0', '1', '0']));
+    // It gets there and stays there: a mouth that moves by itself also passes by each one.
+    const holds = async (now: string[]) => {
+      await waitFor(() => expect(mouths()).toEqual(now));
+      for (let n = 0; n < 10; n++) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+        expect(mouths()).toEqual(now);
+      }
+    };
+    await holds(['0', '1', '0']);
     mouth = -1;
-    await waitFor(() => expect(mouths()).toEqual(['0', '0', '0']));
+    await holds(['0', '0', '0']);
     mouth = 2;
-    await waitFor(() => expect(mouths()).toEqual(['0', '0', '1']));
+    await holds(['0', '0', '1']);
   });
   it('is not covered by the words on a short phone: the character stands a little higher', async () => {
     const size = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 1 });
