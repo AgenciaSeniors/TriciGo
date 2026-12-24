@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { CoverageNote } from '@/components/CoverageNote';
 import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
@@ -116,15 +117,7 @@ export default async function CityPage({
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <Link href={`/transporte/${city.provinceSlug}`} style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>{city.provinceName}</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>{city.cityName}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: city.provinceName, href: `/transporte/${city.provinceSlug}` }, { name: city.cityName }]} />
 
       {/* Hero */}
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
@@ -183,12 +176,10 @@ export default async function CityPage({
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
             Guías para moverte
           </h2>
-          <ul style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
+          <ul className="link-list" style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
             {blogLinks.map((b) => (
               <li key={b.slug}>
-                <Link href={`/blog/${b.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
-                  {b.label.charAt(0).toUpperCase() + b.label.slice(1)}
-                </Link>
+                <Link href={`/blog/${b.slug}`}>{b.label.charAt(0).toUpperCase() + b.label.slice(1)}</Link>
               </li>
             ))}
           </ul>

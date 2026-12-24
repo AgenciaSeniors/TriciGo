@@ -1,12 +1,15 @@
-import { act } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { act, useImperativeHandle } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { writeAsStringAsync } from 'expo-file-system/legacy';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
 
+const list = vi.hoisted(() => ({ toEnd: vi.fn() }));
 // jsdom has no scroll geometry. Let the real list mount both pages.
 vi.mock('react-native', async importOriginal => {
   const native = await importOriginal<typeof import('react-native')>();
@@ -18,11 +21,17 @@ vi.mock('react-native', async importOriginal => {
       {children}
     </native.View>
   );
-  return { ...native, RefreshControl, FlatList: (props: React.ComponentProps<typeof FlatList>) => (
-    <FlatList {...props} initialNumToRender={100} />
-  ) };
+  return { ...native, RefreshControl, FlatList: ({ ref, ...props }: React.ComponentProps<typeof FlatList> & { ref?: React.Ref<unknown> }) => {
+    useImperativeHandle(ref, () => ({ scrollToEnd: list.toEnd }) as never);
+    return (
+      <native.View>
+        <native.Pressable accessibilityRole="button" accessibilityLabel="Drag the list" onPress={() => props.onScrollBeginDrag?.({} as never)} />
+        <FlatList {...props} initialNumToRender={100} />
+      </native.View>
+    );
+  } };
 });
-vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
+vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsync: async () => undefined }));
 
 const driverId = '00000000-0000-4000-8000-000000000067';
 const paid = 'in.(completed,disputed)';
@@ -52,13 +61,13 @@ beforeEach(() => {
   backend.onPath('/rest/v1/platform_config', emptyRestResponse);
 });
 
-function checkRead(status: string, offset = 0) {
+function checkRead(status: string, offset = 0, limit = 20) {
   expect(backend.requests.every(req => req.method === 'GET')).toBe(true);
   const query = history().at(-1)!;
   expect(query.get('driver_id')).toBe('eq.' + driverId);
   expect(query.get('status')).toBe(status);
   expect(query.get('order')?.split(',')[0]).toBe('created_at.desc');
-  expect(query.get('limit')).toBe('20');
+  expect(query.get('limit')).toBe(String(limit));
   expect(Number(query.get('offset'))).toBe(offset);
 }
 
@@ -300,4 +309,285 @@ it.each([
   expect(getButton(/Origen 21\b/)).toBeTruthy();
   expect(getButton(/Origen 40\b/)).toBeTruthy();
   expect(queryAllButtons(/Origen 41\b/)).toHaveLength(0);
+});
+
+// TG-390: a failed "Cargar más" replaced the trips on screen with the error, in the server's words.
+const schemaCache = () => json({ code: 'PGRST002', message: 'Could not query the database for the schema cache' }, { status: 503 });
+
+it('keeps the trips after a failed append, and retries that same page', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, schemaCache);
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  const retry = await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  expect(getButton(/Origen 1\b/)).toBeTruthy();
+  expect(getButton(/Origen 20\b/)).toBeTruthy();
+  expect(getButton(label('export_csv'))).toBeTruthy();
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(screenText()).toContain(tr('ui.error_state.description'));
+  expect(screenText()).not.toContain('schema cache');
+  // One button for the next page, not two.
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+
+  servePages(Array.from({ length: 21 }, (_, i) => trip(i + 1)));
+  const before = offsets().length;
+  await press(retry);
+  expect(offsets().slice(before)).toEqual(['20']);
+  expect(getButton(/Origen 20\b/)).toBeTruthy();
+  expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+// Seen on the emulator: the notice is taller than the button it replaces, and the tab bar covered "Reintentar".
+it.each([
+  ['brings the notice into view', false],
+  ['stays where the driver moved the list meanwhile', true],
+])('a failed append %s', async (_name, drags) => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  // A drag from before the tap does not count.
+  await press(getButton('Drag the list'));
+  let fail = () => {};
+  backend.onPath(path, () => new Promise<Response>((resolve) => { fail = () => resolve(schemaCache() as never); }) as never);
+  await press(getButton(label('load_more')));
+  if (drags) await press(getButton('Drag the list'));
+  expect(list.toEnd).not.toHaveBeenCalled();
+  await act(async () => { fail(); });
+  await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  if (!drags) await waitFor(() => expect(list.toEnd).toHaveBeenCalledTimes(1));
+  else {
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); });
+    expect(list.toEnd).not.toHaveBeenCalled();
+  }
+});
+
+it('a reload after a failed append offers the next page again', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, schemaCache);
+  await press(getButton(label('load_more')));
+  await waitFor(() => getButton(tr('common.retry', { ns: 'driver' })));
+  backend.onPath(path, () => json(page()));
+  await press(getButton('Pull to refresh'));
+  checkRead(paid);
+  await waitFor(() => getButton(label('load_more')));
+  expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+});
+
+it('a failed first page says it in the app language, never in the words of the server', async () => {
+  backend.onPath(path, schemaCache);
+  await renderScreen(TripsScreen);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  expect(screenText()).not.toContain('schema cache');
+  try {
+    for (const language of ['es', 'en', 'pt']) {
+      await act(async () => { await i18n.changeLanguage(language); });
+      expect(screenText()).toContain(String(i18n.t('common:ui.error_state.description')));
+    }
+  } finally {
+    await act(async () => { await i18n.changeLanguage('es'); });
+  }
+});
+
+it('starts one append for two immediate taps and continues on the next page', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  const more = await waitFor(() => getButton(label('load_more')));
+  const rows = Array.from({ length: 41 }, (_, i) => trip(i + 1));
+  const release = servePagesHolding(rows, [20]);
+  const before = offsets().length;
+  // Both taps precede the render that disables the button.
+  await act(async () => {
+    more.click();
+    more.click();
+  });
+  await flush();
+  expect(offsets().slice(before)).toEqual(['20']);
+  await release(20);
+  expect(getButton(/Origen 21\b/)).toBeTruthy();
+  expect(getButton(/Origen 40\b/)).toBeTruthy();
+  await press(getButton(label('load_more')));
+  checkRead(paid, 40);
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it.each(['success', 'failure'])('drops a late append %s after the driver profile disappears', async outcome => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  const profile = useDriverStore.getState().profile;
+  const finish = holdNextRead();
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  const before = history().length;
+  await act(async () => { useDriverStore.getState().setProfile(null); });
+  expect(queryAllButtons(/Origen 1\b/)).toHaveLength(0);
+  await finish(outcome === 'success' ? json([trip(21)]) : unavailable());
+  expect(history()).toHaveLength(before);
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+  expect(queryAllButtons(label('export_csv'))).toHaveLength(0);
+  expect(screenText()).not.toContain(label('error_title'));
+
+  backend.onPath(path, () => json([trip(42)]));
+  await act(async () => { useDriverStore.getState().setProfile(profile); });
+  await waitFor(() => getButton(/Origen 42\b/));
+  checkRead(paid);
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+});
+
+// Seen on the emulator: coming back from a trip drew the loading rows again and went to the top of the list.
+describe('coming back to the tab', () => {
+  /** Two pages on screen, and the driver comes back from one of the trips. */
+  async function back(rows: ReturnType<typeof trip>[]) {
+    servePages(rows);
+    await renderScreen(TripsScreen);
+    await waitFor(() => getButton(label('load_more')));
+    await press(getButton(label('load_more')));
+    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    return async () => { await act(async () => { refocusScreens(); }); };
+  }
+  const rows = () => Array.from({ length: 80 }, (_, i) => trip(i + 1));
+
+  /** The numbers of the trips on screen, in order. */
+  const shown = () => queryAllButtons(/Origen -?\d+\b/).map((card) => Number(/Origen (-?\d+)/.exec(card.getAttribute('aria-label')!)![1]));
+  const upTo = (last: number, first = 1) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  /** Asked for between trips 21 and 22, and it ended while the driver was away. */
+  const lateTrip = () => ({ ...trip(500), created_at: new Date(Date.UTC(2026, 11, 8, 12, -21, -30)).toISOString() });
+  const withLate = [...upTo(21), 500, ...upTo(60, 22)];
+
+  it('brings a trip that enters in the middle of the pages on screen, in the list and in the CSV', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.splice(21, 0, lateTrip());
+    const release = servePagesHolding(all, [0]);
+    await refocus();
+    // Nothing moves until the whole answer is here.
+    expect(shown()).toEqual(upTo(40));
+    await release(0);
+    // Trip 40 is now the first of the next page: it was on screen, so that page comes too.
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(upTo(40));
+    await release(0);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
+    expect(shown()).toEqual([...withLate, ...upTo(79, 61)]);
+
+    vi.mocked(writeAsStringAsync).mockClear();
+    await press(getButton(label('export_csv')));
+    await waitFor(() => expect(writeAsStringAsync).toHaveBeenCalledTimes(1));
+    const csv = vi.mocked(writeAsStringAsync).mock.calls[0]!.at(1) as unknown as string;
+    expect([...csv.matchAll(/Origen (\d+)/g)].map((match) => Number(match[1]))).toEqual([...withLate, ...upTo(79, 61)]);
+  });
+
+  it('asks once for the pages on screen when nothing changed', async () => {
+    const refocus = await back(rows());
+    const before = history().length;
+    await refocus();
+    checkRead(paid, 0, 40);
+    expect(history()).toHaveLength(before + 1);
+    expect(shown()).toEqual(upTo(40));
+    await press(getButton(label('load_more')));
+    checkRead(paid, 40);
+    expect(shown()).toEqual(upTo(60));
+  });
+
+  it('offers the next page when a list that was complete got longer', async () => {
+    const all = Array.from({ length: 19 }, (_, i) => trip(i + 1));
+    servePages(all);
+    await renderScreen(TripsScreen);
+    await waitFor(() => getButton(/Origen 19\b/));
+    expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+    all.push(...Array.from({ length: 5 }, (_, i) => trip(i + 20)));
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => getButton(label('load_more')));
+    await press(getButton(label('load_more')));
+    expect(shown()).toEqual(upTo(24));
+  });
+
+  it('keeps the trips on screen, puts the new one on top and goes on from the page after them', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.unshift(trip(0));
+    const release = servePagesHolding(all, [0]);
+    await refocus();
+    expect(shown()).toEqual(upTo(40));
+    await release(0);
+    // Trip 40 left the pages that were asked for, so one more is on its way.
+    expect(shown()).toEqual(upTo(40));
+    checkRead(paid, 0, 60);
+    await release(0);
+    expect(shown()).toEqual(upTo(59, 0));
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
+    expect(shown()).toEqual(upTo(79, 0));
+  });
+
+  it('keeps them when that read fails, and "Cargar más" reads them again with the next page', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    backend.onPath(path, schemaCache);
+    await refocus();
+    await flush();
+    expect(shown()).toEqual(upTo(40));
+    expect(screenText()).not.toContain(label('error_title'));
+    expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+    all.splice(21, 0, lateTrip());
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
+  });
+
+  it('"Cargar más" answers while that read is on its way, also with a trip that entered in the middle', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.splice(21, 0, lateTrip());
+    const release = holdNextRead();
+    await refocus();
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    await release(json(all.slice(0, 40)));
+    expect(shown()).toEqual(withLate.slice(0, 60));
+  });
+
+  it('has no gap when more trips are new than one page holds', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.unshift(...Array.from({ length: 25 }, (_, i) => trip(i - 25)));
+    await refocus();
+    await waitFor(() => getButton(/Origen -25\b/));
+    expect(shown()).toEqual([...upTo(-1, -25), ...upTo(35)]);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
+    expect(shown()).toEqual([...upTo(-1, -25), ...upTo(55)]);
+  });
+
+  it('keeps the subsidy it already read when the new read cannot get it', async () => {
+    const discounted = { ...trip(1), discount_amount_cup: 120, shared_ride_discount_cup: 0 };
+    backend.onPath(path, () => json([discounted, trip(2)]));
+    backend.onPath('/rest/v1/ledger_transactions', () => json([
+      { idempotency_key: `promo_subsidy:${discounted.id}`, ledger_entries: [{ amount: 120 }] },
+    ]));
+    await renderScreen(TripsScreen);
+    const subsidy = tr('trip.promo_subsidy', { ns: 'driver' });
+    await waitFor(() => expect(screenText()).toMatch(new RegExp(`${subsidy}: \\+.*120`)));
+    backend.onPath('/rest/v1/ledger_transactions', unavailable);
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(screenText()).toMatch(new RegExp(`${subsidy}: \\+.*120`));
+    expect(screenText()).not.toContain(tr('earnings.amount_unread', { ns: 'driver' }));
+  });
 });

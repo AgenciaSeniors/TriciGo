@@ -23,3 +23,27 @@ export function isRideChatOpen(status: string | null | undefined): boolean {
 export function shouldRefreshRideChatStatus(status: string | null | undefined): boolean {
   return status == null || isRideChatOpen(status);
 }
+
+interface KeyedChatMessage {
+  id: string;
+  sender_id: string;
+  client_key?: string | null;
+}
+
+/**
+ * Add a message to a thread that may already show it. The sender's own message
+ * is on screen under the id its device gave it, and the server's row brings
+ * that id as `client_key` (00811): the row takes the bubble's place, whether it
+ * comes from the send, from realtime or from the poll.
+ */
+export function addChatMessage<T extends KeyedChatMessage>(messages: T[], incoming: T): T[] {
+  if (messages.some((m) => m.id === incoming.id)) return messages;
+  const key = incoming.client_key;
+  const at = key
+    ? messages.findIndex((m) => m.sender_id === incoming.sender_id && (m.id === key || m.client_key === key))
+    : -1;
+  if (at === -1) return [...messages, incoming];
+  // A stand-in (its id is the key) never replaces the server's row.
+  if (incoming.id === key) return messages;
+  return messages.map((m, i) => (i === at ? incoming : m));
+}

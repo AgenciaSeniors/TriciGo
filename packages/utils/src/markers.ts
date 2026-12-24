@@ -1,5 +1,5 @@
 // ============================================================
-// TriciGo — Vehicle marker rotation utilities
+// TriciGo — Vehicle markers: which ones there are, and how they turn
 //
 // Convention: ALL marker PNGs are drawn with the front of the vehicle
 // pointing UP (north / 0°). Code then applies `rotate: bearingDeg` to
@@ -18,6 +18,33 @@
 // `NON_ROTATING_MARKERS` set; it doesn't need an offset because it's
 // never rotated.
 // ============================================================
+
+// ── The vehicles a map can draw (TG-8) ───────────────────────
+
+/**
+ * Every vehicle with a drawing (design/vehicle-markers/<vehicle>.svg), and
+ * with it a PNG in the two apps, the web and the panel. This is the only list:
+ * both apps' image registries (components/mapMarkerImages.ts) are typed and
+ * tested against it, because a Mapbox layer that names an image nobody
+ * registered draws nothing and says nothing.
+ */
+export const MAP_VEHICLES = ['triciclo', 'moto', 'auto', 'confort', 'mensajeria', 'bicicleta'] as const;
+
+export type MapVehicle = (typeof MAP_VEHICLES)[number];
+
+/** Name the maps register a vehicle's image with, and their layers draw it by. */
+export type VehicleMarkerImage = `marker-${MapVehicle}`;
+
+export function vehicleMarkerImage(vehicle: MapVehicle): VehicleMarkerImage {
+  return `marker-${vehicle}`;
+}
+
+/** Whether a vehicle type, as it comes from the server, is one the maps can draw. */
+export function isMapVehicle(type: string | null | undefined): type is MapVehicle {
+  return (MAP_VEHICLES as readonly string[]).includes(type ?? '');
+}
+
+// ── Rotation ─────────────────────────────────────────────────
 
 /**
  * Per vehicle-type rotation offset in degrees. Empty by default —

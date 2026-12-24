@@ -1,7 +1,7 @@
 ---
 {
   "title": "Enviar um pacote e compartilhar o código de entrega",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "delivery"
@@ -15,13 +15,13 @@
 }
 ---
 
-1. Informe os locais de retirada e entrega do pacote. Escolha **Entregas** no app ou na web.
-2. Descreva o pacote e informe o nome e o telefone de quem vai recebê-lo. Para um número cubano, bastam os oito dígitos locais. Para outro país, digite + seguido do código do país e do número.
-3. Se souber o peso e as medidas, informe os valores em quilos e centímetros. Escolha um veículo que possa levar o pacote. Se for junto, ative **Vou junto com o pacote** no app ou **Vou junto com o envio** na web. Confira o preço e a forma de pagamento antes de confirmar.
+1. Informe onde retirar e onde entregar o pacote e escolha **Entregas**.
+2. Descreva o pacote e informe o nome e o telefone de quem vai recebê-lo. Para um número cubano, bastam os oito dígitos. Para outro país, digite o sinal + e o número com o código do país.
+3. Se souber o peso e as medidas, informe-os em quilos e centímetros. Escolha um veículo que possa levar o pacote. Se você for junto, ative **Vou junto com o pacote** no app ou **Vou junto com o envio** no site. Confira o preço e a forma de pagamento antes de confirmar.
 
-Quando o motorista aceitar, o destinatário poderá receber um SMS com o link de acompanhamento e um código de quatro dígitos. Se a mensagem não chegar, abra a entrega em andamento.
+Quando o motorista aceitar, o destinatário pode receber um SMS com o link de acompanhamento e um código de quatro dígitos. Se não chegar, abra a entrega em andamento.
 
-- Para enviar os dois dados, toque em **Compartilhar link e código** se essa opção aparecer no app ou no site. Se o site mostrar **Link e código copiados**, cole o texto em uma mensagem e envie. Copiar não envia a mensagem.
-- Para copiar só o código no app, toque nele em **Compartilhe com o destinatário**. No site, procure **Código para o destinatário**.
+- Para enviar os dois dados, toque em **Compartilhar link e código** se aparecer no app ou no site. Se o site mostrar **Link e código copiados**, cole o texto em uma mensagem e envie. Copiar não envia.
+- Para copiar só o código no app, toque nele em **Compartilhe com o destinatário**. No site, procure-o em **Código para o destinatário**.
 
-Envie esses dados apenas para quem vai receber o pacote. Essa pessoa deve informar o código ao motorista na hora da entrega.
+Envie esses dados só ao destinatário. Essa pessoa deve dar o código ao motorista na hora da entrega.

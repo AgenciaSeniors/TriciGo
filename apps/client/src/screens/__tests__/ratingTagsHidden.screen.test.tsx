@@ -121,25 +121,25 @@ it.each([3, 4])('with categories off, %i stars sends no hidden tag', async stars
   expect(await submit(stars)).toEqual([]);
 });
 
-it('categories switched off after the stars: the preselected tag is not sent', async () => {
+it('categories switched off after the stars: the chosen tag is not sent', async () => {
   await renderScreen(RideCompleteView);
   await rate(3);
+  await press(checkbox('dirty_vehicle')!);
   expect(checkbox('dirty_vehicle')?.getAttribute('aria-checked')).toBe('true');
   await setCategories(false);
   expect(checkbox('dirty_vehicle')).toBeNull();
   expect(await submit(3)).toEqual([]);
 });
 
-it('categories switched off and back on: the hidden choice is dropped, the visible default returns', async () => {
+it('categories switched off and back on: the hidden choice is dropped, nothing is preselected', async () => {
   await renderScreen(RideCompleteView);
   await rate(4);
-  await press(checkbox('clean_vehicle')!); // deselect the default
   await press(checkbox('great_conversation')!);
   await setCategories(false);
   await setCategories(true);
-  expect(checkbox('clean_vehicle')?.getAttribute('aria-checked')).toBe('true');
+  expect(checkbox('clean_vehicle')?.getAttribute('aria-checked')).toBe('false');
   expect(checkbox('great_conversation')?.getAttribute('aria-checked')).toBe('false');
-  expect(await submit(4)).toEqual([[{ review_id: 'review-qa', tag_id: 'clean_vehicle-id' }]]);
+  expect(await submit(4)).toEqual([]);
 });
 
 it('a late catalogue never sends a stale tag the rider no longer sees', async () => {
@@ -149,13 +149,14 @@ it('a late catalogue never sends a stale tag the rider no longer sees', async ()
   positive = ['great_conversation', 'expert_navigation', 'smooth_driving', 'clean_vehicle'];
   negative = ['rude_behavior', 'unsafe_driving'];
   await renderScreen(RideCompleteView);
-  await rate(4); // fallback list is shown, clean_vehicle preselected
+  await rate(4); // Pick from the fallback list before the catalogue arrives.
+  await press(checkbox('clean_vehicle')!);
   expect(checkbox('clean_vehicle')?.getAttribute('aria-checked')).toBe('true');
   await typeInto(getField(label('your_comment')), 'Muy bien');
   await act(async () => { release(); });
   await waitFor(() => expect(checkbox('expert_navigation')).not.toBeNull());
   expect(checkbox('clean_vehicle')).toBeNull();
-  // The stale default is dropped, and no new default is slipped in behind the rider's back.
+  // The stale choice is dropped, and no new default is slipped in behind the rider's back.
   expect(['great_conversation', 'expert_navigation', 'smooth_driving']
     .map(tag => checkbox(tag)?.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
   expect(await submit(4, 'Muy bien')).toEqual([]);
@@ -164,6 +165,7 @@ it('a late catalogue never sends a stale tag the rider no longer sees', async ()
 it('with categories on, the visible choices are what is sent (control)', async () => {
   await renderScreen(RideCompleteView);
   await rate(2);
+  await press(checkbox('dirty_vehicle')!);
   expect(checkbox('dirty_vehicle')?.getAttribute('aria-checked')).toBe('true');
   await press(checkbox('unsafe_driving')!);
   expect(await submit(2)).toEqual([[
@@ -174,14 +176,42 @@ it('with categories on, the visible choices are what is sent (control)', async (
 
 // TG177-R1: changing the stars within the same category keeps the rider's own choice.
 it.each([[2, 3, 'dirty_vehicle'], [4, 5, 'clean_vehicle']])(
-  'a deselected default stays deselected from %i to %i stars',
+  'a deselected option stays deselected from %i to %i stars',
   async (from, to, tag) => {
     await renderScreen(RideCompleteView);
     await rate(from);
+    await press(checkbox(tag)!);
     expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('true');
-    await press(checkbox(tag)!); // the rider deselects the default
+    await press(checkbox(tag)!);
     await rate(to);
     expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('false');
     expect(await submit(to)).toEqual([]);
   },
 );
+
+it('retains just the chosen option and comment for an explicit retry after failure', async () => {
+  let attempts = 0;
+  backend.onPath('/rest/v1/reviews', req => {
+    if (req.method !== 'POST') return emptyRestResponse(req);
+    return ++attempts === 1
+      ? json({ message: 'unavailable' }, { status: 503 })
+      : json({ id: 'review-qa', ...(req.body as object) }, { status: 201 });
+  });
+  const tagWrites = () => backend.requests.filter(req => req.method === 'POST' && req.path.startsWith('/rest/v1/review_tags'));
+  await renderScreen(RideCompleteView);
+  await rate(4);
+  await press(checkbox('great_conversation')!);
+  await typeInto(getField(label('your_comment')), 'Muy bien');
+  await press(getButton(label('submit_review')));
+  await waitFor(() => expect(attempts).toBe(1));
+  expect(tagWrites()).toHaveLength(0);
+  expect(checkbox('great_conversation')?.getAttribute('aria-checked')).toBe('true');
+  expect(checkbox('clean_vehicle')?.getAttribute('aria-checked')).toBe('false');
+  await press(getButton(label('submit_review')));
+  await waitFor(() => expect(tagWrites()).toHaveLength(1));
+  expect(attempts).toBe(2);
+  expect(tagWrites()[0]?.body).toEqual([{ review_id: 'review-qa', tag_id: 'great_conversation-id' }]);
+  const reviews = backend.requests.filter(req => req.method === 'POST' && req.path.startsWith('/rest/v1/reviews'));
+  expect(reviews[1]?.body).toMatchObject({ comment: 'Muy bien', rating: 4, ride_id: ride.id });
+  expect(networkAttempts()).toEqual([]);
+});

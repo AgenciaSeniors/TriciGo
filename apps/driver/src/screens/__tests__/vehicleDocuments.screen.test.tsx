@@ -217,3 +217,18 @@ it('still offers to send a document again when the vehicles cannot be read', asy
   expect(upload).not.toHaveBeenCalled();
   await waitFor(() => expect(screenText()).not.toContain('old.pdf'));
 });
+
+// TG-390: seen on the emulator. The dialog said "Could not query the database for the schema cache. Retrying."
+it('says in our words that a document could not be sent again with the server down', async () => {
+  await show(true);
+  vi.spyOn(driverService, 'uploadDocument').mockRejectedValue(
+    { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null },
+  );
+  const dialog = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await press(getButton(reupload()));
+  const pdf = dialog.mock.calls.at(-1)?.[2]?.find(b => b.text?.includes('PDF'));
+  await act(async () => { await pdf?.onPress?.(); });
+  await waitFor(() => expect(dialog).toHaveBeenCalledTimes(2));
+  expect(dialog.mock.calls.at(-1)?.[1]).toBe(tr('errors.server'));
+  expect(queryAllButtons(reupload())).toHaveLength(1);
+});
