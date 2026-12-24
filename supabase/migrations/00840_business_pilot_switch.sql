@@ -82,7 +82,7 @@ $function$;
 -- 2. The switch. -----------------------------------------------------------
 DO $guard$
 BEGIN
-  -- 00841 adds a check to this function. Running this file again after it would take it out in silence.
+  -- 00845 adds a check to this function. Running this file again after it would take it out in silence.
   IF EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.admin_set_business_pilot(uuid,boolean,text)')
                AND md5(prosrc) <> 'da4642215c2fedbdf82c18510060e9ae') THEN
     RAISE EXCEPTION '00840: admin_set_business_pilot was changed by a later migration: do not run this one again';

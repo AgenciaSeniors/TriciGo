@@ -315,9 +315,9 @@ One day of review each. S13 has a server half and an app half.
 | S1 | 444 | The switch of the pilot, off, and the old doors closed | 00840 | — |
 | S2 | 444 | Invitations by confirmed phone, members with pages | Yes | S1 |
 | S3 | 444 | Branches, pickups, booking permission, company reader without money | Yes | S1 |
-| S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00841 | S1 |
-| S5 | 445 | Quote issued by the server | 00842 and an Edge Function | S1 |
-| S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00843 | S4 |
+| S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00845 | S1 |
+| S5 | 445 | Quote issued by the server | 00846 and an Edge Function | S1 |
+| S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | Yes | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
 | S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
