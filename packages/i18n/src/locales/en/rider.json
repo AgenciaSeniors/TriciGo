@@ -1141,6 +1141,7 @@
     "download_invoice": "Download PDF invoice",
     "employee_phone": "Employee's phone",
     "employee_role": "Role",
+    "company_error": "We couldn't load all the details of this company.",
     "employees_section": "Employees",
     "employees_count": "Employees ({{total}})",
     "employees_error": "We couldn't load the employees",

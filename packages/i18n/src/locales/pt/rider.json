@@ -1141,6 +1141,7 @@
     "download_invoice": "Baixar fatura em PDF",
     "employee_phone": "Telefone do funcionário",
     "employee_role": "Função",
+    "company_error": "Não conseguimos carregar todos os dados desta empresa.",
     "employees_section": "Funcionários",
     "employees_count": "Funcionários ({{total}})",
     "employees_error": "Não conseguimos carregar os funcionários",

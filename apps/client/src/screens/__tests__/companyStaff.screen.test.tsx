@@ -51,6 +51,9 @@ const staff = (prefix: string, count: number, from = 100): Person[] => Array.fro
   };
 });
 
+/** Nora worked in the company and left: the server keeps her row, with the day she first came, before everybody else. */
+const formerNora = (): Person => ({ id: uuid(7_000), user_id: NORA.id, role: 'employee', is_active: false, created_at: '2026-01-01T00:00:00.000Z', full_name: NORA.full_name, phone: NORA.phone });
+
 const rider = (key: string, options?: Record<string, unknown>) => tr(key, { ns: 'rider', ...options });
 const refused = () => json({ code: 'XX000', message: 'failed' }, { status: 400 });
 const query = (req: FakeRequest) => new URL(req.path, 'https://screen-test.invalid').searchParams;
@@ -79,6 +82,8 @@ let people: Record<string, Person[]>;
 let staffAnswer: (req: FakeRequest, accountId: string) => Response | Promise<Response> | undefined;
 let roleAnswer: (req: FakeRequest, accountId: string) => Response | Promise<Response> | undefined;
 let removeAnswer: () => Promise<void> | undefined;
+/** Runs once the server wrote somebody who was added, before it answers. */
+let addAnswer: () => Promise<void> | undefined;
 
 beforeEach(async () => {
   companies = [A, B];
@@ -87,6 +92,7 @@ beforeEach(async () => {
   staffAnswer = () => undefined;
   roleAnswer = () => undefined;
   removeAnswer = () => undefined;
+  addAnswer = () => undefined;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, []));
@@ -104,11 +110,13 @@ beforeEach(async () => {
       if (people[into]!.some((p) => p.user_id === user_id)) return json({ code: '23505', message: 'duplicate key' }, { status: 409 });
       const row = { id: uuid(888), is_active: true, created_at: new Date().toISOString(), ...(req.body as object) };
       people[into]!.push({ ...row, full_name: NORA.full_name, phone: NORA.phone } as unknown as Person);
+      await addAnswer();
       return json(row, { status: 201 });
     }
     if (req.method === 'PATCH' && (req.body as { is_active: boolean }).is_active) {
       const back = people[accountId]!.filter((p) => p.user_id === eq(req, 'user_id') && !p.is_active);
       for (const person of back) Object.assign(person, req.body);
+      await addAnswer();
       return json(back.map(({ full_name: _name, phone: _phone, ...row }) => row));
     }
     if (req.method === 'PATCH') {
@@ -452,6 +460,20 @@ it('who stopped managing the company is an employee from then on, also when an o
   expect(adminButton()).toHaveLength(0);
 });
 
+it('what one person sent to add somebody is not written by the next one, who manages the company too', async () => {
+  roles[BETO.id] = { [A.id]: 'admin' };
+  const lookup = late();
+  backend.onPath('/rest/v1/rpc/find_user_by_phone', () => lookup.promise);
+  await open(A);
+  await addNora(A);
+  await signIn(BETO);
+  await waitFor(() => expect(screenText()).not.toContain(B.name));
+  await lookup.release(json([NORA]));
+  await flush();
+  expect(sent()).toEqual([]);
+  expect(people[A.id]!.map((p) => p.full_name)).not.toContain('Nora Gil');
+});
+
 describe('everyone who works in the company', () => {
   it.each([
     { count: 19, first: 19 },
@@ -526,7 +548,7 @@ describe('everyone who works in the company', () => {
 
   it('somebody who comes back is on top, although the server lists them last, and counts once', async () => {
     people[A.id] = staff('Trigal', 50);
-    people[A.id]!.push({ ...people[A.id]![1]!, id: uuid(7_000), user_id: NORA.id, full_name: NORA.full_name, is_active: false, created_at: '2026-01-01T00:00:00.000Z' });
+    people[A.id]!.push(formerNora());
     await open(A);
     await waitFor(() => expect(card(A).names()).toHaveLength(20));
     await addNora(A);
@@ -539,6 +561,49 @@ describe('everyone who works in the company', () => {
     await waitFor(() => expect(card(A).names()).toHaveLength(51));
     expect(card(A).names().filter((name) => name === 'Nora Gil')).toHaveLength(1);
     expect(card(A).button(MORE)).toBeUndefined();
+  });
+
+  it('somebody who comes back while the list is still being read is on top too', async () => {
+    people[A.id] = [...staff('Trigal', 30), formerNora()];
+    const slow = late();
+    let asked = 0;
+    staffAnswer = () => (++asked === 1 ? slow.promise : undefined);
+    await open(A);
+    await addNora(A);
+    await waitFor(() => expect(card(A).names()).toHaveLength(21));
+    expect(card(A).names()[0]).toBe('Nora Gil');
+    expect(card(A).title()).toBe(titleOf(31));
+  });
+
+  it('counts somebody once when the list was read again before the answer of the add', async () => {
+    people[A.id] = [...staff('Trigal', 30), formerNora()];
+    const answer = late<void>();
+    addAnswer = () => answer.promise;
+    await open(A);
+    await addNora(A);
+    await form.close();
+    await card(A).open(); // closes it
+    await card(A).open();
+    await waitFor(() => expect(card(A).title()).toBe(titleOf(31)));
+    await answer.release();
+    await waitFor(() => expect(card(A).names()[0]).toBe('Nora Gil'));
+    expect(card(A).title()).toBe(titleOf(31));
+    expect(card(A).names()).toHaveLength(21);
+  });
+
+  it('a removal that is answered after "Ver más" keeps how much of the list was open', async () => {
+    people[A.id] = staff('Trigal', 45);
+    const answer = late<void>();
+    removeAnswer = () => answer.promise;
+    await open(A);
+    await waitFor(() => expect(card(A).names()).toHaveLength(20));
+    await remove(A, 'Trigal 003');
+    await card(A).press(MORE);
+    await waitFor(() => expect(card(A).names()).toHaveLength(40));
+    await answer.release();
+    await waitFor(() => expect(card(A).title()).toBe(titleOf(44)));
+    expect(card(A).names()).toHaveLength(39);
+    expect(card(A).names()).not.toContain('Trigal 003');
   });
 
   it('a person added while the list is still being read is in it', async () => {
@@ -584,16 +649,90 @@ describe('the staff that could not be read', () => {
     await waitFor(() => expect(card(A).names()).toHaveLength(21));
     expect(card(A).has(rider('corporate.employees_more_error'))).toBe(false);
   });
+});
 
-  it('without the role of the person nobody knows whose list to read: it says so, and "Reintentar" asks for both', async () => {
+describe('the role of the person', () => {
+  const COMPANY_FAILED = rider('corporate.company_error');
+
+  it('that could not be read: the company says so, never as if they were an employee, and "Reintentar" brings the rest', async () => {
     roleAnswer = refused;
-    await open(A);
-    await waitFor(() => expect(card(A).has(FAILED)).toBe(true));
-    expect(screenText()).not.toContain(NOBODY);
+    await open();
+    await waitFor(() => expect(card(A).has(COMPANY_FAILED)).toBe(true));
+    expect(card(B).has(COMPANY_FAILED)).toBe(true);
     roleAnswer = () => undefined;
     await card(A).press(tr('retry'));
-    await waitFor(() => expect(card(A).names()).toHaveLength(3));
-    expect(card(A).title()).toBe(titleOf(3));
+    await waitFor(() => expect(adminButton()).toHaveLength(2));
+    expect(queryAllByText(/50,000/)).toHaveLength(2);
+    expect(screenText()).not.toContain(COMPANY_FAILED);
+    await card(A).open();
+    await waitFor(() => expect(card(A).title()).toBe(titleOf(3)));
+  });
+
+  it('who is no longer admin gets out of the error with "Reintentar", without the budget', async () => {
+    await open();
+    await waitFor(() => expect(adminButton()).toHaveLength(2));
+    roles[ANA.id]![A.id] = 'employee';
+    await card(A).open();
+    await waitFor(() => expect(card(A).has(rider('corporate.employees_error'))).toBe(true));
+    await card(A).press(tr('retry'));
+    await waitFor(() => expect(card(A).names()).toEqual(['Ana Pérez']));
+    expect(card(A).button(ADD)).toBeUndefined();
+    expect(queryAllByText(/50,000/)).toHaveLength(1);
+  });
+
+  it('nor keeps the budget when the role cannot be read after the server refused the list', async () => {
+    await open();
+    await waitFor(() => expect(adminButton()).toHaveLength(2));
+    roles[ANA.id]![A.id] = 'employee';
+    await card(A).open();
+    await waitFor(() => expect(card(A).has(rider('corporate.employees_error'))).toBe(true));
+    roleAnswer = (_req, accountId) => (accountId === A.id ? refused() : undefined);
+    await card(A).press(tr('retry'));
+    await waitFor(() => expect(card(A).has(COMPANY_FAILED)).toBe(true));
+    expect(queryAllByText(/50,000/)).toHaveLength(1);
+    expect(adminButton()).toHaveLength(1);
+  });
+
+  it('nor stays with a "Ver más" that can only fail', async () => {
+    people[A.id] = staff('Trigal', 21);
+    await open(A);
+    await waitFor(() => expect(card(A).names()).toHaveLength(20));
+    roles[ANA.id]![A.id] = 'employee';
+    await card(A).press(MORE);
+    await waitFor(() => expect(card(A).has(rider('corporate.employees_more_error'))).toBe(true));
+    await card(A).press(MORE);
+    await waitFor(() => expect(card(A).names()).toEqual(['Ana Pérez']));
+    expect(queryAllByText(/50,000/)).toHaveLength(1);
+  });
+
+  it('who no longer works in the company is never told that nobody does, and "Reintentar" takes it off the page', async () => {
+    roles[ANA.id]![B.id] = 'employee';
+    await open();
+    await waitFor(() => expect(adminButton()).toHaveLength(1));
+    for (const p of people[B.id]!) if (p.user_id === ANA.id) p.is_active = false;
+    delete roles[ANA.id]![B.id];
+    await card(B).open();
+    await waitFor(() => expect(card(B).has(rider('corporate.employees_error'))).toBe(true));
+    expect(screenText()).not.toContain(NOBODY);
+    await card(B).press(tr('retry'));
+    await waitFor(() => expect(screenText()).not.toContain(B.name));
+    getByText(A.name);
+  });
+
+  it('the form of who stops managing the company does not come back on its own', async () => {
+    companies = [A];
+    await open(A);
+    await card(A).press(ADD);
+    await typeInto(form.phone()!, '55512345');
+    // The app comes back to the front: they are an employee, and later admin again.
+    roles[ANA.id]![A.id] = 'employee';
+    await signIn(ANA);
+    await waitFor(() => expect(adminButton()).toHaveLength(0));
+    roles[ANA.id]![A.id] = 'admin';
+    await signIn(ANA);
+    await waitFor(() => expect(adminButton()).toHaveLength(1));
+    await endAnimations();
+    expect(form.phone()).toBeNull();
   });
 });
 

@@ -147,9 +147,12 @@ export default function CorporateProfileScreen() {
     return () => { cancelled = true; };
   }, [userId, accounts, rolesVersion]);
 
+  // Forgets it first: what was known is not trusted any more. The company may
+  // no longer be theirs either, so the list is read too.
   const readRoleAgain = (accountId: string) => {
     setRoles((prev) => ({ ...prev, [roleKey(accountId)]: undefined }));
     setRolesVersion((v) => v + 1);
+    refetchAccounts();
   };
 
   // The company whose staff is open
@@ -709,7 +712,17 @@ export default function CorporateProfileScreen() {
             </View>
           )}
 
-          {userId && (
+          {/* Without the role the page cannot tell its admin from an employee: it says so instead of taking the budget and the rest away. */}
+          {role === null && (
+            <View className="flex-row items-center py-2 mt-1 border-t border-neutral-100">
+              <Text variant="bodySmall" className="flex-1 mr-3" accessibilityRole="alert">
+                {t('corporate.company_error')}
+              </Text>
+              <Button title={t('common:retry')} variant="outline" size="sm" onPress={() => readRoleAgain(acc.id)} />
+            </View>
+          )}
+
+          {userId && role !== null && (
             <CompanyStaff
               key={roleKey(acc.id)}
               account={acc}

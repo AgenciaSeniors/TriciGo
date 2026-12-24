@@ -136,6 +136,36 @@ describe('a page of the panel', () => {
 });
 
 describe('adding somebody', () => {
+  // Each request goes with the session of its moment, and another person can sign in between two of them.
+  const FOUND = JSON.stringify([{ id: 'u-9', full_name: 'Nora Gil', phone: '+5355512345' }]);
+  const writes = () => requests.filter((r) => r.path === 'corporate_employees').map((r) => r.method);
+  let signedIn: string;
+  beforeEach(() => {
+    signedIn = 'u-0';
+    vi.spyOn(client.auth, 'getSession').mockImplementation(async () => ({ data: { session: { user: { id: signedIn } } }, error: null }) as never);
+  });
+
+  it('writes nothing when somebody else signed in while the phone was looked up', async () => {
+    instead = (path) => {
+      if (path !== 'rpc/find_user_by_phone') return undefined;
+      signedIn = 'u-other';
+      return new Response(FOUND);
+    };
+    await expect(corporateService.addEmployee(COMPANY, '55512345', 'employee', 'u-0')).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_SESSION_CHANGED' });
+    expect(writes()).toEqual([]);
+  });
+
+  it('nor gives a former employee their row back when it was after the first write', async () => {
+    instead = (path, method) => {
+      if (path === 'rpc/find_user_by_phone') return new Response(FOUND);
+      if (method !== 'POST') return undefined;
+      signedIn = 'u-other';
+      return error(409, { code: '23505', message: 'duplicate key' });
+    };
+    await expect(corporateService.addEmployee(COMPANY, '55512345', 'employee', 'u-0')).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_SESSION_CHANGED' });
+    expect(writes()).toEqual(['POST']);
+  });
+
   it('answers with the name of the person, so the list does not have to be read again', async () => {
     instead = (path, method) => {
       if (path === 'rpc/find_user_by_phone') return new Response(JSON.stringify([{ id: 'u-9', full_name: 'Nora Gil', phone: '+5355512345' }]));

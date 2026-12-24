@@ -23,13 +23,17 @@ const PEOPLE = 20;
 interface Staff { rows: CorporateEmployeeWithUser[]; total: number }
 interface NewPerson { id: number; phone: string; role: CorporateEmployeeRole; sending: boolean }
 
+/** The server answered that they do not manage this company: asking again as its admin can only fail. */
+const isRefusal = (err: unknown) => (err as { code?: string } | null)?.code === '42501';
+
 export interface CompanyStaffProps {
   account: CorporateAccount;
   userId: string;
-  /** undefined: on its way. null: it could not be read. */
-  role: CorporateEmployeeRole | null | undefined;
+  /** undefined: on its way. */
+  role: CorporateEmployeeRole | undefined;
   expanded: boolean;
   onToggle: () => void;
+  /** Forgets the role and asks for it again. */
   onReadRole: () => void;
 }
 
@@ -46,54 +50,83 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
   const read = useRef(0);
   /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
   const changes = useRef(0);
+  /** How many lists of the server were shown. */
+  const lists = useRef(0);
   /** Who was added here. The server lists somebody who comes back by the day they first came, maybe far down. */
-  const added = useRef(new Set<string>());
+  const added = useRef(new Map<string, CorporateEmployeeWithUser>());
+  /** What failed was refused: "Reintentar" asks for the role too. */
+  const refused = useRef(false);
   // For the answers that arrive later: what is on the screen by then.
   const open = useRef(false);
-  const listed = useRef(false);
-  listed.current = staff !== null;
+  const shown = useRef(staff);
+  shown.current = staff;
 
-  const load = useCallback(async () => {
-    // Without the role nobody knows whose list to read.
-    if (!role) return;
+  const show = useCallback((answer: Staff) => {
+    lists.current += 1;
+    const ids = new Set(answer.rows.map((e) => e.id));
+    // Who was added stays on top until the list reaches them; the whole list needs nobody from here.
+    const top = ids.size < answer.total ? [...added.current.values()].reverse().filter((e) => !ids.has(e.id)) : [];
+    setStaff({ rows: [...top, ...answer.rows], total: answer.total });
+  }, []);
+
+  const load = useCallback(async (people = PEOPLE) => {
     const mine = ++read.current;
-    added.current.clear();
+    refused.current = false;
     setStaff(null);
     setFailed(false);
     setMore('idle');
+    // Without the role nobody knows whose list to read.
+    if (!role) return;
     try {
-      const answer = await corporateService.readEmployees(account.id, PEOPLE, role);
-      if (mine === read.current) setStaff(answer);
+      const answer = await corporateService.readEmployees(account.id, people, role);
+      if (mine !== read.current) return;
+      if (answer.total > 0) return show(answer);
+      // Whoever sees this works there: with nobody in it, the company is no longer theirs.
+      refused.current = true;
     } catch (err) {
       if (mine !== read.current) return;
+      refused.current = isRefusal(err);
       logger.warn('company_staff_read_failed', { accountId: account.id, error: getErrorMessage(err) });
-      setFailed(true);
     }
-  }, [account.id, role]);
+    setFailed(true);
+  }, [account.id, role, show]);
 
   useEffect(() => {
     if (!expanded) return;
     open.current = true;
     void load();
+    const here = added.current;
     return () => {
       open.current = false;
       read.current += 1;
+      here.clear();
       setStaff(null);
     };
   }, [expanded, load]);
 
-  /** Takes a person out of the list, puts them on top, or both: whoever was there counts once. */
-  const change = (person: CorporateEmployeeWithUser, top: CorporateEmployeeWithUser[]) => {
+  // A form opened as admin does not wait for the day they are admin again.
+  useEffect(() => { if (!isAdmin) setForm(null); }, [isAdmin]);
+
+  /**
+   * Puts a person on top of the list, or takes them out: whoever was there counts
+   * once. `since` is lists.current when it was sent to the server.
+   */
+  const change = (person: CorporateEmployeeWithUser, isIn: boolean, since: number) => {
     changes.current += 1;
-    if (!listed.current) {
-      // The answer on its way may be older than this. Closed, the next opening reads it.
-      if (open.current) void load();
+    if (isIn) added.current.set(person.id, person);
+    else added.current.delete(person.id);
+    const now = shown.current;
+    // A list on its way may be older than this. One that arrived meanwhile and does not have the
+    // person may count them or not. Closed, the next opening reads it.
+    if (!now || (since !== lists.current && !now.rows.some((e) => e.id === person.id))) {
+      if (open.current) void load(Math.max(PEOPLE, now?.rows.length ?? 0));
       return;
     }
-    setStaff((now) => {
-      if (!now) return now;
-      const others = now.rows.filter((e) => e.id !== person.id);
-      return { rows: [...top, ...others], total: now.total + top.length - (now.rows.length - others.length) };
+    setStaff((list) => {
+      if (!list) return list;
+      const others = list.rows.filter((e) => e.id !== person.id);
+      const top = isIn ? [person] : [];
+      return { rows: [...top, ...others], total: list.total + top.length - (list.rows.length - others.length) };
     });
   };
 
@@ -101,6 +134,7 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
     if (!staff || !role) return;
     const mine = read.current;
     const wanted = staff.rows.length + PEOPLE;
+    refused.current = false;
     setMore('busy');
     try {
       let asked: number;
@@ -110,19 +144,17 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
         answer = await corporateService.readEmployees(account.id, wanted, role);
         if (mine !== read.current) return;
       } while (asked !== changes.current);
-      const ids = new Set(answer.rows.map((e) => e.id));
-      // Who was added stays on top until the list reaches them; the whole list needs nobody from here.
-      setStaff((now) => ({
-        total: answer.total,
-        rows: [...(now?.rows ?? []).filter((e) => ids.size < answer.total && added.current.has(e.id) && !ids.has(e.id)), ...answer.rows],
-      }));
+      show(answer);
       setMore('idle');
     } catch (err) {
       if (mine !== read.current) return;
+      refused.current = isRefusal(err);
       logger.warn('company_staff_more_failed', { accountId: account.id, error: getErrorMessage(err) });
       setMore('failed');
     }
   };
+
+  const orReadRole = (again: () => Promise<void>) => () => { if (refused.current) onReadRole(); else void again(); };
 
   /** The person who asked for this is still the one signed in: nobody else is told, and nothing is done for them. */
   const stillSignedIn = () => useAuthStore.getState().user?.id === userId;
@@ -139,10 +171,10 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
     // The answer is for the form that asked: the person may have closed it and opened another one.
     const updateThisForm = (next: (now: NewPerson) => NewPerson | null) => setForm((now) => (now?.id === from.id ? next(now) : now));
     updateThisForm((now) => ({ ...now, sending: true }));
+    const since = lists.current;
     try {
       const person = await corporateService.addEmployee(account.id, from.phone.trim(), from.role, userId);
-      added.current.add(person.id);
-      change(person, [person]);
+      change(person, true, since);
       updateThisForm(() => null);
     } catch (err) {
       updateThisForm((now) => ({ ...now, sending: false }));
@@ -166,9 +198,10 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
           style: 'destructive',
           onPress: async () => {
             if (!stillSignedIn()) return;
+            const since = lists.current;
             try {
               await corporateService.removeEmployee(account.id, person.user_id);
-              change(person, []);
+              change(person, false, since);
             } catch (err) {
               tell(getErrorMessage(err));
             }
@@ -198,20 +231,16 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
 
       {expanded && (
         <View className="mt-2">
-          {role === null || failed ? (
+          {failed ? (
             <View className="items-center py-3">
               <Text variant="bodySmall" className="text-center mb-3" accessibilityRole="alert">
                 {t('corporate.employees_error')}
               </Text>
-              <Button title={t('common:retry')} variant="outline" size="sm" onPress={role ? () => { void load(); } : onReadRole} />
+              <Button title={t('common:retry')} variant="outline" size="sm" onPress={orReadRole(load)} />
             </View>
           ) : !staff ? (
             <Text variant="bodySmall" color="secondary" className="text-center py-3">
               {t('common:loading')}
-            </Text>
-          ) : staff.total === 0 ? (
-            <Text variant="bodySmall" color="secondary" className="text-center py-3">
-              {t('corporate.no_employees')}
             </Text>
           ) : (
             staff.rows.map((person) => {
@@ -255,7 +284,7 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
                 size="md"
                 fullWidth
                 loading={more === 'busy'}
-                onPress={() => { void showMore(); }}
+                onPress={orReadRole(showMore)}
                 className="mt-3"
               />
             </>
@@ -267,7 +296,7 @@ export function CompanyStaff({ account, userId, role, expanded, onToggle, onRead
         </View>
       )}
 
-      <BottomSheet avoidKeyboard visible={isAdmin && !!form} onClose={() => setForm(null)}>
+      <BottomSheet avoidKeyboard visible={!!form} onClose={() => setForm(null)}>
         <Text className="text-lg font-bold mb-4">{t('corporate.add_employee')}</Text>
 
         <Input

@@ -25,6 +25,7 @@ import {
 import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
+import { currentCallerId } from './_caller';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { AppError, ValidationError } from '../errors';
@@ -417,6 +418,14 @@ export const corporateService = {
     // The list shows them at once, without reading it again.
     const users = { full_name: user.full_name ?? '', phone: user.phone || userPhone };
 
+    // Each write goes with the session of its moment: somebody else who signed
+    // in on this device meanwhile does not write what addedBy asked for (TG-444).
+    const stillAddedBy = async () => {
+      const caller = await currentCallerId(supabase);
+      if (caller && caller !== addedBy) throw sessionChangedError();
+    };
+    await stillAddedBy();
+
     const { data, error } = await supabase
       .from('corporate_employees')
       .insert({
@@ -432,6 +441,7 @@ export const corporateService = {
 
     // A removed employee keeps their row, so the key answers for them too:
     // give that row back. An active employee matches nothing here.
+    await stillAddedBy();
     const { data: former, error: formerError } = await supabase
       .from('corporate_employees')
       .update({ is_active: true, role, added_by: addedBy })
