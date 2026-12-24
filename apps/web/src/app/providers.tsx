@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, createContext, useContext } from 'r
 import { usePathname, useRouter } from 'next/navigation';
 import { initWebI18n } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService } from '@tricigo/api';
+import { setOverpassAllowed } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
 import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 import { restoreSavedWebLanguage } from '@/lib/webLanguage';
@@ -17,6 +18,11 @@ import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 // saved language is applied after mount, below. Only Spanish common, rider and
 // web are bundled; English and Portuguese download when needed (TG-62).
 initWebI18n();
+
+// The address of a point comes from our own streets, Mapbox and Nominatim. The
+// site's CSP (next.config.ts) blocks the public Overpass servers the apps also
+// ask, so here that question only ever failed.
+setOverpassAllowed(false);
 
 // ── Auth Context ──
 interface AuthContextType {

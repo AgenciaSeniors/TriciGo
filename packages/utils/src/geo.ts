@@ -1803,6 +1803,21 @@ function crossCacheKey(lat: number, lng: number): string {
   return `${lat.toFixed(4)},${lng.toFixed(4)}`;
 }
 
+/** See `setOverpassAllowed`. */
+let overpassAllowed = true;
+
+/**
+ * Whether this app may ask the public Overpass servers for a street our own
+ * data does not have. The website turns it off (apps/web/src/app/providers.tsx):
+ * its Content-Security-Policy blocks them, and letting them through would send
+ * the exact point a person marks to servers that are not providers of ours.
+ * Off, `reverseGeocodeStructured` goes on with the road of Mapbox or Nominatim
+ * and our nearest street, and no function here sends anything to Overpass.
+ */
+export function setOverpassAllowed(allowed: boolean): void {
+  overpassAllowed = allowed;
+}
+
 // Overpass API mirrors — race for fastest response
 const OVERPASS_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
@@ -1810,6 +1825,7 @@ const OVERPASS_MIRRORS = [
 ];
 
 async function queryOverpassRace(query: string): Promise<{ elements?: Array<{ tags?: { name?: string }; center?: { lat: number; lon: number }; lat?: number; lon?: number; geometry?: Array<{ lat: number; lon: number }> }> }> {
+  if (!overpassAllowed) return { elements: [] };
   const encoded = encodeURIComponent(query);
   const controller = new AbortController();
 
@@ -2833,7 +2849,8 @@ export const POI_INCLUSION_THRESHOLD_M = 20;
  * always yields at least a street, even in sparse provincial areas (Bug 2a):
  *
  *   1. Supabase pre-computed cross-streets         ─┐
- *   2. Overpass cross-streets (raced 6s)            │
+ *   2. Overpass cross-streets (raced 6s; not on     │
+ *      the web, see `setOverpassAllowed`)           │
  *   3. Mapbox/Nominatim road name                   ├─ first hit wins, with a
  *   4. Relaxed single nearest street (RPC 00378)    │   proximity-gated POI on top
  *   5. Locality (municipality / province) only      │
@@ -2881,13 +2898,15 @@ export async function reverseGeocodeStructured(
 
     // Overpass fallback (raced 6s) for streets absent from the pre-computed table.
     let overpass: { mainStreet: string; crossStreets: string[] } | null = null;
-    try {
-      let overpassTimer: ReturnType<typeof setTimeout>;
-      overpass = await Promise.race([
-        findNearestStreetAndCross(lat, lng).then(r => { clearTimeout(overpassTimer); return r; }),
-        new Promise<null>(resolve => { overpassTimer = setTimeout(() => resolve(null), 6000); }),
-      ]);
-    } catch { overpass = null; }
+    if (overpassAllowed) {
+      try {
+        let overpassTimer: ReturnType<typeof setTimeout>;
+        overpass = await Promise.race([
+          findNearestStreetAndCross(lat, lng).then(r => { clearTimeout(overpassTimer); return r; }),
+          new Promise<null>(resolve => { overpassTimer = setTimeout(() => resolve(null), 6000); }),
+        ]);
+      } catch { overpass = null; }
+    }
     if (overpass && overpass.mainStreet) {
       return cacheAndReturn(composeStructuredAddress({ cross: null, overpass, metadata, nearestStreet: null, poi }));
     }
@@ -4218,6 +4237,7 @@ export async function searchOverpassPOI(
   proximity: { latitude: number; longitude: number },
   limit = 8,
 ): Promise<SearchBoxResult[]> {
+  if (!overpassAllowed) return [];
   try {
     const normalized = query.toLowerCase().trim()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
