@@ -8,20 +8,26 @@
 -- accounts whose pushes reach a phone where another one signed in later.
 --
 -- An Expo token belongs to one app on one phone, and an app has one session: whoever registers the token
--- is who is signed in. So registering it takes it from the other accounts. The apps register it every
--- time they open, so this needs no new version of them, and each phone with two accounts heals the next
--- time its app opens. That is why the migration deletes nothing: created_at says when each account
--- registered the phone first, not which one is using it.
+-- is who is signed in. So registering it takes it from the other accounts. The apps register it when they
+-- open, while their notifications switch is on and the phone allows them, so this needs no new version of
+-- them, and a phone with two accounts heals the next time that happens. That is why the migration deletes
+-- nothing: created_at says when each account registered the phone first, not which one is using it. A phone
+-- where nobody registers again keeps its two rows; count them some weeks after applying this.
 --
 --   tg_user_devices_one_account   BEFORE INSERT, which also fires for the upsert of the apps when the row
 --                                 already exists. SECURITY DEFINER: a person only sees their own rows. A
 --                                 registration that RLS refuses undoes it: the check runs after this trigger.
 --                                 The lock on the token makes two accounts that register the same phone at
---                                 once go one after the other, and is taken before any row, so they do not
---                                 deadlock.
+--                                 once go one after the other, and is taken before any row, so those two do
+--                                 not deadlock.
 --
--- A cleanup that fails never costs the registration (a driver without a token gets no offers): it leaves a
--- row in rpc_attempt_log, without the token.
+-- A cleanup that fails, or that waits for more than 2 seconds, never costs the registration (a driver
+-- without a token gets no offers): it leaves a row in rpc_attempt_log, without the token. lock_timeout is
+-- what makes the wait an error that the handler catches: a statement timeout is not one.
+--
+-- A token stays what it was, a secret of its phone: only its account and the admins read it, and no log
+-- has it. Whoever had one could already send pushes to that phone; now they could also take it from its
+-- account until the app registers again.
 --
 -- Rehearsal: supabase/tests/00824/run.sh.
 
@@ -36,7 +42,8 @@ SET lock_timeout = '2s'
 AS $f$
 BEGIN
   BEGIN
-    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('user_devices:' || NEW.push_token, 0));
+    -- One of 256 locks, by token: a request with many rows cannot fill the lock table of the server.
+    PERFORM pg_catalog.pg_advisory_xact_lock(824, (pg_catalog.hashtextextended(NEW.push_token, 0) & 255)::integer);
     DELETE FROM public.user_devices WHERE push_token = NEW.push_token AND user_id <> NEW.user_id;
   EXCEPTION WHEN OTHERS THEN
     PERFORM public.log_rpc_attempt('user_devices_one_account', auth.uid(), NEW.user_id, 'cleanup_failed',

@@ -64,6 +64,36 @@ db -c "DO \$r\$
   -c "INSERT INTO public.user_devices (user_id, push_token) VALUES ('00000000-0000-0000-0000-0000000000b1', 'race')" >/dev/null || { echo "the second session of the race failed" >&2; exit 2; }
 wait "$FIRST" || { echo "the first session of the race failed" >&2; exit 2; }
 db -c "SELECT rehearsal.chk('R1 two accounts at once: the phone is of the last one', rehearsal.owners('race') = 'Beto', rehearsal.owners('race'))" >/dev/null || { echo "could not read the race" >&2; exit 2; }
+
+# Somebody else holds the row of the other account for longer than the cleanup waits (send-push deleting
+# dead tokens, for example): the phone is registered all the same, and the log says why it was not cleaned.
+db -c "INSERT INTO public.user_devices (user_id, push_token) VALUES ('00000000-0000-0000-0000-0000000000a1', 'held')" >/dev/null || { echo "could not prepare the wait" >&2; exit 2; }
+db -c "DO \$r\$
+  BEGIN
+    PERFORM 1 FROM public.user_devices WHERE push_token = 'held' FOR UPDATE;
+    PERFORM pg_advisory_xact_lock(825);
+    PERFORM pg_sleep(3.5);
+  END \$r\$" >/dev/null &
+FIRST=$!
+db -c "DO \$r\$
+  BEGIN
+    FOR i IN 1..50 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 825 AND granted
+                           AND database = (SELECT oid FROM pg_database WHERE datname = current_database()));
+      PERFORM pg_sleep(0.1);
+    END LOOP;
+  END \$r\$" \
+  -c "SET statement_timeout = '3s'" \
+  -c "SELECT rehearsal.chk('R2 a cleanup that waits does not cost the registration', rehearsal.register('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b1', 'held') = 'ok')" \
+  -c "RESET statement_timeout" \
+  -c "SELECT rehearsal.chk('R3 the phone is registered', rehearsal.owners('held') = 'Ana,Beto', rehearsal.owners('held'))" \
+  -c "SELECT rehearsal.chk('R4 the log says that it waited', EXISTS (SELECT 1 FROM public.rpc_attempt_log WHERE rpc_name = 'user_devices_one_account' AND metadata->>'sqlstate' = '55P03'))" >/dev/null
+rc=$?
+# 1 (with -c) or 3: a statement raised an error, which here is the registration that was lost waiting.
+if [ "$rc" -eq 1 ] || [ "$rc" -eq 3 ]; then
+  db -c "INSERT INTO rehearsal._t_fail VALUES ('R2 a cleanup that waits does not cost the registration', 'it raised an error')" >/dev/null || exit 2
+elif [ "$rc" -ne 0 ]; then echo "could not run the wait (psql exited $rc)" >&2; exit 2; fi
+wait "$FIRST" || { echo "the session that holds the row failed" >&2; exit 2; }
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

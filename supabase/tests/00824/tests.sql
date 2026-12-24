@@ -92,3 +92,13 @@ SELECT rehearsal.chk('T13 no client runs the function',
      FROM pg_proc WHERE proname = 'tg_user_devices_one_account'));
 SELECT rehearsal.chk('T14 an index finds the token',
   EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = 'user_devices' AND indexdef LIKE '%(push_token)'));
+
+-- Many rows in one request: the locks it holds stay few.
+DO $t$
+BEGIN
+  INSERT INTO public.user_devices (user_id, push_token)
+  SELECT '00000000-0000-0000-0000-0000000000c1', 'bulk-' || i FROM generate_series(1, 3000) AS i;
+  PERFORM rehearsal.chk('T15 3000 phones in one request hold 256 locks at most',
+    (SELECT count(*) BETWEEN 1 AND 256 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()),
+    (SELECT count(*)::text FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()));
+END $t$;
