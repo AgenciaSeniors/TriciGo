@@ -68,7 +68,7 @@ export function ConfettiOverlay() {
         }),
         // Fade out in last third
         Animated.sequence([
-          Animated.delay(DURATION * 0.6),
+          Motion.delay(DURATION * 0.6),
           Motion.timing(p.opacity, {
             toValue: 0,
             duration: DURATION * 0.4,

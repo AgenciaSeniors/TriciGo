@@ -378,6 +378,7 @@ function RootLayoutInner() {
           triciclo: require('../assets/opening/triciclo.png'),
         }}
         onMeasured={reportOpening}
+        onError={(error) => Sentry.captureException(error)}
       />
     </GestureHandlerRootView>
   );

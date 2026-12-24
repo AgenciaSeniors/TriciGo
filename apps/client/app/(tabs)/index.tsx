@@ -5500,19 +5500,12 @@ function RadarPulseAnimation() {
 
   useEffect(() => {
     if (still) return;
-    rings.forEach((ring, i) => {
-      const loop = () => {
-        ring.setValue(0);
-        Motion.timing(ring, {
-          toValue: 1,
-          duration: 2000,
-          delay: i * 600,
-          useNativeDriver: true,
-        }).start(({ finished }) => { if (finished) loop(); });
-      };
-      loop();
-    });
-    return () => rings.forEach((r) => { r.stopAnimation(); r.setValue(0); });
+    // A sequence, so each round waits its delay again.
+    const loops = rings.map((ring, i) => Motion.loop(Animated.sequence([
+      Motion.timing(ring, { toValue: 1, duration: 2000, delay: i * 600, useNativeDriver: true }),
+    ])));
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop, i) => { loop.stop(); rings[i]!.setValue(0); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [still]);
 

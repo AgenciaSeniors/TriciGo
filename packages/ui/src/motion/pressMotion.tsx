@@ -9,6 +9,7 @@ import {
   type View,
   type ViewStyle,
 } from 'react-native';
+import { Motion } from './motionAnimated';
 import { useMotion } from './motionStore';
 
 type SinkProps = Omit<PressableProps, 'style'> & { className?: string; style?: StyleProp<ViewStyle> };
@@ -33,7 +34,7 @@ export function usePressMotion(onPressIn?: PressHandler, onPressOut?: PressHandl
       scale.setValue(1);
       return;
     }
-    Animated.timing(scale, { toValue, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    Motion.timing(scale, { toValue, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [scale]);
 
   const pressed = useRef(false);

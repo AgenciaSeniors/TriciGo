@@ -8,6 +8,8 @@
 // ============================================================
 
 import { Animated } from 'react-native';
+// @ts-expect-error It has no types: the Animated the browser uses, which is React Native's own code.
+import AnimatedImplementation from 'react-native-web/dist/vendor/react-native/Animated/AnimatedImplementation';
 import { vi } from 'vitest';
 
 const FRAME_MS = 16;
@@ -41,4 +43,16 @@ export function playTimings() {
       reset() { clearInterval(frame); },
     } as Animated.CompositeAnimation;
   });
+}
+
+/**
+ * All of Animated moving with the clock, loops and sequences included: the
+ * code that runs in the app instead of the mock. For what starts, stops or
+ * combines animations. Undone by vi.restoreAllMocks().
+ */
+export function playAnimations(): void {
+  const real = AnimatedImplementation as typeof Animated;
+  for (const name of ['timing', 'spring', 'delay', 'sequence', 'parallel', 'stagger', 'loop'] as const) {
+    vi.spyOn(Animated, name).mockImplementation(real[name] as never);
+  }
 }

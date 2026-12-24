@@ -12,10 +12,10 @@
 // ============================================================
 
 import { act } from 'react';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
-import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
+import { configureMotion, Motion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { Skeleton, SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { contrast, over, parseColour } from './colour';
@@ -58,7 +58,7 @@ describe('Skeleton placeholders', () => {
     vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
     configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
     await act(async () => { startMotion(); });
-    const timing = vi.spyOn(Animated, 'timing');
+    const timing = vi.spyOn(Motion, 'timing');
     await renderScreen(Skeleton, { testID: 'bar' });
     const targets = timing.mock.calls.map(([, config]) => config.toValue);
     timing.mockRestore();

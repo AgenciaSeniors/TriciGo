@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
-import { firstOpeningSeen, isFirstOpening } from './firstOpening';
+import { isFirstOpening, openingChosen } from './firstOpening';
 import { getMotionLevel, useMotionLevel } from './motionStore';
 import { openingWasSlow } from './level';
 import { OpeningBolt } from './OpeningBolt';
@@ -32,12 +32,46 @@ export interface OpeningSplashProps {
   vehicles?: Record<HopVehicle, ImageSourcePropType>;
   /** Told once whether the movement stuttered on this phone. */
   onMeasured?: (slow: boolean) => void;
+  /** It broke. The app goes on without it: only for the report of errors. */
+  onError?: (error: Error) => void;
 }
 
 /** The pin of the native splash (app.json: imageWidth 120, centred), so there is no jump when it hides. */
 const PIN = 120;
 
-export function OpeningSplash({
+/**
+ * The opening is a decoration above the app. If it breaks the app goes on, in
+ * both apps, and so does whatever waited for it: also when it breaks before it
+ * is ever mounted, when no effect of its own can tell that it is not there.
+ */
+class OpeningGuard extends Component<{ onBroken: (error: Error) => void; children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+
+  componentDidCatch(error: Error) {
+    this.props.onBroken(error);
+  }
+
+  render() {
+    return this.state.broken ? null : this.props.children;
+  }
+}
+
+export function OpeningSplash({ onError, ...props }: OpeningSplashProps) {
+  const broken = (error: Error) => {
+    openingEnds();
+    // Neither the native splash nor the app waits for it.
+    props.onPinLoad?.();
+    props.onMoved();
+    onError?.(error);
+  };
+  return <OpeningGuard onBroken={broken}><Opening {...props} /></OpeningGuard>;
+}
+
+function Opening({
   visible,
   playing = true,
   onPinLoad,
@@ -47,7 +81,7 @@ export function OpeningSplash({
   wordmarkSource,
   vehicles,
   onMeasured,
-}: OpeningSplashProps) {
+}: Omit<OpeningSplashProps, 'onError'>) {
   const { t } = useTranslation('common');
   // One drawing for the whole opening. Turning "reduce motion" on while it plays
   // does stop it: everything goes to its place and it leaves with a fade.
@@ -70,9 +104,10 @@ export function OpeningSplash({
   const movedRef = useRef(onMoved);
   movedRef.current = onMoved;
 
+  useEffect(() => openingChosen(!!hops), [hops]);
+
   useEffect(() => {
     if (!playing || calmed) return;
-    if (hops) firstOpeningSeen();
     // The first opening after an install is always slower: it says nothing of the phone.
     const measures = moves && !hops;
     const gaps: number[] = [];

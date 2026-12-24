@@ -87,12 +87,12 @@ describe('the first opening, once', () => {
     }
   });
 
-  it('is remembered as soon as it starts: an app that dies in it does not repeat it', async () => {
+  it('is remembered before it starts: an app that dies in it does not repeat it', async () => {
     const storage = memory();
     await start(storage);
-    const first = await renderScreen(App);
-    await advance(20);
     expect(storage.setItem).toHaveBeenCalledTimes(1);
+    const first = await renderScreen(App);
+    expect(part('opening-curtain')).not.toBeNull();
     await first.unmount();
     await start(storage);
     await renderScreen(App);
@@ -104,6 +104,38 @@ describe('the first opening, once', () => {
     await renderScreen(App);
     expect(part('opening-curtain')).toBeNull();
     expect(part('opening-cover')).not.toBeNull();
+  });
+
+  it('a phone that cannot remember it gets the everyday one, every time', async () => {
+    const full = { getItem: async () => null, setItem: vi.fn(() => Promise.reject(new Error('disk full'))) };
+    for (let i = 0; i < 3; i++) {
+      await start(full);
+      const app = await renderScreen(App);
+      expect(part('opening-curtain')).toBeNull();
+      expect(part('opening-cover')).not.toBeNull();
+      await app.unmount();
+    }
+    expect(full.setItem).toHaveBeenCalled();
+  });
+
+  it('nothing waits for the phone to remember it: late, it is still to come', async () => {
+    const storage = memory();
+    let written = () => {};
+    const slow = { ...storage, setItem: vi.fn((key: string, value: string) => new Promise<void>((resolve) => {
+      written = () => { storage.data.set(key, value); resolve(); };
+    })) };
+    await start(slow);
+    const first = await renderScreen(App);
+    expect(part('opening-curtain')).toBeNull();
+    expect(part('opening-cover')).not.toBeNull();
+    await advance(20);
+    // The mark goes down at last, and it is taken back: nobody saw it.
+    await act(async () => { written(); });
+    await act(async () => { written(); });
+    await first.unmount();
+    await start(storage);
+    await renderScreen(App);
+    expect(part('opening-curtain')).not.toBeNull();
   });
 
   it('nothing waits for the answer: late, it is the everyday one and the first one is still to come', async () => {
@@ -121,13 +153,18 @@ describe('the first opening, once', () => {
 
   it('with "reduce motion" it is the still one, and the hops are kept for later', async () => {
     const storage = memory();
-    await start(storage, { reduceMotion: true });
+    for (let i = 0; i < 2; i++) {
+      await start(storage, { reduceMotion: true });
+      const app = await renderScreen(App);
+      expect(part('opening-curtain')).toBeNull();
+      await advance(OPENING_MS.basic + 20);
+      await advance(OPENING_EXIT.basic.fadeMs + 60);
+      expect(part('opening')).toBeNull();
+      await app.unmount();
+    }
+    await start(storage);
     await renderScreen(App);
-    expect(part('opening-curtain')).toBeNull();
-    await advance(OPENING_MS.basic + 20);
-    await advance(OPENING_EXIT.basic.fadeMs + 60);
-    expect(part('opening')).toBeNull();
-    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(part('opening-curtain')).not.toBeNull();
   });
 
   it('a 3 GB phone gets the hops too: they only slide', async () => {

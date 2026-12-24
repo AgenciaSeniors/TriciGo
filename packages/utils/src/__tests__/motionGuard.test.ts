@@ -13,16 +13,16 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ROOTS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'];
-const DIRECT = /\bAnimated\.(?:timing|spring|stagger|loop|decay)\(/g;
+const DIRECT = /\bAnimated\.(?:timing|spring|delay|stagger|loop|decay)\(/g;
 
 /** File, how many direct calls it may have, and why. */
 const INFORMS: Record<string, [calls: number, reason: string]> = {
   'apps/client/app/(tabs)/index.tsx': [3, 'the bar of a search that goes on: still, it reads as a search that ended'],
   'apps/client/src/components/SafetySheet.tsx': [1, 'how long the SOS button has been held'],
   'apps/driver/src/components/IncomingRideCard.tsx': [1, 'the time left to answer an offer'],
+  'packages/ui/src/motion/motionAnimated.ts': [4, 'Motion itself'],
+  'packages/ui/src/motion/OpeningSplash.tsx': [3, 'asks for the level, and stops when it changes'],
 };
-/** The motion base itself: these ask for the level on their own. */
-const BASE = 'packages/ui/src/motion/';
 
 function sources(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
@@ -37,6 +37,12 @@ export function directCalls(code: string): number {
   return (code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1').match(DIRECT) ?? []).length;
 }
 
+/** A function that moves something and calls itself. */
+export function repeatsItself(code: string): boolean {
+  return [...code.matchAll(/^([ \t]*)const (\w+) = (?:useCallback\()?\([^)]*\) => \{\n([\s\S]*?)\n\1\}/gm)]
+    .some(([, , name, body]) => /\bMotion\./.test(body!) && new RegExp(`\\b${name}\\(\\)`).test(body!));
+}
+
 describe('motion guard', () => {
   it('sees a direct call, not one in a comment nor Motion', () => {
     expect(directCalls('Animated.timing(a, {}).start();\nAnimated.spring(b, {});')).toBe(2);
@@ -45,12 +51,20 @@ describe('motion guard', () => {
 
   it('no component moves without asking for the level', () => {
     const found = ROOTS.flatMap(sources)
-      .filter((file) => !file.startsWith(BASE))
       .map((file) => [file, directCalls(readFileSync(join(ROOT, file), 'utf8'))] as const)
       .filter(([, calls]) => calls > 0);
     const expected = Object.entries(INFORMS).map(([file, [calls]]) => [file, calls]);
     // Use Motion from @tricigo/ui/motion. If it informs, add it to INFORMS with its reason.
     expect(Object.fromEntries(found)).toEqual(Object.fromEntries(expected));
+  });
+
+  // At the basic level an animation ends as it starts: one that calls itself
+  // when it ends never returns, and the app closes. The radar of a search did,
+  // which only its own check of the level held back.
+  it('nothing starts itself again when it ends: what repeats is a loop', () => {
+    expect(repeatsItself('const beat = () => {\n  Motion.timing(a, {}).start(({ finished }) => { if (finished) beat(); });\n};')).toBe(true);
+    expect(repeatsItself('const show = () => {\n  Motion.timing(a, {}).start(() => hide());\n};')).toBe(false);
+    expect(ROOTS.flatMap(sources).filter((file) => repeatsItself(readFileSync(join(ROOT, file), 'utf8')))).toEqual([]);
   });
 });
 

@@ -4,6 +4,7 @@ import { motion, type MotionLevel } from '@tricigo/theme';
 import { resetFirstOpeningForTests } from './firstOpening';
 import { resetOpeningCoverForTests } from './openingCover';
 import { deviceMotionLevel, resolveMotionLevel, type MotionDevice } from './level';
+import { calmMoving, resetMovingForTests } from './moving';
 
 // ============================================================
 // How much this phone moves things (TG-457). One answer for the whole app,
@@ -25,6 +26,8 @@ function update(): void {
   const next = resolveMotionLevel({ deviceLevel, reduceMotion, slowOpenings });
   if (next === level) return;
   level = next;
+  // Before any component hears of it: none may start or stop something meanwhile.
+  if (next === 'basic') calmMoving();
   listeners.forEach((listener) => listener());
 }
 
@@ -75,6 +78,7 @@ export function resetMotionForTests(): void {
   reduceMotion = null;
   level = 'basic';
   listeners.clear();
+  resetMovingForTests();
   resetOpeningCoverForTests();
   resetFirstOpeningForTests();
 }

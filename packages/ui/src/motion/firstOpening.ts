@@ -1,5 +1,9 @@
 // ============================================================
-// Whether this phone still has to see the first opening (TG-457).
+// Whether this start plays the first opening (TG-457): once per phone.
+//
+// The phone remembers it before it is drawn, and only a phone that did remember
+// plays it. The other way round, one with its storage full played it on every
+// start. An app that dies in it does not repeat it either.
 //
 // No React Native in this file: plain modules and their tests import it.
 // ============================================================
@@ -10,28 +14,38 @@ interface FirstOpeningStorage {
 }
 
 const KEY = '@tricigo/first_opening_seen';
+const SEEN = '1';
+/** Remembered and then not played: it is still to come. */
+const TO_COME = '0';
 
-/** Set only once the phone has said that it never saw it. */
-let pending: FirstOpeningStorage | null = null;
+/** Set once the phone has remembered it. */
+let ready: FirstOpeningStorage | null = null;
+/** This start already has its opening, one or the other. */
+let chosen = false;
 
 /** Asks the phone. Nobody waits: with no answer in time it is the everyday opening. */
 export function readFirstOpening(storage: FirstOpeningStorage): void {
-  storage.getItem(KEY)
-    .then((seen) => { if (seen === null) pending = storage; })
-    .catch(() => {});
+  void (async () => {
+    if ((await storage.getItem(KEY)) === SEEN || chosen) return;
+    await storage.setItem(KEY, SEEN);
+    if (chosen) await storage.setItem(KEY, TO_COME);
+    else ready = storage;
+  })().catch(() => {});
 }
 
 export function isFirstOpening(): boolean {
-  return pending !== null;
+  return ready !== null;
 }
 
-/** It is on the screen. Not at its end: an app that dies in it must not repeat it. */
-export function firstOpeningSeen(): void {
-  const storage = pending;
-  pending = null;
-  void storage?.setItem(KEY, '1').catch(() => {});
+/** The opening of this start is on the screen. If it is not the first one, that one is still to come. */
+export function openingChosen(first: boolean): void {
+  const storage = ready;
+  ready = null;
+  chosen = true;
+  if (!first) void storage?.setItem(KEY, TO_COME).catch(() => {});
 }
 
 export function resetFirstOpeningForTests(): void {
-  pending = null;
+  ready = null;
+  chosen = false;
 }

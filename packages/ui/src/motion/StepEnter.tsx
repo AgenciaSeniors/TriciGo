@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing, type StyleProp, type ViewStyle } from 'react-native';
+import { Motion } from './motionAnimated';
 import { useMotion } from './motionStore';
 
 export interface StepEnterProps {
@@ -27,7 +28,7 @@ export function StepEnter({ children, style, shift, skip = false }: StepEnterPro
 
   useEffect(() => {
     if (start.ms === 0) return;
-    const animation = Animated.timing(progress, {
+    const animation = Motion.timing(progress, {
       toValue: 1,
       duration: start.ms,
       easing: Easing.out(Easing.cubic),

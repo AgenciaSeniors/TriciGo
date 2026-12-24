@@ -21,10 +21,10 @@ export function TypingIndicator({ theme = 'dark' }: TypingIndicatorProps) {
     const createDotAnimation = (anim: Animated.Value, delay: number) =>
       Motion.loop(
         Animated.sequence([
-          Animated.delay(delay),
+          Motion.delay(delay),
           Motion.timing(anim, { toValue: 1, duration: 300, useNativeDriver: true }),
           Motion.timing(anim, { toValue: 0, duration: 300, useNativeDriver: true }),
-          Animated.delay(600 - delay),
+          Motion.delay(600 - delay),
         ]),
       );
 

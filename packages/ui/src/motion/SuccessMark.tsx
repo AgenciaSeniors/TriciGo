@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
+import { Motion } from './motionAnimated';
 import { useMotion, useMotionLevel } from './motionStore';
 
 /** Something small that lands: it grows into place once, on mount. */
@@ -13,7 +14,7 @@ export function PopIn({ children, style }: { children: ReactNode; style?: StyleP
 
   useEffect(() => {
     if (start.ms === 0) return;
-    const animation = Animated.timing(progress, {
+    const animation = Motion.timing(progress, {
       toValue: 1,
       duration: start.ms,
       easing: Easing.out(Easing.back(1.6)),

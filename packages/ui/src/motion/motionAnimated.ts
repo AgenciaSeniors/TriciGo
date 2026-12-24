@@ -1,45 +1,128 @@
 import { Animated } from 'react-native';
 import { getMotionLevel } from './motionStore';
-
-type Config = { toValue: unknown };
-
-/** The end of an animation without the way there: the value is set and whoever waits is told. */
-function jump(value: Animated.Value | Animated.ValueXY, toValue: unknown): Animated.CompositeAnimation {
-  const animation = {
-    start(callback?: Animated.EndCallback) {
-      value.stopAnimation();
-      (value as Animated.Value).setValue(toValue as number);
-      callback?.({ finished: true });
-    },
-    stop() {},
-    reset() {},
-    // What Animated.parallel, sequence and loop ask of the animations they are given.
-    _startNativeLoop() {},
-    _isUsingNativeDriver: () => false,
-  };
-  return animation as Animated.CompositeAnimation;
-}
-
-const still: Animated.CompositeAnimation = { start() {}, stop() {}, reset() {} };
+import { startsMoving, stopsMoving, type Moving } from './moving';
 
 const isBasic = () => getMotionLevel() === 'basic';
 
+/** What Animated.parallel, sequence and loop also ask of the animations they are given. */
+interface Animation extends Animated.CompositeAnimation {
+  start(callback?: Animated.EndCallback, isLooping?: boolean): void;
+  _startNativeLoop?(iterations?: number): void;
+  _isUsingNativeDriver?(): boolean;
+}
+
 /**
- * Animated.timing, spring, stagger and loop for movement that decorates. At the
- * basic level ("reduce motion", or a phone that cannot take it) the first three
- * go straight to the end and tell whoever waits; a loop does not run.
+ * An animation that asks for the level when it starts, and that goes to its end
+ * if the level drops to basic on the way. Whoever waits for it hears that it
+ * finished: a notice closes, the next step of a sequence starts (and jumps too).
+ *
+ * @param make the animation of React Native, made only if it has to run
+ * @param place puts what it moves where it ends
+ */
+function calmable(make: () => Animated.CompositeAnimation, place: () => void): Animated.CompositeAnimation {
+  let made: Animation | undefined;
+  const real = () => (made ??= make() as Animation);
+  let running: Moving | undefined;
+  const animation: Animation = {
+    start(callback, isLooping) {
+      if (isBasic()) {
+        place();
+        callback?.({ finished: true });
+        return;
+      }
+      let over = false;
+      const leave = () => {
+        over = true;
+        stopsMoving(it);
+        if (running === it) running = undefined;
+      };
+      const it: Moving = {
+        calm() {
+          // First out of the way: stopping it reports an animation cut short.
+          leave();
+          real().stop();
+          place();
+          callback?.({ finished: true });
+        },
+      };
+      running = it;
+      startsMoving(it);
+      real().start((result) => {
+        if (over) return;
+        leave();
+        callback?.(result);
+      }, isLooping);
+    },
+    stop() {
+      made?.stop();
+      if (running) stopsMoving(running);
+      running = undefined;
+    },
+    reset() { made?.reset(); },
+    _startNativeLoop(iterations) { real()._startNativeLoop?.(iterations); },
+    _isUsingNativeDriver: () => real()._isUsingNativeDriver?.() ?? false,
+  };
+  return animation;
+}
+
+/** The end of an animation without the way there. */
+function jump(value: Animated.Value | Animated.ValueXY, toValue: unknown): void {
+  value.stopAnimation();
+  (value as Animated.Value).setValue(toValue as number);
+}
+
+const timing: typeof Animated.timing = (value, config) =>
+  calmable(() => Animated.timing(value, config), () => jump(value, config.toValue));
+
+const spring: typeof Animated.spring = (value, config) =>
+  calmable(() => Animated.spring(value, config), () => jump(value, config.toValue));
+
+const delay: typeof Animated.delay = (ms) => calmable(() => Animated.delay(ms), () => {});
+
+const stagger: typeof Animated.stagger = (ms, animations) =>
+  Animated.parallel(animations.map((animation, i) => (i === 0 ? animation : Animated.sequence([delay(ms * i), animation]))));
+
+const loop: typeof Animated.loop = (animation, config) => {
+  let made: Animated.CompositeAnimation | undefined;
+  const it: Moving = {
+    calm() {
+      stopsMoving(it);
+      made?.stop();
+      // Back to the value it was made with: where a phone that never moved has it.
+      made?.reset();
+    },
+  };
+  return {
+    start(callback) {
+      if (isBasic()) return;
+      made ??= Animated.loop(animation, config);
+      startsMoving(it);
+      made.start((result) => {
+        stopsMoving(it);
+        callback?.(result);
+      });
+    },
+    stop() {
+      stopsMoving(it);
+      made?.stop();
+    },
+    reset() { made?.reset(); },
+  };
+};
+
+/**
+ * Animated.timing, spring, delay, stagger and loop for movement that decorates.
+ * At the basic level ("reduce motion", or a phone that cannot take it) they go
+ * straight to the end and tell whoever waits; a loop does not run. The same
+ * happens to what is on its way when the person turns "reduce motion" on: a
+ * loop goes back to where it started.
  *
  * Use it for everything the apps move, instead of Animated: a test in @tricigo/utils
  * fails with a direct call (motionGuard.test.ts). What informs keeps Animated
  * and its line in that test: the time bar of an offer, the hold of the SOS
  * button, the search that goes on.
  *
- * An animation that starts itself again when it ends has to check
- * useMotionLevel() first: here it would end at once, forever.
+ * What repeats is a loop. An animation that starts itself again when it ends
+ * would end at once, forever: `Motion.loop(Animated.sequence([...]))`.
  */
-export const Motion = {
-  timing: ((value, config) => (isBasic() ? jump(value, (config as Config).toValue) : Animated.timing(value, config))) as typeof Animated.timing,
-  spring: ((value, config) => (isBasic() ? jump(value, (config as Config).toValue) : Animated.spring(value, config))) as typeof Animated.spring,
-  stagger: ((ms, animations) => (isBasic() ? Animated.parallel(animations) : Animated.stagger(ms, animations))) as typeof Animated.stagger,
-  loop: ((animation, config) => (isBasic() ? still : Animated.loop(animation, config))) as typeof Animated.loop,
-};
+export const Motion = { timing, spring, delay, stagger, loop };
