@@ -1345,10 +1345,11 @@ function NativeWalletScreen() {
             borderRadius: 14,
             ...CARD_SHADOW,
           }}
-          accessible={!ride}
         >
+          {/* The movement is one piece for a screen reader, and its receipt button is another. */}
           <Row
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+            accessible
             {...(ride && {
               accessibilityRole: 'link' as const,
               onPress: () => router.push(`/ride/${ride.id}`),

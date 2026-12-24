@@ -41,6 +41,11 @@ const paddingClasses = {
 /** Light theme classes: white bg, subtle border, light shadow */
 const lightThemeClass = 'bg-white border border-[#E2E8F0] shadow-sm';
 
+/**
+ * A container, not one element: with `accessible` VoiceOver read the whole card as one piece and never
+ * reached the buttons inside. A card with only text that has to be read at once passes `accessible` and
+ * its label (readAsOnePiece.test.ts looks at who does).
+ */
 export function Card({
   variant = 'elevated',
   padding = 'md',
@@ -60,8 +65,6 @@ export function Card({
 
   return (
     <View
-      accessible
-      accessibilityRole="summary"
       className={`
         ${variantClass}
         ${!isLight ? '' : 'rounded-2xl'}

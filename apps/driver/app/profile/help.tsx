@@ -189,7 +189,7 @@ export default function DriverHelpScreen() {
                 return (
                   // The card follows the theme like its text. It is not one element for a screen
                   // reader: the question is a button that says if it is open, and then the answer.
-                  <Card accessible={false} key={key} variant="outlined" padding="md" className="mb-3">
+                  <Card key={key} variant="outlined" padding="md" className="mb-3">
                     <Pressable
                       onPress={() => setExpandedIdx(isExpanded ? null : idx)}
                       accessibilityRole="button"
@@ -216,7 +216,7 @@ export default function DriverHelpScreen() {
               })}
 
               {/* Contact info */}
-              <Card accessible={false} variant="outlined" padding="md" className="mt-1 mb-6">
+              <Card variant="outlined" padding="md" className="mt-1 mb-6">
                 <Text variant="body" color="primary" className="font-semibold mb-2">{t('profile.help_contact')}</Text>
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant

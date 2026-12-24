@@ -414,12 +414,17 @@ export default function ReviewScreen() {
                   defaultValue: 'He leído y acepto los Términos y Condiciones de TriciGo.',
                 })}
               </Text>
-              <Pressable onPress={() => router.push('/profile/terms')} hitSlop={6}>
-                <Text variant="caption" style={{ color: midnightEmber.accent[500], marginTop: 4 }}>
-                  {t('onboarding.read_terms', { defaultValue: 'Leer los Términos y Condiciones' })}
-                </Text>
-              </Pressable>
             </View>
+          </Pressable>
+          {/* Out of the checkbox: inside it VoiceOver never reached the terms. Under its words: 22 of the box and 8 of gap. */}
+          <Pressable
+            onPress={() => router.push('/profile/terms')}
+            accessibilityRole="link"
+            style={{ marginLeft: 30, minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
+          >
+            <Text variant="caption" style={{ color: midnightEmber.accent[500] }}>
+              {t('onboarding.read_terms', { defaultValue: 'Leer los Términos y Condiciones' })}
+            </Text>
           </Pressable>
         </Card>
 

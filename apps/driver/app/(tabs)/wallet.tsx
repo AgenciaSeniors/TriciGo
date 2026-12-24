@@ -361,9 +361,7 @@ function WalletView({ userId }: { userId?: string }) {
     const Row = ride ? Pressable : View;
 
     return (
-      <Row
-        onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
-        accessibilityRole={ride ? 'button' : undefined}
+      <View
         style={{
           marginHorizontal: 16,
           marginBottom: 8,
@@ -371,10 +369,15 @@ function WalletView({ userId }: { userId?: string }) {
           borderRadius: 14,
           ...CARD_SHADOW,
         }}
-        accessible
-        accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
+        {/* The movement is one piece for a screen reader, and its receipt button is another. */}
+        <Row
+          onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
+          accessibilityRole={ride ? 'button' : undefined}
+          accessible
+          accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
+          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+        >
           <View
             style={{
               width: 40,
@@ -401,7 +404,7 @@ function WalletView({ userId }: { userId?: string }) {
           <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
             {amount}
           </Text>
-        </View>
+        </Row>
         {canDownload && receipt && (
           <Pressable
             onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
@@ -431,10 +434,10 @@ function WalletView({ userId }: { userId?: string }) {
               <Ionicons
                 name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
                 size={11}
-                color="#FFFFFF"
+                color={colors.brand.black}
                 style={{ marginRight: 4 }}
               />
-              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+              <Text style={{ color: colors.brand.black, fontSize: 11, fontWeight: '700' }}>
                 {openingReceipt === receipt.receipt_no
                   ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
                   : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
@@ -442,7 +445,7 @@ function WalletView({ userId }: { userId?: string }) {
             </View>
           </Pressable>
         )}
-      </Row>
+      </View>
     );
   };
 

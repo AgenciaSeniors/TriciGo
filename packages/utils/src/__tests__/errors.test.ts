@@ -174,6 +174,13 @@ describe('getErrorMessage', () => {
     });
   });
 
+  // 00816: the server says it only in Spanish.
+  it('says in the language of the person that the service is off', () => {
+    const off = { code: 'SERVICE_TYPE_INACTIVE', statusCode: 400, message: 'Este servicio no está disponible en este momento. Elige otro.' };
+    expect(getErrorMessage(off)).toBe(off.message);
+    expect(getErrorMessage(off, (key) => `t:${key}`)).toBe('t:common:errors.service_type_inactive');
+  });
+
   // TG-357: a trip over the longest ride priced says what to change, never the English reason.
   describe('RIDE_TOO_FAR', () => {
     const tooFar = { code: 'RIDE_TOO_FAR', statusCode: 400, message: 'whatever the server says', details: { max_km: 50 } };

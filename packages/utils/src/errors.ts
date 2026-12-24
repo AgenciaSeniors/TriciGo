@@ -66,6 +66,11 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
         : `El viaje mide más de ${km} km, el máximo que hacemos. Cambia la recogida o el destino.`;
     }
 
+    // createRide's SERVICE_TYPE_INACTIVE (00816): the server says it only in Spanish.
+    if (e.code === 'SERVICE_TYPE_INACTIVE') {
+      return t ? t('common:errors.service_type_inactive') : 'Este servicio no está disponible en este momento. Elige otro.';
+    }
+
     // HTTP status-based errors
     const status = e.status ?? e.statusCode ?? (e.code === 'PGRST301' ? 401 : undefined);
     if (status === 401 || status === 403) {
