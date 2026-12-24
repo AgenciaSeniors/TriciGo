@@ -34,6 +34,8 @@ const FASTEST_MPS = 40;
 const SILENCE_MS = 10_000;
 /** What a car covers in town, to say how far along the route it may be after a silence. */
 const TOWN_MPS = 20;
+/** A route is asked for from where the driver is: this close to its first point, it has just begun. */
+const JUST_BEGUN_M = 15;
 /** How long a fix that is not believed waits for another one to say otherwise. */
 export const DOUBT_MS = 3000;
 
@@ -53,6 +55,10 @@ export interface Vehicle {
   onRoute: boolean;
   /** Metres of the route behind the vehicle. Kept while it is off the route. */
   drivenM: number;
+  /** Which pass of the route it is on: `guessed` when no fix has said yet which way it goes. */
+  pass: 'unknown' | 'guessed' | 'known';
+  /** The last time it was on the route: what it drove after that, nobody saw. */
+  onRouteAt: number;
   /** -1 while it drives the line backwards: a U-turn, before the route is worked out again. */
   direction: 1 | -1;
   /** Whether it turned with the line on the way here. Stopped, it keeps its heading. */
@@ -77,34 +83,48 @@ function apart(a: number, b: number): number {
 
 const METRES_PER_DEGREE = 111_195;
 
-/** Metres the vehicle may have driven unseen before a fix. 0 while they arrive one after the other. */
-function unseenM(from: VehicleFix, to: VehicleFix): number {
-  const silentMs = to.at - from.at;
-  return silentMs > SILENCE_MS ? (silentMs / 1000) * TOWN_MPS : 0;
+/** Which way the driver goes, null while the phone does not know: then it says 0, or less. */
+function facing({ heading }: { heading: number | null }): number | null {
+  return heading !== null && heading > 0 ? heading : null;
+}
+
+/** What is known of the way over a route: how far it got, which way, and what it may have driven unseen since. */
+interface Reached {
+  alongM: number;
+  direction: 1 | -1;
+  unseenM: number;
+}
+
+/** Of the vehicle on its own route. Null while its pass is not known: 0 metres is not something it drove. */
+function reachedBy(vehicle: Vehicle, at: number): Reached | null {
+  if (vehicle.pass === 'unknown') return null;
+  const silentMs = at - vehicle.onRouteAt;
+  // 0 while the fixes arrive one after the other.
+  const unseenM = silentMs > SILENCE_MS ? (silentMs / 1000) * TOWN_MPS : 0;
+  return { alongM: vehicle.drivenM, direction: vehicle.direction, unseenM };
 }
 
 /**
  * Metres along the route of a position that is on it, or null. A route can go over the same
  * street twice (out to a stop and back), and the two passes are closer to each other than the
- * GPS is to the truth: of the places near the position wins the closest one, counting also the
- * way from `reachedM`, twice if it is backwards, and which way the vehicle faces. After a
- * silence the way ahead that it had time to drive (`unseen`) hardly counts: with ten minutes
- * without GPS, what it had driven before kept it on the wrong arm of a U.
+ * GPS is to the truth. Of the places near the position wins the one that costs least:
+ * - With a way already driven over this route, the closest one, counting also the way from there,
+ *   twice if it is backwards, and whether the vehicle faces back. After a silence the way ahead
+ *   that it had time to drive hardly counts: with ten minutes without GPS, what it had driven
+ *   before kept it on the wrong arm of a U.
+ * - On a route it has not driven, the closest one that goes where the vehicle does. Only where
+ *   the route begins is its start more likely than a later pass of the same street.
  */
-function locate(
-  route: MeasuredRoute,
-  position: GeoPoint & { heading?: number | null },
-  reachedM: number,
-  direction: 1 | -1 = 1,
-  unseen = 0,
-): number | null {
+function locate(route: MeasuredRoute, position: GeoPoint, heading: number | null, reached: Reached | null): number | null {
   const kx = METRES_PER_DEGREE * Math.cos((position.latitude * Math.PI) / 180);
   const { points, atM } = route;
   let place: number | null = null;
   let cheapest = Infinity;
+  let justBegun = false;
   for (let i = 0; i < points.length - 1; i += 1) {
     const ax = (points[i]!.longitude - position.longitude) * kx;
     const ay = (points[i]!.latitude - position.latitude) * METRES_PER_DEGREE;
+    if (i === 0) justBegun = Math.hypot(ax, ay) <= JUST_BEGUN_M;
     const dx = (points[i + 1]!.longitude - position.longitude) * kx - ax;
     const dy = (points[i + 1]!.latitude - position.latitude) * METRES_PER_DEGREE - ay;
     const square = dx * dx + dy * dy;
@@ -114,11 +134,17 @@ function locate(
     const tip = (i === 0 && t === 0) || (i === points.length - 2 && t === 1);
     if (asideM > (tip ? PAST_THE_END_M : ON_ROUTE_M)) continue;
     const alongM = atM[i]! + t * (atM[i + 1]! - atM[i]!);
-    const aheadM = (alongM - reachedM) * direction;
-    const heading = position.heading ?? null;
-    const backwards = heading !== null && apart(heading, (Math.atan2(dx, dy) * 180) / Math.PI) > 120;
-    const wayM = aheadM < 0 ? -0.2 * aheadM : 0.1 * Math.max(0, aheadM - unseen) + 0.002 * Math.min(aheadM, unseen);
-    const cost = asideM + wayM + (backwards ? 10 : 0);
+    const turned = heading === null ? 0 : apart(heading, (Math.atan2(dx, dy) * 180) / Math.PI);
+    let cost = asideM;
+    if (reached) {
+      const aheadM = (alongM - reached.alongM) * reached.direction;
+      cost += aheadM < 0 ? -0.2 * aheadM : 0.1 * Math.max(0, aheadM - reached.unseenM) + 0.002 * Math.min(aheadM, reached.unseenM);
+      if (turned > 120) cost += 10;
+    } else {
+      // As far as the GPS goes wrong. And between two that are the same, the first one.
+      cost += (20 * turned) / 180 + alongM * 1e-4;
+      if (justBegun && alongM > 2 * JUST_BEGUN_M) cost += 25;
+    }
     if (cost < cheapest) {
       cheapest = cost;
       place = alongM;
@@ -136,7 +162,7 @@ function metresBehind(vehicle: Vehicle, alongM: number): number {
 function strangeness(vehicle: Vehicle, fix: VehicleFix): number | null {
   if (!reachable(vehicle.fix, fix)) return Infinity;
   if (!vehicle.route || !vehicle.onRoute) return null;
-  const alongM = locate(vehicle.route, fix, vehicle.drivenM, vehicle.direction, unseenM(vehicle.fix, fix));
+  const alongM = locate(vehicle.route, fix, fix.heading, reachedBy(vehicle, fix.at));
   if (alongM === null) return null;
   const behindM = metresBehind(vehicle, alongM);
   const facesBack =
@@ -156,10 +182,15 @@ function directionOver(route: MeasuredRoute, alongM: number, facing: number, bef
   return degrees < 60 ? 1 : before;
 }
 
+/** The same vehicle without what it had driven, for when that says nothing of where it is now. */
+const lost = (vehicle: Vehicle): Vehicle => ({ ...vehicle, onRoute: false, pass: 'unknown' });
+
 /** `believed`: it was strange and is true all the same, so a fix behind the vehicle moves it back. */
 function place(prev: Vehicle | null, fix: VehicleFix, route: MeasuredRoute | null, believed = false): Vehicle {
   const same = prev !== null && prev.route === route ? prev : null;
-  const alongM = route ? locate(route, fix, same?.drivenM ?? 0, same?.direction, same ? unseenM(same.fix, fix) : 0) : null;
+  const reached = same && reachedBy(same, fix.at);
+  const goes = facing(fix) ?? (prev?.pass === 'known' ? prev.heading : null);
+  const alongM = route && locate(route, fix, reached ? fix.heading : goes, reached);
   const moved = prev === null || haversineDistance(prev.movedAt, fix) >= MOVED_M;
   const known = { route, fix, movedAt: moved ? fix : prev.movedAt, doubt: null };
 
@@ -170,6 +201,8 @@ function place(prev: Vehicle | null, fix: VehicleFix, route: MeasuredRoute | nul
       heading: (moved ? fix.heading : null) ?? prev?.heading ?? null,
       onRoute: false,
       drivenM: same ? same.drivenM : 0,
+      pass: same ? same.pass : 'unknown',
+      onRouteAt: same ? same.onRouteAt : fix.at,
       direction: same ? same.direction : 1,
       turnsWithLine: false,
     };
@@ -190,6 +223,8 @@ function place(prev: Vehicle | null, fix: VehicleFix, route: MeasuredRoute | nul
     heading: (turnsWithLine ? null : prev?.heading ?? fix.heading) ?? lineHeading(route, drivenM, direction),
     onRoute: true,
     drivenM,
+    pass: reached ? same!.pass : goes === null ? 'guessed' : 'known',
+    onRouteAt: fix.at,
     direction,
     turnsWithLine,
   };
@@ -200,21 +235,25 @@ export function nextVehicle(prev: Vehicle | null, fix: VehicleFix, route: Measur
   if (!prev) return place(null, fix, route);
   const here = prev.route === route ? prev : { ...place(prev, prev.fix, route), doubt: prev.doubt };
   if (fix === here.fix || fix === here.doubt?.fix) return here;
-  const strangeM = strangeness(here, fix);
-  if (strangeM === null) return place(here, fix, route);
+  // The first fix that says which way it goes chooses the pass again.
+  const chooses = here.pass === 'guessed' && facing(fix) !== null;
+  const strangeM = strangeness(chooses ? lost(here) : here, fix);
+  const from = chooses || strangeM === Infinity ? lost(here) : here;
+  if (strangeM === null) return place(from, fix, route);
   // The second one agrees: the same jump, as far behind, or further back on the way it came.
   const agrees =
     here.doubt !== null &&
     reachable(here.doubt.fix, fix) &&
     (strangeM > NOISE_M || strangeM >= here.doubt.strangeM + MOVED_M);
-  return agrees ? place(here, fix, route, true) : { ...here, doubt: { fix, strangeM } };
+  return agrees ? place(from, fix, route, true) : { ...here, doubt: { fix, strangeM } };
 }
 
 /** Nothing contradicted the strange fix in `DOUBT_MS`: it was true. */
 export function settleDoubt(vehicle: Vehicle): Vehicle {
   const { doubt } = vehicle;
   if (!doubt) return vehicle;
-  return doubt.strangeM > NOISE_M ? place(vehicle, doubt.fix, vehicle.route, true) : { ...vehicle, doubt: null };
+  if (doubt.strangeM <= NOISE_M) return { ...vehicle, doubt: null };
+  return place(doubt.strangeM === Infinity ? lost(vehicle) : vehicle, doubt.fix, vehicle.route, true);
 }
 
 /**
@@ -243,9 +282,11 @@ const SILENT_GLIDE_M = 60;
 const TURN_SHARE = 0.3;
 
 /** Where the frame on screen is along the vehicle's line, null when it is not beside it. */
-function startOn(route: MeasuredRoute | null, from: VehicleFrame): number | null {
-  if (!route) return null;
-  return from.route === route ? from.drivenM : locate(route, from.coordinate, 0);
+function startOn(to: Vehicle, from: VehicleFrame): number | null {
+  if (!to.route) return null;
+  if (from.route === to.route) return from.drivenM;
+  // On another line until now: of the places beside it, the one the vehicle comes from.
+  return locate(to.route, from.coordinate, from.heading, { alongM: to.drivenM, direction: 1, unseenM: 0 });
 }
 
 /** Metres a glide draws. Along the line: the two arms of a U are 100 m apart, and 2 km of street. */
@@ -256,7 +297,7 @@ function glideM(from: VehicleFrame, to: Vehicle, startM: number | null): number 
 
 /** Whether the vehicle appears in its next place, with nothing drawn on the way there. */
 export function jumps(from: VehicleFrame, to: Vehicle, silentMs: number): boolean {
-  return glideM(from, to, startOn(to.route, from)) > (silentMs > SILENCE_MS ? SILENT_GLIDE_M : GLIDE_MAX_M);
+  return glideM(from, to, startOn(to, from)) > (silentMs > SILENCE_MS ? SILENT_GLIDE_M : GLIDE_MAX_M);
 }
 
 /**
@@ -266,7 +307,7 @@ export function jumps(from: VehicleFrame, to: Vehicle, silentMs: number): boolea
 export function vehicleFrame(from: VehicleFrame | null, to: Vehicle, t: number): VehicleFrame {
   const { route } = to;
   const heading = to.heading ?? 0;
-  const startM = from && startOn(route, from);
+  const startM = from && startOn(to, from);
   if (!from || t >= 1 || glideM(from, to, startM) > GLIDE_MAX_M) {
     return { coordinate: to.coordinate, heading, route, drivenM: to.drivenM };
   }

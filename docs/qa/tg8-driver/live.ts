@@ -3,7 +3,7 @@
 
 import { mapStyleFor, type GeoPoint, type MapThemeName } from '@tricigo/utils';
 import type { NearbyVehicle } from '@tricigo/types';
-import { PAGE_MAP_PADDING, boundsStop, followStop } from '../../../apps/driver/src/components/map/mapCamera';
+import { PAGE_MAP_PADDING, followStop, frameStop } from '../../../apps/driver/src/components/map/mapCamera';
 import { headingAlong, measureRoute, pointAlong } from '../../../apps/driver/src/components/map/routeGeometry';
 import { drawDriverMap, webCamera, type DriverPicture } from '../../../apps/driver/src/components/map/webMap';
 import dropoff from '../../../apps/driver/assets/markers/map-dropoff@3x.png';
@@ -68,9 +68,7 @@ function picture(): DriverPicture {
 function look(next: DriverPicture) {
   const { scene } = state;
   if (scene === 'detail') {
-    const { ne, sw } = boundsStop(RIDE, PAGE_MAP_PADDING)!.bounds!;
-    const { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left } = PAGE_MAP_PADDING;
-    map.fitBounds([sw, ne], { padding: { top, right, bottom, left }, bearing: 0, pitch: 0, duration: 0 });
+    map.jumpTo(webCamera(frameStop(RIDE, PAGE_MAP_PADDING, { width: box.clientWidth, height: box.clientHeight })!));
   } else if (scene === 'home') {
     map.jumpTo({ center: [HOME.longitude, HOME.latitude], zoom: 15, bearing: 0, pitch: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 } });
   } else {

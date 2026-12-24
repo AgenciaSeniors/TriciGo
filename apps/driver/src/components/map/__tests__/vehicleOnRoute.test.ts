@@ -222,6 +222,125 @@ describe('the vehicle on its route', () => {
   });
 });
 
+// Found by the cross-review of #2052: on a line it had not driven yet the vehicle was looked for from
+// the start of it, and a driver on the way back of a U was drawn on the way out, 20 m to the side.
+describe('on a line it has not driven yet', () => {
+  /** A divided avenue: 1 km up, 20 m across and 1 km down. */
+  const top = north(MALECON, 1000);
+  const FULL = [MALECON, top, east(top, 20), east(MALECON, 20)];
+  const u = measureRoute(FULL, 'navigation')!;
+  /** What the live route was, asked for 300 m before the end. */
+  const LOCAL = [pointAlong(u, u.totalM - 300), FULL[3]!];
+  const steps = (from: number, to: number, every: number) =>
+    Array.from({ length: Math.floor((to - from) / every) + 1 }, (_, i) => from + i * every);
+  /** Metres from the vehicle to where the driver is. */
+  const offM = (vehicle: Vehicle, truth: number) => haversineDistance(vehicle.coordinate, pointAlong(u, truth));
+
+  it.each([4, 11, 25])('is on the arm of a U where the driver is, with a position every %i m', (every) => {
+    const at = steps(1850, 2015, every);
+    const seen = drive(at.map((m) => fixAt(pointAlong(u, m), 180)), u);
+    seen.forEach((vehicle, i) => {
+      expect(offM(vehicle, at[i]!)).toBeLessThan(1);
+      expect(vehicle.drivenM).toBeCloseTo(at[i]!, 0);
+      expect(vehicle.heading).toBeCloseTo(180, 0);
+    });
+  });
+
+  it.each([4, 11, 25])('goes on where it was when the whole route takes the place of the last stretch, with a position every %i m', (every) => {
+    // useLiveDriverRoute lets go of its route 50 m before the end, and the map draws the whole ride.
+    const whole = () => measureRoute(FULL, 'navigation')!;
+    const at = steps(1760, 2015, every);
+    let vehicle: Vehicle | null = null;
+    let line = measureRoute(LOCAL, 'navigation')!;
+    for (const m of at) {
+      if (u.totalM - m < 50 && line.totalM < 1000) {
+        line = whole();
+        // The line changes with the driver in the same place, a moment before the next position.
+        const same: Vehicle = nextVehicle(vehicle, vehicle!.fix, line);
+        expect(same.drivenM).toBeCloseTo(m - every, 0);
+        expect(jumps(vehicleFrame(null, vehicle!, 1), same, 0), 'nothing jumps').toBe(false);
+        const middle = vehicleFrame(vehicleFrame(null, vehicle!, 1), same, 0.5);
+        expect(middle.drivenM).toBeCloseTo(m - every, 0);
+      }
+      vehicle = nextVehicle(vehicle, fixAt(pointAlong(u, m), 180), line);
+      expect(offM(vehicle, m)).toBeLessThan(1);
+    }
+    expect(line.totalM).toBeGreaterThan(2000);
+    expect(vehicle!.drivenM).toBeCloseTo(at.at(-1)!, 0);
+  });
+
+  it('keeps the arm with a GPS that is wrong by half the way to the other one', () => {
+    for (const aside of [-12, -8, 8, 12]) {
+      const at = steps(1850, 2000, 12);
+      const seen = drive(at.map((m, i) => fixAt(east(pointAlong(u, m), i % 2 ? aside : aside / 2), 170 + (i % 3) * 10)), u);
+      seen.forEach((vehicle, i) => expect(offM(vehicle, at[i]!)).toBeLessThan(1));
+    }
+  });
+
+  it('tells the way back from the way out over the same street by the heading', () => {
+    const there = measureRoute([MALECON, GALIANO, MALECON], 'navigation')!;
+    const half = there.totalM / 2;
+    const [back] = drive([fixAt(pointAlong(there, half + 100), 270)], there);
+    expect(back!.drivenM).toBeCloseTo(half + 100, 0);
+    const [out] = drive([fixAt(pointAlong(there, half - 100), 90)], there);
+    expect(out!.drivenM).toBeCloseTo(half - 100, 0);
+    // Without one, by the way the vehicle was going on the line before.
+    const last = measureRoute([pointAlong(there, half + 60), MALECON], 'navigation')!;
+    const [coming] = drive([fixAt(pointAlong(there, half + 100), 270)], last);
+    const quiet = nextVehicle(coming!, fixAt(pointAlong(there, half + 104)), last);
+    expect(nextVehicle(quiet, quiet.fix, there).drivenM).toBeCloseTo(half + 104, 0);
+    // And with nothing to go by, it takes nothing off the line that may be still to drive.
+    const [blind] = drive([fixAt(pointAlong(there, half + 100))], there);
+    expect(blind!.drivenM).toBeCloseTo(half - 100, 0);
+  });
+
+  it.each([4, 25])('chooses again with the first position that says which way the driver goes, %i m later', (every) => {
+    // The app opens in the middle of a trip: the first position of the phone has no heading, or a 0.
+    const there = measureRoute([MALECON, GALIANO, MALECON], 'navigation')!;
+    const half = there.totalM / 2;
+    for (const unknown of [null, 0]) {
+      const at = [half + 100, half + 100 + every, half + 100 + 2 * every, half + 100 + 3 * every];
+      const seen = drive(at.map((m, i) => fixAt(pointAlong(there, m), i ? 270 : unknown)), there);
+      expect(seen.slice(1).map((v) => Math.round(v.drivenM))).toEqual(at.slice(1).map(Math.round));
+      expect(seen.at(-1)!.direction).toBe(1);
+      expect(seen.at(-1)!.heading).toBeCloseTo(270, 0);
+    }
+  });
+
+  it('does not count as driven what it was not on the line to drive', () => {
+    // First heard 45 m off the line, and then on the way back.
+    const seen = drive([fixAt(east(pointAlong(u, 1850), 45), 180), ...steps(1862, 1910, 12).map((m) => fixAt(pointAlong(u, m), 180))], u);
+    expect(seen[0]!.onRoute).toBe(false);
+    expect(seen[1]!.drivenM).toBeCloseTo(1862, 0);
+    expect(seen.at(-1)!.drivenM).toBeCloseTo(1910, 0);
+    // It leaves the way out for a street beside it, a position every second, and comes to the way back
+    // two minutes later.
+    const left = fixAt(pointAlong(u, 100), 10);
+    const beside = Array.from({ length: 120 }, (_, i) => fixAt(east(pointAlong(u, 100 + i * 5), 60), 10));
+    const round = drive([left, ...beside, fixAt(pointAlong(u, 1325), 180), fixAt(pointAlong(u, 1337), 180)], u);
+    expect(round.at(-3)!.onRoute).toBe(false);
+    expect(round.at(-2)!.drivenM).toBeCloseTo(1325, 0);
+    expect(round.at(-1)!.drivenM).toBeCloseTo(1337, 0);
+  });
+
+  it('a cold GPS that was somewhere else says nothing of what was driven', () => {
+    const seen = drive([fixAt(pointAlong(u, 200), 10), fixAt(pointAlong(u, 1400), 180), fixAt(pointAlong(u, 1412), 180)], u);
+    expect(seen.at(-1)!.drivenM).toBeCloseTo(1412, 0);
+    const alone = settleDoubt(drive([fixAt(pointAlong(u, 200), 10), fixAt(pointAlong(u, 1400), 180)], u).at(-1)!);
+    expect(alone.drivenM).toBeCloseTo(1400, 0);
+  });
+
+  it('starts at the start when the new route goes back for a stop, with the car facing away from it', () => {
+    // Waiting at along(200), facing east. A stop is added behind: west to it, and east again over here.
+    const [waiting] = drive([fixAt(along(200), 90)]);
+    const added = measureRoute([along(200), MALECON, GALIANO, REINA], 'navigation')!;
+    const next = nextVehicle(waiting!, waiting!.fix, added);
+    expect(next.drivenM).toBeCloseTo(0, 0);
+    const [opened] = drive([fixAt(north(along(200), 6), 90)], added);
+    expect(opened!.drivenM).toBeCloseTo(0, 0);
+  });
+});
+
 describe('a frame between two fixes', () => {
   const frames = (from: Vehicle, to: Vehicle, steps = 20) =>
     Array.from({ length: steps + 1 }, (_, i) => vehicleFrame(vehicleFrame(null, from, 1), to, i / steps));

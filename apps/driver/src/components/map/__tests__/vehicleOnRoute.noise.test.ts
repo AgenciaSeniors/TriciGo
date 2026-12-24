@@ -109,6 +109,40 @@ describe('a noisy drive', () => {
     expect(falseTurns / steps).toBeLessThan(0.001);
   });
 
+  it('is on the arm of a U where the driver is, on every line it is given', () => {
+    // A divided avenue of 20 m. The last stretch takes the place of the whole ride, and 50 m before
+    // the end the whole ride comes back: the line changes three times and the driver only goes on.
+    const corners = [HAVANA, moved(HAVANA, 0, 1000), moved(HAVANA, 20, 1000), moved(HAVANA, 20, 0)];
+    const truth = measureRoute(corners, 'navigation')!;
+    let steps = 0;
+    let otherArm = 0;
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const { uniform, normal } = generator(seed);
+      const error = wanderingError(normal);
+      const whole = () => measureRoute(corners, 'navigation')!;
+      let route = whole();
+      let vehicle: Vehicle | null = null;
+      let changed = 0;
+      for (let along = 1600 + uniform() * 100; along < 2005; along += 4 + uniform() * 21) {
+        const { x, y } = error();
+        const heard = moved(pointAlong(truth, along), x, y);
+        const heading = (180 + normal() * 8 + 360) % 360;
+        if (changed === 0 && along > 1750) {
+          changed = 1;
+          route = measureRoute([vehicle!.coordinate, corners[3]!], 'navigation')!;
+        } else if (changed === 1 && truth.totalM - along < 50) {
+          changed = 2;
+          route = whole();
+        }
+        vehicle = nextVehicle(vehicle, { ...heard, heading, at: (steps += 1) * 1000 }, route);
+        if (changed !== 1 && vehicle.drivenM < 1000) otherArm += 1;
+      }
+      expect(changed).toBe(2);
+    }
+    expect(steps).toBeGreaterThan(4000);
+    expect(otherArm).toBe(0);
+  });
+
   it('sees a real U-turn within 8 seconds', () => {
     for (let seed = 1; seed <= 60; seed += 1) {
       const { normal } = generator(seed);
