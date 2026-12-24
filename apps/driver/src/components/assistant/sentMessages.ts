@@ -34,24 +34,18 @@ async function stored(userId: string): Promise<Kept> {
   }
 }
 
-let turn: Promise<unknown> = Promise.resolve();
 /**
  * The id a message goes with. When the answer to one is lost nobody knows whether it arrived, and the
  * driver can leave the card and open another one with the same words, or close the app and open it
  * again: with the same id the server does not write it twice. So the id is written on the phone before
  * the message goes. `parts` is all that makes it a different message: what, and about what.
  */
-export function messageId(userId: string, parts: ReadonlyArray<string | null>, now: number = Date.now()): Promise<string> {
-  // One at a time: two that ask at once for the same words get the same id.
-  const mine = turn.then(async () => {
-    const known = { ...(await stored(userId)), ...kept.get(userId) };
-    const live = Object.fromEntries(Object.entries(known).filter(([, one]) => Math.abs(now - one.at) < KEPT_MS));
-    const key = fingerprint(JSON.stringify(parts));
-    const { id } = (live[key] ??= { id: newUuid(), at: now });
-    kept.set(userId, live);
-    await inTime(AsyncStorage.setItem(storageKey(userId), JSON.stringify(live)));
-    return id;
-  });
-  turn = mine.catch(() => {});
-  return mine;
+export async function messageId(userId: string, parts: ReadonlyArray<string | null>, now: number = Date.now()): Promise<string> {
+  const known = { ...(await stored(userId)), ...kept.get(userId) };
+  const live = Object.fromEntries(Object.entries(known).filter(([, one]) => Math.abs(now - one.at) < KEPT_MS));
+  const key = fingerprint(JSON.stringify(parts));
+  const { id } = (live[key] ??= { id: newUuid(), at: now });
+  kept.set(userId, live);
+  await inTime(AsyncStorage.setItem(storageKey(userId), JSON.stringify(live)));
+  return id;
 }

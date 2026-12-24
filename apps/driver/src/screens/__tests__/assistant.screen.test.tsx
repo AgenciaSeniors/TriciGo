@@ -23,7 +23,7 @@ import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
 import { messageId } from '@/components/assistant/sentMessages';
-import { useAssistantStore } from '@/stores/assistant.store';
+import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
 const tr = (key: string, options: Record<string, unknown> = {}) => text(key, { ns: 'driver', ...options });
@@ -390,6 +390,17 @@ describe('when it does not answer', () => {
     expect(byId('assistant-field')).toBeNull();
     expect(useAssistantStore.getState().open).toBe(false);
   });
+  it('nor one that another screen was still asking', async () => {
+    let late!: (response: Response) => void;
+    await open();
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => new Promise<Response>((resolve) => { late = resolve; }));
+    const home = refreshAssistantOpen(USER);
+    await vi.waitFor(() => expect(late).toBeTypeOf('function'));
+    setAssistantOpen(USER, false);
+    late(json(mine()));
+    await home;
+    expect(useAssistantStore.getState().open).toBe(false);
+  });
   it('an answer for somebody who is no longer on the screen is not drawn', async () => {
     let answer!: (response: Response) => void;
     backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
@@ -420,6 +431,16 @@ it('an answer about danger has the number of the police one tap away, before any
     expect(vi.mocked(Linking.openURL).mock.calls.at(-1)).toEqual(['tel:106']);
     await screen.unmount();
   }
+});
+
+it('also when nothing in the question says it, and the model saw it', async () => {
+  const source = { id: 'guia/seguridad/ayuda', title: 'Pedir ayuda', text: 'Si hay peligro, pide ayuda.' };
+  backend.onFunction('driver-assistant', () => reply({ text: 'Lo primero es que te pongas a salvo.', mood: 'serious', facts: [], source, action: { type: 'ticket' } }));
+  await open();
+  await ask('No sé qué hacer con esta persona');
+  expect((await see('assistant-police')).textContent).toBe(tr('common:safety.emergency_call_button'));
+  // The big one, and not the two.
+  expect(byId('assistant-emergency')).toBeNull();
 });
 
 describe('somebody in danger', () => {
@@ -690,6 +711,19 @@ describe('the cards', () => {
       expect(await messageId(USER, other, 0)).not.toBe(moved);
     }
   });
+  it('the same words about another trip are another report', async () => {
+    backend.onPath('/rest/v1/incident_reports', (request) => json({ id: (request.body as { id: string }).id }));
+    for (const rideId of [RIDE, 'aaaaaaaa-0000-4000-8000-000000000002']) {
+      const screen = await answered({ type: 'incident', rideId });
+      await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      await screen.unmount();
+    }
+    const sent = written().map((request) => request.body as { id: string; description: string });
+    expect(sent.map((one) => one.description)).toEqual(Array(2).fill('Me quitaron 450 y no sé por qué'));
+    expect(sent[0]!.id).not.toBe(sent[1]!.id);
+  });
   describe('the app that was closed after one that nobody answered', () => {
     const restarted = async () => { vi.resetModules(); return (await import('@/components/assistant/sentMessages')).messageId; };
     const parts = ['ticket', null, null, 'Me quitaron 450'];
@@ -718,6 +752,18 @@ describe('the cards', () => {
       expect(id).toMatch(/^[0-9a-f-]{36}$/);
       expect(await messageId(USER, ['ticket', null, null, 'Sin disco'])).toBe(id);
       vi.mocked(AsyncStorage.setItem).mockRestore(); vi.mocked(AsyncStorage.getItem).mockRestore();
+    });
+    it('nor does one that never answers keep it waiting', async () => {
+      vi.useFakeTimers();
+      try {
+        const never = () => new Promise<never>(() => {});
+        vi.spyOn(AsyncStorage, 'getItem').mockImplementation(never); vi.spyOn(AsyncStorage, 'setItem').mockImplementation(never);
+        const id = messageId(USER, ['ticket', null, null, 'Disco colgado']);
+        await vi.advanceTimersByTimeAsync(3_100);
+        await expect(Promise.race([id, Promise.resolve('waiting')])).resolves.toMatch(/^[0-9a-f-]{36}$/);
+      } finally {
+        vi.useRealTimers(); vi.mocked(AsyncStorage.setItem).mockRestore(); vi.mocked(AsyncStorage.getItem).mockRestore();
+      }
     });
     it('writes it down before it sends anything', async () => {
       let keptWhenSent = '';
