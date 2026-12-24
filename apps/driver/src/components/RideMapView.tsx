@@ -15,7 +15,7 @@ import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { mapLabelLocale, mapLogger, mapStyleFor, usablePosition } from '@tricigo/utils';
+import { mapLabelLocale, mapLogger, mapStyleFor, usablePosition, type MapThemeName } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useDrawableMapTheme } from '@/hooks/useDynamicOfflineMap';
@@ -135,8 +135,6 @@ interface RideMapViewProps {
   /** Status per waypoint (same order as waypointLocations). */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
   height?: number;
-  /** Always dark, whatever the phone's theme: for a screen whose other parts are dark. */
-  darkStyle?: boolean;
   /** Called when user taps the recenter button */
   onRecenter?: () => void;
   /**
@@ -152,6 +150,8 @@ interface RideMapViewProps {
   driverHeading?: number | null;
   /** Callback when user interacts with map (disables follow mode) */
   onUserInteraction?: () => void;
+  /** The theme the map is drawn in, when it opens and when it changes: for what floats over it. */
+  onTheme?: (theme: MapThemeName) => void;
   /** Step of the trip on the road. It decides what the route is for and how the camera looks. */
   rideStatus?: string | null;
   /** Other online drivers to render as peer markers (top-down vehicle icons). */
@@ -201,13 +201,13 @@ function RideMapViewInner(
     waypointLocations,
     waypointStatuses,
     height = 200,
-    darkStyle = false,
     onRecenter,
     recenterBottom,
     vehicleType,
     followMode = false,
     driverHeading = null,
     onUserInteraction,
+    onTheme,
     nearbyDrivers,
     demandHotspots,
     popularLocations,
@@ -217,8 +217,8 @@ function RideMapViewInner(
 ) {
   const { t, i18n } = useTranslation('driver');
   const insets = useSafeAreaInsets();
-  const phoneTheme = usePhoneScheme();
-  const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(darkStyle ? 'dark' : phoneTheme);
+  const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(usePhoneScheme());
+  useEffect(() => onTheme?.(theme), [onTheme, theme]);
   const still = useReduceMotion();
 
   // ── What is covered ──
