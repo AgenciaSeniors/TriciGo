@@ -45,7 +45,7 @@ export function StuckRideBanner() {
 
       {/* The alert is the text, not the link: with the role on the <a> it was no longer read as a link. */}
       <div role="alert" className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">
-        <p className="font-display text-[0.9375rem] font-bold uppercase leading-tight tracking-wide">
+        <p className="font-display text-title font-bold uppercase leading-tight tracking-wide">
           {count === 1
             ? `Viaje trabado #${latest.ride_id.slice(0, 8)}`
             : `${count} viajes trabados`}

@@ -9,22 +9,14 @@ import { enrichWithCrossStreets, reverseGeocode, heldFixedSlot, kindAfterEdit, s
 import type { LocationPreset } from '@tricigo/utils';
 import { completeLine, presetLabel, saysItsBlock } from '@/lib/pickedLocation';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { MapLoading } from '@/components/MapStatus';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { FormButton, FormMessage } from '@/components/FormField';
 
-function MapLoading() {
-  const { t } = useTranslation();
-  return (
-    <div style={{ width: '100%', height: 280, borderRadius: '1rem', background: 'var(--bg-page)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>{t('web.loading_map')}</p>
-    </div>
-  );
-}
-
 const SavedLocationsMap = dynamic(() => import('./SavedLocationsMap'), {
   ssr: false,
-  loading: () => <MapLoading />,
+  loading: () => <MapLoading className="saved-places-map" style={{ height: 280 }} />,
 });
 
 interface SavedLocation {

@@ -182,7 +182,7 @@ describe('/track/share/<token>: answers that arrive late', () => {
     shared('accepted');
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain('Capitolio'));
-    expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_in_progress'));
+    expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_accepted'));
 
     await waitFor(() => expect(mapDriver()).toEqual({ lat: String(DRIVER.lat), lng: String(DRIVER.lng) }));
 

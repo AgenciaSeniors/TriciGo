@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { cmsService, type CmsContent } from '@tricigo/api/services/cms';
 
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -144,8 +144,8 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
               style={{ backgroundColor: midnightEmber.accent[500], minHeight: 48, justifyContent: 'center' }}
             >
               {/* The orange is the same in both themes, so its label is too: `color="primary"` turns white in the dark one, 3.2:1. */}
-              <Text variant="body" className="font-semibold text-center" style={{ color: colors.neutral[950] }}>
-                {t('retry', { defaultValue: 'Reintentar' })}
+              <Text variant="body" className="font-semibold text-center" style={{ color: midnightEmber.screen.text.onAccent }}>
+               {t('retry', { defaultValue: 'Reintentar' })}
               </Text>
             </Pressable>
           </ScrollView>
