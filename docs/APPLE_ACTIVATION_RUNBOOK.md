@@ -126,9 +126,10 @@ My Apps → **+** → New App (una para cada bundle ID). Al crearlas, ASC asigna
 Reflejar exactamente `apps/<app>/store-metadata/data-safety.md` + `apps/<app>/PrivacyInfo.xcprivacy`. **App Tracking = No** (sin ATT). Detalle en las review notes.
 
 ### App Review Information → Notes
-Pegar el contenido de `apps/<app>/store-metadata/app-store-review-notes.md`.
-- **Demo principal (funciona en prod, verificado):** Pasajero `+5355550100` · Conductor `+5355550101`, con el código fijo del secret `DEMO_OTP_CODE` (no se envía SMS real; el código se siembra server-side). El código se escribe solo en las consolas de las tiendas, nunca en este repo: es público.
-- El campo "Alternative email/password" de las notas es **opcional** — el demo phone alcanza. Si se quiere el email/password, crear `reviewer-rider@tricigo.com` / `reviewer-driver@tricigo.com` en Supabase Auth con contraseña y pegarla; si no, borrar esa línea de las notas antes de enviar.
+Pegar solo el bloque de la sección 2 de `apps/<app>/store-metadata/app-store-review-notes.md` (el campo admite 4000 bytes) y llenar el usuario y la contraseña como dice su sección 1.
+- **Cuentas:** pasajero `+5355550100`, conductor `+5355550101`, con el código del secret `DEMO_OTP_CODE` como contraseña. No se envía SMS. El código se escribe solo en las consolas de las tiendas, nunca en este repo: es público.
+- No hay cuentas por correo para quien revisa.
+- Los pagos con tarjeta son reales: las notas piden no completar ninguno.
 
 ### Screenshots
 Reusar/adaptar `apps/<app>/store-metadata/screenshots/` a los tamaños que pide ASC (6.7" y 6.5" iPhone como mínimo). Las del Play Store sirven de base.
