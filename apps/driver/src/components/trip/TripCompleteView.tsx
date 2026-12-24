@@ -2,7 +2,7 @@
  * TripCompleteView — Midnight Ember edition (PR-B).
  *
  * Post-trip experience: large fare amount, trip summary, what the driver
- * charged and keeps (TG-36), cash to collect, tip received banner, surge
+ * charged and keeps (TG-36), cash to collect or that there is none, tip received banner, surge
  * indicator, excess-distance justification (BUG-222), rider rating, the
  * "Listo" CTA, and the optional receipt download (native only) at the end.
  *
@@ -185,6 +185,11 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   );
   const mixed = paidMixed(activeTrip);
   const cashToCollect = mixed ? mixed.cashCup : activeTrip.payment_method === 'cash' ? fare : 0;
+  // When there is no cash to ask for, say so. With TriciCoin only once the server says what the
+  // wallet paid: it can fall short and leave a part in cash (00637), and the row starts at 0 and 0.
+  const paidByCompany = activeTrip.payment_method === 'corporate';
+  const paidWithTricicoin = activeTrip.final_fare_cup != null
+    && (mixed ? mixed.cashCup === 0 && mixed.walletCup >= fare : isTrc);
 
   // BUG-291: defensive display clamp. If actual_distance_m landed on a
   // garbage value (e.g. corrupt GPS samples summed to thousands of km)
@@ -372,7 +377,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 TriciCoin balance, whatever the payment method (confirmed with the user, 2026-05-24). */}
             {t('trip.commission_deducted', { defaultValue: 'La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
-          {cashToCollect > 0 && (
+          {(cashToCollect > 0 || paidByCompany || paidWithTricicoin) && (
             <View
               style={{
                 marginTop: 12,
@@ -382,9 +387,11 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               }}
             >
               <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
-                {t('trip.collect_cash_amount', { amount: formatCUP(cashToCollect) })}
+                {cashToCollect > 0
+                  ? t('trip.collect_cash_amount', { amount: formatCUP(cashToCollect) })
+                  : t(paidByCompany ? 'trip.no_cash_company' : 'trip.no_cash_tricicoin')}
               </Text>
-              {mixed && (
+              {cashToCollect > 0 && mixed && (
                 <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
                   {t('trip.wallet_portion', { amount: formatCUP(mixed.walletCup) })}
                 </Text>

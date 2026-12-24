@@ -34,6 +34,35 @@ const RIDE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 // even if the driver never answered it (00673 closes without one).
 const NO_ANSWER_STATUSES: ReadonlySet<LostItem['status']> = new Set(['returned', 'closed']);
 
+const STATUS_ORDER: Record<LostItem['status'], number> = {
+  reported: 0,
+  driver_notified: 1,
+  found: 2,
+  not_found: 2,
+  return_arranged: 3,
+  returned: 4,
+  closed: 4,
+};
+
+// Postgres can distinguish updates within the same millisecond.
+function timestampMicros(value: string): number {
+  if (!value) return 0;
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? '';
+  const wholeSecondMs = Date.parse(value.replace(/\.\d+/, ''));
+  return wholeSecondMs * 1000 + Number(fraction.padEnd(6, '0').slice(0, 6));
+}
+
+function shouldShowReport(shown: LostItem, next: LostItem): boolean {
+  if (shown.id !== next.id) {
+    if (!shown.created_at || !next.created_at) return true;
+    return timestampMicros(next.created_at) > timestampMicros(shown.created_at);
+  }
+  if (NO_ANSWER_STATUSES.has(shown.status) && !NO_ANSWER_STATUSES.has(next.status)) return false;
+  const delta = timestampMicros(next.updated_at) - timestampMicros(shown.updated_at);
+  if (delta) return delta > 0;
+  return STATUS_ORDER[next.status] >= STATUS_ORDER[shown.status];
+}
+
 function canAnswer(item: LostItem): boolean {
   return item.driver_found === null && !NO_ANSWER_STATUSES.has(item.status);
 }
@@ -99,8 +128,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const [readState, setReadState] = useState<ReadState>('loading');
   const reading = useRef(true);
   const mounted = useRef(true);
-  // Each read, and each written report, takes the next number. Only the
-  // newest one is shown: a late answer to an older read is dropped.
+  // Only empty responses, errors and the pending flag depend on request order.
   const seq = useRef(0);
 
   // Response form
@@ -119,6 +147,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   const draftsOf = useRef<string | null>(null);
   const shown = useRef<LostItem | null>(null);
   const showReport = useCallback((next: LostItem | null) => {
+    if (shown.current && next && !shouldShowReport(shown.current, next)) return false;
     shown.current = next;
     const nextId = next?.id ?? null;
     if (nextId !== draftsOf.current) {
@@ -129,6 +158,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
       setReturnNotes('');
     }
     setItem(next);
+    return true;
   }, []);
 
   useEffect(() => {
@@ -143,12 +173,15 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     reading.current = true;
     try {
       const data = await lostItemService.getLostItemByRide(rideId);
-      if (!mounted.current || mine !== seq.current) return;
+      if (!mounted.current) return;
+      if (!data && mine !== seq.current) return;
       showReport(data);
       setReadState('ready');
     } catch (err) {
       console.error('Error loading lost item for ride', rideId, err);
-      if (mounted.current && mine === seq.current && mode === 'show') setReadState('failed');
+      if (mounted.current && mine === seq.current && mode === 'show' && !shown.current) {
+        setReadState('failed');
+      }
     } finally {
       if (mine === seq.current) reading.current = false;
     }
@@ -174,22 +207,18 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   }, [read]);
   useRefreshOnFocus(refresh);
 
-  // A report the driver just wrote is newer than any read still on its way,
-  // but not newer than a close already on screen: closed and returned are
-  // final, so a late answer to a write never takes the report back from them.
-  // The answer belongs to the report it was written to: once a read on focus
-  // shows another report of the trip, the late answer is dropped.
+  // A pending read may still bring a newer row, but its empty result or
+  // failure must never clear a confirmed write. The answer belongs to the
+  // report it was written to: only a read brings another report of the trip,
+  // and only a newer one, so once it is on screen the late answer is dropped,
+  // whatever its dates say. For the report on screen it goes through the same
+  // comparison as a read: an answer older than what is shown is dropped too.
   const showWritten = (updated: LostItem) => {
-    const current = shown.current;
-    if (current && current.id !== updated.id) return;
-    if (
-      current
-      && NO_ANSWER_STATUSES.has(current.status)
-      && !NO_ANSWER_STATUSES.has(updated.status)
-    ) return;
+    if (shown.current && shown.current.id !== updated.id) return;
+    if (!showReport(updated)) return;
     seq.current += 1;
     reading.current = false;
-    showReport(updated);
+    setReadState('ready');
   };
 
   const handleRespond = async (found: boolean) => {

@@ -149,8 +149,7 @@ export function RiderRatingSheet({
       <View className="flex-row justify-end">
         <Pressable
           onPress={handleBlockRider}
-          hitSlop={8}
-          className="flex-row items-center"
+          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: 12 }}
           accessibilityRole="button"
           accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
         >

@@ -20,13 +20,13 @@ import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -54,7 +54,7 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { getHomeBadgeCount } from '@/lib/notificationBadge';
+import { refreshHomeBadge } from '@/lib/notificationReads';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -2347,7 +2347,7 @@ function WebHomeScreen() {
                     borderRadius: 8,
                     border: 'none',
                     backgroundColor: colors.brand.orange,
-                    color: '#fff',
+                    color: colors.neutral[950],
                     fontSize: 13,
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -2649,7 +2649,6 @@ function IdleView({ online }: { online: boolean }) {
   );
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
   const unreadCount = useNotificationStore((s) => s.unreadCount);
-  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
   const incrementUnread = useNotificationStore((s) => s.incrementUnread);
 
   // Check location permission + pre-fetch pickup address on mount
@@ -2820,14 +2819,14 @@ function IdleView({ online }: { online: boolean }) {
   useEffect(() => {
     if (!user?.id || !notifCenterEnabled) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const count = await getHomeBadgeCount(user.id);
-        if (!cancelled) setUnreadCount(count);
-      } catch (err) { logger.warn('Failed to load unread count', { error: String(err) }); }
-    })();
+    const count = () => refreshHomeBadge(user.id, () => !cancelled)
+      .catch((err) => { logger.warn('Failed to load unread count', { error: String(err) }); });
+    void count();
     const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
-      if (!cancelled) incrementUnread(notification);
+      if (cancelled) return;
+      incrementUnread(notification);
+      // A count on its way may or may not have it already.
+      void count();
     });
     return () => {
       cancelled = true;
@@ -4488,7 +4487,8 @@ function SelectingView({ openPicker }: {
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
   // TG-357: a trip over the longest ride priced gets no price either, and "Reintentar" cannot change it.
-  const tooFar = isTooFarToRide(draft.pickup?.location, draft.dropoff?.location);
+  // The stops count too (TG-397), and then they are what to change.
+  const tooFar = tooFarToRide(draft.pickup?.location, draft.dropoff?.location, pricedStops(draft));
   // TG-106: a point outside Cuba gets no price, and trying again cannot change that.
   // The same rule (and demo-mode skip) as requestEstimate.
   const outsideCuba = (p: { latitude: number; longitude: number } | undefined) =>
@@ -4500,7 +4500,7 @@ function SelectingView({ openPicker }: {
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     tooClose,
-    tooFar,
+    tooFar: tooFar !== null,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
@@ -4559,7 +4559,7 @@ function SelectingView({ openPicker }: {
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
   const fareProblem = ctaState.kind === 'too_far'
-    ? t('common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
+    ? t(tooFar === 'stops' ? 'common:errors.ride_too_far_stops' : 'common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
     : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
@@ -4895,7 +4895,7 @@ function SelectingView({ openPicker }: {
       {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
         <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
-          <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
+          <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
         </View>
@@ -5545,7 +5545,7 @@ function RadarPulseAnimation() {
         shadowColor: colors.brand.orange, shadowOpacity: 0.35,
         shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8,
       }}>
-        <Ionicons name="car" size={22} color="#fff" />
+        <Ionicons name="car" size={22} color={colors.neutral[950]} />
       </View>
     </View>
   );
