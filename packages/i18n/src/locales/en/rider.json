@@ -1165,6 +1165,7 @@
     "report_avg": "Average",
     "report_rides": "Rides",
     "report_total": "Total",
+    "reports_error": "We couldn't load the report",
     "reports_section": "Reports by employee",
     "ride_cap": "Cap per ride (TriciCoin)",
     "role_admin": "Admin",

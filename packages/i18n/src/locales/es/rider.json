@@ -1165,6 +1165,7 @@
     "report_avg": "Promedio",
     "report_rides": "Viajes",
     "report_total": "Total",
+    "reports_error": "No pudimos cargar el reporte",
     "reports_section": "Reportes por empleado",
     "ride_cap": "Tope por viaje (TriciCoin)",
     "role_admin": "Administrador",

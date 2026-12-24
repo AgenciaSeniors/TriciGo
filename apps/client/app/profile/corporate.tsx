@@ -17,6 +17,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
+import { CompanyReport } from '@/components/CompanyReport';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
 import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
 import * as Sharing from 'expo-sharing';
@@ -27,7 +28,7 @@ import Toast from 'react-native-toast-message';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
-import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
+import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
   triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
@@ -178,14 +179,8 @@ export default function CorporateProfileScreen() {
   const [invoiceMonth, setInvoiceMonth] = useState(() => new Date().getMonth() + 1);
   const [invoiceYear, setInvoiceYear] = useState(() => new Date().getFullYear());
 
-  // Reports month filter
-  const [reportMonth, setReportMonth] = useState(() => new Date().getMonth() + 1);
-  const [reportYear, setReportYear] = useState(() => new Date().getFullYear());
-
-  // Employee reports state
+  // The company whose report by employee is open
   const [reportsExpanded, setReportsExpanded] = useState<string | null>(null);
-  const [employeeReports, setEmployeeReports] = useState<EmployeeReport[]>([]);
-  const [loadingReports, setLoadingReports] = useState(false);
 
   const loadEmployees = useCallback(async (accountId: string) => {
     setLoadingEmployees(true);
@@ -480,33 +475,6 @@ export default function CorporateProfileScreen() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnIntent]);
-
-  const handleToggleReports = useCallback(async (accountId: string) => {
-    if (reportsExpanded === accountId) {
-      setReportsExpanded(null);
-      return;
-    }
-    setReportsExpanded(accountId);
-    setLoadingReports(true);
-    try {
-      const data = await corporateService.getEmployeeReport(accountId, reportYear, reportMonth);
-      setEmployeeReports(data);
-    } catch {
-      setEmployeeReports([]);
-    } finally {
-      setLoadingReports(false);
-    }
-  }, [reportsExpanded, reportYear, reportMonth]);
-
-  // Reload reports when month/year changes while expanded
-  useEffect(() => {
-    if (!reportsExpanded) return;
-    setLoadingReports(true);
-    corporateService.getEmployeeReport(reportsExpanded, reportYear, reportMonth)
-      .then(setEmployeeReports)
-      .catch(() => setEmployeeReports([]))
-      .finally(() => setLoadingReports(false));
-  }, [reportYear, reportMonth, reportsExpanded]);
 
   const handleTogglePolicy = (acc: CorporateAccount) => {
     if (policyExpanded === acc.id) {
@@ -1146,98 +1114,13 @@ export default function CorporateProfileScreen() {
           )}
 
           {/* Employee Reports section (admin only) */}
-          {isAdmin && (
-            <>
-              <Pressable
-                onPress={() => handleToggleReports(acc.id)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
-                accessibilityRole="button"
-                accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
-              >
-                <View className="flex-row items-center gap-2">
-                  <Ionicons name="bar-chart-outline" size={18} color={colors.neutral[500]} />
-                  <Text variant="body" className="font-medium">
-                    {t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
-                  </Text>
-                </View>
-                <Ionicons
-                  name={reportsExpanded === acc.id ? 'chevron-up' : 'chevron-down'}
-                  size={18}
-                  color={colors.neutral[400]}
-                />
-              </Pressable>
-
-              {reportsExpanded === acc.id && (
-                <View className="mt-2">
-                  {/* Month/year filter */}
-                  <View className="flex-row items-center gap-2 mb-3">
-                    <Pressable
-                      onPress={() => {
-                        const newM = reportMonth > 1 ? reportMonth - 1 : 12;
-                        const newY = reportMonth > 1 ? reportYear : reportYear - 1;
-                        setReportMonth(newM);
-                        setReportYear(newY);
-                      }}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="chevron-back" size={20} color={colors.neutral[500]} />
-                    </Pressable>
-                    <Text variant="body" className="font-medium flex-1 text-center">
-                      {['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][reportMonth - 1]} {reportYear}
-                    </Text>
-                    <Pressable
-                      onPress={() => {
-                        const newM = reportMonth < 12 ? reportMonth + 1 : 1;
-                        const newY = reportMonth < 12 ? reportYear : reportYear + 1;
-                        setReportMonth(newM);
-                        setReportYear(newY);
-                      }}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="chevron-forward" size={20} color={colors.neutral[500]} />
-                    </Pressable>
-                  </View>
-                  {loadingReports ? (
-                    <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                      {t('common:loading', { defaultValue: 'Cargando...' })}
-                    </Text>
-                  ) : employeeReports.length === 0 ? (
-                    <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                      {t('corporate.no_reports', { defaultValue: 'Sin viajes este mes' })}
-                    </Text>
-                  ) : (
-                    employeeReports.map((r) => (
-                      <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-neutral-800">
-                        <View className="flex-row justify-between items-center mb-1">
-                          <Text variant="bodySmall" className="font-semibold">{r.name}</Text>
-                          <Text variant="caption" color="secondary">{formatPhoneForDisplay(r.phone)}</Text>
-                        </View>
-                        <View className="flex-row justify-between">
-                          <View>
-                            <Text variant="caption" color="secondary">
-                              {t('corporate.report_rides', { defaultValue: 'Viajes' })}
-                            </Text>
-                            <Text variant="bodySmall">{r.total_rides}</Text>
-                          </View>
-                          <View className="items-center">
-                            <Text variant="caption" color="secondary">
-                              {t('corporate.report_total', { defaultValue: 'Total' })}
-                            </Text>
-                            <Text variant="bodySmall" className="font-medium">{formatTRC(r.total_spent_trc)}</Text>
-                          </View>
-                          <View className="items-end">
-                            <Text variant="caption" color="secondary">
-                              {t('corporate.report_avg', { defaultValue: 'Promedio' })}
-                            </Text>
-                            <Text variant="bodySmall">{formatTRC(r.avg_fare_trc)}</Text>
-                          </View>
-                        </View>
-                      </Card>
-                    ))
-                  )}
-                </View>
-              )}
-            </>
+          {userId && isAdmin && (
+            <CompanyReport
+              key={`${userId}:${acc.id}`}
+              accountId={acc.id}
+              expanded={reportsExpanded === acc.id}
+              onToggle={() => setReportsExpanded((now) => (now === acc.id ? null : acc.id))}
+            />
           )}
         </Card>
         );

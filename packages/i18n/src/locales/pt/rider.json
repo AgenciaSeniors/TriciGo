@@ -1165,6 +1165,7 @@
     "report_avg": "Média",
     "report_rides": "Viagens",
     "report_total": "Total",
+    "reports_error": "Não conseguimos carregar o relatório",
     "reports_section": "Relatórios por funcionário",
     "ride_cap": "Limite por viagem (TriciCoin)",
     "role_admin": "Administrador",
