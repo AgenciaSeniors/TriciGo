@@ -6,6 +6,7 @@
 //
 // Only the fields read below exist for the assistant: anything else in the data is ignored.
 import { cubaTimeZone } from '../_shared/cuba-time.ts';
+import { text, type Text } from './phrases.ts';
 import type { AccountTool, Fact, Locale } from './types.ts';
 
 export interface Reading {
@@ -22,15 +23,13 @@ export interface Reading {
   rides: Record<string, string>;
 }
 
-type Text = Record<Locale, string>;
-type Data = Record<string, unknown>;
-const text = (es: string, en: string, pt: string): Text => ({ es, en, pt });
+export type Data = Record<string, unknown>;
 
 // Reading data that comes from outside -----------------------------------------------------------
-const isObject = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value);
-const object = (value: unknown): Data => (isObject(value) ? value : {});
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const number = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+export const isObject = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const object = (value: unknown): Data => (isObject(value) ? value : {});
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+export const number = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 /** One line written by the team (a reason): no markup, no line breaks, bounded. */
 const line = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
@@ -44,10 +43,10 @@ export function formatNumber(value: number): string {
   const [whole, decimals] = String(Math.round(Math.abs(value) * 10) / 10).split('.');
   return `${value < 0 ? '−' : ''}${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${decimals ? `.${decimals}` : ''}`;
 }
-const triciCoin = (value: number): string => `${formatNumber(value)} TriciCoin`;
+export const triciCoin = (value: number): string => `${formatNumber(value)} TriciCoin`;
 
 const LANGUAGE: Record<Locale, string> = { es: 'es', en: 'en-US', pt: 'pt-BR' };
-function when(value: unknown, locale: Locale): string | null {
+export function when(value: unknown, locale: Locale): string | null {
   const ms = typeof value === 'string' ? Date.parse(value) : NaN;
   if (!Number.isFinite(ms)) return null;
   return new Intl.DateTimeFormat(LANGUAGE[locale], {
@@ -114,7 +113,7 @@ const MOVEMENTS: Record<string, Text | readonly [Text, Text]> = {
   adjustment: text('Ajuste', 'Adjustment', 'Ajuste'),
   insurance: text('Seguro de viaje', 'Trip insurance', 'Seguro de viagem'),
 };
-function movementName(kind: unknown, amount: number): Text {
+export function movementName(kind: unknown, amount: number): Text {
   const names = MOVEMENTS[String(kind)] ?? text('Movimiento', 'Movement', 'Movimento');
   return 'es' in names ? names : names[amount > 0 ? 0 : 1];
 }
@@ -137,7 +136,7 @@ const OFFERS: Record<string, Text> = {
   superseded: text('Ya no estaba disponible', 'No longer available', 'Não estava mais disponível'),
 };
 
-class Builder implements Reading {
+export class Builder implements Reading {
   facts: Fact[] = [];
   main: string[] = [];
   says: Reading['says'] = [];
@@ -452,12 +451,12 @@ function reputation(data: Data, locale: Locale): Reading {
   return out;
 }
 
-const READERS: Record<AccountTool, (data: Data, locale: Locale, approved: boolean) => Reading> = {
+const READERS: Partial<Record<AccountTool, (data: Data, locale: Locale, approved: boolean) => Reading>> = {
   mi_aprobacion: approval, mi_saldo: balance, mis_viajes_y_ofertas: trips, mi_reputacion: reputation,
 };
 
 /** null when there is nothing to read: the function failed, or it answered with an error. */
 export function readAccount(tool: AccountTool, data: unknown, locale: Locale, approved: boolean): Reading | null {
   if (!isObject(data) || 'error' in data) return null;
-  return READERS[tool](data, locale, approved);
+  return READERS[tool]?.(data, locale, approved) ?? null;
 }

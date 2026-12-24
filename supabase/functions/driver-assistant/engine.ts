@@ -2,13 +2,14 @@
 // a guide) and answers with the ids of the sentences it chose, all of them ours (phrases.ts). What it
 // writes is never shown. Code joins the sentences, draws the figures and turns the action into a card.
 // It writes nothing anywhere: index.ts stores the result.
-import { soundsLikeDanger } from './danger.ts';
-import { readAccount, type Reading } from './facts.ts';
-import { GUIDES, type Guide } from './guides.ts';
-import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, type Needs, numbered, OPENINGS, PHRASES, phrasesFor, reachable, shown } from './phrases.ts';
-import { answerOf, published, systemPrompt, TOOLS } from './prompt.ts';
+import { DRIVER } from './driver.ts';
+import type { Reading } from './facts.ts';
+import type { Guide } from './guides.ts';
+import type { Pack } from './pack.ts';
+import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, type Needs, numbered, phrasesFor, reachable, shown } from './phrases.ts';
+import { answerOf, published } from './prompt.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, weight, worstCost, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
-import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
+import type { AccountTool, Action, Answer, Fact, Locale, Mood, PastTurn, PublishedQuestion, Source, Voice } from './types.ts';
 
 /** The opening is one of them. */
 const MAX_SENTENCES = 5;
@@ -26,7 +27,7 @@ const MAX_FAQ_CHARS = 15_000;
 const MIN_CALL_MS = 1500;
 
 export interface TurnInput {
-  character: Character;
+  character: Voice;
   locale: Locale;
   question: string;
   model: string;
@@ -74,7 +75,8 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
 
-const SAFETY_GUIDE = GUIDES.find((guide) => guide.id === 'seguridad/ayuda')!;
+/** The guide with the numbers to call: the two apps have one with this name. */
+const SAFETY_GUIDE = 'seguridad/ayuda';
 
 const parse = (json: string): Record<string, unknown> => {
   try {
@@ -85,7 +87,6 @@ const parse = (json: string): Record<string, unknown> => {
     return {};
   }
 };
-const isAccountTool = (name: string): name is AccountTool => (ACCOUNT_TOOLS as readonly string[]).includes(name);
 /** The names in it. The model can write anything there, and what is not text names nothing. */
 const list = (value: unknown): string[] => (Array.isArray(value) ? value : [value])
   .flatMap((item) => (typeof item === 'string' ? item.split(/[,;]/) : [])).map((item) => item.trim()).filter(Boolean);
@@ -96,22 +97,24 @@ function thatFit({ faqs, approved, locale }: TurnInput): PublishedQuestion[] {
   return faqs.filter((faq) => (room -= weight(JSON.stringify(published(faq, approved, locale))) + 4) >= 0);
 }
 
-export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
+export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRIVER): Promise<TurnResult> {
   const { character, locale, approved } = input;
   const faqs = thatFit(input);
+  const isAccountTool = (name: string): name is AccountTool => (pack.accountTools as readonly string[]).includes(name);
+  const safetyGuide = pack.guides.find((guide) => guide.id === SAFETY_GUIDE)!;
   /** A guide, in the sentences that this driver can follow. */
   const stepsOf = (guide: Guide, prefix: string) => {
     const lines = numbered(prefix, guide.text[locale]);
     return approved ? lines : reachable(lines, locale);
   };
-  const readable = approved ? GUIDES : GUIDES.filter((guide) => GUIDES_OUTSIDE.includes(guide.id));
+  const readable = approved ? pack.guides : pack.guides.filter((guide) => GUIDES_OUTSIDE.includes(guide.id));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
   const guides = new Map<string, Guide>();
-  const size = (all: ChatMessage[]): number => requestSize(all, TOOLS, input.model);
+  const size = (all: ChatMessage[]): number => requestSize(all, pack.tools, input.model);
   /** In danger, those two always go first. The model sees what this does not. */
-  const danger = soundsLikeDanger(input.question);
+  const danger = pack.danger(input.question);
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const result = (answer: Answer | null, outcome: string, keyRefused = false): TurnResult => ({ answer, outcome, keyRefused, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
@@ -119,8 +122,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // Everything that can be said in this turn. It grows with what the model reads.
   const sentences = new Map<string, Sentence>();
   const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
-  for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
-  for (const [id, text, needs] of phrasesFor(approved, locale)) offer({ id, text, ...needs });
+  for (const [id, by] of Object.entries(pack.openings)) if (by[character]) offer({ id, text: by[character][locale] });
+  for (const [id, text, needs] of phrasesFor(approved, locale, pack.phrases)) offer({ id, text, ...needs });
   for (const faq of faqs) {
     const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
     publish(answerOf(faq, approved, locale), source);
@@ -141,7 +144,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // The oldest turns are the first to go, and those of other days before the ones of this conversation.
   const history = [...input.history.filter((turn) => !turn.sameConversation), ...input.history.filter((turn) => turn.sameConversation)];
   const conversation = (): ChatMessage[] => [
-    { role: 'system', content: systemPrompt({ ...input, history, faqs, guides: readable }) },
+    { role: 'system', content: pack.prompt({ ...input, history, faqs, guides: readable }) },
     ...history.filter((turn) => turn.sameConversation).flatMap((turn): ChatMessage[] => [
       { role: 'user', content: turn.question },
       { role: 'assistant', content: turn.facts.length ? `${turn.text}\n(La app mostró: ${turn.facts.join(', ')})` : turn.text },
@@ -177,7 +180,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       used.calls += 1;
       let completion: Completion;
       try {
-        completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
+        completion = await deps.complete({ messages, tools: pack.tools, force: last ? 'responder' : undefined, timeoutMs: left });
       } catch (error) {
         // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
         if (!(error instanceof ProviderError && error.code === 'http')) spend(asked, MAX_OUTPUT_TOKENS);
@@ -201,7 +204,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
 
       const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
       const answer = compose(args);
-      if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
+      if (answer) return result(answer, answer.text.includes(pack.phrases.no_se!.text[locale]) ? 'fallback' : 'ok');
       refused += 1;
       if (refused > 1) break;
       const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
@@ -218,7 +221,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       readings.set(name, null);
       try {
         const value = await deps.readAccount(name);
-        const reading = readAccount(name, value, locale, approved);
+        const reading = pack.read(name, value, locale, approved);
         if (!reading) return UNREADABLE;
         readings.set(name, reading);
         data[name] = value as Record<string, unknown>;
@@ -247,35 +250,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return JSON.stringify({ error: name === 'responder' ? 'Espera a leer los datos y vuelve a llamar a responder.' : 'Esa función no existe.' });
   }
 
-  function action(name: unknown, trip: unknown): Action | null {
-    switch (name) {
-      case 'recargar': return approved ? { type: 'navigate', screen: 'recharge' } : null;
-      case 'documentos': return { type: 'navigate', screen: 'documents' };
-      case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };
-      case 'conectarme': return approved ? { type: 'navigate', screen: 'connect' } : null;
-      case 'ticket': return { type: 'ticket' };
-      // Only what the server says can be requested, read in this turn.
-      case 'revision': return readings.get('mi_aprobacion')?.canRequestReview ? { type: 'review' } : null;
-      case 'problema_viaje': {
-        const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
-        const rideId = rides[typeof trip === 'string' && trip.trim() ? trip.trim().toUpperCase() : 'V1'];
-        return rideId ? { type: 'incident', rideId } : { type: 'ticket' };
-      }
-      default: return null;
-    }
-  }
-
-  /** From the facts and not from the model: nobody jokes about a suspension. */
   function mood(offered: Action | null, inDanger: boolean): Mood {
-    const approval = data.mi_aprobacion;
-    const balance = data.mi_saldo;
-    const reputation = data.mi_reputacion;
-    const bad = ['rejected', 'suspended'].includes(String(approval?.status)) || Object.keys((approval?.rejected as object) ?? {}).length > 0
-      || (approval?.vehicle as { review?: unknown } | null | undefined)?.review === 'rejected'
-      || balance?.sufficient === false || balance?.frozen === true || Number(reputation?.pauseMinutesLeft) > 0
-      || offered?.type === 'ticket' || offered?.type === 'incident' || inDanger;
-    if (bad) return 'serious';
-    return approval?.status === 'approved' || Number(reputation?.stars) >= 4.5 ? 'glad' : 'normal';
+    const feeling = pack.feeling(data);
+    if (feeling === 'bad' || offered?.type === 'ticket' || offered?.type === 'incident' || inDanger) return 'serious';
+    return feeling === 'good' ? 'glad' : 'normal';
   }
 
   /** The sentences that exist, once each. A model that names a question means its answer. */
@@ -290,14 +268,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
   function compose(args: Record<string, unknown>): Answer | null {
     const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
-    const asked = action(args.accion, args.viaje);
+    const asked = pack.action(args, readings, approved);
     const inDanger = named.some(isSafety);
     const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
-    const opening = named.find(({ id }) => id in OPENINGS && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in OPENINGS) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
+    const opening = named.find(({ id }) => id in pack.openings && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
+    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;
@@ -313,7 +291,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const read = [...readings.values()].filter((reading): reading is Reading => reading !== null);
     const all = read.flatMap((reading) => reading.facts);
     // The trip that is reported goes first, then what the sentences talk about, then what the model named.
-    const trip = offered?.type === 'incident' ? all.find((fact) => read.some((reading) => reading.rides[fact.id] === offered.rideId)) : undefined;
+    const about = offered && 'rideId' in offered ? offered.rideId : undefined;
+    const trip = about ? all.find((fact) => read.some((reading) => reading.rides[fact.id] === about)) : undefined;
     const ids = [...chosen.flatMap((sentence) => sentence.facts ?? []), ...named].map((id) => id.toLowerCase());
     const pointed = [trip, ...ids.map((id) => all.find((fact) => fact.id.toLowerCase() === id))].filter((fact): fact is Fact => fact !== undefined);
     // It read the account and named nothing: the official data goes next to the words anyway.
@@ -327,7 +306,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       mood: feeling,
       facts: facts.filter((fact) => promised.has(fact.id) || room-- > 0),
       // The app knows it by its id, and puts the number of the police next to it.
-      source: chosen.some(isSafety) ? { id: `guia/${SAFETY_GUIDE.id}`, title: SAFETY_GUIDE.title[locale], text: (approved ? SAFETY_GUIDE.text : EMERGENCY_OUTSIDE)[locale] } : mostUsed(sources),
+      source: chosen.some(isSafety) ? { id: `guia/${safetyGuide.id}`, title: safetyGuide.title[locale], text: (approved ? safetyGuide.text : EMERGENCY_OUTSIDE)[locale] } : mostUsed(sources),
       action: offered,
     };
   }

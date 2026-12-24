@@ -5,8 +5,13 @@ export const LOCALES: readonly Locale[] = ['es', 'en', 'pt'];
 export type Character = 'pancho' | 'yani' | 'rafa' | 'mariela';
 export const CHARACTERS: readonly Character[] = ['pancho', 'yani', 'rafa', 'mariela'];
 
-/** The four readings of the driver's own account. They take no arguments. */
-export type AccountTool = 'mi_aprobacion' | 'mi_saldo' | 'mis_viajes_y_ofertas' | 'mi_reputacion';
+/** The app that asks. Each one has its pack: what it can read, say and offer. */
+export type Audience = 'driver' | 'rider';
+/** Who speaks: one of the four, or the passenger app, which has no characters. */
+export type Voice = Character | 'tricigo';
+
+/** The readings of the account of who asks. They take no arguments. */
+export type AccountTool = 'mi_aprobacion' | 'mi_saldo' | 'mis_viajes_y_ofertas' | 'mi_reputacion' | 'mis_viajes';
 export const ACCOUNT_TOOLS: readonly AccountTool[] = ['mi_aprobacion', 'mi_saldo', 'mis_viajes_y_ofertas', 'mi_reputacion'];
 
 /** A figure or a state of the account, written by code: the label and the value come from the same field. */
@@ -24,12 +29,15 @@ export interface Source {
 }
 
 export type Mood = 'normal' | 'glad' | 'serious';
-export type AssistantScreen = 'recharge' | 'documents' | 'vehicles' | 'connect';
+export type AssistantScreen = 'recharge' | 'documents' | 'vehicles' | 'connect' | 'wallet' | 'trips' | 'book';
 
 /** What the app offers under an answer. Nothing happens until the driver taps it. */
 export type Action =
   | { type: 'navigate'; screen: AssistantScreen }
-  | { type: 'ticket' }
+  /** With the trip it is about, when there is one: only in the passenger app. */
+  | { type: 'ticket'; rideId?: string }
+  /** Opens one of their trips. Only in the passenger app. */
+  | { type: 'ride'; rideId: string }
   | { type: 'review' }
   | { type: 'incident'; rideId: string };
 

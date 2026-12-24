@@ -784,11 +784,11 @@ VALUES
    ARRAY['Cupón o descuento que no funciona'], false),
   ('rider', 'language', 100, true,
    '¿Cómo cambio el idioma de la app?',
-   'Ve a Perfil > Configuración y toca Idioma preferido.',
+   'Ve a Perfil > Configuración y toca Idioma de la app.',
    'How do I change the app language?',
-   'Go to Profile > Settings and tap Preferred language.',
+   'Go to Profile > Settings and tap App language.',
    'Como mudo o idioma do app?',
-   'Vá para Perfil > Configurações e toque em Idioma preferido.',
+   'Vá para Perfil > Configurações e toque em Idioma do app.',
    ARRAY['Poner la app en inglés'], false)
 ON CONFLICT (audience, topic) DO NOTHING;
 

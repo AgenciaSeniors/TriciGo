@@ -1,0 +1,32 @@
+// What changes from one app to the other. The engine keeps the loop, the money, the limits of a request
+// and the rule that nothing the model writes is shown; a pack says what can be read, said and offered.
+import type { Reading } from './facts.ts';
+import type { Guide } from './guides.ts';
+import type { Openings, Phrase } from './phrases.ts';
+import type { AccountTool, Action, Locale, PastTurn, PublishedQuestion, Voice } from './types.ts';
+
+export interface PromptInput {
+  character: Voice;
+  locale: Locale;
+  approved: boolean;
+  faqs: readonly PublishedQuestion[];
+  guides: readonly Guide[];
+  history: readonly PastTurn[];
+}
+
+export interface Pack {
+  openings: Openings;
+  phrases: Record<string, Phrase>;
+  guides: readonly Guide[];
+  /** Its question sounds like danger: the two sentences of safety go first, whatever the model chooses. */
+  danger: (question: string) => boolean;
+  /** Its readings of the account: the tools with one of these names are answered by readAccount. */
+  accountTools: readonly AccountTool[];
+  tools: readonly object[];
+  prompt: (input: PromptInput) => string;
+  read: (tool: AccountTool, data: unknown, locale: Locale, approved: boolean) => Reading | null;
+  /** What goes under the answer. Only what the readings of this turn allow. */
+  action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean) => Action | null;
+  /** From the data and not from the model: nobody jokes about a suspension. */
+  feeling: (data: Partial<Record<AccountTool, Record<string, unknown>>>) => 'bad' | 'good' | null;
+}
