@@ -15,6 +15,7 @@ import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { getSupabaseClient } from '@tricigo/api';
 import { clearPoiCaches, dedupeSearchResults, searchResultCap } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import {
@@ -175,17 +176,22 @@ const render = (props: Record<string, unknown> = {}) => {
 const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '');
 
 describe('web search box (TG-126 step 2)', () => {
-  it('a first search that the server cuts short is asked again, as the person who signed in (P33)', async () => {
+  // Who signed in has 8 s and asks once; a guest has 3 s, and what the first question read makes the second one quick.
+  it.each([['a guest', 2], ['who signed in', 1]])('a first search that the server cuts short (P33): %s asks %i times', async (who, times) => {
+    const guest = who === 'a guest';
+    if (guest) await getSupabaseClient().auth.signOut({ scope: 'local' });
     let cuts = 1;
     backend.onPath('/rest/v1/rpc/search_pois_smart', () => (cuts-- > 0
       ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
       : json([poi(1, 'Hotel Nacional de Cuba', 'Calle O, Plaza de la Revolución, La Habana', HOTEL)])));
     await render({ proximity: HAVANA });
     await typeInto(getField('Buscar'), 'Hotel Nacional');
-    await waitFor(() => expect(options()[0]).toContain('Hotel Nacional de Cuba'), 8000);
-    const asked = backend.requests.filter((r) => r.path.includes('search_pois_smart'));
-    expect(asked).toHaveLength(2);
-    for (const { headers } of asked) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+    const asked = () => backend.requests.filter((r) => r.path.includes('search_pois_smart'));
+    if (guest) await waitFor(() => expect(options()[0] ?? '').toContain('Hotel Nacional de Cuba'), 8000);
+    else await waitFor(() => expect(asked()).toHaveLength(1), 8000);
+    await flush();
+    expect(asked()).toHaveLength(times);
+    for (const { headers } of asked()) expect(/^Bearer [\w-]+\.[\w-]+\./.test(headers.authorization ?? '')).toBe(!guest);
   }, 20000);
 
   it('Hotel Nacional: our row wins over a high-specificity code and a different business within 100 m', async () => {
