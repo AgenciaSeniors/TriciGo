@@ -270,7 +270,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
     const asked = pack.action(args, readings, approved);
     const inDanger = named.some(isSafety);
-    const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
+    // Nobody in danger is sent to look at a receipt: the ticket is about that trip.
+    const offered: Action | null = inDanger && asked?.type === 'ride' ? { type: 'ticket', rideId: asked.rideId }
+      : (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);

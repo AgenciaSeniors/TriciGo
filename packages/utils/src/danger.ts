@@ -55,3 +55,24 @@ export function soundsLikeDanger(question: string): boolean {
   const said = plain(question).replace(ORDINARY, ' ');
   return SOUNDS.test(said) || (ROBBED.test(said) && !A_CHARGE.test(said));
 }
+
+/** What only happens to who is being driven. Added to the rest: the list of the drivers does not change. */
+const RIDER = new RegExp(`\\b(?:${[
+  // Spanish.
+  'no (?:me|nos) (?:dejan?|dejo|dejaron|quieren? dejar) (?:bajar\\w*(?! (?:la|el|un|una|mi) (?:app|aplicacion|version|recibo|comprobante|archivo|foto))|salir(?! de (?:mi|la|esta) (?:cuenta|sesion|app|aplicacion|pantalla))|ir(?:me|nos)?(?! (?:a|para|atras)))|no (?:se )?quiere (?:parar|detener|abrir)\\w*|(?:me|nos) encerr\\w+|cerro (?:las puertas|los seguros|el carro|el auto) con seguro',
+  '(?:me|nos) (?:(?:esta|estan|quieren?) )?(?:llev(?:a|o|an|aron|ando|ar)) (?:a|para|hacia) (?:otro|otra) (?:lado|lugar|sitio|parte|direccion)',
+  '(?:esta|estaba|iba|va|viene|venia|parece|anda|andaba) (?:borrach|tomad|drogad|ebri)[oa]|(?:manej|conduc)\\w+ (?:borrach|tomad|drogad|ebri)[oa]|(?:manej|conduc)\\w+ como (?:un |una )?loc[oa]',
+  '(?:se esta|se va|se estaba) durmiendo|(?:se quedo|se queda|va|iba) dormid[oa] (?:manejando|conduciendo|al volante|al timon)|(?:me|nos) (?:quiso|quiere|intento|trato de|trata de) (?:besar|tocar|abrazar|obligar)|me beso',
+  '(?:me|nos) toco (?:la|el|las|los|una|un|mi|mis) (?:pierna|muslo|brazo|cuerpo|pecho|seno|cara|nalga|rodilla|mano|parte)s?|no me siento segur[oa]|me (?:siento|senti|sentia) insegur[oa]',
+  // English.
+  '(?:won t|wouldn t|will not|not letting|doesn t|don t|didn t) (?:let )?(?:me|us) (?:out|off|get out|get off|leave|go(?! (?:back|to|on|online|further|forward)))|(?:driver|he|she) (?:won t|will not|refuses to|doesn t want to) stop(?! \\w+ing)|locked (?:me in|us in|the doors?|me inside)',
+  '(?:is|was|looks|seems|s|be|been) (?:drunk|high|wasted)|drunk driver|driving (?:drunk|like (?:a )?(?:crazy|maniac|madman))|drinking and driving|(?:is|was|s) (?:falling asleep|asleep at the wheel)',
+  '(?:is|was|s) taking (?:me|us) (?:somewhere else|to (?:another|a different) (?:place|address))|(?:don t|do not|didn t|not) feel(?:ing)? safe|(?:feel|feeling|felt) unsafe|(?:tried|trying|wants?) to (?:kiss|touch|grope) me|(?:touched|touching|grabbed|kissed) (?:me|my (?:leg|thigh|body|chest|face|knee|hand))',
+  // Portuguese.
+  'nao (?:me|nos) deix(?:a|am|ou|aram) (?:descer|sair(?! d[ao] (?:conta|app|sessao|tela)))|nao quer parar o|trancou (?:as portas|a porta|o carro)|(?:me|nos) trancou|(?:me|nos) (?:levando|leva|levou) para outro (?:lugar|lado)',
+  '(?:esta|estava|parece) (?:bebad|embriagad|drogad)[oa]|dirig\\w+ (?:bebad[oa]|drogad[oa]|como (?:um )?louc[oa])|dormindo (?:no|ao) volante|tentou me (?:beijar|tocar|agarrar)|nao me sinto segur[oa]|me (?:sinto|senti) insegur[oa]',
+].join('|')})\\b`);
+
+export function soundsLikeRiderDanger(question: string): boolean {
+  return soundsLikeDanger(question) || RIDER.test(plain(question).replace(ORDINARY, ' '));
+}

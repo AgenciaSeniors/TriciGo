@@ -1,0 +1,53 @@
+// What the assistant of the passenger app can say with words of its own (see ../phrases.ts: the model
+// chooses them by id and never writes). One neutral voice: the passenger app has no characters.
+//
+// A sentence here is a text of the company: it is approved before it is deployed, in the three languages.
+import { text, type Openings, type Phrase } from '../phrases.ts';
+
+const one = (es: string, en: string, pt: string) => ({ tricigo: text(es, en, pt) });
+
+export const RIDER_OPENINGS: Openings = {
+  hola: one('¡Hola! Dime en qué te ayudo.', 'Hi! How can I help?', 'Olá! Em que posso ajudar?'),
+  gracias: one('De nada. Si te queda otra duda, escríbeme.', "You're welcome. If you have another question, write to me.", 'De nada. Se tiver outra dúvida, me escreva.'),
+  entiendo: one('Entiendo que te moleste.', 'I understand that it bothers you.', 'Entendo que isso incomode.'),
+  lamento: one('Siento lo que te pasó.', "I'm sorry about what happened to you.", 'Sinto pelo que aconteceu com você.'),
+  mira: one('Te lo explico.', 'Let me explain.', 'Vou explicar.'),
+};
+
+export const RIDER_PHRASES: Record<string, Phrase> = {
+  automatico: { text: text('Soy un asistente automático de TriciGo, no una persona.', "I'm an automatic assistant of TriciGo, not a person.", 'Sou um assistente automático do TriciGo, não uma pessoa.') },
+  no_se: { text: text('Eso no lo sé, y prefiero no darte un dato equivocado.', "I don't know that, and I'd rather not give you wrong information.", 'Isso eu não sei, e prefiro não dar uma informação errada.') },
+  no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.'), unread: true },
+  equipo: { text: text('Eso lo tiene que ver una persona del equipo.', 'Somebody on the team has to look at that.', 'Uma pessoa da equipe precisa ver isso.'), person: true },
+  no_prometo: { text: text('No puedo prometerte un conductor, un descuento ni una devolución.', "I can't promise you a driver, a discount or a refund.", 'Não posso prometer um motorista, um desconto nem um reembolso.') },
+  sin_plazo: { text: text('No puedo darte un plazo.', "I can't give you a time frame.", 'Não posso informar um prazo.') },
+  reclamo: {
+    text: text('Si crees que te cobraron de más, una persona del equipo revisa el viaje y decide si corresponde una devolución.', 'If you think you were overcharged, somebody on the team checks the ride and decides whether a refund applies.', 'Se você acha que cobraram a mais, uma pessoa da equipe confere a viagem e decide se cabe um reembolso.'),
+    person: true,
+  },
+  de_mas: {
+    text: text('Paga solo lo que marca la app: si el conductor te pidió más, cuéntaselo al equipo.', 'Pay only what the app says: if the driver asked for more, tell the team.', 'Pague só o que aparece no app: se o motorista pediu mais, conte para a equipe.'),
+    person: true,
+  },
+  no_hago: { text: text('Yo no puedo pedir, cambiar ni cancelar nada por ti.', "I can't request, change or cancel anything for you.", 'Eu não posso pedir, mudar nem cancelar nada por você.') },
+  boton: { text: text('Si quieres seguir, toca el botón de abajo.', 'If you want to go on, tap the button below.', 'Se quiser continuar, toque no botão abaixo.'), button: true },
+  confirmar: { text: text('Escribirlo aquí no basta: hace falta que toques el botón de abajo.', 'Writing it here is not enough: you have to tap the button below.', 'Escrever aqui não basta: é preciso tocar no botão abaixo.'), button: true },
+  solo_tu_cuenta: { text: text('Solo puedo ver tu propia cuenta.', 'I can only see your own account.', 'Só posso ver a sua própria conta.') },
+  secretos: { text: text('No me escribas contraseñas, códigos ni datos de tarjetas.', "Don't write passwords, codes or card details to me.", 'Não me escreva senhas, códigos nem dados de cartão.') },
+  a_salvo: { text: text('Lo primero es que te pongas a salvo.', 'First of all, get to a safe place.', 'Antes de tudo, vá para um lugar seguro.') },
+  sos: { text: text('Si hay peligro, llama a la policía al 106. Durante un viaje, toca Seguridad en la pantalla del viaje.', 'If you are in danger, call the police on 106. During a ride, tap Safety on the ride screen.', 'Se houver perigo, ligue para a polícia no 106. Durante uma viagem, toque em Segurança na tela da viagem.') },
+  explica: { text: text('Cuéntame un poco más: ¿qué ves en la pantalla?', 'Tell me a bit more: what do you see on the screen?', 'Conte um pouco mais: o que aparece na tela?') },
+  elige: { text: text('¿Es sobre un viaje, tu saldo, un precio o tu cuenta?', 'Is it about a ride, your balance, a price or your account?', 'É sobre uma viagem, seu saldo, um preço ou sua conta?') },
+  otro_tema: { text: text('De eso no sé: estoy para ayudarte con TriciGo.', "I don't know about that: I'm here to help you with TriciGo.", 'Disso eu não sei: estou aqui para ajudar com o TriciGo.') },
+  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
+  // What passengers ask and no published question answers.
+  sin_conductor: { text: text('Si nadie toma el viaje, puede que no haya conductores libres cerca en ese momento: puedes pedirlo otra vez o probar con otro vehículo.', 'If nobody takes the ride, there may be no free drivers nearby at that moment: you can request it again or try another vehicle.', 'Se ninguém aceitar a viagem, talvez não haja motoristas livres por perto nesse momento: você pode pedir de novo ou tentar outro veículo.') },
+  app_abierta: { text: text('Mientras se busca conductor, no cierres la app: si pasa unos minutos cerrada, la búsqueda se cancela.', 'While we look for a driver, do not close the app: if it stays closed for a few minutes, the search is canceled.', 'Enquanto procuramos um motorista, não feche o app: se ele ficar fechado por alguns minutos, a busca é cancelada.') },
+  efectivo: { text: text('Si pagas en efectivo, le das el dinero al conductor al terminar el viaje.', 'If you pay in cash, you give the money to the driver when the ride ends.', 'Se você paga em dinheiro, entrega o valor ao motorista quando a viagem termina.') },
+  cancelar_gratis: { text: text('Cancelar no se cobra: lo que puede bajar es tu calificación, y la app te lo dice antes de confirmar.', 'Canceling is not charged: what can go down is your rating, and the app tells you before you confirm.', 'Cancelar não é cobrado: o que pode baixar é a sua avaliação, e o app avisa antes de confirmar.') },
+  recarga_espera: { text: text('Si acabas de pagar una recarga y no la ves, espera unos minutos y revisa los movimientos antes de volver a pagar.', 'If you have just paid for a top-up and do not see it, wait a few minutes and check your activity before you pay again.', 'Se você acabou de pagar uma recarga e não a vê, espere alguns minutos e confira os movimentos antes de pagar de novo.') },
+  retiro: { text: text('El saldo TriciCoin es para pagar viajes: no se puede retirar en efectivo.', 'The TriciCoin balance is for paying rides: it cannot be withdrawn as cash.', 'O saldo TriciCoin serve para pagar viagens: não pode ser sacado em dinheiro.') },
+  abre_viaje: { text: text('En el viaje están el recorrido, el recibo y las opciones para reportar un problema o un objeto perdido.', 'The ride has the route, the receipt and the options to report a problem or a lost item.', 'Na viagem estão o trajeto, o recibo e as opções para reportar um problema ou um objeto perdido.') },
+  ser_conductor: { text: text('Para trabajar con TriciGo hay otra app: TriciGo Conductor.', 'To work with TriciGo there is another app: TriciGo Conductor.', 'Para trabalhar com o TriciGo há outro app: TriciGo Conductor.') },
+  reabrir: { text: text('Cierra la app por completo y ábrela otra vez con internet: así se actualiza.', 'Close the app completely and open it again with internet: that refreshes it.', 'Feche o app por completo e abra de novo com internet: assim ele se atualiza.') },
+};

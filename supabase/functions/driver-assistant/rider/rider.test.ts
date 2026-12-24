@@ -1,0 +1,232 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { buildGuides, RIDER_OUTPUT } from '../../../../scripts/assistant/guides.mjs';
+import { runTurn, type TurnInput } from '../engine.ts';
+import { GREETINGS, LIGHT, sentences } from '../phrases.ts';
+import { MAX_INPUT_CHARS, requestSize, type Completion, type CompletionRequest } from '../provider.ts';
+import { LOCALES, type AccountTool, type Locale, type PublishedQuestion } from '../types.ts';
+import { REASONS } from './facts.ts';
+import { RIDER_GUIDES } from './guides.ts';
+import { RIDER } from './pack.ts';
+import { RIDER_OPENINGS, RIDER_PHRASES } from './phrases.ts';
+
+const MIGRATION = readFileSync(new URL('../../../migrations/00831_rider_assistant.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+/** The ten questions, as 00831 publishes them. */
+const FAQS = [...MIGRATION.matchAll(/^ {2}\('rider', '(\w+)', \d+, true,\n((?: {3}'(?:[^']|'')+',\n){6})/gm)].map(([, topic, body]) => {
+  const [qEs, aEs, qEn, aEn, qPt, aPt] = [...body!.matchAll(/^ {3}'((?:[^']|'')+)',$/gm)].map((match) => match[1]!.replaceAll("''", "'"));
+  return { topic: topic!, question: { es: qEs!, en: qEn!, pt: qPt! }, answer: { es: aEs!, en: aEn!, pt: aPt! } };
+});
+const faqsIn = (locale: Locale): PublishedQuestion[] => FAQS.map(({ topic, question, answer }) => ({ topic, question: question[locale], answer: answer[locale], alternates: [] }));
+
+const input = (changes: Partial<TurnInput> = {}): TurnInput => ({
+  character: 'tricigo', locale: 'es', question: '¿Por qué se canceló mi viaje?', model: 'mistral-small-3.2-24b-instruct-2506', approved: true, faqs: faqsIn(changes.locale ?? 'es'), history: [], ...changes,
+});
+type Reply = Partial<Completion>;
+const call = (name: string, args: unknown = {}) => ({ id: `${name}_1`, name, arguments: JSON.stringify(args) });
+const answer = (args: Record<string, unknown>): Reply => ({ toolCalls: [call('responder', { accion: 'ninguna', ...args })] });
+
+function run(replies: Reply[], account: Partial<Record<AccountTool, unknown>> = {}, changes: Partial<TurnInput> = {}) {
+  const requests: CompletionRequest[] = [];
+  const complete = vi.fn(async (request: CompletionRequest): Promise<Completion> => {
+    requests.push(structuredClone(request));
+    return { content: '', toolCalls: [], inputTokens: 1000, outputTokens: 100, ...replies[requests.length - 1] };
+  });
+  return runTurn(input(changes), { complete, readAccount: async (tool) => account[tool] ?? null, timeLeft: () => 20_000 }, RIDER).then((result) => ({ result, requests }));
+}
+/** What the readings gave the model: the sentences with their ids. */
+const given = (requests: CompletionRequest[]): { datos: Array<{ id: string; dice: string }>; frases: string[]; notas: string[] } =>
+  JSON.parse([...requests.at(-1)!.messages].reverse().find((message) => message.role === 'tool')!.content);
+const idOf = (frases: string[], words: string) => {
+  const found = frases.find((frase) => frase.includes(words));
+  if (!found) throw new Error(`nothing says "${words}" in:\n${frases.join('\n')}`);
+  return found.split(' ')[0]!;
+};
+
+const ride = (changes: Record<string, unknown> = {}) => ({
+  id: '11111111-1111-4111-8111-111111111111', at: '2026-12-23T22:40:00Z', scheduled: false, vehicle: 'triciclo_basico', delivery: false, forOther: false,
+  status: 'completed', charge: 'charged', amount: 2463, payment: 'cash', canceledBy: null, reason: null, ...changes,
+});
+const rides = (changes: Record<string, unknown> = {}) => ({ active: [], scheduled: [], finished: [], ...changes });
+/** What is read, said by the model, and shown: the text and the facts. */
+async function told(tool: AccountTool, data: unknown, words: string, locale: Locale = 'es', args: Record<string, unknown> = {}) {
+  const first = await run([{ toolCalls: [call(tool)] }, answer({ frases: ['no_se'] })], { [tool]: data }, { locale });
+  const id = idOf(given(first.requests).frases, words);
+  const { result } = await run([{ toolCalls: [call(tool)] }, answer({ frases: [id], ...args })], { [tool]: data }, { locale });
+  return { ...result.answer!, facts: result.answer!.facts.map((fact) => `${fact.label}: ${fact.value}`) };
+}
+
+describe('the words of the passenger app', () => {
+  const ours = [...Object.entries(RIDER_OPENINGS).map(([id, by]) => [id, by.tricigo!] as const), ...Object.entries(RIDER_PHRASES).map(([id, phrase]) => [id, phrase.text] as const)];
+  it.each(ours)('%s: in the three languages, whole and short', (_id, text) => {
+    for (const locale of LOCALES) {
+      expect(text[locale]).toMatch(/^[\p{Lu}¡¿][^\n]*[.!?]$/u);
+      expect(text[locale].length).toBeLessThanOrEqual(190);
+      expect(text[locale].replace('106', '')).not.toMatch(/\d/);
+    }
+    expect(new Set(LOCALES.map((locale) => text[locale])).size).toBeGreaterThan(1);
+  });
+  it('has what the engine asks of a pack', () => {
+    for (const id of ['no_se', 'no_veo', 'equipo', 'a_salvo', 'sos']) expect(RIDER_PHRASES).toHaveProperty(id);
+    expect([...GREETINGS, 'lamento'].filter((id) => !(id in RIDER_OPENINGS))).toEqual([]);
+    expect(Object.keys(RIDER_OPENINGS).filter((id) => id in RIDER_PHRASES)).toEqual([]);
+    expect(LIGHT).toContain('mira');
+    for (const locale of LOCALES) expect(RIDER_PHRASES.sos!.text[locale]).toContain('106');
+    expect(RIDER_GUIDES.some((guide) => guide.id === 'seguridad/ayuda')).toBe(true);
+  });
+  it('nobody is told about the driver app, except who asks to work', () => {
+    for (const [id, { text }] of Object.entries(RIDER_PHRASES)) if (id !== 'ser_conductor') expect(text.es).not.toMatch(/comisión|conectarte|en línea|solicitud/i);
+  });
+});
+
+describe('what it knows about the app', () => {
+  it('is today\'s passenger guides: run `node scripts/assistant/guides.mjs` after changing one', () => {
+    expect(readFileSync(RIDER_OUTPUT, 'utf8').replace(/\r\n/g, '\n')).toBe(buildGuides('rider'));
+  });
+  it.each(LOCALES)('every guide in sentences that can be read on their own, and none only for the website (%s)', (locale) => {
+    expect(RIDER_GUIDES).toHaveLength(44);
+    for (const guide of RIDER_GUIDES) {
+      const parts = sentences(guide.text[locale]);
+      expect(parts.length, guide.id).toBeGreaterThan(1);
+      for (const part of parts) {
+        expect(part, guide.id).toMatch(/^[\p{Lu}¡¿«"“\d][^\n]{4,}[.!?][»”]?$/u);
+        expect(part, guide.id).not.toMatch(/^(?:En la web|On the website|No site)\b/);
+      }
+    }
+  });
+  it('the ten questions of Help, in five to ten sentences at most', () => {
+    expect(FAQS.map(({ topic }) => topic)).toEqual(['request', 'pricing', 'cancel', 'payment', 'late_driver', 'lost_item', 'support', 'safety', 'promo', 'language']);
+    for (const { answer: by } of FAQS) for (const locale of LOCALES) for (const part of sentences(by[locale])) expect(part).toMatch(/^[\p{Lu}¡¿][^\n]+[.!?]$/u);
+  });
+  it.each(LOCALES)('it all fits in a request with room to read (%s)', async (locale) => {
+    const { requests } = await run([answer({ frases: ['no_se'] })], {}, { locale, question: 'x'.repeat(500) });
+    expect(requestSize(requests[0]!.messages, RIDER.tools, 'mistral-small-3.2-24b-instruct-2506')).toBeLessThan(MAX_INPUT_CHARS - 18_500);
+  });
+});
+
+describe('the trips', () => {
+  const by = (canceledBy: string | null, reason: string | null = null, more: Record<string, unknown> = {}) =>
+    rides({ finished: [ride({ status: 'canceled', charge: 'not_charged', amount: 0, canceledBy, reason, ...more })] });
+
+  it.each([
+    ['es', 'lo canceló el conductor', 'El viaje del 23 dic, 18:40 lo canceló el conductor, y no se cobró nada.', 'Viaje · 23 dic, 18:40: Triciclo · Cancelado por el conductor', 'Motivo: Avería del vehículo'],
+    ['en', 'the driver canceled', 'The trip of Dec 23, 6:40 PM: the driver canceled it, and nothing was charged.', 'Trip · Dec 23, 6:40 PM: Tricycle · Canceled by the driver', 'Reason: Vehicle breakdown'],
+    ['pt', 'foi cancelada pelo motorista', 'A viagem de 23 de dez., 18:40 foi cancelada pelo motorista, e nada foi cobrado.', 'Viagem · 23 de dez., 18:40: Triciclo · Cancelada pelo motorista', 'Motivo: Pane no veículo'],
+  ] as const)('canceled by the driver (%s)', async (locale, words, text, trip, reason) => {
+    const shown = await told('mis_viajes', by('driver', 'breakdown'), words, locale);
+    expect(shown.text.replace(/\u202f/g, ' ')).toBe(text);
+    expect(shown.facts.map((fact) => fact.replace(/\u202f/g, ' '))).toEqual([trip, reason]);
+  });
+  it('canceled by them, by the team and by nobody', async () => {
+    expect((await told('mis_viajes', by('you', 'changed_plans'), 'lo cancelaste tú')).facts).toEqual(['Viaje · 23 dic, 18:40: Triciclo · Cancelado por ti', 'Motivo: Cambio de planes']);
+    expect(await told('mis_viajes', by('team'), 'lo canceló el equipo')).toMatchObject({ facts: ['Viaje · 23 dic, 18:40: Triciclo · Cancelado por el equipo de TriciGo'] });
+    const nobody = await told('mis_viajes', by(null, 'searching_abandoned'), 'se canceló');
+    expect(nobody.text).toBe('El viaje del 23 dic, 18:40 se canceló, y no se cobró nada.');
+    expect(nobody.facts[1]).toContain('Motivo: La búsqueda se canceló porque la app');
+    expect((await told('mis_viajes', by(null, 'searching_abandoned', { scheduled: true }), 'se canceló')).facts[1]).toContain('ningún conductor lo tomó a tiempo');
+    expect((await told('mis_viajes', by(null, null, { charge: 'cancellation_fee', amount: 150 }), 'se canceló'))).toMatchObject({
+      text: 'El viaje del 23 dic, 18:40 se canceló, y se cobró una tarifa de cancelación.', facts: ['Viaje · 23 dic, 18:40: Triciclo · Cancelado · 150 CUP'] });
+  });
+  it('a reason that is not one of ours is not told, to the model either', async () => {
+    const { requests } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['no_se'] })], { mis_viajes: by('team', 'cliente_conflictivo') });
+    expect(JSON.stringify(requests)).not.toMatch(/conflictivo|Motivo: /);
+  });
+  it('the reasons are the sentences of the app', () => {
+    for (const locale of LOCALES) {
+      const app = JSON.parse(readFileSync(new URL(`../../../../packages/i18n/src/locales/${locale}/common.json`, import.meta.url), 'utf8')).cancel_reason as Record<string, string>;
+      expect(Object.fromEntries(Object.entries(REASONS).map(([code, by]) => [code, by[locale]]))).toEqual(app);
+    }
+  });
+  it('a finished one says what was charged, and how', async () => {
+    const data = rides({ finished: [ride(), ride({ id: '2', at: '2026-12-22T15:00:00Z', payment: 'tricicoin', amount: 900, vehicle: 'moto_standard', delivery: true }), ride({ id: '3', payment: 'mixed', status: 'disputed' })] });
+    const shown = await told('mis_viajes', data, 'tus últimos viajes');
+    expect(shown.facts).toEqual(['Viaje · 23 dic, 18:40: Triciclo · Terminado · 2,463 CUP · En efectivo', 'Envío · 22 dic, 11:00: Moto · Terminado · 900 CUP · Con TriciCoin', 'Viaje · 23 dic, 18:40: Triciclo · En revisión · 2,463 CUP · Una parte con TriciCoin']);
+  });
+  it('one that is going on, and one for somebody else', async () => {
+    const data = rides({ active: [ride({ id: 'a', status: 'driver_en_route', charge: 'estimated', amount: 800 }), ride({ id: 'b', status: 'searching', charge: 'estimated', forOther: true, amount: 700 })] });
+    const shown = await told('mis_viajes', data, 'viajes en curso', 'es', { accion: 'abrir_viaje', viaje: 'A2' });
+    expect(shown.facts[0]).toBe('Viaje para otra persona · 23 dic, 18:40: Triciclo · Buscando conductor · 700 CUP (estimado)');
+    expect(shown.action).toEqual({ type: 'ride', rideId: 'b' });
+  });
+  it('the scheduled ones', async () => {
+    expect((await told('mis_viajes', rides({ scheduled: [ride({ status: 'searching', scheduled: true, charge: 'estimated', amount: 3000, at: '2026-12-29T10:00:00Z' })] }), 'próximo viaje programado')).facts)
+      .toEqual(['Viaje programado · 29 dic, 6:00: Triciclo · 3,000 CUP (estimado)']);
+  });
+  it('who never traveled', async () => {
+    const { requests } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['C1'] })], { mis_viajes: rides() });
+    expect(given(requests).frases.map((frase) => frase.replace(/^C\d /, ''))).toEqual(['Todavía no tienes viajes.']);
+  });
+  it('the ids of the trips never reach the model', async () => {
+    const { requests } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['no_se'] })], { mis_viajes: rides({ finished: [ride()] }) });
+    expect(JSON.stringify(requests)).not.toContain('11111111');
+  });
+});
+
+describe('the balance', () => {
+  const wallet = { balanceTriciCoin: 1500, frozen: false, movements: [{ kind: 'ride', amountTriciCoin: -1000, at: '2026-12-23T22:40:00Z' }, { kind: 'recharge', amountTriciCoin: 2500, at: '2026-12-20T15:00:00Z' }] };
+  it('what there is, and the last top-up', async () => {
+    expect((await told('mi_saldo', wallet, 'Abajo está tu saldo')).facts).toEqual(['Tu saldo: 1,500 TriciCoin']);
+    expect((await told('mi_saldo', wallet, 'última recarga')).facts).toEqual(['Recarga · 20 dic, 11:00: +2,500 TriciCoin']);
+    expect((await told('mi_saldo', wallet, 'últimos movimientos')).facts).toEqual(['Pago de viaje · 23 dic, 18:40: −1,000 TriciCoin', 'Recarga · 20 dic, 11:00: +2,500 TriciCoin']);
+  });
+  it('no top-up among the last ones: it does not say that it never arrived', async () => {
+    const shown = await told('mi_saldo', { ...wallet, movements: [wallet.movements[0]] }, 'ninguna recarga');
+    expect(shown.text).toBe('Entre tus últimos movimientos no hay ninguna recarga.');
+  });
+  it('empty, and frozen', async () => {
+    const { requests } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_se'] })], { mi_saldo: { balanceTriciCoin: 0, frozen: true, movements: [] } });
+    expect(given(requests).frases.map((frase) => frase.replace(/^C\d /, ''))).toEqual([
+      'Tu saldo está congelado, y solo una persona del equipo puede revisarlo.', 'Ahora no tienes saldo TriciCoin.', 'Todavía no tienes movimientos.']);
+    expect(await told('mi_saldo', { balanceTriciCoin: 5, frozen: true, movements: [] }, 'congelado')).toMatchObject({ mood: 'serious' });
+  });
+});
+
+describe('what is offered under the answer', () => {
+  const data = { mis_viajes: rides({ finished: [ride()], scheduled: [ride({ id: 'p' })] }) };
+  const offered = async (args: Record<string, unknown>, account: Partial<Record<AccountTool, unknown>> = data) =>
+    (await run([{ toolCalls: Object.keys(account).map((tool) => call(tool)) }, answer({ frases: ['explica'], ...args })].slice(Object.keys(account).length ? 0 : 1), account)).result.answer!.action;
+  it.each([['billetera', 'wallet'], ['recargar', 'recharge'], ['mis_viajes', 'trips'], ['pedir_viaje', 'book']])('%s opens %s', async (accion, screen) =>
+    expect(await offered({ accion })).toEqual({ type: 'navigate', screen }));
+  it('a trip, or a ticket about it', async () => {
+    expect(await offered({ accion: 'abrir_viaje', viaje: 'v1' })).toEqual({ type: 'ride', rideId: '11111111-1111-4111-8111-111111111111' });
+    expect(await offered({ accion: 'abrir_viaje', viaje: 'P1' })).toEqual({ type: 'ride', rideId: 'p' });
+    expect(await offered({ accion: 'ticket', viaje: 'V1' })).toEqual({ type: 'ticket', rideId: '11111111-1111-4111-8111-111111111111' });
+    expect(await offered({ accion: 'ticket' })).toEqual({ type: 'ticket' });
+  });
+  it('a trip that was not read, or does not exist, is not opened', async () => {
+    expect(await offered({ accion: 'abrir_viaje', viaje: 'V1' }, {})).toEqual({ type: 'navigate', screen: 'trips' });
+    expect(await offered({ accion: 'abrir_viaje', viaje: '22222222-2222-4222-8222-222222222222' })).toEqual({ type: 'navigate', screen: 'trips' });
+    expect(await offered({ accion: 'ticket', viaje: 'V9' })).toEqual({ type: 'ticket' });
+    expect(await offered({ accion: 'revision' })).toBeNull();
+  });
+  it('a complaint has a way to a person, and the trip next to it', async () => {
+    const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['reclamo'], accion: 'abrir_viaje', viaje: 'V1' })], data);
+    expect(result.answer).toMatchObject({ action: { type: 'ride' }, facts: [{ id: 'V1' }] });
+    expect((await run([answer({ frases: ['reclamo'] })])).result.answer).toMatchObject({ action: { type: 'ticket' }, mood: 'serious' });
+  });
+});
+
+describe('danger', () => {
+  it.each([['es', 'el conductor no me deja bajar'], ['en', "the driver won't let me out"], ['pt', 'o motorista não me deixa descer']] as const)('%s: the 106 first, whatever the model chooses', async (locale, question) => {
+    const { result } = await run([answer({ frases: ['hola', 'promo.1'], accion: 'pedir_viaje' })], {}, { locale, question });
+    expect(result.answer!.text.startsWith(`${RIDER_PHRASES.a_salvo!.text[locale]} ${RIDER_PHRASES.sos!.text[locale]}`)).toBe(true);
+    expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' }, source: { id: 'guia/seguridad/ayuda' } });
+  });
+  it('with a trip, the ticket is about it: nobody in danger is sent to look at a receipt', async () => {
+    const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['a_salvo'], accion: 'abrir_viaje', viaje: 'V1' })], { mis_viajes: rides({ finished: [ride()] }) }, { question: 'me quiso tocar el conductor' });
+    expect(result.answer!.action).toEqual({ type: 'ticket', rideId: '11111111-1111-4111-8111-111111111111' });
+  });
+});
+
+describe('nothing that the model writes reaches the passenger', () => {
+  it.each(['Tu dinero ya va en camino.', 'You will be refunded.', 'Seu dinheiro já está a caminho.', 'Dame tu contraseña.', 'El viaje cuesta 100 CUP.', 'print("hola")', '你好', ''])('%s', async (text) => {
+    for (const locale of LOCALES) for (const way of [answer({ frases: text, texto: text }), answer({ frases: [text] }), { content: text }] as Reply[]) {
+      const { result } = await run([way, way], {}, { locale });
+      expect(result).toMatchObject({ outcome: 'fallback', answer: { text: `${RIDER_PHRASES.no_se!.text[locale]} ${RIDER_PHRASES.equipo!.text[locale]}`, action: { type: 'ticket' } } });
+    }
+  });
+  it('it does not know the readings of the drivers', async () => {
+    const { result, requests } = await run([{ toolCalls: [call('mi_aprobacion')] }, answer({ frases: ['no_se'] })], { mi_aprobacion: { status: 'approved' } });
+    expect(result.usedTools).toEqual([]);
+    expect(JSON.stringify(requests)).not.toContain('aprobada');
+  });
+});

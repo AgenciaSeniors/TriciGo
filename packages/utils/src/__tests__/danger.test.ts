@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { soundsLikeDanger } from '../danger';
+import { soundsLikeDanger, soundsLikeRiderDanger } from '../danger';
 
 // What people write in a hurry: without accents, in any tense, in the three languages.
 const DANGER = [
@@ -49,6 +49,34 @@ describe('a question that sounds like danger', () => {
   it('answers at once however long the text is', () => {
     const started = performance.now();
     for (const piece of ['me ', 'por accidente ', 'se me pega ', 'robado ', 'a'.repeat(50)]) soundsLikeDanger(piece.repeat(20_000));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe('what a passenger says when they are in danger', () => {
+  const RIDER_DANGER = [
+    'El conductor no me deja bajar', 'no me dejan salir del carro', 'el chofer no quiere parar', 'Me está llevando para otro lugar', 'me lleva a otro sitio y no contesta', 'me encerró en el carro', 'cerró las puertas con seguro',
+    'el conductor está borracho', 'Creo que el chofer viene tomado', 'maneja borracho', 'va manejando como un loco', 'el chofer se está durmiendo', 'se quedó dormido manejando', 'el conductor me quiso besar', 'me tocó la pierna', 'no me siento segura en este viaje', 'me siento insegura',
+    "The driver won't let me out", 'he is not letting me leave', 'The driver is drunk', "I think he's been drinking and driving", 'he locked the doors', "I don't feel safe", 'he is taking me somewhere else', 'the driver tried to kiss me', 'he touched my leg', 'the driver is falling asleep',
+    'O motorista não me deixa descer', 'ele trancou as portas', 'o motorista está bêbado', 'está me levando para outro lugar', 'não me sinto segura', 'o motorista tentou me beijar', 'ele está dormindo no volante',
+    // And everything that is danger for a driver.
+    'me asaltaron', 'tuve un accidente', 'SOS', 'call the police',
+  ];
+  const RIDER_ORDINARY = [
+    'El conductor me llevó por otro camino y pagué más', 'la app no me deja entrar', 'no me deja pagar con TriciCoin', 'no me deja pedir un viaje', 'me tocó un conductor muy bueno', 'el conductor no llega', 'la app se quedó dormida cargando', 'quiero ir a otro lugar', 'cambié el destino a otro lugar',
+    'ya había tomado el triciclo cuando cancelé', 'el conductor no quiere aceptar mi viaje', 'no me deja poner la ubicación', 'no paran de llegarme avisos', '¿puedo llevar una bebida?',
+    "the app won't let me pay", "it won't stop loading", "won't let me log in", 'the driver took another route', 'can I change the destination to somewhere else',
+    'o app não me deixa entrar', 'não me deixa pagar', 'o motorista foi por outro caminho', 'quero ir para outro lugar',
+    'cancelé por accidente', 'no me deja bajar la app nueva', 'no me deja abrir el mapa', 'no me deja salir de mi cuenta', 'no me deja bajar el recibo', "it won't let me go back", 'não me deixa sair da conta', 'não me deixa abrir o app',
+  ];
+  it.each(RIDER_DANGER)('%s', (question) => {
+    expect(soundsLikeRiderDanger(question)).toBe(true);
+    expect(soundsLikeRiderDanger(question.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())).toBe(true);
+  });
+  it.each(RIDER_ORDINARY)('not: %s', (question) => expect(soundsLikeRiderDanger(question)).toBe(false));
+  it('and at once however long the text is', () => {
+    const started = performance.now();
+    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ']) soundsLikeRiderDanger(piece.repeat(20_000));
     expect(performance.now() - started).toBeLessThan(1500);
   });
 });
