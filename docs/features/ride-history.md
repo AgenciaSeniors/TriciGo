@@ -45,3 +45,10 @@ With synthetic records, compare a first-page export with the same export after
 loading a second page. Check a disputed paid ride, a cancellation, a tip and an
 empty filter result. Open a detail from each list. Check that the selected ride,
 status and role-specific amounts match. Never include real exports in a PR.
+
+The detail of a ride (`apps/client/app/ride/[id].tsx` and
+`apps/driver/app/trip/[id].tsx`) tells a failed read from a ride that does not
+exist. "Ride not found" is only for an answer without that ride, or for an id
+that is not one: `rideService.getRideWithDriver` returns null there. A read that
+failed shows `errors.ride_load_failed` with a retry, and it is asked again on
+returning to the screen and when the connection comes back.
