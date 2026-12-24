@@ -47,9 +47,14 @@ export function AudienceConfirmModal({
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
   const sendingRef = useRef(false);
+  // The end of a send belongs to the opening it was pressed in, not to the next one.
+  const opening = useRef(0);
 
   useEffect(() => {
     if (!open) return;
+    opening.current += 1;
+    sendingRef.current = false;
+    setSending(false);
     let stale = false;
     setReach({ state: 'counting' });
     void (async () => {
@@ -66,8 +71,7 @@ export function AudienceConfirmModal({
     };
   }, [open]);
 
-  // Stable (AdminConfirmModal re-runs its focus effect when it changes), and it does nothing while
-  // the send is on its way: closing then would look like it was canceled.
+  // It does nothing while the send is on its way: closing then would look like it was canceled.
   const cancel = useCallback(() => {
     if (!sendingRef.current) cancelRef.current();
   }, []);
@@ -115,13 +119,16 @@ export function AudienceConfirmModal({
       confirmDisabled={sending || reach.state === 'counting' || (reach.state === 'known' && reach.n === 0 && !allowEmpty)}
       onConfirm={async () => {
         if (sendingRef.current) return;
+        const pressedIn = opening.current;
         sendingRef.current = true;
         setSending(true);
         try {
           await onConfirm();
         } finally {
-          sendingRef.current = false;
-          setSending(false);
+          if (opening.current === pressedIn) {
+            sendingRef.current = false;
+            setSending(false);
+          }
         }
       }}
       onCancel={cancel}

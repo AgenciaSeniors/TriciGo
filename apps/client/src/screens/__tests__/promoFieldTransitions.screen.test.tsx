@@ -78,6 +78,8 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  // Nobody registered with a code that has a promotion: the server says so with an empty list.
+  backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([]));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) =>
     json(PLACES.filter((p) => JSON.stringify(req.body).includes(p.name))

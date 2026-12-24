@@ -444,3 +444,50 @@ describe.each(['other account', 'signed out'] as const)('/profile/corporate, app
     expect(server.committed).toHaveLength(1);
   });
 });
+
+function contactField() {
+  const label = Array.from(document.querySelectorAll('label'))
+    .find(node => node.textContent === 'Nombre del responsable');
+  expect(label).toBeDefined();
+  return document.getElementById(label!.htmlFor) as HTMLInputElement;
+}
+
+it.each(routes)('TG251 warns when only the contact changed at $route', async ({ Page, name }) => {
+  const server = await companyRequestServer('after');
+  await renderScreen(Page);
+  await waitFor(() => getField(name));
+  const field = contactField();
+  await typeInto(field, '  QA A  ');
+  expect(field.value).toBe('  QA A  ');
+  await fillAndSend(name);
+  await waitFor(() => expect(server.submissions()).toHaveLength(1));
+  await waitFor(() => expect(isDisabled(send())).toBe(false));
+  await typeInto(field, 'QA B');
+  expect(field.value).toBe('QA B');
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+  expect(server.committed).toHaveLength(1);
+  expect(server.submissions().map(req => (req.body as { p_request: { contact_name: string } }).p_request.contact_name))
+    .toEqual(['QA A', 'QA B']);
+  expect(server.requestKeys()).toEqual([server.requestKeys()[0], server.requestKeys()[0]]);
+  expect(screenText()).toContain(tr('web:corporate_request.result_conflict_note'));
+});
+
+it.each(routes)('TG251 accepts an edited contact after interruption before commit at $route', async ({ Page, name }) => {
+  const server = await companyRequestServer('before');
+  await renderScreen(Page);
+  await waitFor(() => getField(name));
+  const field = contactField();
+  await typeInto(field, '   ');
+  await fillAndSend(name);
+  await waitFor(() => expect(server.submissions()).toHaveLength(1));
+  await waitFor(() => expect(isDisabled(send())).toBe(false));
+  expect(server.committed).toHaveLength(0);
+  expect(server.submissions()[0]!.body).not.toHaveProperty('p_request.contact_name');
+  await typeInto(field, '  Ángela  ');
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+  expect(server.submissions()[1]!.body).toHaveProperty('p_request.contact_name', 'Ángela');
+  expect(screenText()).not.toContain(tr('web:corporate_request.result_conflict_note'));
+  expect(server.committed).toHaveLength(1);
+});

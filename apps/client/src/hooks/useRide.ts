@@ -5,15 +5,16 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService, partnerPlaceService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
+import { partnerDiscountWins } from '@/lib/bookingDiscount';
 import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
@@ -62,7 +63,7 @@ export function useRideInit() {
     // lookup (every 20 s, and on coming back to the app) and close the form (TG-10 review v2, B1).
     const needsSlots = (state: ReturnType<typeof useRideStore.getState>) => state.activeRide
       ? state.activeRide.customer_id === userId && state.activeRide.requester_rides_along === false
-      : (state.flowStep === 'selecting' || state.flowStep === 'reviewing')
+      : state.flowStep === 'selecting'
         && Object.values(state.activeRidesById).some((ride) => ride.customer_id === userId);
     const followSlots = () => {
       if (stopped || trackingSlots) return;
@@ -144,6 +145,8 @@ let fareRequestSeq = 0;
  * cancel waits, so "the same ride on screen" no longer says whose loading it is (TG-10 review v3, B1).
  */
 let rideLoadingHolder = 0;
+/** How long a request waits for the partner place's discount, when the tap came before it. */
+const PARTNER_DISCOUNT_WAIT_MS = 5000;
 
 /**
  * Ride actions for the customer flow.
@@ -158,8 +161,8 @@ export function useRideActions() {
   // NOTE: there is deliberately no polling timer here any more. The ride
   // status poll, the search heartbeat and the rider's in-app feedback all
   // live in useRideInit's watcher, which is mounted once in app/_layout.tsx.
-  // A timer created here would be owned by ReviewingView/SelectingView and
-  // killed on their unmount — which is exactly how the old one died.
+  // A timer created here would be owned by SelectingView and killed on its
+  // unmount — which is exactly how the old one died.
   const searchRetryCountRef = useRef(0);
   const searchStartTimeRef = useRef(0);
 
@@ -174,7 +177,6 @@ export function useRideActions() {
     clearFares,
     setError,
     setPromoResult,
-    setPartnerDiscount,
     resetAll,
   } = useRideStore();
   const validatingPromo = useRideStore((s) => s.promoValidating);
@@ -250,8 +252,8 @@ export function useRideActions() {
     }
     // TG-357: same for a trip over the longest ride priced. getLocalFareEstimate
     // refuses it (RIDE_TOO_FAR) and "Reintentar" could not change that; the sheet
-    // says to change the pickup or the destination (isTooFarToRide, same rule).
-    if (dist > RIDE_CONFIG.MAX_DISTANCE_M) {
+    // says what to change (tooFarToRide, same rule: the stops count, TG-397).
+    if (rideTooFarCause([draft.pickup.location, ...pricedStops(draft), draft.dropoff.location])) {
       noFares();
       setError(null);
       return;
@@ -261,10 +263,6 @@ export function useRideActions() {
     // of the same route (keepPromo): see refreshEstimate. A refusal answered for a fare holds at any
     // fare and stays until the code changes (TG-84).
     if (opts?.keepPromo !== true) useRideStore.getState().dropPromoDiscount();
-    // Same reason, and it matters more here: the partner discount belongs to a
-    // specific destination. Carrying it across a destination change would show
-    // a discount the server will not apply.
-    setPartnerDiscount(null);
 
     // TG-79: a late answer for another route, or for a draft already discarded,
     // must not put its price on this one.
@@ -273,7 +271,7 @@ export function useRideActions() {
     const { motoReplacement } = useRideStore.getState();
     const isCurrent = () => {
       const now = useRideStore.getState();
-      return seq === fareRequestSeq && now.motoReplacement === motoReplacement && fareRouteOf(now.draft) === route;
+      return seq === fareRequestSeq && now.motoReplacement?.id === motoReplacement?.id && fareRouteOf(now.draft) === route;
     };
     const isSelected = (slug: ServiceTypeSlug) => slug === selectedFareSlug(useRideStore.getState().draft);
 
@@ -297,33 +295,6 @@ export function useRideActions() {
     const to = draft.dropoff.location;
     const scheduledAt = draft.scheduledAt?.toISOString();
     const stops = pricedStops(draft).map((p) => ({ lat: p.latitude, lng: p.longitude }));
-
-    // Partner-place discount for this destination. Display only: the amount
-    // actually charged is recomputed server-side from the ride's dropoff, so
-    // nothing is sent back with createRide and there is nothing to forge.
-    // The service already degrades to { found: false } on any error, which is
-    // why this is not wrapped — a missing discount must never block the
-    // estimate, and with it the whole booking flow.
-    const previewPartnerDiscount = (estimate: FareEstimate) => {
-      void partnerPlaceService
-        .getDiscountForDropoff(
-          to.latitude,
-          to.longitude,
-          // The fare the server discounts: without the stops (00633).
-          discountBaseCup(estimate),
-          // Same derivation confirmRide uses for ride_mode (and gated ONLY on
-          // serviceType, per the isDelivery note there). A delivery gets no
-          // partner discount, so previewing one would bill more than shown.
-          useRideStore.getState().draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger',
-        )
-        .then((d) => {
-          // The destination may have changed while this was in flight; only
-          // apply it if the estimate on screen is still the one we priced.
-          if (useRideStore.getState().fareEstimate === estimate) {
-            setPartnerDiscount(d.found ? d : null);
-          }
-        });
-    };
 
     // Pricing the same trip again keeps each old price until the new one lands.
     // One answer proves the connection works: from then on, a vehicle that could
@@ -349,9 +320,6 @@ export function useRideActions() {
         });
         if (!isCurrent()) return;
         setFare(slug, est);
-        // The price on screen, which for a delivery is not the passenger quote (00725).
-        const shown = useRideStore.getState().fareEstimate;
-        if (isSelected(slug) && shown) previewPartnerDiscount(shown);
         answered = true;
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
@@ -373,9 +341,9 @@ export function useRideActions() {
     const primary = priceOf(primarySlug);
     otherSlugs.forEach((slug) => { void priceOf(slug); });
 
-    // Auto-estimate stays on 'selecting' — inline prices, no ReviewingView transition
+    // Auto-estimate stays on 'selecting': the prices show inline.
     await primary;
-  }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
+  }, [draft, setError, setPromoResult, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
    * `opts.auto`: a check nobody tapped for (the sign-up, home and carried codes); not counted as
@@ -391,14 +359,10 @@ export function useRideActions() {
     const recheck = auto && opts?.recheck === true && !!start.promoResult?.valid;
     if (auto && !recheck && !start.promoEntry.autoCheck) return;
     // The home's code waits for the sign-up answer and the proof of a first booking. A tap makes it the rider's own.
-    if (promoCodeHeld(start)) {
-      if (auto) return;
-      useRideStore.getState().adoptPromoCode(start.promoEntry.id);
-    }
+    if (!auto) useRideStore.getState().tapPromoCode(start.promoEntry.id);
+    else if (promoCodeHeld(start)) return;
     const state = useRideStore.getState();
     const { promoCode, promoBooking, promoEntry } = state;
-    // A home code the sheet checks by itself goes silently when refused: nobody asked for it.
-    const silent = auto && promoEntry.origin === 'home' && promoEntry.autoCheck;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -447,12 +411,15 @@ export function useRideActions() {
         if (auto || fareNow <= 0) return;
         fareCup = fareNow;
       }
-      if (silent && !result.valid) {
+      // A home code the sheet checks by itself goes silently when refused: nobody asked for it. Read
+      // now: during the check it may have become the sign-up promotion's, which stays and says so.
+      const entry = useRideStore.getState().promoEntry;
+      if (auto && !result.valid && entry.origin === 'home' && !entry.tapped) {
         useRideStore.getState().removeHomePromo();
         return;
       }
       // The service returns the RAW error key ('already_used', 'first_ride_only',
-      // …) — untranslated it rendered literally in ReviewingView. Map to copy.
+      // …) — untranslated it would render literally. Map to copy.
       const errorMsgs: Record<string, string> = {
         invalid: i18next.t('rider:ride.promo_invalid'),
         expired: i18next.t('rider:ride.promo_error_expired', { defaultValue: 'Código expirado' }),
@@ -468,8 +435,8 @@ export function useRideActions() {
         fareCup,
         error: result.error ? (errorMsgs[result.error] ?? i18next.t('rider:ride.promo_invalid')) : undefined,
       });
-      // An answer to a tap, and any refusal, end the checks by itself until the rider writes the field again.
-      if (!auto || !result.valid) useRideStore.getState().endPromoAutoCheck(promoEntry.id);
+      // An accepted code follows the price from here on; a refused one waits for a tap.
+      useRideStore.getState().setPromoAutoCheck(promoEntry.id, result.valid);
       if (result.valid && !auto) {
         trackEvent('promo_applied', { code: promoCode.trim(), discount: result.discountAmount });
       }
@@ -488,7 +455,7 @@ export function useRideActions() {
           error: i18next.t('rider:ride.promo_error_generic'),
         });
       }
-      useRideStore.getState().endPromoAutoCheck(promoEntry.id);
+      useRideStore.getState().setPromoAutoCheck(promoEntry.id, false);
     } finally {
       // The lock is the pending request's, across mounts, bookings and draft resets.
       useRideStore.getState().setPromoValidating(false);
@@ -519,7 +486,9 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  const confirmRide = useCallback(async () => {
+  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it.
+   *  Undefined while the sheet has no answer yet. */
+  const confirmRide = useCallback(async (opts?: { partnerDiscountCup?: number }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
@@ -545,7 +514,7 @@ export function useRideActions() {
     // BUG-213: the ride must carry the price of the vehicle it is for. The store
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
-    const { draft: d, fareEstimate: selectedFare, promoResult: lastPromoResult, motoReplacement, guestRidesEnabled: dual } = useRideStore.getState();
+    const { draft: d, fareEstimate: selectedFare, promoResult: lastPromoResult, motoReplacement, guestRidesEnabled: dual, promoEntry: { origin: promoOrigin } } = useRideStore.getState();
     // TG-84: the ride goes with the discount of the fare it carries, or with none. The store keeps
     // what is sent: a canceled ride carries its code to the next booking only if it had one.
     const promoResult = promoResultOf(useRideStore.getState());
@@ -805,11 +774,25 @@ export function useRideActions() {
         } catch { /* fall through to coordinates */ }
         return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
       };
-      const [pickupAddressFinal, dropoffAddressFinal] = await Promise.all([
+      // The server takes the larger of the code's discount and the partner place's, and spends the
+      // code's use even when it loses (00559, 00665). A code the home put there does not go to lose,
+      // so when the tap came before the sheet had the place's answer, it is read here, on the fare
+      // that is sent. With no answer in time the code goes: it is the price on the button.
+      const partnerDiscountCup = async (at: { latitude: number; longitude: number }): Promise<number> => {
+        if (!promoResult?.valid || promoOrigin !== 'home' || d.corporateAccountId) return 0;
+        if (opts?.partnerDiscountCup !== undefined) return opts.partnerDiscountCup;
+        const read = partnerPlaceService
+          .getDiscountForDropoff(at.latitude, at.longitude, discountBaseCup(selectedFare), isDelivery ? 'cargo' : 'passenger')
+          .then((place) => (place.found ? place.discount_cup ?? 0 : 0), () => 0);
+        return Promise.race([read, new Promise<number>((resolve) => setTimeout(() => resolve(0), PARTNER_DISCOUNT_WAIT_MS))]);
+      };
+      const [pickupAddressFinal, dropoffAddressFinal, partnerCup] = await Promise.all([
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
+        partnerDiscountCup(d.dropoff.location),
       ]);
       if (scheduleChanged()) return;
+      const sentPromo = promoResult?.valid && !partnerDiscountWins(promoResult.discountAmount, partnerCup) ? promoResult : null;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -845,9 +828,9 @@ export function useRideActions() {
         // creates the ride without it and the server adds it with the stops.
         stops_surcharge_cup: selectedFare?.stops_surcharge_cup,
         pricing_rule_id: selectedFare?.pricing_rule_id || undefined,
-        promo_code_id: promoResult?.valid ? promoResult.promotionId : undefined,
+        promo_code_id: sentPromo?.promotionId,
         // BUG-068: Validate discount is non-negative before sending
-        discount_amount_cup: promoResult?.valid ? Math.max(0, promoResult.discountAmount ?? 0) : undefined,
+        discount_amount_cup: sentPromo ? Math.max(0, sentPromo.discountAmount ?? 0) : undefined,
         scheduled_at: d.scheduledAt ? d.scheduledAt.toISOString() : undefined,
         waypoints: (() => {
           const valid = d.waypoints.filter((wp) => wp.location !== null && wp.address !== '');
@@ -919,7 +902,7 @@ export function useRideActions() {
           ride_id: ride.id,
           service_type: d.serviceType,
           payment_method: d.paymentMethod,
-          has_promo: !!promoResult?.valid,
+          has_promo: !!sentPromo,
         });
         useRideStore.getState().resetDraft();
         setFlowStep('idle');
@@ -939,7 +922,7 @@ export function useRideActions() {
       setActiveRide(ride);
       const store = useRideStore.getState();
       // The submitted form is done. A replacement may still have a separate booking to resume.
-      if (motoReplacement && motoReplacement === store.motoReplacement) {
+      if (motoReplacement && motoReplacement.id === store.motoReplacement?.id) {
         store.finishMotoReplacement();
       } else if (!motoReplacement && (dual || store.trackingRideSlots)) {
         useRideStore.setState({ bookingStep: null });
@@ -954,7 +937,7 @@ export function useRideActions() {
         ride_id: ride.id,
         service_type: d.serviceType,
         payment_method: d.paymentMethod,
-        has_promo: !!promoResult?.valid,
+        has_promo: !!sentPromo,
       });
       // PR G — emit [MAP:ride] for correlation with map/route logs
       mapLogger.tripLifecycle({
@@ -1156,7 +1139,7 @@ export function useRideActions() {
 
   const cancelRideWithOutcome = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
     const state = useRideStore.getState();
-    const { activeRide, bookingStep, promoCode: codeBefore, promoResult: resultBefore } = state;
+    const { activeRide, bookingStep, promoCode: codeBefore, promoResult: resultBefore, promoEntry: entryBefore } = state;
     if (!activeRide || (displayedRideId && activeRide.id !== displayedRideId)) return 'failed';
     const requestedRideId = displayedRideId ?? activeRide.id;
     const expected = displayed ?? { status: activeRide.status, driver_id: activeRide.driver_id,
@@ -1165,7 +1148,9 @@ export function useRideActions() {
     // (00658/00665). An applied code stays for the next booking, which
     // validates it again without a tap; resetAll() would empty the field.
     const switchingToMoto = reason === 'moto_deportiva_fallback';
-    const codeToCarry = resultBefore?.valid && !(switchingToMoto && bookingStep) ? codeBefore.trim() : '';
+    // A code of the home that did not go with the ride is not carried: the home offers it again.
+    const homeCodeNotSent = entryBefore.origin === 'home' && !activeRide.promo_code_id;
+    const codeToCarry = resultBefore?.valid && !homeCodeNotSent && !(switchingToMoto && bookingStep) ? codeBefore.trim() : '';
     const dual = state.trackingRideSlots || state.guestRidesEnabled;
     const loadingHold = ++rideLoadingHolder;
     const release = () => { if (rideLoadingHolder === loadingHold) setLoading(false); };

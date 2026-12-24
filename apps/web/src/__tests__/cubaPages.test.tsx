@@ -146,6 +146,7 @@ function fareFixture(
       ),
       maxBillableWaitMinutes: 20,
       zoneMinimums,
+      zoneMinimumsRead: true,
     },
   };
 }
@@ -385,6 +386,13 @@ describe('service pages: prices and copy (TG-129 part 1)', () => {
     expect(cells(html)).toEqual([]);
     expect(html).toContain('Ahora no podemos mostrarte los precios. Consulta el estimado en la app.');
     expect(text(html)).not.toMatch(/\d[\d,.]* CUP/);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const question = [...doc.querySelectorAll('h3')].find((h) => h.textContent?.startsWith('¿De qué depende el precio'));
+    const answer = question?.nextElementSibling?.textContent ?? '';
+    expect.soft(answer).not.toMatch(/en esta página ves|aquí ves/i);
+    expect.soft(answer).toMatch(/estimado.*antes de confirmar/i);
+    expect.soft(answer).toMatch(/espera/i);
+    expect.soft(answer).toMatch(/mal tiempo/i);
     const meta = buildServiceMetadata(slug);
     expect(`${String(meta.title)} ${meta.description}`).not.toMatch(/\d[\d,.]* CUP|InStock|disponible/i);
   });
@@ -406,6 +414,15 @@ describe('service pages: prices and copy (TG-129 part 1)', () => {
     expect(text(html)).not.toMatch(/el[ée]ctric|ecol[óo]gic|en grupo|—/i);
     expect(html).not.toContain('InStock');
     expect(Object.keys(getService(slug)!.content)).not.toContain('bodyParagraphs');
+  });
+
+  it('the delivery FAQ distinguishes required recipient details from optional measurements', async () => {
+    const doc = new DOMParser().parseFromString(await render('mensajeria'), 'text/html');
+    const question = [...doc.querySelectorAll('h3')].find((h) => h.textContent === '¿Qué puedo enviar?');
+    const answer = question?.nextElementSibling?.textContent;
+    expect(answer).toContain('qué mandas');
+    expect.soft(answer).toContain('indica el nombre y el teléfono del destinatario');
+    expect(answer).toContain('El peso y las medidas son opcionales');
   });
 
   it('the delivery page talks about a package, never a passenger ride', async () => {
@@ -573,6 +590,7 @@ describe('passenger downloads on public pages (TG-17)', () => {
   it('names the app and takes each visitor directly to the right listing without JavaScript', async () => {
     const pages = [
       await UberCubaPage(),
+      await TransporteHubPage(),
       await ProvincePage({ params: Promise.resolve({ provincia: 'la-habana' }) }),
       await CityPage({ params: Promise.resolve(HABANA_CITY) }),
       ...await Promise.all(getAllServiceSlugs().map((slug) => ServiceLanding({ slug }))),
