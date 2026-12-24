@@ -187,6 +187,8 @@ export {
   mapStyleFor, mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,
 } from './mapBrand';
 export type { MapThemeName, MapThemeTokens, MapLayerPaint, RouteStroke } from './mapBrand';
+export { MAP_CREDIT, MAP_CREDIT_SIDE, mapCredit } from './mapCredit';
+export type { MapCreditPlace, MapCreditProps } from './mapCredit';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
