@@ -15,6 +15,9 @@
 //   takes a turn of the UI thread. So the token is waited for before anything else.
 // - createPack resolves when the download STARTS. A failure is a later event.
 // - The end can come with no event at all, when nothing had to be fetched.
+// - A tile pack that cannot be fetched is not an error, whatever the cause. The
+//   load goes on and ends "complete", short of some, with no word of why. That is
+//   what a download without signal looks like, so the phone is asked for the signal.
 // - "complete" is `completed === required` of the tiles: an empty region says it
 //   too, and so does the last tile pack with the style still on its way. The
 //   library stops listening at every "complete", so it has to be told again.
@@ -117,6 +120,8 @@ export interface OfflineMapDeps {
    * not the same as `isOnline`, which is our server answering: without it Mapbox can answer all the same.
    */
   watchNetwork(heard: (connected: boolean) => void): () => void;
+  /** Has the phone look again at whether there is signal. What it finds comes by `watchNetwork` and `isOnline`. */
+  recheckNetwork(): void;
   /** Streets of the cell around a point (get_offline_region_for_point), null where there are none. */
   lookUpRegion(point: LatLng): Promise<(RegionBounds & { cellKey: string }) | null>;
 }
@@ -161,6 +166,8 @@ const MAX_STEPS = 200;
 /** Both apps look more often than this. A longer time between two looks is an app that was closed, or a clock that was moved. */
 const CLOSED_AFTER_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+/** NetInfo looks once a minute, for up to 15 s. Until then the app believes that there is signal. */
+const NOTICED_LATE_MS = 90_000;
 /** A failure is told to analytics when it stops looking like a bad moment of the line. */
 const REPORT_AT_ATTEMPT = 3;
 
@@ -175,6 +182,8 @@ interface Download extends OfflineDownload {
   bytes: number;
   fetched: number;
   gained: boolean;
+  /** There was a moment without signal since it started. */
+  lostSignal: boolean;
 }
 
 interface SavedPack {
@@ -197,6 +206,11 @@ function answer<T>(asked: T | Promise<T>): Promise<T> {
 
 function textOf(error: unknown): string {
   return String((error as { message?: unknown } | null)?.message ?? error);
+}
+
+/** It can have been the signal: only the phone knows. */
+function isUnexplained(reason: OfflineFailureReason): boolean {
+  return reason === 'incomplete' || reason === 'other';
 }
 
 function reasonOf(error: unknown): OfflineFailureReason {
@@ -254,6 +268,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   const handles = new Map<string, OfflinePackHandle>();
   /** The most each pack has ever had on the phone, to know if a new try got any further. */
   const reached = new Map<string, number>();
+  /** When a failure that nobody explained counted against a half pack (`brokenAttempts`): it can still turn out to be the signal. */
+  const unexplainedAt = new Map<string, number[]>();
   /** Packs deleted because finishing them got nowhere. If that did not help, doing it again only costs more data. */
   const startedOver = new Set<string>();
   /** Styles that a map has drawn without signal. */
@@ -283,9 +299,32 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   let cuts = 0;
   let isCut = false;
 
+  const hasSignal = (): boolean => !isCut && deps.isOnline();
+
   function heardOfTheNetwork(connected: boolean): void {
     if (!connected && !isCut) cuts++;
     isCut = !connected;
+    lookAtTheClock();
+    // It may be the signal coming back. What waits for it does not wait for the next poll.
+    if (connected) void run();
+  }
+
+  /** The app has just noticed that there is no signal. What failed a moment ago without a reason has one now. */
+  function theSignalWent(): void {
+    if (download) download.lostSignal = true;
+    for (const [key, failure] of Object.entries(failures)) {
+      if (!isUnexplained(failure.reason) || now - failure.at > NOTICED_LATE_MS) continue;
+      failure.reason = 'network';
+      logger.info('[OfflineMap] that failure was the signal', { reason: failure.reason, attempt: failure.attempts });
+      if (failure.download) void save(key);
+    }
+    for (const [name, times] of unexplainedAt) {
+      const wereTheSignal = times.filter((at) => now - at <= NOTICED_LATE_MS).length;
+      const pack = find(name);
+      if (pack) pack.brokenAttempts = Math.max(0, (pack.brokenAttempts ?? 0) - wereTheSignal);
+    }
+    // The older ones stay counted: they were not this cut, and no later one can explain them.
+    unexplainedAt.clear();
   }
 
   // ── Time ──
@@ -294,12 +333,15 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   let onlineFor = 0;
   let lookedAt = now;
   let wasOnline = false;
+  let signalBackAt = now;
 
   function lookAtTheClock(): void {
     const at = Date.now();
     const passed = Math.max(0, at - lookedAt);
-    const online = deps.isOnline();
+    const online = hasSignal();
     now += passed;
+    if (online && !wasOnline) signalBackAt = now;
+    if (!online && wasOnline) theSignalWent();
     if (online && wasOnline && passed <= CLOSED_AFTER_MS) onlineFor += passed;
     // A download that waits for its style without signal is as quiet as one that ended without a
     // word. So its quiet minute starts when the signal is back.
@@ -379,20 +421,30 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   function fail(key: string, what: string, reason: OfflineFailureReason, gained = false, details?: Record<string, string | number>): void {
     lookAtTheClock();
     const before = failures[key];
-    const failure: OfflineFailure = { reason, attempts: before && !gained ? before.attempts + 1 : 1, at: now, download: !!details };
+    const inARow = gained ? undefined : before;
+    const failure: OfflineFailure = { reason, attempts: (inARow?.attempts ?? 0) + 1, at: now, download: !!details, quickTries: inARow?.quickTries };
     failures[key] = failure;
     const facts = { ...details, reason, attempt: failure.attempts };
     logger.warn(`[OfflineMap] ${what}`, { ...facts, retry_in_s: offlineRetryWaitMs(failure) / 1000 });
     const lasting = reason === 'no-space' || reason === 'limit';
     if (failure.attempts === (lasting ? 1 : REPORT_AT_ATTEMPT)) trackEvent('offline_map_failed', { what, ...facts });
+    if (isUnexplained(reason)) deps.recheckNetwork();
   }
 
-  function downloadFailed(mine: Download, reason: OfflineFailureReason): void {
+  function countQuickTry(key: string): void {
+    const failure = failures[key];
+    if (failure && now - failure.at < offlineRetryWaitMs(failure)) failure.quickTries = (failure.quickTries ?? 0) + 1;
+  }
+
+  function downloadFailed(mine: Download, said: OfflineFailureReason): void {
+    lookAtTheClock();
+    const reason = isUnexplained(said) && mine.lostSignal ? 'network' : said;
     if (download === mine) download = null;
     const pack = find(mine.name);
     const partial = !mine.whole && !isWhole(mine.completed, mine.required);
     if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
       pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
+      if (reason === 'other') unexplainedAt.set(mine.name, [...(unexplainedAt.get(mine.name) ?? []), now]);
     }
     fail(mine.name, 'pack failed', reason, mine.gained, {
       theme: themeOf(mine.styleURL),
@@ -445,7 +497,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       // The tiles were done and the style did not arrive.
       pack.complete = false;
       publish();
-      fail(pack.name, 'the style of a pack failed', reason, false, { theme: themeOf(pack.styleURL) });
+      fail(pack.name, 'the style of a pack failed', isUnexplained(reason) && !hasSignal() ? 'network' : reason, false, { theme: themeOf(pack.styleURL) });
       void save(pack.name);
     }
     void run();
@@ -527,6 +579,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   }
 
   async function lookUp(key: string): Promise<void> {
+    countQuickTry(`look-up ${key}`);
     try {
       const region = await answer(deps.lookUpRegion(cellCenter(key)!));
       if (region && region.cellKey !== key) throw new Error('the server answered for another cell');
@@ -534,16 +587,17 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       if (!region) logger.info('[OfflineMap] no streets in this area, nothing to download');
     } catch (error) {
       logger.debug('[OfflineMap] look-up', { cell: key, message: textOf(error) });
-      fail(`look-up ${key}`, 'could not ask for the streets of this area', reasonOf(error));
+      fail(`look-up ${key}`, 'could not ask for the streets of this area', hasSignal() ? reasonOf(error) : 'network');
     }
   }
 
   /** From here a download is in progress, before anything is awaited. */
   function begin(name: string, styleURL: string, resumed: boolean): Download {
     lookAtTheClock();
+    countQuickTry(name);
     download = {
       name, styleURL, resumed, whole: !!find(name)?.hasTiles, startedAt: now, heardAt: onlineFor, gainedAt: onlineFor, ended: false,
-      completed: 0, required: 0, bytes: 0, fetched: 0, gained: false,
+      completed: 0, required: 0, bytes: 0, fetched: 0, gained: false, lostSignal: false,
     };
     return download;
   }
@@ -617,7 +671,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     if (status) hear(mine, status);
     // Also without having said that it ended: one that had nothing to fetch ends without a word.
     if (status && isWhole(status.completedResourceCount, status.requiredResourceCount)) return finish(mine);
-    if (mine.ended) downloadFailed(mine, 'other');
+    if (mine.ended) downloadFailed(mine, 'incomplete');
   }
 
   async function finish(mine: Download): Promise<void> {
@@ -723,7 +777,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
         publish();
         // No await from here to the first line of the step: what is decided is still true when it starts.
         const action = decideOfflineMapAction({
-          now, onlineFor, online: deps.isOnline(), cellKey, stayedMs: stays[0]?.stayedMs ?? 0, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
+          now, onlineFor, online: hasSignal(), signalBackAt, cellKey, stayedMs: stays[0]?.stayedMs ?? 0, styleURL: deps.styleURL(), provenStyles: [...provenStyles],
           packs: packsRead ? packs : null, regions, download, failures,
         });
         if (action.do === 'wait') {
