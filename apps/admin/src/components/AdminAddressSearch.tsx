@@ -51,6 +51,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
   const [open, setOpen] = useState(false);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastQueryRef = useRef('');
   const abortRef = useRef<AbortController | null>(null);
   const cacheRef = useRef<Map<string, SearchBoxResult[]>>(new Map());
@@ -61,6 +62,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
 
   useEffect(() => () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    clearTimeout(blurRef.current);
     abortRef.current?.abort();
   }, []);
 
@@ -156,7 +158,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
             setOpen(false);
           }}
           // Blur is delayed so a click on a row lands before the list unmounts.
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => { clearTimeout(blurRef.current); blurRef.current = setTimeout(() => setOpen(false), 150); }}
         />
         {loading && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-ink-subtle" />}
         {!loading && query.length > 0 && (

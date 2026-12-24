@@ -70,6 +70,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R5-10 | Pasajero | Notificaciones | "Conductor cerca" sale sin el nombre del conductor | verificado (ronda 6) |
 | R5-11 | Pasajero | Mensajería | Se puede pedir un envío con el formulario vacío: se crea sin destinatario, sin teléfono y sin vehículo | verificado (ronda 6) |
 | R6-01 | Pasajero | Buscar recogida o destino | Sin ubicación en Cuba, "reparto bahia" muestra primero un lugar de Google ubicado en Camagüey y esconde el nuestro, de Habana del Este | arreglado (#1265) |
+| TG-408 | Rider | Pickup and destination search | Matching history hides the Havana result in a national search | arreglado (TG-408) |
 | R6-02 | Pasajero | Buscar destino | Direcciones con la ciudad repetida: "Reparto Reynold García, Matanzas, Matanzas, Matanzas" | verificado (ronda 7) |
 | R6-03 | Pasajero | Elegir servicio | Lector de pantalla: el servicio y el método de pago elegidos no se anuncian como elegidos | verificado (ronda 7) |
 | R6-04 | Pasajero | Viaje en curso | Al empezar el viaje, "4.7 km restantes · ~1 min": sigue el tiempo que faltaba hasta la recogida | verificado (ronda 7) |
@@ -79,18 +80,18 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R6-08 | Pasajero | Viaje completado y Mis viajes | El viaje terminado no muestra la parada | verificado (ronda 7) |
 | R7-01 | Pasajero | Buscar destino y parada | En un teléfono lento, el teclado se abre y se vuelve a cerrar solo al abrir el buscador | arreglado (#1265) |
 | R7-02 | Pasajero | Buscar destino y recogida | Un lugar del historial que también sale en la búsqueda aparece dos veces: "Capitolio Nacional de Cuba." primero y cuarto | arreglado (#1269) |
-| R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | arreglado (#1269) |
+| R8-01 | Pasajero | Billetera, Recargar, Regalo y detalle del viaje | Con la app en inglés o portugués siguen en español "SALDO DISPONIBLE", "Regalar", los filtros, "Pago de viaje", casi toda la hoja de recarga, toda la pantalla de Regalo y "Tarifa del viaje" | verificado (TG-43) |
 | R8-02 | Pasajero | Billetera | El historial es una franja de 33 dp en un teléfono de 360×800: se ve una sola fila, cortada, y no hay forma de ver las demás | arreglado (#1269) |
 | R8-03 | Pasajero | Mis viajes → Filtros | "Tipo de servicio" y "Método de pago" se abren vacíos: el menú queda recortado | arreglado (#1269) |
-| R8-04 | Pasajero | Recargar | Con más de $500, "Pagar con tarjeta" no hace nada visible: el aviso queda detrás de la hoja y la vista previa no dice cuál es el máximo | arreglado (#1269) |
+| R8-04 | Pasajero | Recargar | Con más de $500, "Pagar con tarjeta" no hace nada visible: el aviso queda detrás de la hoja y la vista previa no dice cuál es el máximo | verificado (TG-43) |
 | R8-05 | Pasajero | Ayuda | Dos respuestas contradicen la regla de cancelación: "la primera cancelación del día es gratis" y "si el conductor no aparece, puedes cancelar sin penalización" | arreglado (#1269) |
-| R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | arreglado (#1269) |
+| R8-06 | Pasajero | Ajustes | "Método de pago predeterminado" cambia con cada toque y se guarda en la cuenta, sin mostrar opciones | verificado (TG-43) |
 | R8-07 | Pasajero | Inicio y Billetera | La tarjeta del saldo tiene un rectángulo de color con bordes duros donde debería haber un brillo suave | arreglado (#1269) |
-| R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | arreglado (#1269) |
+| R8-08 | Pasajero | Chat del viaje | Con el viaje en curso, las respuestas rápidas siguen siendo "5 minutos más", "Ya salgo" y "Espera un momento" | abierto (TG-449) |
 | R8-09 | Pasajero | Agregar parada | La confirmación dice "+403 CUP" en un viaje en TRC y "El total final se calcula según la ruta real", pero se cobra el estimado más la parada | arreglado (#1269) |
 | R8-10 | Pasajero | Notificaciones | "Viaje completado · Pago: $2.974 CUP": signo de dólar, punto de miles y "CUP" también en un viaje pagado con TriciCoin | arreglado (#1270) |
 | R9-01 | Pasajero | Viaje con TriciCoin | "Dividir tarifa" no aparece en ninguna pantalla: el botón está en una vista que no se muestra desde abril | arreglado (#1273) |
-| R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | arreglado (#1273) |
+| R9-02 | Pasajero | Viaje completado con tarifa dividida | Con un invitado sin saldo dice "Tú 4,120 TRC" y "QA Pasajero ✓ Pagado 0 TRC", y arriba "2,060 CUP con TriciCoin + 2,060 CUP en efectivo" | verificado (TG-43) |
 | R9-03 | Pasajero | TriciCoin y Mis viajes | Al volver a la pestaña no se actualizan: el saldo, el historial y los viajes nuevos aparecen recién al deslizar | arreglado (#1277) |
 | R9-04 | Pasajero | Viaje en curso (y toda hora que calcula la app) | En un teléfono con la hora puesta a mano desde el 1/11 dice "Llegas ~2:28 a. m." con el reloj en 1:27 | en parte (#1319): los viajes programados los elige la base; las horas que se ven siguen el reloj del teléfono, decidido el 2026-12-10 |
 | R9-05 | Pasajero | Envío en curso y terminado | Le habla al remitente como si viajara ("Llegaste a tu destino", "¡Disfruta el trayecto!", "Viaje completado") y no muestra la entrega | arreglado (#1276, y el push en #1279; 00702 aplicada) |
@@ -719,6 +720,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R6-01 · Sin ubicación en Cuba, "reparto bahia" muestra un lugar de Google en Camagüey y esconde el nuestro
 
+- **TG-43 retest** [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) and [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) both showed the Havana result without a Cuban origin. Camagüey still ranked first. This covers the original case only. TG-408 tracks a separate search with matching history. Recheck both paths together when that change lands.
 - **Ronda 6, 2026-11-22.** Buscador de recogida, con el GPS en Foz do Iguaçu (la búsqueda no tiene origen en Cuba).
 - **Qué pasa:** el primer resultado es "Reparto Bahia Habana del este · G6C9+PG4, Camagüey". En `google_places_cache` (query 'reparto bahia') está en 21.5218, −77.7812, en la ciudad de Camagüey. Nuestro "Reparto Bahia" (`cuba_pois` 214002, Habana del Este, 23.1425, −82.3104) es el primero que devuelve `search_pois_smart`, y no aparece. Elegir el de Google pone la recogida a unos 500 km.
 - **Causa probable:** `scoreSearchResult` (`packages/utils/src/addressSearch.ts`) le resta 0,35 a una zona (`isZoneLevelResult`: "Reparto …"), y la fila de Google viene como `apartment_building`, sin esa resta. Sin origen en Cuba no hay distancia que hunda una fila mal ubicada, y con el tope de resultados la nuestra queda afuera. No es `dedupeSearchResults`: para dar por repetidos dos nombres parecidos exige que estén a menos de 5 km.
@@ -730,6 +732,20 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para arreglar:** el rescate tiene que contar también la fila de Google que absorbió a nuestra mejor fila, o mirar `poiResults` antes de la deduplicación.
 - **Arreglado en #1265:** si nuestra mejor fila desapareció en la deduplicación, `capSearchResults` deja a la vista la fila más cercana que es el mismo lugar, con la regla con que deduplica `dedupeSearchResults` (ahora `isSameSearchPlace`, compartida). La app nativa le pasa sus filas de antes de la deduplicación, como ya hacían la web y la versión web de la app. Lo cubre `packages/utils/src/__tests__/qaRound7.test.ts`, que repite la búsqueda con las filas reales.
 - **Probado en el teléfono con el código de la rama (GPS real en Foz do Iguaçu):** "reparto bahia", en el buscador de destino (dos veces) y en el de recogida, muestra como sexta fila "Reparto Bahía · Reparto Antonio Güiteras, La Habana", el lugar de Habana del Este, en lugar de "El Bahía". Al tocarla abre "Es una zona amplia — ajusta el pin al lugar exacto". La fila de Google en Camagüey sigue primera.
+
+### TG-408 · Search history pushes Havana out of the final list
+
+- **Jira** [TG-408](https://edua56621636.atlassian.net/browse/TG-408), related to TG-43. Medium severity.
+- **Observed** on 2026-12-20 at 14:53 UTC in the rider 1.8.1 screen harness, master `52b8b410`, with simulated HTTP and location. This is a separate variant of R6-01.
+- **Reproduce** with GPS outside Cuba. Search for “reparto bahia” as in R6-01. Repeat with a different recent match such as “Reparto Bahía Norte”. The final list drops the Havana neighborhood even though the search kept it. Camagüey remains.
+- **Expected** the Havana row stays reachable with or without matching history. Selecting the neighborhood still requests pin confirmation.
+- **Retest** on Android and iOS with the keyboard open. Check pickup and destination, scrolling to the end with two recent matches, then repeat from a Cuban origin. No device verdict yet.
+- **Found while reviewing the fix, 2026-12-23** (screen tests of the rider app, simulated network, `7eba0610`), all fixed in the same pull request:
+  - Without internet the search said “No se encontraron resultados” and never showed the results it keeps from earlier searches: every search service answers an empty list when nobody answers. It now says “No pudimos buscar”, shows the saved rows and offers **Reintentar**.
+  - A slow answer for words the rider had already changed replaced the rows of the new ones.
+  - “Usar mi ubicación” that answered after the rider picked another place replaced that place.
+  - The completions of a street (“Infanta e/ …”) shared one React key, so rows of the previous street stayed on the list.
+- **Retest of these** in airplane mode: search twice for the same words, first online. Turn the network back on and check that the list refreshes by itself. On a slow network, type one place, change it to another and check that the first one never comes back.
 
 ### R6-02 · Direcciones con la ciudad repetida
 
@@ -825,6 +841,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R8-01 · Billetera, Recargar, Regalo y el detalle del viaje siguen en español en inglés y portugués
 
+- **Verified in TG-43** [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) showed the wallet, top-up sheet, gift and trip detail in English and Portuguese. The separately reported date formatting issue remains outside this string check.
 - **Ronda 8, 2026-11-22.** App del pasajero con María, idioma cambiado en `RKStorage` como en R1-03.
 - **Qué pasa:**
   - **Billetera:** en inglés salen bien "Trip credits", "Top up", "THIS MONTH" y "History", pero siguen en español "SALDO DISPONIBLE", "Regalar", los filtros "Todos", "Recargas", "Viajes", "Bonos" y "Ajustes", y cada fila del historial ("Pago de viaje #8de0d270"). En portugués, lo mismo.
@@ -865,6 +882,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R8-04 · Con más de $500, "Pagar con tarjeta" no hace nada visible
 
+- **Verified in TG-43** [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) and [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) both displayed the maximum and disabled card payment at 600 USD. This records the tested configuration only.
 - **Ronda 8, 2026-11-22.** TriciCoin → Recargar → "Otro monto" = 600.
 - **Qué pasa:** la vista previa dice "Pagas $618.00 USD (incluye $18.00 de comisión)" y "Acreditas 579,000 TriciCoin…", sin decir que el máximo es $500, y "Pagar con tarjeta" está habilitado. Al tocarlo no pasa nada a la vista: la hoja sigue igual. Se tocó dos veces y no se creó ningún pago (`payment_intents` de María sin filas nuevas).
 - **Causa:** `submitRecharge` corta con el aviso "Monto inválido" cuando el monto pasa de `RECHARGE_LIMITS.customer.max` (`apps/client/app/(tabs)/wallet.tsx:925`), pero el aviso (`Toast`) se dibuja debajo del `Modal` de la hoja (`BottomSheet`, `:1644`) y no se ve. El botón solo se deshabilita por debajo del mínimo (`:1745`), y la vista previa solo avisa el mínimo.
@@ -887,6 +905,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R8-06 · "Método de pago predeterminado" cambia con cada toque
 
+- **Verified in TG-43** [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) opened the payment list without changing the default. [Android 14, `8cde30c28`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13282) also displayed the current choice.
 - **Ronda 8, 2026-11-22.** Perfil → Ajustes (en portugués: "Método de pagamento padrão").
 - **Qué pasa:** cada toque pasa al método siguiente (TriciCoin → Mixto → Efectivo → TriciCoin) y lo guarda en la cuenta al instante, sin mostrar las opciones. Quien toca para ver qué hay deja cambiado el método de los viajes siguientes (desde R2-11 el viaje arranca con este método). Es el caso de R2-13, que ya se arregló para el idioma.
 - **Causa:** `togglePaymentMethod` (`apps/client/app/profile/settings.tsx:167`) recorre `PAYMENT_CYCLE`.
@@ -910,6 +929,9 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R8-08 · Con el viaje en curso, el chat ofrece "Ya salgo" y "Espera un momento"
 
+- **Reopened in TG-43** [iPhone 17 simulator, iOS 27.2](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=13958), rider build 1.8.1 (1), Spanish. With a different ride cached, the three pickup replies appeared until the chat status request returned. Only the thank-you reply remained after the in-progress response. Simulated route, no live push. [Reproduction and retest plan](../superpowers/plans/2026-12-21-tg449-pending-rider-replies.md).
+- **Severity** Minor.
+- **Jira** [TG-449](https://edua56621636.atlassian.net/browse/TG-449).
 - **Ronda 8, 2026-11-22.** Viaje `5f7ffc10` de María con QA Moto, chat abierto con el viaje aceptado y otra vez en curso. Ya lo había anotado la ronda 6 en el teléfono.
 - **Qué pasa:** en los dos estados, las respuestas rápidas son "5 minutos más", "Ya salgo" y "Espera un momento". Con la persona ya arriba de la moto no tienen sentido.
 - **Causa:** `getQuickRepliesForRole('rider')` (`packages/utils/src/chatQuickReplies.ts`) filtra solo por rol y el chat (`apps/client/app/chat/[rideId].tsx:98`) no le pasa el estado del viaje.
@@ -952,6 +974,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 
 ### R9-02 · Viaje dividido con un invitado sin saldo: el resumen dice otra cosa que el cobro
 
+- **Verified in TG-43** [iPhone 17 simulator, `466a4f10`](https://edua56621636.atlassian.net/browse/TG-43?focusedCommentId=10640) showed the two equal shares in TRC for the requester and cash for the guest without funds, matching the recorded settlement.
 - **Ronda 9, 2026-11-23.** "Viaje completado" del viaje `845c7811` (4.120 TRC, 50 % para QA Pasajero, que aceptó con 0 de saldo).
 - **Qué pasa:** la pantalla dice "Pagado: 2,060 CUP con TriciCoin + 2,060 CUP en efectivo" y, debajo, en "Dividir tarifa": "Tú · 4,120 TRC" y "QA Pasajero ✓ Pagado · 0 TRC". En la base:
   - a la pasajera se le descontaron 2.060, y a QA Pasajero 0, con un asiento de 0 en su historial ("Pago parcial viaje #845c7811");
@@ -1141,6 +1164,12 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
   At 360 × 780 with 32 px root text, the original document reached 488 px
   wide. Verify that the entire email fits and its link still works on a device.
 
+## Before round A · Web Help language restoration · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. With the fix, the same question stays open, and none opens when it leaves the results (`helpFaq.screen.test.tsx`). | Medium | en arreglo (`claude/web-account-and-help`) |
+
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1251,6 +1280,16 @@ Heard on an Android 14 emulator with TalkBack 14.2, empty, filled and with an
 error. A field with no visible label (the login phone) still says only its
 example. VoiceOver is pending; iOS ignores the link.
 
+## Before round A · Rider guest selector · TG-10 (2026-12-20)
+
+| ID | App | Where | Observation | Status |
+|---|---|---|---|---|
+| [TG-426](https://edua56621636.atlassian.net/browse/TG-426) | Rider | Who is riding | Only the text color identifies the selected button | Fix proposed |
+
+- **Severity** Low. The native selected state still reaches the button.
+- **Reproduction** Rider 1.8.1, master `757db753`, 16:19 UTC. Both buttons showed a one-unit border in light and dark themes. Eight local jsdom checks failed, then passed with a thicker selected border.
+- **Retest** Check [grayscale and large text on both devices](../superpowers/plans/2026-12-20-tg10-native-guest-selection.md#tg-426-reproduction-and-evidence). No device or real booking was used.
+
 ## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1262,6 +1301,12 @@ example. VoiceOver is pending; iOS ignores the link.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
 
+## Before round A · Web Help and rider parity · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. With the fix, no answer of Help or Support says how fast something happens (`helpPromises.test.ts`). | High | en arreglo (`claude/web-account-and-help`) |
+
 ## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
 
 [**TG-266**](https://edua56621636.atlassian.net/browse/TG-266) · Medium.
@@ -1272,6 +1317,17 @@ passed. See the [reproduction and pending plan](../superpowers/plans/2026-12-18-
 query, question and answer separately with `stripAccents`, as the web does
 ([plan](../superpowers/plans/2026-12-18-tg266-rider-faq-controls.md)). The six
 accent variants now run in every test run. Phone keyboard checks are pending.
+
+## Before round A · Lost items in web Help · TG-18 item 10 (2026-12-20)
+
+[**TG-439**](https://edua56621636.atlassian.net/browse/TG-439) · Medium.
+Open Profile → Help after signing in and expand the lost item question.
+The answer assumes a ride always has a report button. Riders without it
+need the ticket path. With the fix, the answer names both: the report button
+when the ride shows it, and Profile → Support → New ticket when it does not
+(`helpLostItem.screen.test.tsx`).
+**Status** · en arreglo (`claude/web-account-and-help`). Checked in Chromium;
+phone verification pending.
 
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
@@ -1295,6 +1351,10 @@ accent variants now run in every test run. Phone keyboard checks are pending.
 - **Observed:** set a goal of 750 CUP and save `-50`, `12,5` or `1e3`. The saved values are 50, 125 and 13 respectively. Zero and 1000000 close the editor.
 - **Expected:** keep 750, show the permitted range, and allow correction or cancellation. This preference never changes the driver's actual earnings.
 - **Retest:** [synthetic storage comparison and device checks](../superpowers/plans/2026-12-18-tg12-daily-goal.md). Physical keyboards and screen readers remain unverified.
+
+## Before round A · Rider welcome tour · TG-115 (2026-12-20)
+
+[**TG-440**](https://edua56621636.atlassian.net/browse/TG-440) · High. At large text sizes a short screen could hide both Skip and Next, blocking entry. Rider 1.8.1, 17:19 UTC. The inset scroll area passed all 24 synthetic layout cases, up from 8 on 757db753. [Screenshots and steps](../superpowers/plans/2026-12-20-tg115-tour-m28.md). Retest large type, gestures and both exits on Android and iOS.
 
 ## Before round A · Driver vehicle field hints · TG-12, item 13 (2026-12-18)
 
@@ -1912,6 +1972,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** A 503 on opening Profile → Blog shows “No hay publicaciones aún”. A failed next page or refresh offers no retry action.
 - **Expected** Show an error and retry the failed page while retaining loaded articles. A successful empty first page should still show the empty feed.
 - **Retest** Run the [failed read checks](../superpowers/plans/2026-12-18-tg13-rider-blog.md#tg-226--a-failed-read-looks-empty) and repeat on a device under intermittent connectivity.
+
+### TG-409 · A partially translated post loses its title or body
+
+- **Status** Fix proposed. TG-13 item 12, rider Profile → Blog, 2026-12-20. Synthetic HTTP and rendered screen on `52b8b410`. Android and iOS pending.
+- **Severity** Medium. Published content cannot be identified or read in the selected language even though another version is available.
+- **Jira** [TG-409](https://edua56621636.atlassian.net/browse/TG-409), related to TG-13.
+- **Observed** Open a Spanish post with empty English fields in English, or change languages while reading. The title or body disappears.
+- **Expected** Use the other readable version of each blank field and prefer any translation that becomes available on refresh.
+- **Retest** Run [the language and refresh checks](../superpowers/plans/2026-12-20-tg13-blog-languages.md) and repeat with a partially translated fixture on both platforms.
 
 ### TG-227 · An old Blog page can appear after a newer refresh
 
