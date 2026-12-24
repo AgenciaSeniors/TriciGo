@@ -15,6 +15,8 @@ import { getButton, getField, isDisabled, press, renderScreen, screenText, typeI
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import { bufferLocation, getBufferCount, newClientEventId } from '@/services/locationBuffer';
 import SettingsScreen from '../../../app/profile/settings';
 
 vi.mock('@/hooks/useNotifications', () => ({ resolveExpoPushToken: vi.fn(), registerPushTokenForUser: vi.fn() }));
@@ -80,6 +82,27 @@ describe('deleting the driver account', () => {
     await press(confirmButton());
     await waitFor(() => expect(screenText()).toContain(reason), 3000);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  // TG-477: the trip points that could not go out are where this person was.
+  it('takes its trip points off the phone, and keeps them when the server refuses', async () => {
+    const driverId = '22222222-2222-4222-8222-222222222477';
+    useDriverStore.setState({ profile: { id: driverId, user_id: '11111111-1111-4111-8111-111111111111' } as never });
+    bufferLocation({
+      latitude: 23.13, longitude: -82.35, heading: null, speed: null, accuracy: 5, timestamp: Date.now(),
+      rideId: '33333333-3333-4333-8333-333333333477', driverId, clientEventId: newClientEventId(),
+    });
+    backend.onFunction('delete-account', () => json({ error: 'deletion_debt', message: 'Tienes una deuda.' }, { status: 409 }));
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain('Tienes una deuda.'), 3000);
+    expect(getBufferCount()).toBe(1);
+
+    backend.onFunction('delete-account', () => json({ success: true }));
+    await press(confirmButton());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(getBufferCount()).toBe(0);
   });
 
   it('cancelling sends nothing and forgets the word', async () => {

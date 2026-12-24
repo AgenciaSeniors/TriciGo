@@ -25,6 +25,7 @@ vi.mock('expo-task-manager', () => ({
 
 const KEY = '@tricigo/location-buffer';
 const RIDE = '33333333-3333-4333-8333-333333333477';
+const OTHER_RIDE = '33333333-3333-4333-8333-333333333478';
 const driver = (n: number) => ({
   user: { id: `${String(n).repeat(8)}-1111-4111-8111-111111111477`, phone: `+5350000${n}77` },
   profile: { id: `${String(n).repeat(8)}-2222-4222-8222-222222222477`, user_id: `${String(n).repeat(8)}-1111-4111-8111-111111111477`, is_online: true },
@@ -45,7 +46,7 @@ const store = (...items: object[]) => AsyncStorage.setItem(KEY, JSON.stringify(i
 const stored = async (): Promise<Point[]> => JSON.parse((await AsyncStorage.getItem(KEY)) ?? '[]');
 const second = (p: { timestamp: number }) => (p.timestamp - Date.parse('2026-12-24T12:00:00Z')) / 1000;
 
-type Row = { driver_id: string; recorded_at: string };
+type Row = { ride_id: string; driver_id: string; recorded_at: string };
 const rowsOf = (req: FakeRequest) => ([] as Row[]).concat(req.body as Row | Row[]);
 const saved: string[] = [];
 const savedSeconds = () => saved.map((at) => second({ timestamp: Date.parse(at) })).sort((a, b) => a - b);
@@ -87,6 +88,7 @@ async function openHome(app: App, who: typeof ME) {
   const Home = () => { app.hook.useDriverLocationTracking(who.profile.id, false, null); return null; };
   await renderScreen(Home);
 }
+const uploads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events'));
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
@@ -124,7 +126,7 @@ describe('two drivers on one phone', () => {
     await wait(30_000);
 
     expect(savedSeconds()).toEqual([101, 102, 103]);
-    const sent = backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events')).flatMap(rowsOf);
+    const sent = uploads().flatMap(rowsOf);
     expect(sent.filter((r) => r.driver_id === OTHER.profile.id)).toEqual([]);
     expect((await stored()).map((p) => p.driverId)).toEqual(Array(25).fill(OTHER.profile.id));
   });
@@ -152,7 +154,7 @@ describe('two drivers on one phone', () => {
     await backend.signIn(OTHER.user); // the store still holds the first driver
     await openHome(app, ME);
     await wait(30_000);
-    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events'))).toEqual([]);
+    expect(uploads()).toEqual([]);
     expect(await stored()).toHaveLength(3);
   });
 
@@ -207,14 +209,29 @@ describe('a point the server refuses for good', () => {
     expect(await stored()).toEqual([]);
   });
 
-  it('and is dropped when it is still not this driver’s after it', async () => {
+  it('and still waits when the heartbeat said yes and the ride came back only with the next one', async () => {
     await store(...points(1, 25));
-    refuse = rlsRefusal;
+    let beats = 0;
+    refuse = () => (beats > 1 ? null : rlsRefusal());
+    heartbeat = () => { beats++; return json({ success: true }); };
     const app = await startApp();
     await signIn(app, ME);
     await openHome(app, ME);
-    await wait(10_000);
+    await wait(20_000);
+    expect(savedSeconds()).toEqual(points(1, 25).map(second));
+  });
+
+  it('and is dropped when it is still not this driver’s in a later send: whole, without holding up another ride', async () => {
+    await store(...points(1, 500), ...points(501, 503).map((p) => ({ ...p, rideId: OTHER_RIDE })));
+    refuse = (rows) => (rows.some((r) => r.ride_id === RIDE) ? rlsRefusal() : null);
+    const app = await startApp();
+    await signIn(app, ME);
+    await openHome(app, ME);
+    await wait(20_000);
+    expect(savedSeconds()).toEqual([501, 502, 503]);
     expect(await stored()).toEqual([]);
+    // Two sends that ask twice each, and the other ride's. By halves it was about two for each point.
+    expect(uploads().length).toBeLessThanOrEqual(5);
   });
 
   it.each([
@@ -273,6 +290,27 @@ describe('the background task writes to the same queue', () => {
     expect((await stored()).map(second)).toEqual([1, 2, 3, 50]);
   });
 
+  it('with no screen, the points reach the phone during the trip, not only when they stop coming', async () => {
+    await backend.signIn(ME.user);
+    refuse = unavailable;
+    await startTask(ME);
+    for (let n = 1; n <= 6; n++) {
+      await task.run!(batch(n));
+      await vi.advanceTimersByTimeAsync(3_000);
+    }
+    expect((await stored()).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('its first try does not go out with the session of whoever opened the app since', async () => {
+    await backend.signIn(OTHER.user);
+    const app = await startTask(ME);
+    app.useDriverStore.setState({ profile: OTHER.profile as never });
+    await task.run!(batch(50));
+    expect(uploads()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect((await stored()).map((p) => p.driverId)).toEqual([ME.profile.id]);
+  });
+
   it('a point it could not send belongs to the driver of the shift, not to whoever signed in', async () => {
     await backend.signIn(OTHER.user);
     const app = await startTask(ME);
@@ -283,6 +321,46 @@ describe('the background task writes to the same queue', () => {
     expect(saved).toEqual([]);
     expect((await stored()).map((p) => p.driverId)).toEqual([ME.profile.id]);
   });
+});
+
+describe('a call that never answers', () => {
+  const never = () => new Promise<never>(() => {});
+
+  it('does not stop the queue when it is the session', async () => {
+    await store(...points(1, 3));
+    const app = await startApp();
+    await signIn(app, ME);
+    vi.spyOn(backend.client.auth, 'getSession').mockImplementationOnce(never);
+    await openHome(app, ME);
+    await wait(40_000);
+    expect(savedSeconds()).toEqual([1, 2, 3]);
+  });
+
+  it('nor when it is the storage, and what could not be read is not written over', async () => {
+    await store(...points(1, 3));
+    const app = await startApp();
+    vi.spyOn((await import('@react-native-async-storage/async-storage')).default, 'getItem').mockImplementationOnce(never);
+    app.buffer.bufferLocation(point(50));
+    await signIn(app, ME);
+    await openHome(app, ME);
+    await wait(40_000);
+    expect(savedSeconds()).toEqual([50]);
+    expect((await stored()).map(second)).toEqual([1, 2, 3]);
+  });
+});
+
+it('a trip point is kept when the session cannot be read', async () => {
+  const app = await startApp();
+  await signIn(app, ME);
+  await backend.client.auth.signOut();
+  const Home = () => { app.hook.useDriverLocationTracking(ME.profile.id, true, RIDE); return null; };
+  await renderScreen(Home);
+  await wait(6_000);
+  expect((await stored()).map((p) => [p.rideId, p.driverId])).toEqual([[RIDE, ME.profile.id]]);
+
+  await backend.signIn(ME.user);
+  await wait(20_000);
+  expect(saved).toHaveLength(1);
 });
 
 describe('a phone that cannot read its storage', () => {

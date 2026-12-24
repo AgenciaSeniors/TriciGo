@@ -444,6 +444,7 @@ export function useDriverLocationTracking(
       rideId: string | null;
       onSent?: () => void;
       onFailed?: (err: unknown) => void;
+      onSkipped?: () => void;
     }): Promise<PositionWriteOutcome> => {
       const shift = shiftRef.current;
       const isCurrent = () => !disposedRef.current && shiftRef.current === shift;
@@ -475,6 +476,7 @@ export function useDriverLocationTracking(
         onSkipped: () => {
           console.warn('[GPS upload] position not sent: no session');
           notSent();
+          args.onSkipped?.();
         },
       });
     },
@@ -891,12 +893,26 @@ export function useDriverLocationTracking(
             // TG-77: through the app's writer, one write at a time. If a write
             // is still on its way, this sample waits, and a later arrival
             // replaces it (it is then not written at all).
+            // Kept for the 5-second flush (BUG-273 v2), also when it was skipped because the
+            // session could not be read (TG-477). Only a trip's points stay.
+            const keepForLater = () => bufferLocation({
+              latitude: pos.latitude,
+              longitude: pos.longitude,
+              heading: pos.heading,
+              speed: loc.coords.speed ?? null,
+              accuracy: loc.coords.accuracy ?? null,
+              timestamp: Date.now(),
+              rideId: activeRideId,
+              driverId: driverId!,
+              clientEventId: newClientEventId(),
+            });
             void writePosition({
               driverId: driverId!,
               pos,
               speed: loc.coords.speed ?? null,
               seq: sampleSeq,
               rideId: activeRideId,
+              onSkipped: keepForLater,
               onSent: () => {
                 mapLogger.gps({
                   event: 'upload_ok',
@@ -918,22 +934,7 @@ export function useDriverLocationTracking(
                   app: 'driver',
                   error: String((err as { message?: string })?.message ?? err),
                 });
-                if (activeRideId) {
-                  // Buffer the sample for later flush via 5-second
-                  // periodic retry (BUG-273 v2). The bulk endpoint will
-                  // re-insert into ride_location_events when network recovers.
-                  bufferLocation({
-                    latitude: pos.latitude,
-                    longitude: pos.longitude,
-                    heading: pos.heading,
-                    speed: loc.coords.speed ?? null,
-                    accuracy: loc.coords.accuracy ?? null,
-                    timestamp: Date.now(),
-                    rideId: activeRideId,
-                    driverId: driverId!,
-                    clientEventId: newClientEventId(),
-                  });
-                }
+                keepForLater();
               },
             });
 

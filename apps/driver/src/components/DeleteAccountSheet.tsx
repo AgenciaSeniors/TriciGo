@@ -44,7 +44,7 @@ export function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onC
     const driverId = useDriverStore.getState().profile?.id;
     try {
       if (!(await deleteAccountWithApple())) return;
-      if (driverId) void forgetBufferedLocations(driverId);
+      if (driverId) await forgetBufferedLocations(driverId);
       onClose();
       router.replace('/(auth)/login');
     } catch (err) {
