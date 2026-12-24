@@ -106,9 +106,9 @@ These figures exercise reconciliation and set no prices or credit limits.
 | Event | Check independent of commercial policy | Approved behavior |
 | --- | --- | --- |
 | Final fare is 70 | One debit for 70 and 30 available. None of the estimate remains reserved. | Release 10 and show the difference in the statement. |
-| Final fare is 110 | Identify the 10-unit shortfall before dispatching another parcel against those funds. Never draw from a second shop or personal wallet. | Require the business admin to approve the 30 extra. No additional debit without authorization and sufficient funds. |
+| Final fare is 110 | Identify the 10-unit shortfall before dispatching another parcel against those funds. Never draw from a second shop or personal wallet. | Require the business admin to approve the 30 extra. No additional debit without authorization and sufficient funds. The driver is paid the same day (D3 below). |
 | Cancellation races with completion | One terminal outcome. A repeated event cannot release funds twice or add another charge. | Apply the applicable cancellation policy exactly once. |
-| Recipient unavailable after pickup | Preserve parcel custody and the original reservation history. Reconcile any authorized return separately and only once. | Obtain prior authorization for a return to the business at its expense. |
+| Recipient unavailable after pickup | Preserve parcel custody and the original reservation history. Reconcile any authorized return separately and only once. | The trip out is charged in full. Obtain prior authorization for a return to the business at its expense (D4 below). |
 | Support corrects a settled charge | Preserve the original ledger entry and tie any adjustment to that parcel. Retrying an adjustment must not apply it twice. | Only authorized TriciGo staff may approve a traceable correction. |
 
 ### Implementation tickets
@@ -160,6 +160,80 @@ require a separate operational handoff.
   shop is unreachable, involve support. Silence never authorizes a return.
   Link claims to the shipment. Loss or damage receives manual review
   without automatic compensation.
+
+## Answers of 23 December
+
+The [independent review of the plan](2026-12-23-tg5-plan-review.md) left six
+questions. Eduardo answered them on 23 December and chose to start building,
+in parallel with 2.0.0 and still outside it. The pilot stays off.
+
+| | Question | Answer |
+| --- | --- | --- |
+| D1 | How a shop in Havana puts money in | TriciGo staff credit the shop against a payment already received, with its receipt and reference. No card recharge in this first version. |
+| D2 | What the balance follows | **The dollar**, like today's recharges. The hold of a shipment is in fixed CUP from the moment it is requested and stays out of the nightly revaluation. |
+| D3 | Who pays the driver while an extra is not approved | TriciGo pays the driver their 85% that day. The difference stays pending with the shop, up to a limit per shop. |
+| D4 | A parcel picked up and not delivered | The trip out is charged in full. The return is a second trip, quoted and authorized beforehand. Nobody cancels for free after pickup. If the shop does not answer, the driver keeps the parcel 30 minutes and then support decides. |
+| D5 | Whether the admin can cancel an employee's shipment | Yes, before pickup. If the employee leaves, the shipment goes on and the admin takes it over. |
+| D6 | A personal ride and a shipment at the same time | Not at the same time, as today, with a message that says so. |
+
+The commission stays at 15%, with no commercial maximum.
+
+Two values of these answers are still open and block no slice before S8:
+the limit per shop of D3, and who may raise it.
+
+### The balance follows the dollar and the hold does not
+
+Every business has two accounts in the ledger:
+
+- **Available.** Follows the dollar. It keeps how many dollars are behind it
+  (the anchor), and the nightly job sets it to those dollars at the rate of
+  the day.
+- **Reserved.** Fixed CUP. It has no anchor, so the nightly job never touches
+  it.
+
+Requesting a shipment moves the fare from one to the other in one ledger
+transaction and takes the dollars that were behind that fare out of the
+anchor. The hold remembers how many.
+
+A shop puts in 100,000 CUP when the dollar is at 1,000, and an employee
+requests a shipment of 3,000:
+
+| Moment | Available | Dollars behind it | Reserved |
+| --- | --- | --- | --- |
+| Staff credit 100,000 at 1,000 | 100,000 | 100.00 | 0 |
+| The shipment is requested | 97,000 | 97.00 | 3,000 |
+| That night the rate goes to **1,100** | 106,700 | 97.00 | 3,000 |
+| It is delivered | 106,700 | 97.00 | 0 (2,550 to the driver, 450 to TriciGo) |
+| Or it is canceled before pickup | 109,700 | 100.00 | 0 |
+| and the next night | 110,000 | 100.00 | 0 |
+
+The same with the rate going **down to 900**:
+
+| Moment | Available | Dollars behind it | Reserved |
+| --- | --- | --- | --- |
+| That night | 87,300 | 97.00 | 3,000 |
+| It is delivered | 87,300 | 97.00 | 0 (2,550 and 450) |
+| Or it is canceled before pickup | 90,300 | 100.00 | 0 |
+| and the next night | 90,000 | 100.00 | 0 |
+
+What this gives:
+
+- **A shipment on the way never loses its cover.** The 3,000 are 3,000 whatever
+  the rate does.
+- **A canceled shipment leaves the shop as if it had never asked.** 110,000 and
+  90,000 are what 100 dollars are worth at 1,100 and 900. That is why the hold
+  gives back the dollars it took and not the dollars 3,000 CUP buy on the day it
+  is canceled. Otherwise a shop that knows today's rate could reserve before the
+  nightly job and cancel after it, and keep the difference.
+- **The shop does see its available balance move every night**, also down. The
+  page has to say so.
+
+One trap, for whoever changes this. The ledger has the types `ride_hold` and
+`ride_hold_release`, and the anchor trigger ignores both. A hold of that type
+would take 3,000 CUP out and leave 100 dollars behind, and the nightly job would
+put the 3,000 back: money from nowhere. The pilot's holds use another type and
+say exactly how many dollars move. The rehearsal of the holds runs these tables
+and that trap.
 
 ## Verification before release
 

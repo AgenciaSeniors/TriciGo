@@ -3,7 +3,14 @@
 [Approved scope](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=13971)
 and [role and settlement tables](../specs/2026-12-19-locales-mensajeria-design.md).
 Use current master for implementation. The reference checks below use
-`757db753`. This is a proposal for independent review, with no activation.
+`757db753`. No activation.
+
+**Corrected on 24 December 2026.** The
+[independent review](../specs/2026-12-23-tg5-plan-review.md) blocked the first
+version with seven P1 findings. This one answers them, applies
+[Eduardo's answers of 23 December](../specs/2026-12-19-locales-mensajeria-design.md#answers-of-23-december)
+(D1 to D6) and is split into the slices at the end. Findings are cited as P1-1
+and so on. A slice starts when what it needs is on master.
 
 ## Goal and boundaries
 
@@ -24,6 +31,60 @@ with a code and reconcile from A's admin view. Assert one shipment, one
 hold consumed, one charge, no access for the former employee and no
 change in B. Run each failure case below before changing its behavior.
 
+## Rules every slice follows
+
+**Old doors stay closed (P1-4).** A company of the pilot is marked in
+`business_pilot_accounts` (00827), a table of its own that only
+`admin_set_business_pilot()` writes. For a marked company
+`tg_rides_validate_corporate` refuses every ride that starts being charged or
+attached to it, and `corporate_employees` takes no direct insert. S7 adds the one
+exception, for its own function, with a transaction setting that no client can
+write. What makes a ride a pilot shipment is its hold, never the mark of the
+company, which can change while the parcel is on the way.
+
+**The server sets the price (P1-1).** Booking takes the id of a quote the server
+issued. No function of the pilot takes a fare, a distance, a duration or a weather
+multiplier from a client.
+
+**One lock order (P1-3).** Every function of the pilot takes its locks like this:
+
+1. the ride;
+2. its hold;
+3. every wallet it will move, in one statement, by ascending `wallet_accounts.id`;
+4. counters of the company.
+
+Step 3 is the order of `revalue_anchored_wallets()`, which locks the anchored
+wallets by id in one transaction every night. Locking the shop first and the driver
+second, as 00447 does today, is what let that job kill a settlement in the review.
+Booking reads the membership and the pickup with `FOR SHARE` before step 3 and never
+locks `corporate_accounts` with anything stronger than the foreign key does.
+
+**A failure leaves a row (P1-3).** Nothing that moves money ends in a `WARNING`. If a
+release or a settlement fails, the ride keeps its state, the hold stays `active`, the
+failure is written down, a cron job retries with the same key and the existing
+watchdogs report it.
+
+**The hold (P1-5, D2).** One row per ride in `business_holds`. The money leaves the
+available account and goes to the reserved one in the same ledger transaction. The
+reserved account is in fixed CUP and out of the nightly revaluation. Available is
+what the first account says, with nothing to subtract. The worked example is in the
+specification. 00625 stops counting pilot rides against the creator's other
+companies.
+
+| What happens | Hold |
+| --- | --- |
+| Booking fails at any step | Never existed (same transaction) |
+| Nobody accepts and another round starts | Stays |
+| The driver cancels before pickup and 00753 looks for another | Stays |
+| The driver goes silent, the ride is released and maybe returned (00686) | Stays |
+| Support reassigns or releases the ride | Stays |
+| Requester, shop admin (D5) or support cancels before pickup | Released once, in full |
+| The search is dropped because nobody took it | Released once, in full |
+| Delivered | Captured. The difference is released |
+| Not delivered after pickup (D4) | Captured for the trip out. A return has its own hold |
+| Company suspended, or employee removed, with a parcel on the way | Stays. The shipment can finish |
+| The settlement or the release failed | Stays until the retry |
+
 ## Work order and acceptance
 
 ### [TG-444](https://edua56621636.atlassian.net/browse/TG-444) · Permissions and pickups
@@ -31,7 +92,7 @@ change in B. Run each failure case below before changing its behavior.
 1. In the web registration and corporate profile tests, reuse the keyed
    application receipt from 00793. Lose the first response. A retry recovers
    one application. A pending applicant cannot see staff, funds or shipments.
-   Reconcile the decision on TG-251 before storing additional answers.
+   TG-251 is settled (00796 stores the answers of the request).
 2. In fresh migrations and matching isolated SQL fixtures, model approved
    pickup addresses and explicit booking grants scoped to a corporate
    account and an active membership. Keep the owner protections in 00675.
@@ -50,7 +111,11 @@ change in B. Run each failure case below before changing its behavior.
 
 5. Keep manual platform approval. Support multiple branches and pickups.
    Replace direct enrollment by phone in the pilot with an invitation to
-   a TriciGo account. Test pending, accepted, revoked, repeated and stale
+   a TriciGo account. The invitation is stored by number and binds only to the
+   account that confirmed that number with a code (`_user_id_by_verified_phone`,
+   00598, and the invitations of 00676), never to `users.phone`. The admin gets the
+   same answer whether or not the number has an account. Limit invitations per
+   company per day. Test pending, accepted, revoked, repeated and stale
    invitations independently of booking permission. No staff cap. Cover
    19/20/21 web and 49/50/51 panel members with pagination and accurate
    counts. The current web list stops at 20 and the panel requests 50.
@@ -58,22 +123,28 @@ change in B. Run each failure case below before changing its behavior.
    A's list nor its unsent phone draft may appear under B. Scope responses
    by identity, account and request generation. On the employee route
    return only the funding verdict with the quote. Exclude balance and
-   monthly budget from the response as well as the UI.
+   monthly budget from the response as well as the UI. Today every active
+   employee reads the whole row of `corporate_accounts` (00027), budget and
+   spending included, and 00625 writes the remaining budget in its refusal:
+   close both for pilot companies.
 
 ### [TG-445](https://edua56621636.atlassian.net/browse/TG-445) · Admission and funding
 
 1. First prove that a second company under the same creator can reach the
-   shared corporate wallet in 00624/00625. Propose a separate ledger-backed
-   account per participating business with no implicit transfer from the
-   existing creator balance. Keep pilot funding disabled unless this
-   separation is verified. Review ledger account constraints, settlement
-   readers and the existing corporate charge trigger together.
+   shared corporate wallet in 00624/00625. Each business gets two rows of
+   `wallet_accounts` with `user_id` NULL and its `corporate_account_id`: available
+   (`corporate_cash`, follows the dollar) and reserved (`business_hold`, fixed CUP).
+   A second row for the same user breaks `UNIQUE (user_id, account_type)`, and
+   making that index partial breaks `ensure_wallet_account`. No transfer from the
+   creator's wallet. Every reader and writer that finds the company's money through
+   its creator is listed in the review (P2-4): for a pilot company each one uses the
+   business account or refuses.
 2. Give a booking intent a stable request key scoped to actor and company.
    A repeated key with the same payload returns the same authorized result.
    A changed payload requires a fresh key. An application receipt cannot
    serve as a shipment receipt. Race two tabs and two separate companies.
 3. In one server transaction lock membership, pickup and funding records
-   in fixed order. Recheck current quote, range, package, recipient, allowed
+   in the order above. Recheck the server's quote, range, package, recipient, allowed
    service kind (00722), capacity and available funds net of active holds.
    Preserve the 00769 one-active-slot constraint across companies. Require
    the atomic delivery path of 00733, including stops. Validate that its
@@ -85,7 +156,16 @@ change in B. Run each failure case below before changing its behavior.
    retry through legacy personal booking or the non-atomic fallback in
    `ride.service.ts`. An unavailable operation disables pilot confirmation.
 
-5. Route intent, credit, refund and reversal to the same business ledger.
+5. **First version (D1):** a platform admin credits the business against a payment
+   already received. The function takes the company, the amount, the payment
+   reference and the receipt, refuses a reference already used by any company,
+   refuses the caller's own company and leaves an `admin_actions` row. It needs a
+   fresh exchange rate, because the balance follows the dollar (D2). No card
+   recharge: an intent for a pilot company is refused before the provider is
+   called. A creator cannot delete their account while their business is in the
+   pilot. The rest of this item and item 6 belong to S15, when cards are wanted.
+
+   Route intent, credit, refund and reversal to the same business ledger.
    Audit `process_recharge_payment` (00300 and 00471) together with
    `process_recharge_refund` (00467 and 00639). In the isolated legacy
    fixture two payment intents for two shops credited 77,000 and 154,000
@@ -102,7 +182,11 @@ change in B. Run each failure case below before changing its behavior.
    handler, input, shared currency helpers, app copy and both functions.
    Apply no commercial minimum or maximum to pilot recharges. Test
    0.01, 99.99, 100, 100.01, 10000 and 10000.01 with a stub provider,
-   then provider refusal. Reject zero, negative, malformed, non-finite,
+   then provider refusal. Run the small amounts through the credit function too: it
+   compares the amount charged, fee included, with the net amount, and refuses under
+   10 USD (P2-5). Without a maximum something has to replace the limit against a
+   stolen card, because companies are exempt from the hourly one. Reject zero,
+   negative, malformed, non-finite,
    excess precision and unrepresentable values. Preserve all provider,
    region, authorization and fraud checks. Test both legacy tiers unchanged.
 
@@ -116,12 +200,26 @@ change in B. Run each failure case below before changing its behavior.
    account. A second tap or reconnection recovers the previous intent.
 2. Use an authorized shipment reader from searching through cancellation
    and completion. A settled invoice is insufficient for active history.
+   **Whose shipment it is (P1-6).** `rides.customer_id` stays the employee who asked,
+   and the shipment also stores the business. Every read or action on it goes through
+   functions that check the membership of today. The paths that hang from
+   `customer_id` refuse a requester who is no longer an active member: the ride, the
+   recipient and the code (00511), `cancel_ride`, the tracking link and the chat. On
+   removal the shipment goes on and an admin becomes its contact for notices and
+   calls (D5). The admin can cancel it before pickup (D5). A search stays alive for a
+   fixed time without the tab open: today it is dropped ten minutes after the
+   requester closes it. Prove each refusal in SQL as the former employee.
    Exercise the admin business details route and the employee view for
    empty, loading, rejected and stale responses. Verify desktop and mobile.
 3. Use the existing network, `delivery.service.ts` and
    `apps/web/src/app/track/share/[token]/page.tsx`. Use existing notification
    channels. Limit sharing to one parcel, and test token expiry, revocation,
    fresh reads after revocation and handoff. Never expose staff or finances.
+   Today the recipient's SMS carries the link and the code together and the
+   employee's first name, and completion writes a new token, which kills the
+   recipient's link and revives one the admin had revoked. For pilot shipments the
+   message and the page name the shop, the code goes in its own message and the token
+   survives completion.
    A recipient link must never confer management access.
 
 4. Expose `/negocios` using the current web redesign on mobile and desktop.
@@ -142,7 +240,10 @@ change in B. Run each failure case below before changing its behavior.
 1. Integrate the existing completion, cancellation and corporate billing
    paths. A locked terminal transition owns the one settlement for each
    shipment. Prevent both the existing corporate debit and a new debit from
-   posting for one shipment. Use the approved split below.
+   posting for one shipment. Use the approved split below. One function settles a
+   pilot shipment, called where `handle_corporate_ride_completion` (00447) is called
+   today. 00447 skips rides with a hold. That function today ends every error in a
+   `WARNING`: delivered, nobody charged, driver unpaid and no trace (P1-3).
    All monetary entries use the server ledger in integer CUP. No direct
    balance updates. Do not use the personal wallet or cash fallback.
 2. Test the five approved cases with 100 available and 80 reserved. For 70,
@@ -150,8 +251,20 @@ change in B. Run each failure case below before changing its behavior.
    cost is 30** and the funding gap is 10. Require admin approval and funds
    before charging extra. Keep any unresolved amount visible for review,
    without inventing debt or blocking the recording of physical delivery.
+   The settlement captures at most the hold. TriciGo pays the driver 85% of the
+   agreed total that day (D3). The rest is a pending extra of the shop, in its own
+   row, with its own approval and key, up to the limit per shop. Today's completion
+   charges the agreed price plus waiting and never less, so the case of 70 is a
+   synthetic one. The pilot does not add stops to a shipment after booking.
 3. Race cancellation, late completion and retries. Apply the existing
-   cancellation policy once. Require prior authorization before returning
+   cancellation policy once. **After pickup nobody uses the plain cancel (P1-7,
+   D4):** today 00486 lets the customer and the driver end the ride for free with
+   the parcel on the way. The states are waiting, return authorized, returned and
+   kept by support, each with who may move it and what it charges. The trip out is
+   charged in full. The return is another trip with its own quote and hold. If the
+   shop does not answer, the driver keeps the parcel 30 minutes and then support
+   decides. An old driver app shows its cancel button and receives the refusal.
+   Require prior authorization before returning
    an undeliverable parcel to the shop at its expense. Track custody and a
    separate return reference. Require an authorized TriciGo reviewer and a
    unique adjustment reference for corrections. Replaying a correction
@@ -161,7 +274,12 @@ change in B. Run each failure case below before changing its behavior.
    Review insufficient funds handling explicitly before enabling live use.
 
 5. Price and settle a single 15% transport commission in integer CUP
-   using the same recorded rate and rounding. On 1,000 CUP expect a
+   using the same recorded rate and rounding (`numeric`, never double precision).
+   The mechanism: `payment_method` stays `corporate`, the company rate stays empty and
+   booking stores `default_commission_rate_snapshot = 0.15` in the estimate snapshot.
+   A payment method of its own would fall in the cash branch of
+   `complete_ride_and_pay`. The driver app shows amounts from
+   `platform_config.commission_rate`, so check them too. On 1,000 CUP expect a
    1,000 debit, 150 platform and 850 driver. Verify ties (70 gives 11
    and 110 gives 17), retries, repricing and a late cancellation. Audit
    the estimate in 00725, completion calculation in 00537 and snapshot
@@ -184,7 +302,34 @@ change in B. Run each failure case below before changing its behavior.
    an unrelated admin and a revoked link. Require an authorized business
    relationship and an auditable shipment reference without broadening
    ordinary ticket access. Loss or damage requires manual review.
-   Never auto-credit a claim or expose proof in recipient tracking.
+   Never auto-credit a claim or expose proof in recipient tracking. The refund of a
+   dispute goes to the business account, with a unique reference:
+   `process_dispute_refund` pays the personal wallet of the employee today (P2-1).
+
+## Slices
+
+One day of review each. S13 has a server half and an app half.
+
+| | Ticket | Delivers | Migration | Needs |
+| --- | --- | --- | --- | --- |
+| S1 | 444 | The switch of the pilot, off, and the old doors closed | 00827 | — |
+| S2 | 444 | Invitations by confirmed phone, members with pages | Yes | S1 |
+| S3 | 444 | Branches, pickups, booking permission, company reader without money | Yes | S1 |
+| S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00828 | S1 |
+| S5 | 445 | Quote issued by the server | 00829 and an Edge Function | S1 |
+| S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00830 | S4 |
+| S7 | 445 | Booking in one transaction with its own key, 15% stored | Yes | S3, S5, S6 |
+| S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
+| S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
+| S10 | 446 | `/negocios`: quote, confirm, recover | No | S7 |
+| S11 | 446 | Recipient's message, page and token | Yes | S1 |
+| S12 | 446 | History, filters, repeat, CSV | No | S9 |
+| S13a, S13b | 447 | Undelivered parcel, custody and return, on the server and then in the driver app | Yes, no | S8 |
+| S14 | 447 | Corrections, approval of extras, disputes to the shop, claims | Yes | S8, S9 |
+| S15 | 445 | Card recharges, refunds and chargebacks. Not in the first version (D1) | Yes | S4 |
+| S16 | 446, 447 | The first vertical test end to end, panel and web with the same numbers | No | all but S15 |
+
+After S1 these go in parallel: S2 with S3, S4 with S5, and S11.
 
 ## Rollout and verification
 
@@ -241,5 +386,22 @@ cross-company financial behavior still need implementation and testing.
 
 ## Plan review
 
-Independent review pending. Product approval covers the requirements.
+[Independent review](../specs/2026-12-23-tg5-plan-review.md) of 23 December: blocked,
+with seven P1 and twelve P2. This version answers the P1s in place. Product approval
+covers the requirements. The slice that closes each P2:
+
+| P2 | Slice |
+| --- | --- |
+| 1 · a dispute refunds the employee | S14 |
+| 2 · how the 15% is applied | S7 stores it, S8 settles with it |
+| 3 · charging above the hold | S8 |
+| 4 · the shape of the account and the creator's deletion | S4 |
+| 5 and 6 · small recharges, refunds and chargebacks | S15 |
+| 7 · the search ends with the tab | S9 |
+| 8 · what the recipient's link and message reveal | S11 |
+| 9 · employees read the budget | S3 |
+| 10 · one active shipment | S7: the pilot has no scheduled shipments, and the message says when a personal ride is what stops it (D6) |
+| 11 · account deletion, retention, 00805 | Each slice that adds a table or touches the booking function |
+| 12 · whose phone an invitation is for | S2 |
+
 A separate code review and isolated end-to-end evidence are required.
