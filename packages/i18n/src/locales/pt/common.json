@@ -543,6 +543,10 @@
     "ticket_no_messages": "Ainda sem mensagens. Escreva a primeira.",
     "ticket_message_placeholder": "Escreva uma mensagem...",
     "ticket_send_failed": "Não foi possível enviar sua mensagem. Confira a conversa caso ela já tenha chegado e toque em enviar para tentar de novo.",
+    "ticket_unavailable_title": "Não conseguimos carregar este ticket",
+    "ticket_unavailable_body": "Verifique sua conexão e tente novamente.",
+    "ticket_missing_title": "Não encontramos este ticket",
+    "ticket_missing_body": "Pode ser de outra conta. Seus tickets estão em Ajuda.",
     "ticket_closed_message": "Este ticket está {{status}}",
     "location_label_placeholder": "Casa, Trabalho...",
     "location_kind_home": "Casa",
@@ -592,7 +596,7 @@
     "location_address_placeholder": "Buscar endereço...",
     "location_saved": "Local salvo",
     "name_missing": "Usuário",
-    "phone_missing_hint": "+53 5XXXXXXX ou 6XXXXXXX"
+    "phone_missing_hint": "Nenhum telefone cadastrado"
   },
 
   "reviews": {
