@@ -62,6 +62,19 @@ describe('requesterShareTrc — "Tu parte" for whoever asked for the ride', () =
     expect(requesterShareTrc(1000, [{ share_pct: 50 }, { share_pct: 33.33 }])).toBe(167);
   });
 
+  // supabase/tests/00841/tests.sql has the same fares and shares: the "Viaje completado" push works
+  // this out in SQL, and the app and the push must say the same number.
+  it.each([
+    { fare: 2974, shares: [50], paid: 1487 },
+    { fare: 1000, shares: [33.33, 33.33], paid: 334 },
+    { fare: 2975, shares: [50], paid: 1487 },
+    { fare: 2974, shares: [33.33], paid: 1983 },
+    { fare: 2974, shares: [], paid: 2974 },
+    { fare: 2974, shares: [100], paid: 0 },
+  ])('says what the push says: $paid of $fare with $shares %', ({ fare, shares, paid }) => {
+    expect(requesterShareTrc(fare, shares.map((share_pct) => ({ share_pct })))).toBe(paid);
+  });
+
   it('is never negative', () => {
     expect(requesterShareTrc(100, [{ share_pct: 100 }, { share_pct: 50 }])).toBe(0);
   });
