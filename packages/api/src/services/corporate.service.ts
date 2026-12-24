@@ -27,6 +27,7 @@ import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
+import { callOpsRpc } from './_ops-rpc';
 import { postgrestQuote } from './_search';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
@@ -111,6 +112,29 @@ export interface CorporateRequestDecision {
  */
 function requestAlreadyDecided(): AppError {
   return new AppError('La cuenta cambió mientras la revisabas. Recarga la página y vuelve a intentarlo.', 'account_changed', 409);
+}
+
+/** The update answered without the row: RLS does not let this account write it any more, or it is gone. */
+function assertWritten(rows: unknown[] | null): void {
+  if (!rows?.length) throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
+}
+
+const DECIDE_UNAVAILABLE = 'CORPORATE_DECISION_UNAVAILABLE';
+
+/**
+ * Decides a request and logs who did, in one transaction: an answer that is lost leaves both or
+ * neither, and the same person who repeats the decision gets the same answer. False, with nothing
+ * written, while the database does not have the function (00812).
+ */
+async function decideRequest(accountId: string, decision: 'approved' | 'rejected', reason: string | null): Promise<boolean> {
+  try {
+    await callOpsRpc('admin_decide_corporate_request',
+      { p_account_id: accountId, p_decision: decision, p_reason: reason }, DECIDE_UNAVAILABLE);
+    return true;
+  } catch (err) {
+    if (err instanceof AppError && err.code === DECIDE_UNAVAILABLE) return false;
+    throw corporateServerRejection(err as Error) ?? err;
+  }
 }
 
 /** What get_corporate_client_request_receipt (00793) answers for an id. */
@@ -371,7 +395,8 @@ export const corporateService = {
         .from('corporate_accounts')
         .update(updates)
         .eq('id', accountId);
-      if (error) throw error;
+      // A rejected company does not take a contact back (00812).
+      if (error) throw corporateServerRejection(error) ?? error;
       return;
     }
 
@@ -408,9 +433,11 @@ export const corporateService = {
    * An account with no fleet keeps whatever flag it had. Throws, approving
    * nothing, when the fleet lookup fails or the request is not pending any more
    * ('account_changed'). 00812 also refuses a second decision in the database,
-   * whoever writes it: 'CORPORATE_REQUEST_DECIDED'.
+   * whoever writes it: 'CORPORATE_REQUEST_DECIDED'. From 00812 on the server
+   * does all of this in one call; the steps below are for before it.
    */
   async approveAccount(accountId: string, adminId: string): Promise<void> {
+    if (await decideRequest(accountId, 'approved', null)) return;
     const supabase = getSupabaseClient();
     const hasFleet = (await fleetService.getAccountIdsWithFleet([accountId])).has(accountId);
     const { data, error } = await supabase
@@ -436,6 +463,7 @@ export const corporateService = {
 
   /** Throws 'account_changed', rejecting nothing, when the request is not pending any more. */
   async rejectAccount(accountId: string, adminId: string, reason: string): Promise<void> {
+    if (await decideRequest(accountId, 'rejected', reason)) return;
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('corporate_accounts')
@@ -457,15 +485,17 @@ export const corporateService = {
 
   async suspendAccount(accountId: string, adminId: string, reason: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'suspended',
         suspended_at: new Date().toISOString(),
         suspended_reason: reason,
       })
-      .eq('id', accountId);
+      .eq('id', accountId)
+      .select('id');
     if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -478,15 +508,17 @@ export const corporateService = {
 
   async reactivateAccount(accountId: string, adminId: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         suspended_at: null,
         suspended_reason: null,
       })
-      .eq('id', accountId);
+      .eq('id', accountId)
+      .select('id');
     if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,

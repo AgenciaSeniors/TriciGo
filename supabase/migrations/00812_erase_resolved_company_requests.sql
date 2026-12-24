@@ -16,20 +16,33 @@
 --     status by id alone, so a tab left open could approve a company that has no contact left, or
 --     two people could decide at the same time. The second one is refused with DETAIL
 --     corporate_request_decided and a text the old panel can show.
+--   - Nobody writes a phone or an email back into a rejected company: its owner can still update
+--     the account (corporate_accounts_corp_admin_update). Same refusal.
+--   - The panel decides through admin_decide_corporate_request: the decision and its row in
+--     admin_actions in one transaction, so a lost answer leaves no decision without its log, and the
+--     same person who presses again gets the same answer.
 --   - Fleets (driver_fleets or is_fleet_owner) keep their contact, as before.
 --   - A rejected company that applies again gets a new account (00793) and stores new data.
+--
+-- What it does not erase: the name and the tax id (NIT) of the account, and payload_digest of
+-- corporate_request_receipts (00793), a SHA-256 of the whole request that no client reads and that
+-- tells a repeated send from a different one.
 --
 -- To erase the phone and the email of an approved company too, change ONE line: the constant
 -- c_erase_contact_on of _close_corporate_request. The accounts already resolved then need a second
 -- pass, and three texts need a word: the invoice, and "Mi empresa" in the app and on the web.
 --
 -- Accounts already resolved go through the same function below. Production, 2026-12-23: 16
--- accounts, all pending (4 companies, 12 fleets), and 0 rows in corporate_request_details.
+-- accounts, all pending (4 companies, 12 fleets), 0 rows in corporate_request_details and 0 forms
+-- in suspended_reason, where 00791 kept the one of an applicant who was an admin.
 --
 -- Not reversible: what this erases only exists in the database backups until they expire.
 -- Order: apply before merging the panel that reads the resolution. Rehearsal: supabase/tests/00812.
 -- ============================================================
-SET LOCAL lock_timeout = '2s';
+-- Below deadlock_timeout (1 s): if it crosses a request that is being sent, this file gives way and
+-- can be run again. The account first, the order in which the form and the decision take them.
+SET LOCAL lock_timeout = '500ms';
+LOCK TABLE public.corporate_accounts IN SHARE ROW EXCLUSIVE MODE;
 
 -- get_corporate_request_details is replaced whole. Stop if the live body is neither the one of
 -- 00796 (read in production on 2026-12-23) nor this file's own, on a second run.
@@ -89,6 +102,8 @@ BEGIN
     RETURN; -- resolved before: a reactivation is not the decision of the request
   END IF;
 
+  UPDATE public.corporate_accounts SET suspended_reason = NULL
+   WHERE id = p_account_id AND suspended_reason LIKE '{"request":%'; -- the form as 00791 kept it
   IF v_erase THEN
     -- contact_phone is NOT NULL and the installed apps expect a text.
     UPDATE public.corporate_accounts SET contact_phone = '', contact_email = NULL WHERE id = p_account_id;
@@ -104,20 +119,33 @@ CREATE OR REPLACE FUNCTION public.tg_corporate_accounts_close_request()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
 DECLARE
-  v_first text;
+  c_refused CONSTANT text := 'Esta solicitud ya se resolvió. Vuelve a abrirla para ver la decisión.';
+  v_first  text;
+  v_erased boolean;
 BEGIN
-  SELECT d.resolution INTO v_first FROM public.corporate_request_details d WHERE d.account_id = NEW.id;
+  SELECT d.resolution, d.contact_erased INTO v_first, v_erased FROM public.corporate_request_details d WHERE d.account_id = NEW.id;
+
+  -- The same rejection, another contact. Blank is what the decision itself writes. Without a private
+  -- row it is a fleet, which keeps its contact, or the company of a deleted account.
+  IF OLD.status = NEW.status THEN
+    IF (NEW.contact_phone <> '' OR NEW.contact_email <> '') AND COALESCE(v_erased, NOT (NEW.is_fleet_owner
+        OR EXISTS (SELECT FROM public.driver_fleets f WHERE f.corporate_account_id = NEW.id))) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'corporate_request_decided', MESSAGE = c_refused;
+    END IF;
+    RETURN NULL;
+  END IF;
+
   -- Without a private row (a fleet, or the company of a deleted account), the account says it.
   v_first := COALESCE(v_first, CASE
     WHEN OLD.status = 'rejected' THEN 'rejected'
     WHEN OLD.status = 'approved' OR (OLD.status = 'suspended' AND OLD.approved_at IS NOT NULL) THEN 'approved' END);
 
   IF v_first = 'rejected' OR (v_first = 'approved' AND NEW.status NOT IN ('approved', 'suspended')) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'corporate_request_decided',
-      MESSAGE = 'Esta solicitud ya se resolvió. Recarga la página para ver la decisión.';
+    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'corporate_request_decided', MESSAGE = c_refused;
   END IF;
 
-  IF NEW.status IN ('approved', 'rejected') THEN
+  -- Only the first one is the decision: reactivating a company is not, also when the row is gone.
+  IF v_first IS NULL AND NEW.status IN ('approved', 'rejected') THEN
     PERFORM public._close_corporate_request(NEW.id, NEW.status, pg_catalog.now(), auth.uid());
   END IF;
   RETURN NULL;
@@ -127,8 +155,60 @@ REVOKE ALL ON FUNCTION public.tg_corporate_accounts_close_request() FROM PUBLIC,
 
 CREATE OR REPLACE TRIGGER corporate_accounts_close_request
 AFTER UPDATE ON public.corporate_accounts
-FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR (NEW.status = 'rejected'
+  AND (OLD.contact_phone, OLD.contact_email) IS DISTINCT FROM (NEW.contact_phone, NEW.contact_email)))
 EXECUTE FUNCTION public.tg_corporate_accounts_close_request();
+
+-- The decision of the panel (admins; a fleet goes through ops_review_fleet_account, 00672). As two
+-- calls, an answer lost after the first one left the decision without its log for good: the second
+-- try finds a request that is not pending any more.
+CREATE OR REPLACE FUNCTION public.admin_decide_corporate_request(p_account_id uuid, p_decision text, p_reason text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE
+  v_me     uuid := auth.uid();
+  v_reason text := NULLIF(pg_catalog.btrim(p_reason), '');
+  v_action text := CASE p_decision WHEN 'approved' THEN 'approve_corporate' WHEN 'rejected' THEN 'reject_corporate' END;
+  v_status text;
+BEGIN
+  IF v_me IS NULL OR public.is_admin() IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('error', 'forbidden');
+  END IF;
+  IF v_action IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('error', 'invalid_decision');
+  END IF;
+  IF p_decision = 'rejected' AND COALESCE(pg_catalog.length(v_reason), 0) < 3 THEN
+    RETURN pg_catalog.jsonb_build_object('error', 'reason_required');
+  END IF;
+
+  SELECT a.status INTO v_status FROM public.corporate_accounts a WHERE a.id = p_account_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('error', 'account_not_found');
+  END IF;
+  IF v_status = p_decision AND EXISTS (
+    SELECT FROM public.admin_actions l WHERE l.admin_id = v_me AND l.action = v_action
+       AND l.target_type = 'corporate_account' AND l.target_id = p_account_id::text) THEN
+    RETURN pg_catalog.jsonb_build_object('success', true, 'status', v_status); -- the answer was lost
+  END IF;
+  IF v_status <> 'pending' THEN
+    RETURN pg_catalog.jsonb_build_object('error', 'account_changed', 'status', v_status);
+  END IF;
+
+  IF p_decision = 'approved' THEN
+    UPDATE public.corporate_accounts a SET status = 'approved', approved_at = pg_catalog.now(),
+           is_fleet_owner = a.is_fleet_owner OR EXISTS (SELECT FROM public.driver_fleets f WHERE f.corporate_account_id = a.id)
+     WHERE a.id = p_account_id;
+  ELSE
+    UPDATE public.corporate_accounts SET status = 'rejected', suspended_reason = v_reason WHERE id = p_account_id;
+  END IF;
+  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values, reason)
+  VALUES (v_me, v_action, 'corporate_account', p_account_id::text,
+          pg_catalog.jsonb_build_object('status', 'pending'), pg_catalog.jsonb_build_object('status', p_decision), v_reason);
+  RETURN pg_catalog.jsonb_build_object('success', true, 'status', p_decision);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_decide_corporate_request(uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_decide_corporate_request(uuid, text, text) TO authenticated;
 
 -- Pending: the form data, as in 00796, and that deciding erases it (the panel promises nothing
 -- without erased_on_decision). Resolved: the decision, never the data.
@@ -233,6 +313,7 @@ BEGIN
               WHERE pg_catalog.has_function_privilege(r.role, 'public._close_corporate_request(uuid,text,timestamptz,uuid)', 'EXECUTE')
                  OR pg_catalog.has_function_privilege(r.role, 'public.tg_corporate_accounts_close_request()', 'EXECUTE'))
      OR pg_catalog.has_function_privilege('anon', 'public.get_corporate_request_details(uuid)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon', 'public.admin_decide_corporate_request(uuid,text,text)', 'EXECUTE')
      OR pg_catalog.has_table_privilege('authenticated', 'public.corporate_request_details', 'SELECT') THEN
     RAISE EXCEPTION '00812: a client can reach the private request';
   END IF;

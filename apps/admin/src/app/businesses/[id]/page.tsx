@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { corporateService, fleetService, onboardingService, walletService } from '@tricigo/api';
 import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
+import { isOpsStaleError, opsErrorKey, opsErrorMessage } from '@/lib/opsErrors';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
@@ -31,13 +31,18 @@ const statusClasses: Record<CorporateAccountStatus, string> = {
   rejected: 'bg-surface-sunken text-ink-muted',
 };
 
+/** Another company is another page: nothing typed, open or on its way for one reaches the next. */
 export default function BusinessDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  return <BusinessDetail key={id} id={id} />;
+}
+
+function BusinessDetail({ id }: { id: string }) {
   const { t } = useTranslation('admin');
   const { can, ready } = usePanelCan();
   // A fleet account is fleets.review, a corporate client account corporate.clients (00668).
   const canReviewAccount = (isFleet: boolean) => (isFleet ? can('fleets.review') : can('corporate.clients'));
   const { showToast } = useToast();
-  const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { userId: adminUserId } = useAdminUser();
 
@@ -56,13 +61,12 @@ export default function BusinessDetailPage() {
   const [savingCommission, setSavingCommission] = useState(false);
 
   const isFleet = Boolean(account?.is_fleet_owner || hasFleet);
-  const request = useRequestDetails(
-    ready && can('corporate.clients') && account?.id === id && !isFleet ? account : null, adminUserId);
+  const request = useRequestDetails(ready && can('corporate.clients') && !isFleet ? account : null, adminUserId);
   const decision = request.details && request.details !== 'failed' && 'resolution' in request.details ? request.details : null;
 
   // The account on the page is older than what the server already knows: somebody decided between its
-  // read and the one of its request, or a decision was just made or refused. Its contact and its
-  // buttons do not hold any more, also if it cannot be read again.
+  // read and the one of its request, or a decision was just made, refused or left without an answer.
+  // Its contact and its buttons do not hold any more, also if it cannot be read again.
   const [changed, setChanged] = useState<CorporateAccount | null>(null);
   const decidedMeanwhile = account?.status === 'pending' && decision !== null;
   const outdated = decidedMeanwhile || (account !== null && account === changed);
@@ -100,15 +104,14 @@ export default function BusinessDetailPage() {
 
   useEffect(() => { fetchData(); }, [id]);
 
-  // Once on its own for each company: if that read fails, or the server keeps saying two things, the
-  // person asks for the next one. Before the paint, so the failure is not announced ahead of time.
-  const rereadFor = useRef<string | null>(null);
+  // Once on its own, since a decision it knows stays: if that read fails, or the server keeps saying
+  // two things, the person asks for the next one. Before the paint, so the failure is not announced
+  // ahead of time.
   useLayoutEffect(() => {
-    if (!decidedMeanwhile || rereadFor.current === id) return;
-    rereadFor.current = id;
+    if (!decidedMeanwhile) return;
     closeReject();
     void fetchData();
-  }, [decidedMeanwhile, id]);
+  }, [decidedMeanwhile]);
 
   async function reload() {
     setChanged(account);
@@ -117,11 +120,13 @@ export default function BusinessDetailPage() {
 
   async function refused(err: unknown) {
     showToast('error', opsErrorMessage(err, t));
-    if (isOpsStaleError(err)) {
+    const stale = isOpsStaleError(err);
+    if (stale) {
       setShowRejectModal(false);
       setShowSuspendModal(false);
-      await reload();
     }
+    // Without a refusal of the server there is no knowing whether it was written.
+    if (stale || !opsErrorKey(err)) await reload();
   }
 
   async function handleApprove() {
@@ -159,7 +164,7 @@ export default function BusinessDetailPage() {
     try {
       await corporateService.suspendAccount(id, adminUserId, suspendReason.trim());
       closeSuspend();
-      await fetchData();
+      await reload();
       showToast('success', t('businesses.suspended_success', { defaultValue: 'Empresa suspendida' }));
     } catch (err) {
       await refused(err);
@@ -173,7 +178,7 @@ export default function BusinessDetailPage() {
       // reactivateAccount (not approveAccount): also clears suspended_at /
       // suspended_reason and logs the 'reactivate_corporate' admin action.
       await corporateService.reactivateAccount(id, adminUserId);
-      await fetchData();
+      await reload();
       showToast('success', t('businesses.reactivated_success', { defaultValue: 'Empresa reactivada' }));
     } catch (err) {
       await refused(err);
@@ -465,7 +470,7 @@ export default function BusinessDetailPage() {
 
       {/* Reject modal */}
       <AdminDialog
-        open={showRejectModal && !outdated}
+        open={showRejectModal && !outdated && account.status === 'pending'}
         title={t('businesses.reject')}
         onClose={closeReject}
         busy={actionLoading}
@@ -495,7 +500,7 @@ export default function BusinessDetailPage() {
 
       {/* Suspend modal */}
       <AdminDialog
-        open={showSuspendModal}
+        open={showSuspendModal && !outdated && account.status === 'approved'}
         title={t('businesses.suspend')}
         onClose={closeSuspend}
         busy={actionLoading}
@@ -522,25 +527,33 @@ export default function BusinessDetailPage() {
 
 type RequestDetails = Awaited<ReturnType<typeof corporateService.getRequestDetails>>;
 
+type RequestDecision = Extract<NonNullable<RequestDetails>, { resolution: unknown }>;
+
 /**
  * What the server says of the request of a company, for the account as it was read and for this
- * person: with another one of either, the answer of before is gone at once.
+ * person: with another one of either, the answer of before is gone at once. A decision is final, so
+ * for the same person it stays, also when the next read fails.
  */
 function useRequestDetails(account: CorporateAccount | null, reviewerId: string | null | undefined) {
   const [answer, setAnswer] = useState<{ of: object; details: RequestDetails | 'failed' }>();
+  const [decided, setDecided] = useState<{ to: string; decision: RequestDecision }>();
   const [attempt, setAttempt] = useState(0);
   const key = useMemo(() => (account && reviewerId ? { account, reviewerId, attempt } : null), [account, reviewerId, attempt]);
   useEffect(() => {
     if (!key) return;
     let current = true;
-    const answered = (details: RequestDetails | 'failed') => { if (current) setAnswer({ of: key, details }); };
+    const answered = (details: RequestDetails | 'failed') => {
+      if (!current) return;
+      setAnswer({ of: key, details });
+      if (details && details !== 'failed' && 'resolution' in details) setDecided({ to: key.reviewerId, decision: details });
+    };
     corporateService.getRequestDetails(key.account.id).then(answered, () => answered('failed'));
     return () => { current = false; };
   }, [key]);
   return {
     /** The person may read it. `details` is undefined until the server answers. */
     readable: key !== null,
-    details: key && answer?.of === key ? answer.details : undefined,
+    details: !key ? undefined : decided?.to === key.reviewerId ? decided.decision : answer?.of === key ? answer.details : undefined,
     retry: () => setAttempt((n) => n + 1),
   };
 }

@@ -7,7 +7,7 @@ import { AdminToastProvider } from '@/components/ui/AdminToast';
 const actor = vi.hoisted(() => ({ role: 'admin', id: 'qa', status: 'pending', fleet: false, linked: false }));
 const details = vi.hoisted(() => vi.fn());
 const account = vi.hoisted(() => ({ contact_phone: '+5351234567', contact_email: 'qa@example.invalid' }));
-const decide = vi.hoisted(() => ({ approve: vi.fn(), reject: vi.fn(), reactivate: vi.fn() }));
+const decide = vi.hoisted(() => ({ approve: vi.fn(), reject: vi.fn(), reactivate: vi.fn(), suspend: vi.fn() }));
 const readAccount = vi.hoisted(() => vi.fn());
 const Refusal = vi.hoisted(() => class AppError extends Error {
   constructor(message: string, readonly code: string) { super(message); }
@@ -29,6 +29,7 @@ vi.mock('@tricigo/api', () => ({
   AppError: Refusal,
   corporateService: {
     getRequestDetails: details, approveAccount: decide.approve, rejectAccount: decide.reject, reactivateAccount: decide.reactivate,
+    suspendAccount: decide.suspend,
     getAccount: readAccount,
     getEmployees: async () => [], getCorporateRides: async () => [],
   },
@@ -44,6 +45,7 @@ beforeEach(() => {
   decide.approve.mockReset().mockResolvedValue(undefined);
   decide.reject.mockReset().mockResolvedValue(undefined);
   decide.reactivate.mockReset().mockResolvedValue(undefined);
+  decide.suspend.mockReset().mockResolvedValue(undefined);
 });
 
 it.each(['admin', 'super_admin', 'operator', 'marketing'])('TG251 review display for %s', async (role) => {
@@ -144,7 +146,7 @@ it('00812 says that the contact of a rejected company was erased instead of leav
   details.mockResolvedValue(decision({ resolution: 'rejected', resolved_by_name: null, contact_erased: true }));
   await page();
   await waitFor(() => expect(screenText()).toMatch(/Rechazada el 23 dic\.? 2026[^.]*\./));
-  expect(screenText()).toContain('Los datos del formulario, el teléfono y el correo se borraron al resolverla.');
+  expect(screenText()).toContain('Los datos del formulario, el teléfono y el correo se borraron al resolverla. El nombre y el NIT de la empresa quedan.');
   expect(screenText()).toContain('Se borró al resolver la solicitud.');
   expect(screenText()).not.toContain('por null');
 });
@@ -163,7 +165,7 @@ it('00812 warns before deciding, and shows the decision once it is made', async 
   await waitFor(() => expect(screenText()).toContain('Estos datos se borran al aprobar o rechazar la solicitud.'));
   await press(getButton('Rechazar'));
   expect(document.querySelector('[role="dialog"]')!.textContent)
-    .toContain('Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. No se puede deshacer.');
+    .toContain('Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. El nombre y el NIT quedan. No se puede deshacer.');
   await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, 'Faltan papeles');
   decide.reject.mockImplementation(async () => {
     actor.status = 'rejected';
@@ -295,7 +297,7 @@ describe('00812 the panel does not promise what the server does not do yet', () 
     await page();
     await waitFor(() => expect(screenText()).toContain('Esta solicitud no tiene datos adicionales.'));
     expect(screenText()).not.toContain('Sin especificar');
-    expect(await openReject()).toContain('Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. No se puede deshacer.');
+    expect(await openReject()).toContain('Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. El nombre y el NIT quedan. No se puede deshacer.');
   });
 
   it('when it does not know, warns that it can happen', async () => {
@@ -331,4 +333,118 @@ it.each([
   await page();
   await waitFor(() => expect(screenText()).toContain('Sin teléfono ni correo.'));
   expect(screenText()).not.toContain('Se borró al resolver la solicitud.');
+});
+
+describe('00812 a decision whose answer did not arrive', () => {
+  const lost = () => { throw new Error('Network request failed'); };
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const confirm = async (reason: string) => {
+    await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, reason);
+    await press(Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button')).at(-1)!);
+  };
+
+  it('reads the account again and shows what the server did', async () => {
+    await page();
+    await waitFor(() => expect(screenText()).toContain('QA Contact'));
+    await press(getButton('Rechazar'));
+    decide.reject.mockImplementation(async () => {
+      rejectedElsewhere();
+      details.mockResolvedValue(decision({ resolution: 'rejected', contact_erased: true }));
+      lost();
+    });
+    await confirm('Faltan papeles');
+    await waitFor(() => expect(screenText()).toContain('Rechazada el'));
+    expectNoContactNorDecision();
+    expect(dialog()).toBeNull();
+  });
+
+  it('keeps the contact away while it does not know', async () => {
+    await page();
+    await waitFor(() => expect(screenText()).toContain('QA Contact'));
+    decide.approve.mockImplementation(async () => lost());
+    readAccount.mockRejectedValue(new Error('internal'));
+    await press(getButton('Aprobar'));
+    await waitFor(() => expect(screenText()).toContain('Esta cuenta cambió y no pudimos volver a leerla.'));
+    expectNoContactNorDecision();
+  });
+
+  it('gives the window and its reason back when it did not get there either', async () => {
+    await page();
+    await waitFor(() => expect(screenText()).toContain('QA Contact'));
+    await press(getButton('Rechazar'));
+    decide.reject.mockImplementation(async () => lost());
+    await confirm('Faltan papeles');
+    await waitFor(() => expect(readAccount).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!.value).toBe('Faltan papeles');
+    expect(screenText()).toContain('+5351234567');
+  });
+
+  it('does not offer to suspend again a company that was suspended', async () => {
+    actor.status = 'approved';
+    details.mockResolvedValue(decision());
+    await page();
+    await press(await waitFor(() => getButton('Suspender')));
+    decide.suspend.mockImplementation(async () => { actor.status = 'suspended'; lost(); });
+    await confirm('Sin pago');
+    await waitFor(() => expect(queryAllButtons('Reactivar')).toHaveLength(1));
+    expect(dialog()).toBeNull();
+  });
+
+  it('a refusal that says nothing changed does not read the account again', async () => {
+    await page();
+    await waitFor(() => expect(screenText()).toContain('QA Contact'));
+    decide.approve.mockImplementation(async () => { throw new Refusal('raw', 'forbidden'); });
+    await press(getButton('Aprobar'));
+    await flush();
+    expect(screenText()).toContain('QA Contact');
+    expect(readAccount).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('00812 an answer that arrives late', () => {
+  function host() {
+    let refresh!: () => void;
+    function Host() {
+      const [, setCount] = useState(0);
+      refresh = () => setCount(count => count + 1);
+      return <AdminToastProvider><Business /></AdminToastProvider>;
+    }
+    return { Host, go: (id: string) => act(async () => { actor.id = id; refresh(); }) };
+  }
+
+  it('the company of before does not take the place of the one on screen', async () => {
+    let answerFirst!: (value: object) => void;
+    readAccount.mockReturnValueOnce(new Promise(resolve => { answerFirst = resolve; }))
+      .mockImplementation(async () => ({ ...company(), name: 'Second Company' }));
+    const { Host, go } = host();
+    await renderScreen(Host);
+    const first = company();
+    await go('second');
+    await waitFor(() => expect(screenText()).toContain('Second Company'));
+    await act(async () => { answerFirst(first); });
+    expect(screenText()).toContain('Second Company');
+    expect(screenText()).not.toContain('QA Company');
+  });
+
+  it('the window to reject a company does not stay open on another one', async () => {
+    const { Host, go } = host();
+    await renderScreen(Host);
+    await press(await waitFor(() => getButton('Rechazar')));
+    await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, 'Es de la primera');
+    await go('second');
+    await waitFor(() => expect(getButton('Rechazar')).toBeDefined());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await press(getButton('Rechazar'));
+    expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!.value).toBe('');
+  });
+
+  it('a decision it already knows is not forgotten when the next read of it fails', async () => {
+    details.mockResolvedValueOnce(decision({ resolution: 'rejected', contact_erased: true })).mockRejectedValue(new Error('internal'));
+    await page();
+    await waitFor(() => expect(readAccount).toHaveBeenCalledTimes(2));
+    await flush();
+    expectNoContactNorDecision();
+    expect(screenText()).toContain('Rechazada el');
+  });
 });

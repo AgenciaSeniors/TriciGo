@@ -17,6 +17,7 @@
 // form requires used to be dropped here without anyone noticing.
 // ============================================================
 
+import { AppError } from '../errors';
 import { corporateService } from './corporate.service';
 import { fleetService } from './fleet.service';
 import type { FleetMemberInput } from '@tricigo/types';
@@ -90,15 +91,21 @@ export function createFleetRequestSubmission() {
       if (accountId) {
         // Goes through the corp-admin row registerAccount creates; without
         // it RLS makes this a no-op and the first values stay.
-        await corporateService.updateAccount(accountId, {
-          name: account.name,
-          contact_phone: account.contact_phone,
-          contact_email: account.contact_email ?? null,
-          tax_id: account.tax_id ?? null,
-        });
-      } else {
-        accountId = (await corporateService.registerAccount(account)).id;
+        try {
+          await corporateService.updateAccount(accountId, {
+            name: account.name,
+            contact_phone: account.contact_phone,
+            contact_email: account.contact_email ?? null,
+            tax_id: account.tax_id ?? null,
+          });
+        } catch (err) {
+          // Rejected before its fleet got there: it takes no contact back (00812)
+          // and cannot be approved, so what is sent now is another request.
+          if (!(err instanceof AppError) || err.code !== 'CORPORATE_REQUEST_DECIDED') throw err;
+          accountId = null;
+        }
       }
+      accountId ??= (await corporateService.registerAccount(account)).id;
       await fleetService.submitFleetRequest({ ...fleet, corporate_account_id: accountId });
     },
   };

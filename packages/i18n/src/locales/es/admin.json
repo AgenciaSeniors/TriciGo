@@ -2439,7 +2439,7 @@
       "rejected": "Rechazada el {{date}}.",
       "rejected_by": "Rechazada el {{date}} por {{name}}.",
       "erased_form": "Los datos del formulario se borraron al resolverla. El teléfono y el correo quedaron como contacto de la empresa.",
-      "erased_all": "Los datos del formulario, el teléfono y el correo se borraron al resolverla."
+      "erased_all": "Los datos del formulario, el teléfono y el correo se borraron al resolverla. El nombre y el NIT de la empresa quedan."
     },
     "title": "Empresas aliadas",
     "filter_all": "Todas",
@@ -2480,7 +2480,7 @@
     "commission_hint": "La comisión general es 15%. Redúcela solo para acuerdos especiales: el pasajero paga menos y el conductor cobra lo mismo. Déjala vacía para usar la general.",
     "contact_erased": "Se borró al resolver la solicitud.",
     "contact_erased_short": "Borrado",
-    "reject_erases": "Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. No se puede deshacer.",
+    "reject_erases": "Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. El nombre y el NIT quedan. No se puede deshacer.",
     "reject_may_erase": "Al rechazar se pueden borrar los datos del formulario, el teléfono y el correo de la empresa, sin forma de recuperarlos.",
     "contact_none": "Sin teléfono ni correo.",
     "outdated": "Esta cuenta cambió y no pudimos volver a leerla. Los datos de antes ya no valen."

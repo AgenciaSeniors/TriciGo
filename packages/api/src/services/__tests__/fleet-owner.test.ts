@@ -1511,3 +1511,68 @@ describe('the refusal of the database on a request already decided (00812)', () 
     expect(db.admin_actions).toEqual([]);
   });
 });
+
+describe('the decision and its log in one call (00812)', () => {
+  const decided = (data: unknown) => { rpcResults.admin_decide_corporate_request = { data, error: null }; };
+
+  it.each([
+    ['approved', null, () => corporateService.approveAccount(ACCOUNT_A, ADMIN)],
+    ['rejected', 'Faltan papeles', () => corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Faltan papeles')],
+  ])('%s: the server writes both, the client neither', async (decision, reason, act) => {
+    seed('corporate_accounts', account({}));
+    decided({ success: true, status: decision });
+
+    await act();
+
+    expect(rpcCalls).toEqual([
+      { fn: 'admin_decide_corporate_request', args: { p_account_id: ACCOUNT_A, p_decision: decision, p_reason: reason } },
+    ]);
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ status: 'pending' })]);
+    expect(db.admin_actions).toEqual([]);
+  });
+
+  it('gives the refusal of the server to the panel, and writes nothing after it', async () => {
+    seed('corporate_accounts', account({}));
+    decided({ error: 'account_changed', status: 'rejected' });
+    await expect(corporateService.approveAccount(ACCOUNT_A, ADMIN)).rejects.toMatchObject({ code: 'account_changed' });
+    rpcResults.admin_decide_corporate_request = { data: null, error: queryError('P0001', 'Esta solicitud ya se resolvió.', 'corporate_request_decided') };
+    await expect(corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Motivo')).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_DECIDED' });
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ status: 'pending' })]);
+    expect(db.admin_actions).toEqual([]);
+  });
+
+  it('does not decide by other means when the answer is lost: the server may have written it', async () => {
+    seed('corporate_accounts', account({}));
+    rpcResults.admin_decide_corporate_request = { data: null, error: CONNECTION_LOST };
+    await expect(corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Motivo')).rejects.toThrow('connection failure');
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ status: 'pending' })]);
+  });
+});
+
+describe('suspending or reactivating a company that was not written', () => {
+  it.each([
+    ['suspendAccount', () => corporateService.suspendAccount(ACCOUNT_A, ADMIN, 'Motivo')],
+    ['reactivateAccount', () => corporateService.reactivateAccount(ACCOUNT_A, ADMIN)],
+  ])('%s says so instead of logging it as done', async (_name, act) => {
+    await expect(act()).rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
+    expect(db.admin_actions).toEqual([]);
+  });
+
+  it('and both work on one that is there', async () => {
+    seed('corporate_accounts', account({ status: 'approved' }));
+    await corporateService.suspendAccount(ACCOUNT_A, ADMIN, 'Motivo');
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ status: 'suspended', suspended_reason: 'Motivo' })]);
+    await corporateService.reactivateAccount(ACCOUNT_A, ADMIN);
+    expect(db.corporate_accounts).toEqual([expect.objectContaining({ status: 'approved', suspended_reason: null })]);
+    expect(db.admin_actions.map((a) => a.action)).toEqual(['suspend_corporate', 'reactivate_corporate']);
+  });
+});
+
+describe('writing a contact on a rejected company (00812 refuses it)', () => {
+  it('updateAccount gives the code and the words of the server', async () => {
+    seed('corporate_accounts', account({ status: 'rejected' }));
+    writeFailures.corporate_accounts = queryError('P0001', 'Esta solicitud ya se resolvió.', 'corporate_request_decided');
+    await expect(corporateService.updateAccount(ACCOUNT_A, { contact_phone: '+5351234567' }))
+      .rejects.toMatchObject({ code: 'CORPORATE_REQUEST_DECIDED', message: 'Esta solicitud ya se resolvió.' });
+  });
+});

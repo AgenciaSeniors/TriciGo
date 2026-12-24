@@ -19,7 +19,8 @@ CREATE TABLE public.admin_actions (
 UPDATE public.users SET full_name = 'Carol Admin' WHERE id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 -- Requests of before the migration. 01 approved, 02 rejected, 03 suspended after its approval,
--- 04 pending, 05 rejected fleet (driver_fleets), 06 approved fleet (flag), 07 rejected without a private row.
+-- 04 pending, 05 rejected fleet (driver_fleets), 06 approved fleet (flag), 07 rejected without a private row,
+-- 08 approved, with the form that 00791 left in suspended_reason when the applicant was an admin.
 INSERT INTO public.corporate_accounts (id, name, contact_phone, contact_email, tax_id, status, created_by, approved_at, suspended_reason, is_fleet_owner, updated_at)
 SELECT ('00000000-0000-4000-8000-0000000000' || n)::uuid, 'Vieja ' || n, '+53511111' || n, 'vieja' || n || '@example.invalid', 'NIT' || n, st,
        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ap, rs, fl, '2026-12-10 12:00+00'
@@ -30,7 +31,8 @@ SELECT ('00000000-0000-4000-8000-0000000000' || n)::uuid, 'Vieja ' || n, '+53511
     ('04', 'pending',   NULL,                               NULL,     false),
     ('05', 'rejected',  NULL,                               'Motivo', false),
     ('06', 'approved',  '2026-12-06 12:00+00',              NULL,     true),
-    ('07', 'rejected',  NULL,                               'Motivo', false)) v(n, st, ap, rs, fl);
+    ('07', 'rejected',  NULL,                               'Motivo', false),
+    ('08', 'approved',  '2026-12-08 12:00+00',              '{"request": {"comments": "Nota 08"}}', false)) v(n, st, ap, rs, fl);
 INSERT INTO public.driver_fleets VALUES ('00000000-0000-4000-8000-000000000005');
 INSERT INTO public.corporate_request_details (account_id, contact_name, sector, comments, requires_invoice)
 SELECT ('00000000-0000-4000-8000-0000000000' || n)::uuid, 'Persona ' || n, 'tourism', 'Nota ' || n, true

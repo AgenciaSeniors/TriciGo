@@ -32,7 +32,13 @@ corporate_request_details in the transaction that approves or rejects the
 account, and leaves the decision, its time and its author. An approved
 company keeps the phone and the email of corporate_accounts, because the
 invoice and the company screens use them. A rejected one loses both, and
-contact_erased says so in the row. Fleets keep their contact.
+contact_erased says so in the row. Fleets keep their contact. The name and
+the tax ID of the account stay, and so does the digest of the request in
+corporate_request_receipts (00793), which no client reads.
+The owner of a rejected company can still update the account. The trigger
+refuses a phone or an email written back into it, with the same DETAIL. A
+fleet form that is sent again after that rejection starts another account
+(createFleetRequestSubmission).
 A request is decided once, whoever writes. The same trigger refuses, with
 DETAIL corporate_request_decided, any other status for a rejected account,
 and anything but suspended and approved for an approved one. That covers a
@@ -41,7 +47,13 @@ deciding at the same time. Suspending, reactivating and deleting the account
 of the applicant work as before. To erase the contact of approved companies too, change
 the constant c_erase_contact_on of _close_corporate_request.
 approveAccount and rejectAccount only act on a pending account. Otherwise
-they throw account_changed and the page loads the account again.
+they throw account_changed and the page loads the account again. They call
+admin_decide_corporate_request (00812), which writes the decision and its
+row in admin_actions in one transaction. The same person who repeats the
+same decision, because the answer was lost, gets the same answer. Without
+the migration they write both from the client, as before.
+suspendAccount and reactivateAccount throw NOTHING_WRITTEN when the update
+answers without the row.
 get_corporate_request_details answers the form of a pending request or the
 decision of a resolved one, to admins only. A pending answer carries
 erased_on_decision from 00812 on. Without it the page does not say that
@@ -49,7 +61,9 @@ anything is erased.
 If the details say that the request was decided and the account on the page
 is still pending, the page hides the contact and the buttons at once and
 reads the account again, once on its own. If that read fails, they stay
-hidden next to a retry button.
+hidden next to a retry button. It does the same after an action whose
+answer did not arrive: any error that is not a refusal of the server means
+that it may have been written.
 In the directory, Borrado appears only for a rejected company without a
 fleet that has neither phone nor email. Any other blank contact is a dash.
 

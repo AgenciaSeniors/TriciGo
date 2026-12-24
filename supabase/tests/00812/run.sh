@@ -119,6 +119,22 @@ race "Y1 rejected and approved at the same time" "status = 'rejected', suspended
   "$BOTH = '' AND a.status = 'rejected' AND a.approved_at IS NULL $WHICH"
 race "Y2 approved and rejected at the same time" "status = 'approved', approved_at = now()" "status = 'rejected', suspended_reason = 'No'" \
   "$BOTH = '+5351111104' AND a.status = 'approved' AND a.suspended_reason IS NULL $WHICH"
+
+# Z1 the migration crosses a request that is being sent: the form writes the account and then its
+# details. The migration waits at its first lock, holding nothing the form needs, and both finish.
+# With the locks the other way round one of the two dies in a deadlock.
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+SENT="'00000000-0000-4000-8000-0000000000aa'"
+printf "BEGIN;\nINSERT INTO public.corporate_accounts (id, name, contact_phone, created_by) VALUES (%s, 'Enviando', '+5350000000', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');\n%s\nINSERT INTO public.corporate_request_details (account_id, contact_name) VALUES (%s, 'Persona');\nCOMMIT;\n" \
+  "$SENT" "$(until_true "EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'migration' AND wait_event_type = 'Lock')")" "$SENT" \
+  | PGAPPNAME=form db -f - >/dev/null 2>&1 & form_pid=$!
+said=$( { until_true "EXISTS (SELECT FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'form' AND l.relation = 'public.corporate_accounts'::regclass AND l.mode = 'RowExclusiveLock')"; cat "$MIG"; } \
+  | PGAPPNAME=migration db -1 -c "SET SESSION AUTHORIZATION postgres" -f - 2>&1 >/dev/null) || { echo "FAIL Z1 the migration: ${said:0:200}"; bad=1; }
+wait "$form_pid" || { echo "FAIL Z1: the request was lost"; bad=1; }
+[[ "$said" != *"never came"* ]] || { echo "Z1 could not run" >&2; exit 2; }
+
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 [ "$bad" = 0 ] || exit 1
 echo "PASS"
