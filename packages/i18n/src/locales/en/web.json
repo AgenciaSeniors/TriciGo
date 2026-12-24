@@ -1414,7 +1414,6 @@
     "missing_size": "Choose the number of employees to send.",
     "missing_phone": "Enter the contact phone to send.",
     "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
-    "rides_invalid": "Enter the rides per month as a whole number.",
     "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
     "page_session_changed": "Your session changed. We no longer show the previous account's details. Reload the page to see the ones for your current account.",
     "draft_other_account": "Another account signed in on this browser, so we hid what you typed. To get it back, sign in with your account in another tab, without reloading this one. To go on with the current account, reload the page.",

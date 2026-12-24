@@ -344,3 +344,52 @@ describe('TG-217 R4: a summary that answers first waits for its list', () => {
     expect(screenText()).toContain('0 reseñas');
   });
 });
+
+// Seen on the emulator: with 20 comments on screen, a failed "load more" replaced them all with
+// the error.
+describe('TG-390: a failed next page leaves the comments on screen', () => {
+  const serve = (nextPage: () => Response) => backend.onPath(list, req => {
+    const offset = Number(new URLSearchParams(req.path.split('?')[1]).get('offset'));
+    return offset === 0 ? json(pageOf(1)) : nextPage();
+  });
+  const broken = () => json({ code: 'PGRST002', message: 'Could not query the database for the schema cache' }, { status: 503 });
+
+  async function failNextPage() {
+    backend.onPath(summary, () => totals(40));
+    serve(broken);
+    await renderScreen(DriverReviewsScreen);
+    await waitFor(() => expect(screenText()).toContain('Fila 1.'));
+    await reachEnd();
+    await waitFor(() => expect(listOffsets().at(-1)).toBe(20));
+  }
+
+  it('keeps them, says why below and offers the retry', async () => {
+    await failNextPage();
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    expect(screenText()).toContain('Fila 1.');
+    expect(listIds()).toHaveLength(20);
+    expect(screenText()).toContain('40 reseñas');
+    expect(screenText()).toContain(tr('ui.error_state.description'));
+    expect(screenText()).not.toContain('schema cache');
+
+    // The scroll does not ask again on its own; the driver does.
+    const asked = listOffsets().length;
+    await reachEnd();
+    expect(listOffsets()).toHaveLength(asked);
+    serve(() => json(pageOf(21)));
+    await press(retry);
+    await waitFor(() => expect(listIds()).toHaveLength(40));
+    expect(listOffsets().slice(asked)).toEqual([20]);
+    expect(screenText()).not.toMatch(/Reintentar/i);
+  });
+
+  it('a reload that works takes the notice away', async () => {
+    await failNextPage();
+    await waitFor(() => getButton(/Reintentar/i));
+    serve(() => json(pageOf(21)));
+    await refocus();
+    await waitFor(() => expect(screenText()).not.toMatch(/Reintentar/i));
+    await reachEnd();
+    await waitFor(() => expect(listIds()).toHaveLength(40));
+  });
+});

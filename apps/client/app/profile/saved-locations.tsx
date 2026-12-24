@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, FlatList, Alert, Pressable, RefreshControl, Platform, ScrollView } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,7 +13,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { customerService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel, heldFixedSlot, kindAfterEdit } from '@tricigo/utils';
+import { triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel, heldFixedSlot, kindAfterEdit, readErrorKey } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -51,7 +51,8 @@ export default function SavedLocationsScreen() {
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  // The read of the pull whose spinner is turning.
+  const [pulledRead, setPulledRead] = useState<number | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [newLabel, setNewLabel] = useState('');
@@ -71,26 +72,50 @@ export default function SavedLocationsScreen() {
 
   const isWeb = Platform.OS === 'web';
 
+  // Only the newest read writes the screen: one that ends later, with places or
+  // with a failure, is from before (TG-390). A pull counts once it answers: when
+  // it fails it says nothing, and a load still pending decides.
+  const startedReads = useRef(0);
+  const latestRead = useRef(0);
   const loadLocations = useCallback(() => {
     if (!user) { setLoading(false); return; }
+    const read = ++startedReads.current;
+    latestRead.current = read;
     setLoading(true);
     customerService.ensureProfile(user.id).then((cp) => {
+      if (read !== latestRead.current) return;
       setProfile(cp);
       setLocations(cp.saved_locations ?? []);
-    }).catch((err) => setError(getErrorMessage(err))).finally(() => setLoading(false));
+      setError(null);
+    }).catch((err) => {
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.saved_locations'));
+    }).finally(() => { if (read === latestRead.current) setLoading(false); });
   }, [user]);
 
   useEffect(() => {
     loadLocations();
   }, [loadLocations]);
 
+  // A save or a delete just changed the list: a read that started before it holds
+  // the old one, which the next save would write back whole (TG-390).
+  const retireReads = () => {
+    latestRead.current = ++startedReads.current;
+    setLoading(false);
+    setPulledRead(null);
+  };
+
   const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    if (!user) { setRefreshing(false); return; }
+    if (!user) return;
+    const read = ++startedReads.current;
+    setPulledRead(read);
     customerService.ensureProfile(user.id).then((cp) => {
+      if (read < latestRead.current) return;
+      latestRead.current = read;
       setProfile(cp);
       setLocations(cp.saved_locations ?? []);
-    }).catch(() => {}).finally(() => setRefreshing(false));
+      setError(null);
+      setLoading(false);
+    }).catch(() => {}).finally(() => setPulledRead((turning) => (turning === read ? null : turning)));
   }, [user]);
 
   // Linked from the search panel's empty Casa / Trabajo row: open the sheet
@@ -136,6 +161,7 @@ export default function SavedLocationsScreen() {
       }
 
       await customerService.updateProfile(profile.id, { saved_locations: updated });
+      retireReads();
       setLocations(updated);
       setSheetVisible(false);
       setNewLabel('');
@@ -165,6 +191,7 @@ export default function SavedLocationsScreen() {
           const updated = locations.filter((_, i) => i !== index);
           try {
             await customerService.updateProfile(profile.id, { saved_locations: updated });
+            retireReads();
             setLocations(updated);
             // UX: silent delete success left the user wondering if the
             // row vanished because of a network error — add a confirm
@@ -228,7 +255,7 @@ export default function SavedLocationsScreen() {
       <Screen bg="cuban" padded>
         <View className="pt-4 flex-1">
           <ScreenHeader title={t('profile.saved_locations_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadLocations(); }} />
         </View>
       </Screen>
     );
@@ -258,7 +285,7 @@ export default function SavedLocationsScreen() {
           data={locations}
           keyExtractor={(_, i) => String(i)}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#FF4D00" />
+            <RefreshControl refreshing={pulledRead !== null} onRefresh={handleRefresh} tintColor="#FF4D00" />
           }
           renderItem={({ item, index }) => (
             <Card variant="outlined" padding="md" className="mb-2">

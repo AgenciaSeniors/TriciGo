@@ -839,6 +839,7 @@
     "export_unavailable": "Exportación no disponible",
     "feature_unavailable": "Esta función todavía no está disponible.",
     "document_locked": "Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.",
+    "duplicate_record": "Este registro ya existe.",
     "photo_unreadable": "No pudimos abrir esa foto. Si está guardada en iCloud, ábrela primero en la app Fotos para que se descargue, o toma una foto nueva.",
     "photo_picker_failed": "No pudimos abrir la cámara ni la galería. Inténtalo de nuevo.",
     "invalid_email": "Correo inválido",
@@ -1369,7 +1370,10 @@
     },
     "error_state": {
       "title": "Algo salió mal",
-      "description": "No se pudo cargar la información. Intenta de nuevo."
+      "description": "No se pudo cargar la información. Intenta de nuevo.",
+      "no_connection": "Sin conexión a internet. Revisa tu red e intenta de nuevo.",
+      "session_expired": "Tu sesión venció. Cierra sesión y vuelve a entrar.",
+      "rate_limited": "Hiciste demasiados intentos. Espera un momento e intenta de nuevo."
     },
     "submit_poi_sheet": {
       "title": "Sugerir lugar",
