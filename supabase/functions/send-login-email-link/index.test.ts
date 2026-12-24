@@ -24,6 +24,10 @@ const db = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   queries: [] as Query[],
   links: [] as Row[],
+  /** mailable_user_emails (00635) answering an error, as with the function missing. */
+  ruleDown: false,
+  /** The accounts that rule was asked about. */
+  asked: [] as string[],
 }));
 const limiter = vi.hoisted(() => ({
   rateLimit: vi.fn(),
@@ -48,8 +52,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       filters: [],
       selected: '',
     };
+    let pattern: { key: string; literal: string } | null = null;
     const matches = (row: Row) =>
-      call.filters.every(([key, value]) => row[key] === value);
+      call.filters.every(([key, value]) => row[key] === value)
+      && (!pattern || String(row[pattern.key]).toLowerCase() === pattern.literal);
     const result = () => {
       db.queries.push(structuredClone(call));
       const rows = db.rows[table] ?? [];
@@ -67,16 +73,17 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       ilike: (key: string, value: string) => {
         // Fixtures deliberately include mixed case and literal underscore addresses.
-        const literal = value.replace(/\\([%_])/g, '$1').toLowerCase();
-        const row = (db.rows[table] ?? []).find(
-          (r) => String(r[key]).toLowerCase() === literal,
-        );
-        call.filters.push(['id', row?.id ?? '__no_match__']);
+        // As in LIKE, a backslash makes the next character literal, itself included.
+        pattern = { key, literal: value.replace(/\\(.)/g, '$1').toLowerCase() };
         return q;
       },
+      limit: () => q,
+      // Like PostgREST: two rows are an error and no row, never the first one.
       maybeSingle: async () => {
         const r = result();
-        return { ...r, data: r.data[0] ?? null };
+        return r.data.length > 1
+          ? { data: null, error: { code: 'PGRST116', message: 'multiple rows returned' } }
+          : { ...r, data: r.data[0] ?? null };
       },
       single: async () => {
         const r = result();
@@ -92,8 +99,35 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   return {
     createClient: () => ({
       from: query,
+      // public.mailable_user_emails, the rule of 00635: confirmed with our link, or the
+      // same address on a Google or Apple identity the provider verified.
+      rpc: async (fn: string, args: { p_user_ids: string[] }) => {
+        if (fn !== 'mailable_user_emails') throw new Error(`Unexpected rpc: ${fn}`);
+        db.asked.push(...args.p_user_ids);
+        if (db.ruleDown) return { data: null, error: { message: 'function not found' } };
+        const same = (a: unknown, b: unknown) =>
+          String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+        const proven = (db.rows.users ?? []).filter((u) =>
+          args.p_user_ids.includes(String(u.id))
+          && (u.email_verified_at != null
+            || (db.rows.identities ?? []).some((i) =>
+              i.user_id === u.id
+              && ['google', 'apple'].includes(String(i.provider))
+              && i.email_verified === true
+              && same(i.email, u.email))));
+        return {
+          data: proven.map((u) => ({ user_id: u.id, email: String(u.email).trim() })),
+          error: null,
+        };
+      },
       auth: {
         admin: {
+          getUserById: async (id: string) => {
+            const user = (db.rows.auth_users ?? []).find((u) => u.id === id);
+            return user
+              ? { data: { user: { ...user } }, error: null }
+              : { data: { user: null }, error: { message: 'User not found' } };
+          },
           generateLink: async (value: Row) => {
             db.links.push(value);
             return {
@@ -157,6 +191,8 @@ beforeEach(() => {
   db.rows = {};
   db.queries = [];
   db.links = [];
+  db.ruleDown = false;
+  db.asked = [];
   sent.length = 0;
   unexpected.length = 0;
   relay.mockClear();
@@ -212,7 +248,23 @@ beforeEach(() => {
       email_verified_at: NOW,
     },
   ];
+  db.rows.auth_users = [{ id: USER, email: EMAIL }];
 });
+const OTHER = '00000000-0000-4000-8000-000000000002';
+/** What GoTrue keeps of a Google or Apple sign-in. */
+const identity = (extra: Row = {}): Row => ({
+  user_id: USER,
+  provider: 'google',
+  email: EMAIL,
+  email_verified: true,
+  ...extra,
+});
+/** The visible text of the e-mail, with its entities decoded. */
+const mailText = () =>
+  String(sent[0].body.template)
+    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
 describe('send-login-email-link handler', () => {
   it.each(['', 'invalid', 'a@b', 'a b@example.test'])(
     'rejects invalid email %s',
@@ -285,12 +337,12 @@ describe('send-login-email-link handler', () => {
         subject: 'Tu enlace para entrar a TriciGo',
       });
       expect(sent[0].body.template).toContain(
-        'https://example.supabase.co/auth/v1/verify?token=%61bcdef&type=magiclink',
+        'https://example.supabase.co/auth/v1/verify?token=%61bcdef&amp;type=magiclink',
       );
       expect(sent[0].body.template).not.toContain('evil.test');
       // TG-3: the brand orange of the apps, from brand.ts.
-      expect(sent[0].body.template).toContain('background:#FF4D00');
-      expect(sent[0].body.template).toContain('background:#FF4D00;color:#000000');
+      expect(sent[0].body.template).toContain('bgcolor="#FF4D00"');
+      expect(sent[0].body.template).toMatch(/color: #000000; text-decoration: none[^>]*>\s*Entrar a mi cuenta/);
       expect(sent[0].body.template).not.toMatch(/#ff6a00/i);
       expect(sent[0].init.headers).toMatchObject({
         apikey: SERVICE,
@@ -298,4 +350,85 @@ describe('send-login-email-link handler', () => {
       });
     },
   );
+
+  // Until TG-3 only the address confirmed with our own link counted. On 2026-12-24, 51 of the
+  // 132 addresses that had asked for the link in 30 days were proven by Google or Apple: the
+  // app told those people to check their inbox and nothing was ever sent.
+  it.each(['google', 'apple'])(
+    'sends it to an address the %s sign-in of that account proves',
+    async (provider) => {
+      db.rows.users[0].email_verified_at = null;
+      db.rows.identities = [identity({ provider, email: 'ANA_test@example.TEST' })];
+      expect(await (await login()).json()).toEqual({ success: true });
+      expect(db.links).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body.recipient_email).toBe(EMAIL);
+    },
+  );
+  it.each([
+    ['a Google identity with another address', { email: 'otra@example.test' }],
+    ['an address Google did not verify', { email_verified: false }],
+    ['a password identity', { provider: 'email' }],
+    ['the identity of another account', { user_id: OTHER }],
+  ])('sends nothing on the strength of %s', async (_what, extra) => {
+    db.rows.users[0].email_verified_at = null;
+    db.rows.identities = [identity(extra)];
+    expect(await (await login()).json()).toEqual({ success: true });
+    expect(db.links).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  // The link opens whatever account GoTrue holds that address for, not the row we looked up.
+  it.each([
+    ['another account', [{ id: OTHER, email: EMAIL }, { id: USER, email: 'phone_5350000001@tricigo.app' }]],
+    ['no account', [{ id: USER, email: 'phone_5350000001@tricigo.app' }]],
+  ])('sends nothing when the address signs in to %s', async (_what, authUsers) => {
+    db.rows.auth_users = authUsers;
+    expect(await (await login()).json()).toEqual({ success: true });
+    expect(db.links).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  it('an address two accounts carry opens the one that proved it', async () => {
+    db.rows.users = [
+      { id: OTHER, full_name: 'Quien la escribió', email: EMAIL, email_verified_at: null },
+      { id: USER, full_name: 'Ana Pérez', email: EMAIL, email_verified_at: null },
+    ];
+    db.rows.auth_users.push({ id: OTHER, email: 'phone_5350000001@tricigo.app' });
+    db.rows.identities = [identity()];
+    await login();
+    expect(db.links).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(mailText()).toContain('Hola, Ana .');
+  });
+  it('a backslash in the address is part of it, not a wildcard escape', async () => {
+    await login({ email: 'an\\a_test@example.test', app: 'driver' });
+    expect(db.asked).toEqual([]); // no account was found at all
+    expect(db.links).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  it('sends nothing when the proven-address rule cannot be asked', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.ruleDown = true;
+    expect(await (await login()).json()).toEqual({ success: true });
+    expect(db.links).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(log).toHaveBeenCalled();
+  });
+  it('an e-mail send-email refuses is in the log, without the address or the link', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    relay.mockResolvedValueOnce(new Response('{"error":"boom"}', { status: 502 }));
+    expect(await (await login()).json()).toEqual({ success: true });
+    expect(JSON.stringify(log.mock.calls)).toContain('502');
+    expect(JSON.stringify(log.mock.calls)).not.toContain(EMAIL);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('abcdef');
+  });
+  it('the e-mail uses the shared layout and does not tell people not to reply', async () => {
+    db.rows.users[0].full_name = '<b>Ana</b> Pérez';
+    await login();
+    const html = String(sent[0].body.template);
+    expect(html).toContain('logo-email-on-orange.png');
+    expect(html).not.toContain('<b>');
+    expect(mailText()).toContain('Vence en 1 hora y sirve una sola vez.');
+    expect(mailText()).not.toMatch(/no responder/i);
+    expect(mailText()).toContain('soporte@tricigo.com');
+  });
 });
