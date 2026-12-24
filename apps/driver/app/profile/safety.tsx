@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Pressable, Linking, Alert } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -32,6 +33,8 @@ export default function DriverSafetyCenterScreen() {
   const driverLat = useLocationStore((s) => s.latitude);
   const driverLng = useLocationStore((s) => s.longitude);
   const history = useIncidentHistory(user?.id);
+  // Support resolves a report while the screen stays open.
+  useRefreshOnFocus(history.refresh);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sosInFlight, setSosInFlight] = useState(false);
 
