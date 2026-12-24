@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { getErrorMessage } from '@tricigo/utils';
+import { isReasonValid } from '@/lib/actionReason';
 import { AdminDialog, DialogButton } from './AdminDialog';
 
 type Mode = 'code' | 'phone';
@@ -59,7 +60,7 @@ export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftMo
   // Inputs are step=1 so decimals are rare, but this is money — be exact.
   const amount = Math.round(parseFloat(amountStr));
   const valid =
-    !!recipient && !isNaN(amount) && amount > 0 && amount <= 10_000_000 && note.trim().length >= 3;
+    !!recipient && !isNaN(amount) && amount > 0 && amount <= 10_000_000 && isReasonValid(note);
 
   const handleSearch = async () => {
     const q = query.trim();

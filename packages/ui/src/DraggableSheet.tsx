@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Platform, ScrollView } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, Platform, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
   BottomSheetScrollView,
@@ -12,11 +12,25 @@ import BottomSheetLib, {
   type BottomSheetHandleProps,
 } from '@gorhom/bottom-sheet';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanDark } from '@tricigo/theme';
+import { cubanDark, cubanLight } from '@tricigo/theme';
 import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
+import { Text } from './Text';
 
 /** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
 const BUTTON_UNDER_FIELD = 92;
+
+/**
+ * TG-463: a sheet that has not started to open is asked to, once a second. After OFFER_AT quiet
+ * seconds the button that brings it back shows; at REMOUNT_AT it is mounted again, REMOUNTS times at
+ * most. An opening under way is left alone, and after OPENING_MAX seconds the button shows: on a slow
+ * phone a good one ended 5 to 13 s after the first drawing. The button counts every second, also the
+ * late ones of a busy phone: it takes nothing away. Mounting again waits for quiet seconds on time.
+ */
+const OPEN_CHECK_MS = 1000;
+const OFFER_AT = 2;
+const REMOUNT_AT = 4;
+const OPENING_MAX = 15;
+const REMOUNTS = 2;
 
 export interface DraggableSheetProps {
   /** Snap points as percentages or pixel values, e.g. ['25%', '50%', '90%'] */
@@ -122,6 +136,149 @@ function SheetFooter(props: BottomSheetFooterProps) {
   );
 }
 
+/** Puts the button that brings the sheet back under it, or takes it away. */
+type Offer = (there: boolean) => void;
+
+/**
+ * TG-463: a sheet that never opens leaves the driver with the map alone: no «Llegué», chat,
+ * cancel nor SOS in the middle of a trip.
+ *
+ * @gorhom/bottom-sheet 5.2.8 mounts the sheet closed (index -1: below the screen, and opacity 0
+ * on Android) and opens it from one reaction to its snap points. That reaction leaves without
+ * doing anything while `isLayoutCalculated` is false, and that flag is another reaction of the
+ * same frame: when it runs after, nothing opens the sheet any more. The snap points of the trip
+ * change right after the mount (its footer is measured), which sorts those reactions again.
+ *
+ * onChange is the proof that it opened: it is called when the opening ends. onAnimate says it
+ * started, so the reaction did run: from there nothing is asked nor mounted by itself, which would
+ * move the sheet under a finger or drop what the driver was writing. Without either, the sheet is
+ * asked to open, and later mounted again. animateOnMount={false} is no way out: the same reaction places the sheet, and with it a
+ * lost turn is never repeated.
+ */
+function useOpensForSure(ref: React.RefObject<BottomSheetLib | null>, initialIndex: number) {
+  const [mount, setMount] = useState(0);
+  const opened = useRef(false);
+  const opening = useRef(false);
+  /** Seconds with an opening under way. One that starts before the last ended does not begin them again. */
+  const openingFor = useRef(0);
+  /** Starts the checks again when they had ended: an opening can start after them. */
+  const watch = useRef(() => {});
+  const offer = useRef<Offer | null>(null);
+  const indexRef = useRef(initialIndex);
+  indexRef.current = initialIndex;
+
+  const again = useCallback(() => {
+    opened.current = false;
+    opening.current = false;
+    openingFor.current = 0;
+    setMount((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || indexRef.current < 0) return undefined;
+    let quiet = 0;
+    let asked = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      const due = Date.now() + OPEN_CHECK_MS;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (opened.current) return;
+        // A second that came late says nothing: the JS thread was stuck, or the app in the
+        // background, and what the sheet had to say may be waiting right behind. So it does not bring
+        // a new mount nearer. The button cannot wait for that: on a phone where every second is late
+        // it would never come back.
+        const late = Date.now() - due > OPEN_CHECK_MS / 2;
+        if (opening.current) {
+          openingFor.current += 1;
+          if (openingFor.current >= OPENING_MAX) offer.current?.(true);
+          else wait();
+          return;
+        }
+        if (!late) quiet += 1;
+        if (quiet >= REMOUNT_AT) {
+          if (mount < REMOUNTS) again();
+          return;
+        }
+        asked += 1;
+        if (asked >= OFFER_AT) offer.current?.(true);
+        // Also in a late second: the library leaves when its layout is not measured yet.
+        ref.current?.snapToIndex(indexRef.current);
+        wait();
+      }, OPEN_CHECK_MS);
+    };
+    watch.current = () => {
+      if (timer !== undefined) return;
+      openingFor.current = 0;
+      wait();
+    };
+    wait();
+    return () => {
+      clearTimeout(timer);
+      watch.current = () => {};
+    };
+  }, [mount, ref, again]);
+
+  const onIndex = useCallback((index: number) => {
+    if (index < 0) return;
+    opened.current = true;
+    offer.current?.(true);
+  }, []);
+  const onAnimate = useCallback((_from: number, to: number) => {
+    if (to < 0) return;
+    opening.current = true;
+    if (opened.current) return;
+    // It comes up after all: a button that was offered goes away until it is covered. If this opening
+    // does not end either the button comes back, also when nothing was being checked any more.
+    offer.current?.(false);
+    watch.current();
+  }, []);
+
+  return { mount, again, onIndex, onAnimate, offer };
+}
+
+/**
+ * TG-463: the way back to the panel when it is not on the screen. It is offered once the sheet
+ * opened (it covers the button) or once it is late, so it never flashes while the sheet comes up.
+ * It keeps that to itself: a state of the sheet would draw the whole trip again.
+ */
+function ShowAgain({ offer, background, ink, edge, bottomPad, onPress }: {
+  offer: React.RefObject<Offer | null>;
+  background: string;
+  ink: string;
+  edge: string;
+  bottomPad: number;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation('common');
+  const [there, setThere] = useState(false);
+  // Before the effects of the sheet, its next sibling: it can say it opened in its first one.
+  useLayoutEffect(() => {
+    offer.current = setThere;
+    return () => {
+      offer.current = null;
+    };
+  }, [offer]);
+  if (!there) return null;
+  return (
+    <Pressable
+      testID="sheet-show-again"
+      accessibilityRole="button"
+      // A screen reader finds it under an open sheet too, on purpose: a sheet that is lost later says
+      // nothing, so there is no telling the two apart, and this is the only way back. The hint says when.
+      accessibilityHint={t('sheet.show_again_hint')}
+      onPress={onPress}
+      style={[styles.showAgain, { backgroundColor: background, paddingBottom: bottomPad, minHeight: SHOW_AGAIN_HEIGHT + bottomPad }]}
+    >
+      <View style={[styles.showAgainButton, { borderColor: edge }]}>
+        <Text variant="body" style={{ color: ink, fontWeight: '600' }}>
+          {t('sheet.show_again')}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 /**
  * Gesture-driven draggable bottom sheet with TriciGo theming.
  * Wraps @gorhom/bottom-sheet with consistent styling.
@@ -146,10 +303,12 @@ export function DraggableSheet({
   const ref = sheetRef ?? internalRef;
   const insets = useSafeAreaInsets();
   const bottomPad = bottomSafeArea ? insets.bottom : 0;
+  const { mount, again, onIndex, onAnimate, offer } = useOpensForSure(ref, initialIndex);
 
   const isDark = theme === 'dark';
   // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
-  const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
+  // Light: the page color too. In white, the driver home had a white frame around its cream card (TG-104).
+  const sheetColor = isDark ? cubanDark.bg.paper : cubanLight.bg.paper;
   const withFooter = hasContent(footer);
   const [footerHeight, setFooterHeightState] = useState(0);
   const onFooterHeightRef = useRef(onFooterHeight);
@@ -228,6 +387,7 @@ export function DraggableSheet({
 
   const handleSheetChange = useCallback(
     (index: number) => {
+      onIndex(index);
       if (keyboardToClear.current) {
         reveal(keyboardToClear.current);
         keyboardToClear.current = null;
@@ -235,7 +395,7 @@ export function DraggableSheet({
       if (index === -1 && onClose) onClose();
       if (onChange) onChange(index);
     },
-    [onClose, onChange, reveal],
+    [onClose, onChange, onIndex, reveal],
   );
 
   // Web fallback: render as a fixed bottom panel if needed
@@ -280,7 +440,21 @@ export function DraggableSheet({
 
   return (
     <FooterContext.Provider value={footerState}>
+      {/* TG-463: under the sheet, which covers it at every height. It only shows when the sheet is
+          not on the screen: also when it did open and was lost later (react-native-reanimated
+          4.3.0 can send it back below the screen on a render, and says nothing). */}
+      {!enablePanDownToClose && (
+        <ShowAgain
+          offer={offer}
+          background={sheetColor}
+          ink={isDark ? cubanDark.ink.primary : cubanLight.ink.primary}
+          edge={isDark ? cubanDark.ink.secondary : cubanLight.ink.secondary}
+          bottomPad={bottomPad}
+          onPress={again}
+        />
+      )}
       <BottomSheetLib
+        key={mount}
         ref={ref}
         snapPoints={snapPoints}
         index={initialIndex}
@@ -297,6 +471,7 @@ export function DraggableSheet({
         footerComponent={withFooter ? SheetFooter : undefined}
         enablePanDownToClose={enablePanDownToClose}
         onChange={handleSheetChange}
+        onAnimate={onAnimate}
         style={style}
         topInset={topInset}
         animateOnMount
@@ -322,7 +497,25 @@ export function DraggableSheet({
   );
 }
 
+/** Lower than the lowest sheet (the handle and the pinned action of the trip), so it never shows beside it. */
+const SHOW_AGAIN_HEIGHT = 60;
+
 const styles = StyleSheet.create({
+  showAgain: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  showAgainButton: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+  },
   // The library's own default background; backgroundStyle goes over it.
   background: {
     backgroundColor: 'white',

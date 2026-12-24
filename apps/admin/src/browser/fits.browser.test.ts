@@ -34,6 +34,27 @@ describe.concurrent.each(SIZES)('at $width px with text x$text', ({ width, text 
     await expectEverythingFits(page);
   });
 
+  // These two cut their columns on a phone with no way to reach them, and had no window to edit in.
+  it.for([
+    { show: 'service-types', edit: 'Editar Auto Confort' },
+    { show: 'zones', edit: 'Editar Aeropuerto Internacional José Martí (terminales 1, 2 y 3)' },
+  ])('the settings hold, and so does their window: $show', async ({ show, edit }, { open }) => {
+    const page = await open({ show, width, text });
+    await expectEverythingFits(page);
+    await page.getByRole('button', { name: edit }).filter({ visible: true }).click();
+    const box = (await page.getByRole('dialog').boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.y + box.height).toBeLessThanOrEqual(740);
+    await expectEverythingFits(page);
+  });
+
+  it('the history of a record and the framing of a photo hold', async ({ open }) => {
+    await expectEverythingFits(await open({ show: 'history', width, text }));
+    const page = await open({ show: 'crop', width, text });
+    await page.getByRole('dialog').waitFor();
+    await expectEverythingFits(page);
+  });
+
   it('no page of the menu breaks a word', async ({ open }) => {
     const page = await open({ width, text });
     if (width < 1024) {
@@ -209,7 +230,7 @@ describe.concurrent('the text really grows', () => {
 });
 
 describe.concurrent('on a phone', () => {
-  it.for(['list', 'past-end', 'error', 'windows'])('every control is as high as a finger: %s', async (show, { open }) => {
+  it.for(['list', 'past-end', 'error', 'windows', 'history', 'service-types', 'zones'])('every control is as high as a finger: %s', async (show, { open }) => {
     const page = await open({ show, width: 360, waiting: 1 });
     expect(await smallControls(page)).toEqual([]);
   });
