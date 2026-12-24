@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
+import { ThemeProvider } from '@react-navigation/native';
 import { View, ActivityIndicator, AppState } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { useAppFonts } from '@/lib/appFonts';
@@ -10,6 +11,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
+import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
 import { colors } from '@tricigo/theme';
 import { getSupabaseClient, driverService } from '@tricigo/api';
@@ -308,22 +310,24 @@ function RootNavigator() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="profile" />
-      <Stack.Screen name="trip" />
-      <Stack.Screen name="chat" />
-      {/* BUG-294: route name must match the actual registered route. The
-          file is `notifications/index.tsx`, so the route registers as
-          `notifications/index`. Declaring just `notifications` here was
-          producing a console warning on every Stack reconcile:
-          `[Layout children]: No route named "notifications" exists in
-          nested children`. */}
-      <Stack.Screen name="notifications/index" />
-      <Stack.Screen name="+not-found" />
-    </Stack>
+    <ThemeProvider value={navigationTheme(resolvedScheme)}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="trip" />
+        <Stack.Screen name="chat" />
+        {/* BUG-294: route name must match the actual registered route. The
+            file is `notifications/index.tsx`, so the route registers as
+            `notifications/index`. Declaring just `notifications` here was
+            producing a console warning on every Stack reconcile:
+            `[Layout children]: No route named "notifications" exists in
+            nested children`. */}
+        <Stack.Screen name="notifications/index" />
+        <Stack.Screen name="+not-found" />
+      </Stack>
+    </ThemeProvider>
   );
 }
 

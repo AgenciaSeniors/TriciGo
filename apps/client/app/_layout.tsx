@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
+import { ThemeProvider } from '@react-navigation/native';
 import { View, ActivityIndicator, Platform, Alert, LogBox, AppState } from 'react-native';
 import { useFonts } from 'expo-font';
 import {
@@ -23,6 +24,7 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
+import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
@@ -234,23 +236,25 @@ function RootNavigator() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="profile" />
-      <Stack.Screen name="ride" />
-      <Stack.Screen name="refer" />
-      <Stack.Screen name="promo" />
-      <Stack.Screen name="chat" />
-      <Stack.Screen name="driver-profile" />
-      <Stack.Screen name="support" />
-      {/* BUG-294: route name must match the actual registered route
-          (notifications/index.tsx → 'notifications/index'). Was emitting
-          a `[Layout children]: No route named "notifications"` warning
-          on every Stack reconcile. */}
-      <Stack.Screen name="notifications/index" />
-      <Stack.Screen name="+not-found" />
-    </Stack>
+    <ThemeProvider value={navigationTheme(resolvedScheme)}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="ride" />
+        <Stack.Screen name="refer" />
+        <Stack.Screen name="promo" />
+        <Stack.Screen name="chat" />
+        <Stack.Screen name="driver-profile" />
+        <Stack.Screen name="support" />
+        {/* BUG-294: route name must match the actual registered route
+            (notifications/index.tsx → 'notifications/index'). Was emitting
+            a `[Layout children]: No route named "notifications"` warning
+            on every Stack reconcile. */}
+        <Stack.Screen name="notifications/index" />
+        <Stack.Screen name="+not-found" />
+      </Stack>
+    </ThemeProvider>
   );
 }
 
