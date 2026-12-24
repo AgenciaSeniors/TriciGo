@@ -203,9 +203,9 @@ describe('/track/[id], before and after a driver accepts', () => {
   ])('with the driver on the map (%s), the minutes say to where', async (status, key) => {
     row = ride({ status });
     backend.onPath('/rest/v1/rpc/get_driver_position', () =>
-      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, recorded_at: new Date().toISOString() }]));
+      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, age_s: 2, recorded_at: new Date().toISOString() }]));
     await renderScreen(TrackRidePage);
-    await waitFor(() => getByText(web(key, { min: 9 })));
+    await waitFor(() => expect(screenText()).toContain(web(key, { min: 9 })));
   });
 
   it('offers the split once there is a driver', async () => {

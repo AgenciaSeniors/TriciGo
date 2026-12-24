@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   params: { id: '33333333-3333-4333-8333-333333333333', token: 'a1b2c3d4e5f6a1b2c3d4e5f6' },
   map: { props: null as Record<string, unknown> | null },
   way: vi.fn(),
+  /** The router answers nothing for a way with stops. */
+  noStops: false,
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
@@ -25,6 +27,7 @@ vi.mock('next/dynamic', () => ({ default: () => (props: Record<string, unknown>)
 vi.mock('@tricigo/utils', async (original) => {
   const ask = async (points: { lat: number; lng: number }[]) => {
     h.way(points.map((p) => [p.lat, p.lng]));
+    if (h.noStops && points.length > 2) return null;
     return { coordinates: points.map((p) => [p.lat, p.lng]), distance_m: 1000 * (points.length - 1), duration_s: 120 * (points.length - 1) };
   };
   return {
@@ -47,7 +50,7 @@ const DRIVER = { latitude: 23.12, longitude: -82.37 };
 
 let server: TrackServer;
 const ticking = () => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-beforeEach(() => { h.map.props = null; h.way.mockClear(); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+beforeEach(() => { h.map.props = null; h.noStops = false; h.way.mockClear(); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('the card of the driver', () => {
@@ -72,6 +75,20 @@ describe('the card of the driver', () => {
     expect(screenText()).toContain('P987654');
     expect(screenText()).toContain('Carlos Pérez');
     expect(document.querySelector('a[href="tel:+5351234567"]')).toBeTruthy();
+  });
+
+  it('an answer that there is no driver to show is not asked for again and again', async () => {
+    server = await serveRide({ status: 'completed', completed_at: '2026-12-01T00:00:00Z' });
+    server.backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([]));
+    server.backend.onPath('/rest/v1/rpc/get_finished_ride_driver', () => json([]));
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Hotel Nacional'));
+    const reads = () => server.backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides') && r.method === 'GET').length;
+    const before = reads();
+    expect(before).toBeGreaterThan(0);
+    // The first of the reads that a card without its driver asks for comes at 5 s.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5_500)); });
+    expect(reads()).toBe(before);
   });
 
   it('comes back by itself after the end of the ride, and the ride can be rated', async () => {
@@ -107,19 +124,48 @@ describe('where the driver is', () => {
     expect(screenText()).not.toContain(web('track.signal_stale'));
   });
 
-  it('with a server that does not know the age, asks as before', async () => {
+  it('with a server that does not know the age, counts from its answers and never by the clock of this device', async () => {
     server = await serveRide({ status: 'in_progress' });
+    // The hour of the server, seen from a phone one hour ahead: a sample of right now looks an hour old.
+    server.backend.onPath('/rest/v1/rpc/get_driver_position', () => json([{ ...DRIVER, heading: 0, speed: 0, recorded_at: new Date(Date.now() - 3_600_000).toISOString() }]));
     server.backend.onPath('/rest/v1/rpc/get_driver_position_v2', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
-    server.backend.onPath('/rest/v1/rpc/get_driver_position?', () => json(null));
-    const calls = () => server.backend.requests.filter((r) => r.path === '/rest/v1/rpc/get_driver_position').length;
+    ticking();
     await renderScreen(TrackRidePage);
-    await waitFor(() => expect(calls()).toBeGreaterThan(0));
+    await waitFor(() => expect(h.map.props?.driverLat).toBe(DRIVER.latitude));
+    await advance(2_100);
+    expect(screenText()).not.toContain(web('track.signal_stale'));
+    // The server stops answering: then it does get old.
+    server.backend.onPath('/rest/v1/rpc/get_driver_position', DOWN);
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + 90_000);
+    await advance(1_100);
+    expect(screenText()).toContain(web('track.signal_stale'));
+  });
+
+  it.each([
+    ['driver_en_route', PICKUP, () => [web('track.eta_pickup', { min: 2 }), web('track.driver_arriving')]],
+    ['in_progress', DROPOFF, () => [web('track.eta_dropoff', { min: 2 }), web('track.approaching_dest'), '1.0 km']],
+  ])('an old position says no minutes, no kilometers and that nobody is arriving (%s)', async (status, near, live) => {
+    server = await serveRide({ status });
+    // Some 200 m from where they are going.
+    const close = { latitude: near.latitude + 0.0018, longitude: near.longitude };
+    at({ ...close, age_s: 2 });
+    ticking();
+    await renderScreen(TrackRidePage);
+    for (const said of live()) await waitFor(() => expect(screenText()).toContain(said));
+    at({ ...close, age_s: 1_800 });
+    await advance(1_100);
+    await waitFor(() => expect(screenText()).toContain(web('track.signal_stale')));
+    for (const said of live()) expect(screenText()).not.toContain(said);
+    expect(document.querySelector('.track-progress')).toBeNull();
+    expect(h.map.props?.etaMinutes).toBeNull();
   });
 });
 
 describe('the stops of the trip', () => {
   const stops = (rows: unknown[]) => server.backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(rows));
   const asked = () => h.way.mock.calls.map(([points]) => points as number[][]);
+  const bar = () => document.querySelector<HTMLElement>('.track-progress span')?.style.width;
 
   it('the minutes and the kilometers go by the ones that are left', async () => {
     server = await serveRide({ status: 'in_progress' });
@@ -130,10 +176,32 @@ describe('the stops of the trip', () => {
     await waitFor(() => expect(asked()).toContainEqual([[DRIVER.latitude, DRIVER.longitude], [STOP.latitude, STOP.longitude], [DROPOFF.latitude, DROPOFF.longitude]]));
     // The planned trip, for the bar.
     expect(asked()).toContainEqual([[PICKUP.latitude, PICKUP.longitude], [STOP.latitude, STOP.longitude], [DROPOFF.latitude, DROPOFF.longitude]]);
+    await waitFor(() => expect(screenText()).toContain(`${web('track.eta_dropoff', { min: 4 })} · 2.0 km`));
+    await waitFor(() => expect(bar()).toBe('0%'));
     // The driver left it behind, and Realtime said nothing.
     stops([{ ...STOP, arrived_at: '2026-12-10T12:09:00Z', departed_at: '2026-12-10T12:10:00Z' }]);
     await advance(16_000);
     await waitFor(() => expect(asked()).toContainEqual([[DRIVER.latitude, DRIVER.longitude], [DROPOFF.latitude, DROPOFF.longitude]]));
+    // The driver is where the planned line passes on the way out and on the way back: one of its two legs is left.
+    await waitFor(() => expect(screenText()).toContain(`${web('track.eta_dropoff', { min: 2 })} · 1.0 km`));
+    expect(bar()).toBe('50%');
+  });
+
+  it('a stop added whose way does not come: nothing of the trip without it', async () => {
+    server = await serveRide({ status: 'in_progress' });
+    server.driverAt = DRIVER;
+    stops([]);
+    ticking();
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('1.0 km'));
+    await waitFor(() => expect(bar()).toBe('0%'));
+    h.noStops = true;
+    stops([STOP]);
+    await advance(16_000);
+    await waitFor(() => expect(screenText()).toContain('Cementerio de Colón'));
+    expect(screenText()).not.toMatch(/\d km/);
+    expect(screenText()).not.toContain(web('track.eta_dropoff', { min: 2 }));
+    expect(bar()).toBeUndefined();
   });
 
   it('the way to the pickup goes by none', async () => {
@@ -250,6 +318,22 @@ describe('the ride moves on with the question to cancel open', () => {
     expect(dialog()?.textContent).toContain(web('track.canceling'));
     await act(async () => { answer(json({ error: 'ride_cancel_version_changed', status: 'accepted' })); });
     await waitFor(() => expect(dialog()?.textContent).toContain(web('track.cancel_moved_on')));
+  });
+
+  it('the server knows of it before the page: there is nothing to ask again until the ride is read', async () => {
+    await ask({ status: 'searching', driver_id: null });
+    server.backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_cancel_version_changed', status: 'accepted' }));
+    server.backend.onPath('/rest/v1/rides', DOWN);
+    await press(getButton(rider('ride.cancel_search_confirm')));
+    await waitFor(() => expect(dialog()?.textContent).toContain(web('track.cancel_moved_on')));
+    // A button that did nothing when it was pressed.
+    expect(queryAllButtons(web('track.cancel_ask_again'))).toHaveLength(0);
+    expect(getButton(tr('loading')).hasAttribute('disabled')).toBe(true);
+    server.ride = { ...server.ride, status: 'accepted', driver_id: trackedRide().driver_id, updated_at: '2026-12-10T12:01:00Z' };
+    server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [server.ride]));
+    await advance(3_100);
+    await press(await waitFor(() => getButton(web('track.cancel_ask_again'))));
+    expect(dialog()?.textContent).toContain(rider('ride.cancel_reason_label'));
   });
 
   it('the ride ends: the page says how, without the question', async () => {

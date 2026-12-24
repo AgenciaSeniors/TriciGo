@@ -415,6 +415,30 @@ describe('one tap, one action', () => {
       expect(server.posts('/rest/v1/rpc/raise_ride_fare')).toHaveLength(1);
     });
 
+    it('has failed only when the ride says so: with the ride out of reach for a minute it still checks', async () => {
+      server.backend.onPath('/rest/v1/rpc/raise_ride_fare', () => { throw new TypeError('Failed to fetch'); });
+      const { button, move } = await mount();
+      server.backend.onPath('/rest/v1/rides', () => { throw new TypeError('Failed to fetch'); });
+      await press(button);
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_unknown')));
+      const asked = () => server.backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides')).length;
+      const before = asked();
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, 'now').mockImplementation(() => real() + 60_000);
+      await waitFor(() => expect(asked()).toBeGreaterThan(before));
+      await flush();
+      expect(screenText()).toContain(text('track.fare_raise_unknown'));
+      expect(queryAllButtons(/%/).every((b) => isDisabled(b))).toBe(true);
+      // The connection is back, and the raise is not on the ride: now it is known.
+      server.backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...server.ride, fare_raise_cup: 0 }]));
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_error_generic')), 8_000);
+      expect(queryAllButtons(/%/).some((b) => !isDisabled(b))).toBe(true);
+      // It was only late: what it said is corrected.
+      await move({ fare_raise_pct: 10, fare_raise_cup: 125, estimated_fare_cup: 1375, fare_raised_at: new Date().toISOString() });
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_done', { price: '1,375 CUP' })));
+      expect(screenText()).not.toContain(text('track.fare_raise_error_generic'));
+    });
+
     it('a refusal of the server can be tried again', async () => {
       server.backend.onPath('/rest/v1/rpc/raise_ride_fare', () => json({ code: 'P0001', message: 'no' }, { status: 400 }));
       const { button } = await mount();

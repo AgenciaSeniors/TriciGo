@@ -50,8 +50,9 @@ interface PositionRow {
 /** How old an answer is by now, in ms: what the server said, plus the time since it was asked. */
 function ageMs(row: PositionRow, hasAge: boolean, askedAt: Moment): number | null {
   if (hasAge) return row.age_s == null ? null : row.age_s * 1000 + msSince(askedAt);
-  // A server without 00741: the date of the sample, or the time since this answer if that is longer.
-  return Math.max(msSince(askedAt), row.recorded_at ? Date.now() - Date.parse(row.recorded_at) : 0);
+  // A server without 00741 does not say it: the time since its last answer. Never the date of the
+  // sample against this clock: with a device one hour ahead, as many in Cuba, every position is old.
+  return msSince(askedAt);
 }
 
 /**

@@ -13,7 +13,7 @@ import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generat
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { mergeRideDetail } from '@tricigo/api/rideDetail';
+import { mergeRideDetail, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
@@ -23,7 +23,6 @@ import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing'
 import { useSearchingRide } from '../../../hooks/useSearchingRide';
 import { useSearchingDrivers } from '../../../hooks/useSearchingDrivers';
 import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
-import { useTripProgress } from '../../../hooks/useTripProgress';
 import { TipFlow } from '../../../components/TipFlow';
 import { RateDriverCard } from '../../../components/RateDriverCard';
 import { useReadAgain } from '../../../hooks/useReadAgain';
@@ -199,16 +198,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
     ? [userId, ride.id, ride.driver_redispatch_at ?? searchStartedAtMs(ride)].join('/')
     : null);
 
-  // Dynamic ETA (min) recomputed from the driver's live position toward the
-  // current target (pickup before in_progress, dropoff during the trip).
-  const [dynamicEta, setDynamicEta] = useState<{ min: number; toDropoff: boolean } | null>(null);
-  // A time measured to the pickup says nothing about the destination.
-  const dynamicEtaMin = dynamicEta && dynamicEta.toDropoff === (ride?.status === 'in_progress') ? dynamicEta.min : null;
-
-  // Trip progress bar (parity con useTripProgress móvil): the pickup→dropoff
-  // polyline + total distance, captured once the trip starts so the driver
-  // can be projected onto it for a monotonic progress %.
-  const [tripRoute, setTripRoute] = useState<{ way: string; coordinates: { latitude: number; longitude: number }[]; distanceM: number } | null>(null);
+  // The way that is left, from the driver's live position: to the pickup, or by the stops that are
+  // left to the destination. Its minutes and its meters are one answer.
+  const [wayLeft, setWayLeft] = useState<{ way: string; min: number; distanceM: number } | null>(null);
+  // The whole trip, pickup → stops → destination: how much of it is behind.
+  const [plannedTrip, setPlannedTrip] = useState<{ way: string; distanceM: number } | null>(null);
 
   // "Conductor no se mueve" detection (parity con el banner stuck de
   // RideActiveView): track when the driver's coordinates last changed.
@@ -333,9 +327,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // or the tab comes back.
   const driverMissing = ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id;
   useReadAgain(fetchRide, driverMissing);
-  // Neither may ever come: a read can fail with the connection up.
+  // Neither may ever come: a read can fail with the connection up. An answer that says that there is
+  // no driver to show is an answer.
+  const driverUnread = driverMissing && unresolvedDetailGroups(ride).includes('driver');
   useEffect(() => {
-    if (!driverMissing) return;
+    if (!driverUnread) return;
     let wait = 5_000;
     let timer = setTimeout(function again() {
       void fetchRide();
@@ -343,7 +339,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       timer = setTimeout(again, wait);
     }, wait);
     return () => clearTimeout(timer);
-  }, [driverMissing, fetchRide]);
+  }, [driverUnread, fetchRide]);
 
   // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
   const onShareRevoked = useCallback(() => {
@@ -688,11 +684,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   }, [ride?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setDynamicEta(null);
+    setWayLeft(null);
     etaReqIdRef.current += 1;
     etaThrottleRef.current = 0;
     etaWayRef.current = null;
-    setTripRoute(null);
+    setPlannedTrip(null);
     setDriverStuck(false);
     lastMovePosRef.current = null;
     lastMoveAtRef.current = Date.now();
@@ -762,29 +758,29 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const pickupLngDep = typeof ride?.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
   const dropoffLatDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
   const dropoffLngDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.longitude : 0;
+  const pickupKey = pickupLatDep && pickupLngDep ? pointsKey([{ lat: pickupLatDep, lng: pickupLngDep }]) : '';
+  const dropoffKey = dropoffLatDep && dropoffLngDep ? pointsKey([{ lat: dropoffLatDep, lng: dropoffLngDep }]) : '';
+  // The stops come after the pickup: the way to it goes through none.
+  const wayAhead = rideStatus === 'accepted' || rideStatus === 'driver_en_route' ? pickupKey
+    : rideStatus === 'in_progress' && dropoffKey ? [pendingStopsKey, dropoffKey].filter(Boolean).join('|')
+    : '';
   useEffect(() => {
-    if (!rideStatus || !driverLocation || !driverActive) { etaReqIdRef.current += 1; setDynamicEta(null); return; }
+    if (!wayAhead || !driverLocation) { etaReqIdRef.current += 1; setWayLeft(null); return; }
     const now = Date.now();
-    const inProgress = rideStatus === 'in_progress';
-    const target = inProgress ? { lat: dropoffLatDep, lng: dropoffLngDep } : { lat: pickupLatDep, lng: pickupLngDep };
-    if (!target.lat || !target.lng) return;
-    // The stops come after the pickup: the way to it goes through none.
-    const way = [...(inProgress ? pointsOf(pendingStopsKey) : []), target];
     // Another way (the trip started, a stop was added or left behind) does not wait for the last one's turn.
-    if (etaWayRef.current === pointsKey(way) && now - etaThrottleRef.current < 30_000) return;
-    etaWayRef.current = pointsKey(way);
+    if (etaWayRef.current === wayAhead && now - etaThrottleRef.current < 30_000) return;
+    etaWayRef.current = wayAhead;
     etaThrottleRef.current = now;
     const reqId = ++etaReqIdRef.current;
-    routeThrough([{ lat: driverLocation.lat, lng: driverLocation.lng }, ...way])
-      .then((r) => { if (etaReqIdRef.current === reqId && r) setDynamicEta({ min: Math.max(1, Math.ceil(r.duration_s / 60)), toDropoff: inProgress }); })
-      .catch(() => { /* keep last ETA */ });
-  }, [rideStatus, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep, pendingStopsKey]);
+    routeThrough([{ lat: driverLocation.lat, lng: driverLocation.lng }, ...pointsOf(wayAhead)])
+      .then((r) => {
+        if (etaReqIdRef.current === reqId && r) setWayLeft({ way: wayAhead, min: Math.max(1, Math.ceil(r.duration_s / 60)), distanceM: r.distance_m });
+      })
+      .catch(() => { /* keep the last answer of this way */ });
+  }, [driverLocation, wayAhead]);
 
-  // The planned trip, pickup → stops → dropoff, once it starts: the progress bar projects the driver
-  // onto a fixed path (monotonic %). Asked once for each set of stops: the one without a stop just
-  // added showed the kilometers of another trip.
-  const tripWay = rideStatus === 'in_progress' && pickupLatDep && pickupLngDep && dropoffLatDep && dropoffLngDep
-    ? pointsKey([{ lat: pickupLatDep, lng: pickupLngDep }, ...pointsOf(stopsKey), { lat: dropoffLatDep, lng: dropoffLngDep }]) : null;
+  // The planned trip, once it starts and once for each set of stops: how far the bar is.
+  const tripWay = rideStatus === 'in_progress' && pickupKey && dropoffKey ? [pickupKey, stopsKey, dropoffKey].filter(Boolean).join('|') : null;
   useEffect(() => {
     if (!tripWay) return;
     let wanted = true;
@@ -792,32 +788,21 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const ask = async () => {
       const r = await routeThrough(pointsOf(tripWay)).catch(() => null);
       if (!wanted) return;
-      // No route: the bar shows no kilometers until one comes.
+      // No route: no bar until one comes.
       if (!r) { timer = setTimeout(ask, 30_000); return; }
-      setTripRoute({
-        way: tripWay,
-        coordinates: r.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
-        distanceM: r.distance_m,
-      });
+      setPlannedTrip({ way: tripWay, distanceM: r.distance_m });
     };
     void ask();
     return () => { wanted = false; clearTimeout(timer); };
   }, [tripWay]);
 
-  const progressDriverLocation = useMemo(
-    () => (driverLat != null && driverLng != null ? { latitude: driverLat, longitude: driverLng } : null),
-    [driverLat, driverLng],
-  );
-  const plannedTrip = tripRoute && (tripRoute.way === tripWay || !tripWay) ? tripRoute : null;
-  const tripProgress = useTripProgress({
-    driverLocation: progressDriverLocation,
-    routeCoordinates: plannedTrip?.coordinates ?? null,
-    totalDistanceM: plannedTrip?.distanceM ?? null,
-    // The whole trip: the hook takes the part that is left. dynamicEtaMin already counts from where
-    // the driver is, and taking a part of it again showed about half the minutes at half the trip.
-    etaMinutes: ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null,
-    rideStatus: ride?.status ?? null,
-  });
+  // Measured from the driver's position, so nothing while it is old, and nothing of another way:
+  // the minutes to the pickup say nothing of the destination, nor the ones without a stop just added.
+  const left = wayLeft && wayLeft.way === wayAhead && !driverPos.isStale ? wayLeft : null;
+  // By what is left and not by where the driver is on the planned line: a trip that goes and comes
+  // back by the same street passes twice by each place.
+  const tripPercent = left && plannedTrip && plannedTrip.way === tripWay && plannedTrip.distanceM > 0
+    ? Math.round(Math.max(0, 1 - left.distanceM / plannedTrip.distanceM) * 100) : null;
 
   // Driver "stuck" detection — flips on when the driver's coordinates have
   // not changed (>20 m) for 5 minutes while still assigned (parity con el
@@ -926,7 +911,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
         dropoff: toPreset(ride.dropoff_location, ride.dropoff_address),
         serviceType: 'moto_standard',
         // The page never knew the passenger's phone: /book asks for it again.
-        guest: guest.isGuest ? { owner: userId, name: guest.name ?? '' } : undefined,
+        owner: userId,
+        guest: guest.isGuest ? { name: guest.name ?? '' } : undefined,
       }));
     } catch { /* storage unavailable: book opens empty */ }
     router.push('/book');
@@ -973,12 +959,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // The driver is some 300 m from the pickup, or from the destination (parity with the app's
   // ProximityBanner).
   const PROXIMITY_THRESHOLD_M = 300;
-  const driverNear = (lat: number, lng: number) => !!driverLocation
+  const driverNear = (lat: number, lng: number) => !!driverLocation && !driverPos.isStale
     && haversineDistance({ latitude: driverLocation.lat, longitude: driverLocation.lng }, { latitude: lat, longitude: lng }) < PROXIMITY_THRESHOLD_M;
   const showArrivingPickup = ['accepted', 'driver_en_route'].includes(ride.status) && driverNear(pickupLat, pickupLng);
   const showApproachingDropoff = ride.status === 'in_progress' && driverNear(dropoffLat, dropoffLng);
 
-  const tripMinutesLeft = dynamicEtaMin ?? (tripProgress.distanceRemainingM > 0 ? tripProgress.etaMinutes : null);
   // One count for the whole search, the app's: the drivers with a live offer, or the ones with the
   // card open when that is all that is known yet.
   const driverCount = searchingDriverCount({ pendingOfferCount, reviewingDriverCount: searchingDrivers.length });
@@ -989,12 +974,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
       : t('rider:searching.no_drivers_yet', { defaultValue: 'Buscando conductores cercanos...' })
     // Minutes measured from the driver's position, and to where (D06). Without a position there
     // are none.
-    : ride.status === 'in_progress' ? [
-      tripMinutesLeft ? t('track.eta_dropoff', { min: tripMinutesLeft }) : null,
-      tripProgress.distanceRemainingM > 0 ? `${tripProgress.distanceRemainingKm} km` : null,
-    ].filter(Boolean).join(' · ')
-    : dynamicEtaMin != null && ['accepted', 'driver_en_route'].includes(ride.status) ? t('track.eta_pickup', { min: dynamicEtaMin })
-    : null;
+    : !left ? null
+    : ride.status === 'in_progress' ? `${t('track.eta_dropoff', { min: left.min })} · ${(left.distanceM / 1000).toFixed(1)}\u00a0km`
+    : t('track.eta_pickup', { min: left.min });
 
   const paymentLabel = {
     cash: t('rides.payment_cash', { defaultValue: 'Efectivo' }),
@@ -1023,7 +1005,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
             // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
             vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
-            etaMinutes={dynamicEtaMin}
+            etaMinutes={left?.min ?? null}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
               latitude: w.location.latitude,
@@ -1074,8 +1056,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
             </section>
           ) : (
             <RideStatusCard status={ride.status} reader={reader} delivery={isDelivery} detail={statusDetail}>
-              {tripProgress.distanceRemainingM > 0 && (
-                <div className="track-progress" aria-hidden="true"><span style={{ width: `${tripProgress.progressPercent}%` }} /></div>
+              {tripPercent !== null && (
+                <div className="track-progress" aria-hidden="true"><span style={{ width: `${tripPercent}%` }} /></div>
               )}
             </RideStatusCard>
           )}

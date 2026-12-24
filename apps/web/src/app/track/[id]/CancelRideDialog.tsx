@@ -63,6 +63,8 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
   const [refused, setRefused] = useState(false);
   // While it is sending, the server says whether it canceled the ride of the question.
   const movedOn = !busy && (refused || !sameRide(displayed, current));
+  // The server knows another ride and this page has not read it yet: there is nothing new to ask about.
+  const reading = movedOn && sameRide(displayed, current);
 
   useEffect(() => {
     if (searching) return;
@@ -180,8 +182,8 @@ export function CancelRideDialog({ rideId, userId, expected, current, cancelable
         {failed && !movedOn && <p role="alert" className="track-dialog-error">{t('web:track.cancel_failed')}</p>}
 
         {movedOn ? cancelable && (
-          <button type="button" className="track-dialog-btn track-dialog-btn--danger" onClick={onReview}>
-            {t('web:track.cancel_ask_again')}
+          <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={reading} onClick={onReview}>
+            {reading ? t('common:loading') : t('web:track.cancel_ask_again')}
           </button>
         ) : (
           <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={!canConfirm} onClick={() => { void confirm(); }}>
