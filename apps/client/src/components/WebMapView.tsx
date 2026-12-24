@@ -17,12 +17,15 @@ import { isFinitePoint } from '@/lib/mapGeometry';
 import { approachLines, tripLines } from '@/lib/routeLines';
 import { drawLine, ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
 
+type WebStop = GeoPoint & { number?: number };
+
 interface WebMapViewProps {
   center?: [number, number]; // [lng, lat]
   zoom?: number;
   pickup?: GeoPoint | null;
   dropoff?: GeoPoint | null;
-  stops?: readonly GeoPoint[];
+  /** `number`: the one the stop has in the trip, when the ones before it are gone. */
+  stops?: readonly WebStop[];
   /** The trip as [lat, lng] pairs, the order fetchRoute answers in. */
   routeCoords?: [number, number][];
   /** The driver's way to the pickup, also [lat, lng]. */
@@ -40,7 +43,7 @@ if (Platform.OS === 'web') ensureMapboxCSS();
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
-const NO_STOPS: readonly GeoPoint[] = [];
+const NO_STOPS: readonly WebStop[] = [];
 /** The room of the drop above its point, and of a disc around it. */
 const PADDING = { top: DROP_SIZE.height + 9, bottom: 30, left: 30, right: 30 };
 
@@ -164,6 +167,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   }, [onCenterChanged]);
 
   const places = JSON.stringify([pickup ?? null, dropoff ?? null, stops].map((p) => p && (Array.isArray(p) ? p : [p]).filter(isFinitePoint).map((q) => lngLat(q as GeoPoint))));
+  const stopNumbers = stops.flatMap((stop) => (isFinitePoint(stop) ? [stop.number] : [])).map((number, i) => number ?? i + 1).join();
   const pins = useMemo(() => {
     const [from, to, between] = JSON.parse(places) as ([number, number][] | null)[];
     return { from: from?.[0], to: to?.[0], between: between ?? [] };
@@ -176,11 +180,11 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
       new gl.Marker({ element, anchor }).setLngLat(at).addTo(map);
     const markers = [
       ...(pins.from ? [put(webPins.pickup(tokens), pins.from, 'center')] : []),
-      ...pins.between.map((at, i) => put(webPins.stop(tokens, i + 1), at, 'center')),
+      ...pins.between.map((at, i) => put(webPins.stop(tokens, Number(stopNumbers.split(',')[i])), at, 'center')),
       ...(pins.to ? [put(webPins.dropoff(tokens), pins.to, 'bottom')] : []),
     ];
     return () => markers.forEach((marker) => marker.remove());
-  }, [gl, pins, tokens]);
+  }, [gl, pins, stopNumbers, tokens]);
 
   // The trip in view, when it changes and only then: a new route does not move it (BUG-286).
   useEffect(() => {

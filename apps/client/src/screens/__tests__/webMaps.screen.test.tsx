@@ -174,6 +174,13 @@ describe.each<MapThemeName>(['light', 'dark'])('the ride in %s', (scheme) => {
 });
 
 describe('the ride on the web', () => {
+  it('keeps the number each stop has in the trip when the ones before it are gone', async () => {
+    await render(RideMapView, { ...ride, waypointNumbers: [2] });
+    await load();
+    expect(markers).toHaveLength(3);
+    expect(markers[1]!.options.element.textContent).toBe('2');
+  });
+
   it('is drawn where it is: the route goes through the pickup and the destination', async () => {
     await render(RideMapView, ride);
     await load();

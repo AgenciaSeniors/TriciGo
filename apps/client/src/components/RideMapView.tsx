@@ -492,7 +492,7 @@ function RideMapViewInner({
         <WebMapView
           pickup={pickup}
           dropoff={dropoff}
-          stops={stops.map((s) => s.point)}
+          stops={stops.map(({ point, number }) => ({ ...point, number }))}
           // [lat, lng], the order the routes come in from fetchRoute.
           routeCoords={trip?.points.map((c) => [c.latitude, c.longitude] as [number, number])}
           driverRoute={approach?.points.map((c) => [c.latitude, c.longitude] as [number, number])}
