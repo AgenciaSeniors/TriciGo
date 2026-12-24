@@ -2283,6 +2283,14 @@ Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: 
   FROM ride_fare_raises f ORDER BY f.created_at DESC LIMIT 20;
   ```
 
+### El aviso de una oferta dice la tarifa que paga el pasajero (TG-102, 00821)
+
+- **Con descuento, el aviso de una oferta y el de un viaje asignado por soporte dicen la tarifa ya rebajada**, igual que la tarjeta (`riderExpectedFareCup`). Si TriciGo le devuelve ese dinero al conductor, añaden "+500 CUP de promoción, los paga TriciGo". Sin descuento, el texto es el de siempre, byte por byte.
+- **Qué se le devuelve al conductor** (`_offer_paid_back_discount_cup`, la misma regla que `complete_ride_and_pay`): un código de promoción o el descuento de un lugar asociado. El de viaje compartido no.
+- **Un texto que falla no detiene la oferta ni la asignación:** `_offer_push_discounted_body` y `_assign_push_discounted_body` devuelven NULL y sale el texto de siempre. Ningún cliente ejecuta los seis ayudantes.
+- **Cuerpos tras 00821** (parches con verja md5, conservan sus líneas `-- 00821`): `notify_driver_new_offer` `a7167d8f…`, `admin_assign_ride_to_driver` `d0500d92…`, o `8660dd46…` si antes entró la 00816. **La 00816 va antes:** al revés, no reconoce el cuerpo y se detiene.
+- **Ensayo:** `supabase/tests/00821/run.sh` y `mutants.sh`. **Estado:** sin aplicar. Espera la autorización de Eduardo.
+
 ### «Rechazar» llega al servidor y lanza la ronda siguiente (TG-41, 00711)
 
 Plan: `docs/superpowers/plans/2026-11-29-reject-offer-tg41.md`.
