@@ -251,6 +251,20 @@ describe('a rating that waits on the phone', () => {
     expect(screenText()).not.toContain(RATE);
   });
 
+  it('nor there once it goes out with that screen open', async () => {
+    server();
+    setOnlineStatus(false);
+    await restartWith([kept()]);
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setRideWithDriver(ride as never);
+    await renderScreen(() => <AppProviders><RideCompleteView /></AppProviders>);
+    await act(async () => { setOnlineStatus(true); });
+    await waitFor(() => expect(posts('reviews')).toHaveLength(1));
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+    expect(stars()).toHaveLength(0);
+    expect(screenText()).toContain(ALREADY);
+  });
+
   it('is not offered again on the end-of-ride screen either', async () => {
     setOnlineStatus(false);
     await restartWith([kept()]);

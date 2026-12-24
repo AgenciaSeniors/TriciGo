@@ -666,3 +666,136 @@ it('tells the person right away when the server rejects it with a connection', a
   await expect(app.sendTicketOrQueue(TICKET)).rejects.toMatchObject({ code: 'P0001' });
   expect(app.getPendingCount()).toBe(0);
 });
+
+// Reviewers of #2033, 2026-12-24.
+describe('the app is closed while the first request is out', () => {
+  it.each(['sendReviewOrQueue', 'sendTicketOrQueue'] as const)('%s: it was on the phone before it, and goes out once', async (send) => {
+    const storage = phone();
+    const app = await start(storage);
+    let saved = false;
+    // The server takes it, and the answer never comes.
+    answer = (request) => { if (request.method === 'POST' && !saved) { saved = true; save(request); } return new Promise(() => {}) as never; };
+    void app[send]((send === 'sendTicketOrQueue' ? TICKET : RATING) as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(storage.data.size).toBe(1);
+    // Its own screen is waiting for the answer: nothing else says that it waits.
+    expect(app.getPendingCount()).toBe(0);
+
+    vi.clearAllTimers();
+    answer = save;
+    const again = await start(storage);
+    await vi.advanceTimersByTimeAsync(5 * TICK);
+    expect([tickets.length + reviews.length, again.getPendingCount(), again.getFailedMutations().length]).toEqual([1, 0, 0]);
+    expect(storage.data.size).toBe(0);
+  });
+});
+
+describe('a server that is there and could not run one', () => {
+  const stalled = () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500);
+
+  it.each(['sendTicketOrQueue', 'sendReviewOrQueue'] as const)('%s waits, and is not a failure', async (send) => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app[send]((send === 'sendTicketOrQueue' ? TICKET : RATING) as never);
+    answer = stalled;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect([app.getPendingCount(), app.getFailedMutations()]).toEqual([1, []]);
+    answer = save;
+    await vi.advanceTimersByTimeAsync(2 * TICK);
+    expect(app.getPendingCount()).toBe(0);
+  });
+
+  it.each([
+    ['out of time', stalled],
+    ['504', () => new Response('<html>', { status: 504 })],
+  ])('%s: what is behind it goes out', async (_name, stuck) => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendReviewOrQueue(RATING);
+    await app.sendTicketOrQueue(TICKET);
+    answer = (request) => (request.table !== 'reviews' ? save(request) : request.method === 'POST' ? stuck() : json([], 200));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect(tickets).toHaveLength(1);
+    // Once a tick, with the service's own three tries.
+    expect(posts('reviews')).toBeLessThanOrEqual(3 * 11);
+  });
+
+  it('a token that had expired is not a rejection either', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendTicketOrQueue(TICKET);
+    answer = () => json({ code: 'PGRST303', message: 'JWT expired' }, 401);
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect([app.getPendingCount(), app.getFailedMutations()]).toEqual([1, []]);
+  });
+});
+
+it('one request without an answer does not put the whole app offline', async () => {
+  const app = await start();
+  answer = noNetwork;
+  expect(await settle(app.sendTicketOrQueue(TICKET))).toBe('queued');
+  expect(app.getOnlineStatus()).toBe(true);
+  app.setOnlineStatus(false);
+  expect(app.getOnlineStatus()).toBe(false);
+});
+
+describe('two ratings of a ride at the same moment', () => {
+  it('the second counts when the first is rejected', async () => {
+    const app = await start();
+    answer = (request) => (request.body.rating === 1 ? reject() : save(request));
+    const first = app.sendReviewOrQueue({ ...RATING, rating: 1 }).catch(() => 'rejected');
+    const second = app.sendReviewOrQueue(RATING);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([await first, await second]).toEqual(['rejected', 'sent']);
+    expect(reviews.map((r) => r.rating)).toEqual([5]);
+  });
+
+  it('"Reintentar" on the one that failed, while the corrected one is out, does not get ahead of it', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendReviewOrQueue({ ...RATING, rating: 1 });
+    answer = reject;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(6 * TICK);
+    const [failed] = app.getFailedMutations();
+    answer = (request) => (request.method === 'POST' && request.body.rating === 5
+      ? new Promise((done) => setTimeout(() => done(save(request)), 3_000)) as never : save(request));
+    const corrected = app.sendReviewOrQueue(RATING);
+    await vi.advanceTimersByTimeAsync(500);
+    void app.retryFailedMutation(failed!.id);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await corrected).toBe('sent');
+    expect(reviews.map((r) => r.rating)).toEqual([5]);
+    expect(app.getFailedMutations()).toEqual([]);
+  });
+
+  it('a corrected one the server rejects leaves the notice of the first', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await app.sendReviewOrQueue({ ...RATING, rating: 1 });
+    answer = reject;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(6 * TICK);
+    const again = app.sendReviewOrQueue(RATING).catch(() => 'rejected');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await again).toBe('rejected');
+    expect(app.getFailedMutations().map((m) => (m.params[0] as { rating: number }).rating)).toEqual([1]);
+  });
+});
+
+it('the answer to the deletion is lost: GoTrue says the account is gone, and nothing of it stays', async () => {
+  const storage = phone();
+  const app = await start(storage);
+  app.setOnlineStatus(false);
+  await app.sendTicketOrQueue(TICKET);
+  const { authService } = await import('../../services/auth.service');
+  vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => ({ data: null, error: new Error('Failed to send a request to the Edge Function') }) } as never);
+  vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
+  const asked = vi.spyOn(client.auth, 'getUser').mockResolvedValue({ data: { user: null }, error: Object.assign(new Error('User from sub claim in JWT does not exist'), { code: 'user_not_found' }) } as never);
+  await authService.deleteAccount();
+  asked.mockRestore();
+  expect(written(storage)).not.toContain(TICKET.subject);
+});

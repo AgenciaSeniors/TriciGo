@@ -11,7 +11,7 @@ import type {
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { validate, submitReviewSchema } from '../schemas';
-import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
+import { AppError, AuthError, NetworkError, isPostgrestTransportError, isServerUnavailable, isTokenRefused } from '../errors';
 
 export const reviewService = {
   /**
@@ -188,6 +188,7 @@ export const reviewService = {
     })();
     // Nothing answered: the offline queue keeps it and sends it later (TG-334).
     if (isPostgrestTransportError(lastErr as { code?: string; message?: string })) throw new NetworkError();
+    if (isTokenRefused((lastErr ?? {}) as { code?: string })) throw new AuthError();
     if (unavailable) throw new AppError(errStr, 'SERVER_UNAVAILABLE', 503);
     throw new Error(`submitReview failed after 3 attempts: ${errStr}`);
   },

@@ -25,7 +25,7 @@ export function useRideReviewCheck(rideId: string | null | undefined, reviewerId
   const stateRef = useRef<RideReviewState>('unknown');
   // Only the last read counts: an older one must not reopen a rated ride.
   const lastRead = useRef(0);
-  const kept = useKeptReview(rideId, reviewerId);
+  const kept = useKeptReview(rideId, reviewerId) === 'waiting';
 
   const settle = useCallback((next: RideReviewState) => {
     stateRef.current = next;

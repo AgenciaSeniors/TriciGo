@@ -13,11 +13,12 @@ import type {
 import { resolveSupportPhones, SUPPORT_PHONES_CONFIG_KEY, SUPPORT_WHATSAPP_PHONES } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { validate, createTicketSchema } from '../schemas';
-import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
+import { AppError, AuthError, NetworkError, isPostgrestTransportError, isServerUnavailable, isTokenRefused } from '../errors';
 
 /** Nothing answered, or the API could not run it: not a rejection. Any other error, as it came. */
 function classified(error: { code: string; message: string }, status: number) {
   if (isPostgrestTransportError(error)) return new NetworkError();
+  if (isTokenRefused(error)) return new AuthError();
   if (isServerUnavailable(error, status)) return new AppError(error.message, 'SERVER_UNAVAILABLE', 503);
   return error;
 }

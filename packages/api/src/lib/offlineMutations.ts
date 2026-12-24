@@ -3,9 +3,8 @@
 // Registers key mutation handlers for offline queueing.
 // ============================================================
 
-import { executeOrQueue, getPendingMutations, registerOfflineMutation } from './offlineQueue';
+import { executeOrQueue, getFailedMutations, getPendingMutations, registerOfflineMutation } from './offlineQueue';
 import { rideService } from '../services/ride.service';
-import { driverService } from '../services/driver.service';
 import { reviewService } from '../services/review.service';
 import { incidentService } from '../services/incident.service';
 import { supportService } from '../services/support.service';
@@ -33,14 +32,8 @@ export function registerAllOfflineMutations() {
     await rideService.cancelRide(rideId, userId, reason);
   });
 
-  // G2 — a trip completed while the driver was offline (after the in-line
-  // retries exhausted). completeRide / complete_ride_and_pay is idempotent
-  // (BUG-263 recovery), so replaying on reconnect is safe: if the server
-  // already completed it, the RPC's guard short-circuits cleanly.
-  registerOfflineMutation('ride.complete', async (...args: unknown[]) => {
-    const [params] = args as [Parameters<typeof driverService.completeRide>[0]];
-    await driverService.completeRide(params);
-  });
+  // No 'ride.complete': this queue never charges a trip. The driver app closes trips on its own
+  // (pendingRideClose.ts), and keeps apart the ones an earlier version left here.
 
   registerOfflineMutation(REVIEW, async (...args: unknown[]) => {
     const [params] = args as [ReviewParams];
@@ -86,12 +79,14 @@ export async function sendReviewOrQueue(params: ReviewParams): Promise<Delivery 
   return sendOrQueue(REVIEW, params);
 }
 
-/** This person's rating of the ride is waiting on the phone. Not one that failed: that can be written again. */
-export function isReviewKept(rideId: string | null | undefined, reviewerId: string | null | undefined): boolean {
-  return getPendingMutations().some(({ action, params }) => {
+/** What this phone has of a person's rating of a ride. A failed one can be written again. */
+export function reviewOnPhone(rideId: string | null | undefined, reviewerId: string | null | undefined): 'waiting' | 'failed' | null {
+  const isIt = ({ action, params }: { action: string; params: unknown[] }) => {
     const review = params[0] as ReviewParams | undefined;
     return action === REVIEW && review?.ride_id === rideId && review?.reviewer_id === reviewerId;
-  });
+  };
+  if (getPendingMutations().some(isIt)) return 'waiting';
+  return getFailedMutations().some(isIt) ? 'failed' : null;
 }
 
 /** The last ticket that was neither sent nor kept, with the id it went out with. */
@@ -115,6 +110,6 @@ export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promi
   unsentTicket = { content, id };
   const delivery = await sendOrQueue('support.createTicket', { ...params, id });
   if (unsentTicket?.id === id) unsentTicket = null;
-  // A ticket is never 'already' there: each one has its own id.
+  // A ticket is never 'already' there: only a rating has one place for each ride.
   return delivery === 'sent' ? 'sent' : 'queued';
 }

@@ -4,10 +4,9 @@
 // ============================================================
 
 import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
-import { forgetOfflineQueueAccount } from '../lib/offlineQueue';
+import { forgetOnDevice } from '../accountDeletion';
 import { currentCallerId } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
@@ -496,13 +495,11 @@ export const authService = {
           /* body unreadable/consumed — fall through to the raw error */
         }
       }
-      throw error;
+      // The answer can be lost after the server deleted the account. GoTrue knows.
+      const { error: noUser } = await supabase.auth.getUser();
+      if (noUser?.code !== 'user_not_found') throw error;
     }
-    // What this person wrote and never went out leaves the phone with the account. The account is
-    // already gone, so a phone that cannot write does not stop the sign-out: the queue tries again.
-    if (!await forgetOfflineQueueAccount(userId ?? undefined)) {
-      logger.error('[deleteAccount] the phone could not drop the unsent work; it will be dropped later');
-    }
+    if (userId) await forgetOnDevice(userId);
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
     return { appleRevoked: data?.apple === 'revoked' };

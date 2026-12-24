@@ -173,7 +173,6 @@ describe('offlineQueue', () => {
 
       const result = await mod.executeOrQueue('net.fail', 'data');
       expect(result.executed).toBe(false);
-      expect(mod.getOnlineStatus()).toBe(false);
       expect(mod.getPendingCount()).toBe(1);
     });
 
@@ -229,7 +228,6 @@ describe('offlineQueue', () => {
 
       const result = await mod.executeOrQueue('ride.complete', { rideId: 'ride-1' });
       expect(result.executed).toBe(false);
-      expect(mod.getOnlineStatus()).toBe(false);
 
       fail = false;
       await vi.advanceTimersByTimeAsync(30_000);

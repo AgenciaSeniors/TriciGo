@@ -349,10 +349,11 @@ describe('the list of earlier versions', () => {
       return { storage, app };
     }
 
-    it('does not write the old rating over the new one', async () => {
+    it('keeps one rating: the old one if it had moved, and never one over the other', async () => {
       const { storage, app } = await halfway();
-      await app.rating('nueva');
-      expect((await start(storage)).waiting()).toEqual(['dos', 'nueva']);
+      const moved = method === 'removeItem';
+      expect((await app.rating('nueva')).already ?? false).toBe(moved);
+      expect((await start(storage)).waiting()).toEqual(['dos', moved ? 'vieja' : 'nueva']);
     });
 
     it('does not bring back what was discarded or sent, now or two starts later', async () => {
@@ -494,4 +495,79 @@ describe('a deleted account', () => {
     expect([...storage.data.values()].join()).not.toContain('uno');
     expect((await start(storage, 'beto')).waiting()).toEqual(['de Beto']);
   });
+});
+
+// Reviewers of #2033, 2026-12-24.
+describe('the first rating could not be read at the start', () => {
+  it.each(['getAllKeys', 'getItem'] as const)('%s: it still is the one that counts', async (method) => {
+    const storage = phone();
+    await (await start(storage)).rating('cinco');
+    storage.fail(method, 1, (key) => method === 'getAllKeys' || key !== LIST);
+    const app = await start(storage);
+    expect(await app.rating('dos')).toEqual({ executed: false, already: true });
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(app.waiting()).toEqual(['cinco']);
+  });
+
+  it('and with that place unreadable nothing is written over it: the person still has the new one', async () => {
+    const storage = phone();
+    await (await start(storage)).rating('cinco');
+    storage.fail('getItem', Infinity, (key) => key !== LIST);
+    const app = await start(storage);
+    await expect(app.rating('dos')).rejects.toMatchObject({ code: 'OFFLINE_QUEUE_STORAGE_FAILED' });
+    storage.heal();
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(app.waiting()).toEqual(['cinco']);
+  });
+});
+
+describe('a storage call that never answers', () => {
+  const never = () => new Promise<never>(() => {});
+
+  it('removeItem: the work behind it goes out', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    await app.ticket('uno');
+    const real = storage.removeItem;
+    storage.removeItem = never;
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    storage.removeItem = real;
+    app.setOnlineStatus(false);
+    await app.ticket('dos');
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(2 * TICK);
+    expect([app.sent, app.waiting()]).toEqual([['uno', 'dos'], []]);
+    expect([...storage.data.keys()]).toEqual([]);
+  });
+
+  it('setItem: the screen gets its answer, and keeps what was written', async () => {
+    const storage = phone();
+    const app = await start(storage);
+    storage.setItem = never;
+    const answer = app.ticket('uno').catch((err: { code: string }) => err.code);
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(await answer).toBe('OFFLINE_QUEUE_STORAGE_FAILED');
+  });
+
+  it('getAllKeys at the start: a ticket still goes out', async () => {
+    const storage = phone();
+    const real = storage.getAllKeys;
+    storage.getAllKeys = never;
+    const starting = start(storage);
+    await vi.advanceTimersByTimeAsync(TICK);
+    storage.getAllKeys = real;
+    const app = await starting;
+    app.setOnlineStatus(true);
+    expect(await app.ticket('uno')).toMatchObject({ executed: true });
+  });
+});
+
+it('the notes of deleted accounts that cannot be read do not hold the old list: the driver closes trips after it', async () => {
+  const storage = phone();
+  await storage.setItem(LIST, JSON.stringify([listed('ticket', { by: 'ana', text: 'uno' })]));
+  storage.fail('getAllKeys', 1);
+  const read = vi.spyOn(storage, 'getItem');
+  await start(storage);
+  expect(read).toHaveBeenCalledWith(LIST);
 });

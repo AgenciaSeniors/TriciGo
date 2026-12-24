@@ -119,7 +119,7 @@ describe('a driver without internet', () => {
 });
 
 // With a connection a rating is not changed. Kept on the phone it is not either.
-it('does not offer the stars again while the rating waits on the phone', async () => {
+it('does not offer the stars again while the rating waits on the phone, nor once it goes out', async () => {
   setOnlineStatus(false);
   await restartWith([{
     id: 'kept-1', action: 'review.submit', timestamp: Date.now(), retries: 0,
@@ -134,6 +134,11 @@ it('does not offer the stars again while the rating waits on the phone', async (
     </AppProviders>
   ));
   expect(screenText()).toContain('Ya calificaste este viaje');
+  expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
+
+  await reconnect();
+  await waitFor(() => expect(posts('reviews')).toHaveLength(1));
+  await waitFor(() => expect(getPendingCount()).toBe(0));
   expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
 });
 

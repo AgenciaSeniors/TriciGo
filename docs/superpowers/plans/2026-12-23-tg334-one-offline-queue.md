@@ -101,6 +101,36 @@ The random model was written again for this design: 24,000 runs, and it goes red
 checked or when work is taken as kept without being stored. A deletion cut by a restart while the phone
 refuses every write can still leave that account's work on the phone, never sent or shown.
 
+## Before the next round (2026-12-24): four reviewers, one of them only to break it
+
+- **It is stored before its first request** (P1). Closing the app while the request was out lost what
+  was written, and nobody said so. The first request and the later ones now go out from the same entry;
+  the queue leaves alone what its own screen is sending. If the server rejects it, the screen still has
+  the text, so the entry goes away, and a failed rating it was replacing comes back with its notice.
+- **One request that gets no answer is not the app without a connection** (P1). `getOnlineStatus()` says
+  what the device reports. Before, one unanswered ticket put both apps "offline" for up to 30 s.
+- **"The server could not run this one" lets the rest go out** (P1). It waits for the next tick. Also for
+  a time limit in the database (57014), a restart (57P) and no resources (53): none is a rejection.
+- **The first rating counts, also when the phone cannot be read** (P2). The queue asks for that one entry;
+  if it does not answer, the new rating is sent, and it is not written over what may be there.
+- **The stars do not come back** when the rating that waited goes out with that screen open (P2).
+- **A storage that never answers** counts as failed after 10 s (P2). It stopped everything behind it.
+- **Deleting the account** clears the phone also when the answer to the deletion was lost: GoTrue says
+  that the account is gone (P2). It is the same `accountDeletion.ts` as in #2104.
+- An expired token (PGRST301, 303) is not a rejection. A rating that arrives while the first is on its way
+  counts only if that one was rejected. The notes of deleted accounts are read apart from the old list.
+  `ride.complete` had no caller left, so it is not registered.
+
+Left as they are:
+
+- The last attempt reached the server and the app closed before the answer: the notice says "No pudimos
+  enviar". "Reintentar" is harmless, because the server has it already.
+- The deletion answer was lost with no connection at all, or the account was deleted from another device:
+  the text stays on that phone, never sent or shown.
+
+The random model now closes the app in the middle of requests and has a server that is busy. 27,000
+runs passed.
+
 ## The notice: options and look
 
 | Option | Why not, or why |
@@ -130,7 +160,7 @@ and the insert policy only checks `user_id = auth.uid()`, so a client can choose
 
 ## Out of scope
 
-- `ride.cancel`, `ride.complete` and `incident.sos` stay registered. No screen queues them.
+- `ride.cancel` and `incident.sos` stay registered. No screen queues them.
 - The peer dependency of `@tricigo/utils` on AsyncStorage has no user left. Removing it changes the
   lockfile, so it is left for a dependency change.
 

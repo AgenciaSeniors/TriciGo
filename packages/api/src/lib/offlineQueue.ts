@@ -5,7 +5,8 @@
 //
 // The only offline queue of the two apps (TG-334). What it promises:
 // - Work that names its owner is sent, and shown, only while that account is signed in.
-// - No connection is not a rejection: it never uses up the attempts.
+// - It is stored before its first request, so closing the app at any moment loses nothing.
+// - No connection, or a server that could not run it, is not a rejection: it never uses up the attempts.
 // - Work the server rejected MAX_RETRIES times stays as failed, also after a restart,
 //   until the person sends it again or discards it (getFailedMutations).
 // - One per subject (a rating per ride and account): the first one counts, as on the server.
@@ -17,7 +18,10 @@
 // The driver's trip steps do not go through here: pendingTripStep.ts keeps them (TG-96).
 // ============================================================
 
+import { logger } from '@tricigo/utils';
+import { onAccountDeleted } from '../accountDeletion';
 import { AppError, isPostgrestTransportError } from '../errors';
+import { limited } from '../limited';
 import { currentCallerId } from '../services/_caller';
 
 export type QueuedMutation = {
@@ -53,6 +57,8 @@ const QUEUE_KEY = '@tricigo/offline-queue';
 // The next start does.
 const CLEANUP_KEY = '@tricigo/offline-queue-cleanup';
 const MAX_RETRIES = 3;
+// A call to the storage that never answers counts as failed: it would stop everything behind it.
+const STORAGE_LIMIT_MS = 10_000;
 // The queue is replayed on every online signal, not just on an offline->online
 // transition, so a mutation must serve a backoff between attempts. Without it a
 // burst of NetInfo events drains MAX_RETRIES in a second and drops the work.
@@ -66,6 +72,8 @@ const MAX_BACKOFF_MS = RETRY_BACKOFF_MS * 2 ** (MAX_RETRIES - 2);
 // device says it is connected, try again on this tick. It also picks up
 // mutations whose backoff has expired.
 const RETRY_TICK_MS = 30_000;
+// The server is there and could not run this one. A little less than a tick, so the next one tries it.
+const UNAVAILABLE_WAIT_MS = RETRY_TICK_MS - 5_000;
 // A queued action with no registered handler is kept for a while (handlers
 // can register after the first replay), then dropped so it cannot sit in the
 // queue, and in the banner, forever.
@@ -79,15 +87,15 @@ const entryKeys = new WeakMap<QueuedMutation, string>();
 const touched = new Set<string>();
 // What the phone has here is behind this file: a change it did not take. The tick tries again.
 const behind = new Set<string>();
-// Going straight to the server, before anything is stored.
-const sending = new Set<string>();
+// Going straight to the server, from the screen that is waiting for the answer. Whether it counted.
+const sending = new Map<string, Promise<boolean>>();
 // The phone could not be read whole: something may be waiting that nobody sees yet.
 let loadFailed = false;
 let isProcessing = false;
 let isOnline = true;
-// Last connectivity report from the device (NetInfo). isOnline also goes false
-// when a request fails with a network error while the device still reports a
-// connection; deviceOnline does not, so the retry tick knows it may try again.
+// Last connectivity report from the device (NetInfo), and what the apps read (getOnlineStatus).
+// isOnline is only about sending: it also goes false when a request of the queue got no answer,
+// until the next tick. The app is not offline because of one ticket (TG-334).
 let deviceOnline = true;
 let retryTimer: ReturnType<typeof setInterval> | null = null;
 // When a replay last got no answer (epoch ms), and 0 after one that did.
@@ -139,7 +147,9 @@ const keep = (key: string, mutation: QueuedMutation) => {
 /** It has not been sent, discarded or replaced meanwhile. */
 const isStored = (mutation: QueuedMutation) => entries.get(entryKeys.get(mutation) ?? '') === mutation;
 
-const isWaiting = (mutation: QueuedMutation) => !mutation.failedAt && isOurs(mutation);
+// Not while its own screen sends it: that screen says what happened.
+const isWaiting = (mutation: QueuedMutation) =>
+  !mutation.failedAt && isOurs(mutation) && !sending.has(entryKeys.get(mutation) ?? '');
 const isFailed = (mutation: QueuedMutation) => !!mutation.failedAt && isOurs(mutation);
 
 // Event emitter for queue changes
@@ -171,7 +181,12 @@ function notifyListeners() {
  * Initialize the offline queue with a storage adapter.
  */
 export function initOfflineQueue(storageAdapter: StorageAdapter): Promise<void> {
-  storage = storageAdapter;
+  storage = {
+    getAllKeys: () => limited(() => storageAdapter.getAllKeys(), STORAGE_LIMIT_MS),
+    getItem: (key) => limited(() => storageAdapter.getItem(key), STORAGE_LIMIT_MS),
+    setItem: (key, value) => limited(() => storageAdapter.setItem(key, value), STORAGE_LIMIT_MS),
+    removeItem: (key) => limited(() => storageAdapter.removeItem(key), STORAGE_LIMIT_MS),
+  };
   entries.clear();
   for (const keys of [touched, behind]) keys.clear();
   initialization = loadQueue();
@@ -220,6 +235,12 @@ export async function forgetOfflineQueueAccount(userId: string | null = account)
   notifyListeners();
   return clean;
 }
+
+onAccountDeleted(async (userId) => {
+  if (!await forgetOfflineQueueAccount(userId)) {
+    logger.error('[OfflineQueue] the phone could not drop the work of a deleted account; it will be dropped later');
+  }
+});
 
 /** Take a deleted account's work out of the queue and of the phone. False when the phone kept some. */
 async function dropWorkOf(userId: string): Promise<boolean> {
@@ -305,10 +326,10 @@ async function catchUpWithStorage() {
 }
 
 /**
- * Get current online status.
+ * Whether the device reports a connection.
  */
 export function getOnlineStatus(): boolean {
-  return isOnline;
+  return deviceOnline;
 }
 
 /**
@@ -397,12 +418,8 @@ export function onQueueChange(callback: QueueChangeCallback): () => void {
  * rejected it, and when it could not be kept on the phone: the caller still has what the person
  * wrote.
  */
-export async function executeOrQueue(
-  action: string,
-  ...params: unknown[]
-): Promise<{ executed: boolean; result?: unknown; already?: boolean }> {
-  const handler = handlers[action];
-  if (!handler) {
+export async function executeOrQueue(action: string, ...params: unknown[]): Promise<Execution> {
+  if (!handlers[action]) {
     throw new Error(`No handler registered for action: ${action}`);
   }
 
@@ -418,29 +435,68 @@ export async function executeOrQueue(
     retries: 0,
   };
   const key = newEntryKey(work);
-  if (sending.has(key) || isKept(key)) return { executed: false, already: true };
+  // One is on its way: it counts once the server or the phone has it, not if it was rejected.
+  for (let ahead = sending.get(key); ahead; ahead = sending.get(key)) {
+    if (await ahead) return { executed: false, already: true };
+  }
 
-  sending.add(key);
+  const execution = execute(work, key);
+  sending.set(key, execution.then(() => true, () => false));
   try {
-    const outcome: Outcome = isOnline ? await send(work) : 'offline';
-    if (typeof outcome === 'object') {
-      // It takes the place of the one that had failed, and of its notice.
-      const failed = entries.get(key);
-      if (failed) await remove(failed);
-      return { executed: true, result: outcome.result };
-    }
-    if (!await enqueue(work, key)) {
-      throw new AppError('Could not keep the action on this phone', 'OFFLINE_QUEUE_STORAGE_FAILED');
-    }
-    if (outcome === 'offline') markRequestFailed();
-    return { executed: false };
+    return await execution;
   } finally {
     sending.delete(key);
+    notifyListeners();
   }
 }
 
-/** One is waiting there. A failed one is not: it can be written again. */
-const isKept = (key: string) => entries.has(key) && !entries.get(key)!.failedAt;
+type Execution = { executed: boolean; result?: unknown; already?: boolean };
+
+/** Store it, and then send it: closing the app meanwhile loses nothing, and sending it again repeats nothing. */
+async function execute(work: QueuedMutation, key: string): Promise<Execution> {
+  const there = await whatWaitsAt(key, work);
+  if (there === 'kept') return { executed: false, already: true };
+  const failed = entries.get(key);
+  // Not over what could not be read: it may be the one that counts.
+  if (there === 'nothing') await enqueue(work, key);
+
+  let outcome: Outcome;
+  try {
+    outcome = isOnline ? await send(work) : 'offline';
+  } catch (err) {
+    // The screen still has what was written, so it does not wait here. The failed one that it
+    // was going to replace is again the one the person has to deal with.
+    if (isStored(work)) {
+      if (failed) keep(key, failed);
+      else entries.delete(key);
+      await sync(key);
+    }
+    throw err;
+  }
+  if (typeof outcome === 'object') {
+    // With it goes the failed one it replaces, and its notice, when the phone did not take this one.
+    const stored = entries.get(key);
+    if (stored) await remove(stored);
+    return { executed: true, result: outcome.result };
+  }
+  if (!isStored(work)) {
+    throw new AppError('Could not keep the action on this phone', 'OFFLINE_QUEUE_STORAGE_FAILED');
+  }
+  if (outcome === 'offline') markRequestFailed();
+  return { executed: false };
+}
+
+/** A failed one is not waiting: it can be written again. `unknown`: the phone could not be read. */
+async function whatWaitsAt(key: string, { action }: QueuedMutation): Promise<'kept' | 'nothing' | 'unknown'> {
+  const waits = (mutation: unknown) => (isMutation(mutation) && !mutation.failedAt ? 'kept' : 'nothing');
+  if (entries.has(key)) return waits(entries.get(key));
+  if (!loadFailed || touched.has(key) || !handlers[action]!.key) return 'nothing';
+  try {
+    return waits(parse(await storage!.getItem(key) ?? ''));
+  } catch {
+    return 'unknown';
+  }
+}
 
 /** Keep work for later. False when the phone could not store it: then it is not in the queue. */
 async function enqueue(mutation: QueuedMutation, key: string): Promise<boolean> {
@@ -459,7 +515,7 @@ async function enqueue(mutation: QueuedMutation, key: string): Promise<boolean> 
   return kept && !isOfDeletedAccount(mutation);
 }
 
-type Outcome = { result: unknown } | 'offline' | 'not its session';
+type Outcome = { result: unknown } | 'offline' | 'unavailable' | 'not its session';
 
 /**
  * The only way out, for the first request and for every one after it. Throws when the server
@@ -470,7 +526,8 @@ async function send(mutation: QueuedMutation): Promise<Outcome> {
   try {
     return { result: await handlers[mutation.action]!.run(...mutation.params) };
   } catch (err) {
-    if (isNetworkError(err)) return 'offline';
+    const said = saysNothingOfTheWork(err);
+    if (said) return said;
     // Its account left while the request was out: the server answered somebody else.
     if (!await hasItsSession(mutation)) return 'not its session';
     throw err;
@@ -557,6 +614,8 @@ async function processQueue() {
         markRequestFailed();
         break;
       }
+      // Something answered: what is behind it can still go out.
+      if (outcome === 'unavailable') mutation.nextAttemptAt = Date.now() + UNAVAILABLE_WAIT_MS;
     } catch {
       replayFailedAt = 0;
       // Rejected. Retry up to MAX_RETRIES, spaced by a backoff so repeated online
@@ -592,21 +651,16 @@ async function remove(mutation: QueuedMutation) {
   notifyListeners();
 }
 
-/** The request got no answer. Anything else is an answer, and counts as a rejection. */
-function isNetworkError(err: unknown): boolean {
-  if (err instanceof AppError) return err.code === 'NETWORK_ERROR' || err.code === 'SERVER_UNAVAILABLE';
-  if (err instanceof Error) {
-    const msg = err.message.toLowerCase();
-    return (
-      msg.includes('network') ||
-      msg.includes('fetch') ||
-      msg.includes('timeout') ||
-      msg.includes('offline') ||
-      msg.includes('econnrefused')
-    );
+/** Nothing answered, the server could not run it, or the session had expired. Anything else is a rejection. */
+function saysNothingOfTheWork(err: unknown): 'offline' | 'unavailable' | 'not its session' | null {
+  if (err instanceof AppError) {
+    if (err.code === 'NETWORK_ERROR') return 'offline';
+    if (err.code === 'SERVER_UNAVAILABLE') return 'unavailable';
+    return err.code === 'AUTH_ERROR' ? 'not its session' : null;
   }
+  if (err instanceof Error) return /network|fetch|offline|econnrefused/i.test(err.message) ? 'offline' : null;
   // supabase-js reports a lost connection as a plain object, not as an Error.
-  return isPostgrestTransportError(err as { code?: string; message?: string } | null);
+  return isPostgrestTransportError(err as { code?: string; message?: string } | null) ? 'offline' : null;
 }
 
 async function attempt(work: () => Promise<unknown>): Promise<boolean> {
@@ -648,9 +702,12 @@ async function loadQueue() {
   if (!storage) return;
   const phone = storage;
   let notes: string[] = [];
-  const whole = await attempt(async () => {
+  const noted = await attempt(async () => {
     notes = (await phone.getAllKeys()).filter((key) => key.startsWith(`${CLEANUP_KEY}:`));
     for (const note of notes) deletedAccounts.add(note.slice(CLEANUP_KEY.length + 1));
+  });
+  // Also when the notes could not be read: the driver's trips wait for the old list to close.
+  const whole = await attempt(async () => {
     // Nothing is seen, or sent, until all of the old list has moved. So moving it again never
     // brings back what somebody already sent or discarded.
     await moveOldList(phone);
@@ -658,7 +715,7 @@ async function loadQueue() {
   });
   // Read before the note was: nobody saw it, that account is not signed in.
   for (const id of deletedAccounts) await dropWorkOf(id);
-  loadFailed = !whole;
+  loadFailed = !(noted && whole);
   // Nothing of those accounts is left: neither is the note.
   if (!loadFailed && behind.size === 0) await Promise.all(notes.map((note) => attempt(() => phone.removeItem(note))));
 }
