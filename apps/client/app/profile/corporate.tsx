@@ -775,7 +775,7 @@ export default function CorporateProfileScreen() {
           {/* Employee management toggle */}
           <Pressable
             onPress={() => handleToggleEmployees(acc.id)}
-            className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+            className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
             accessibilityRole="button"
             accessibilityLabel={t('corporate.employees_section', { defaultValue: 'Empleados' })}
           >
@@ -805,7 +805,7 @@ export default function CorporateProfileScreen() {
                 </Text>
               ) : (
                 employees.map((emp) => (
-                  <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
+                  <View key={emp.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border">
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" className="font-medium">
                         {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
@@ -855,7 +855,7 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleTogglePolicy(acc)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.policies_section', { defaultValue: 'Editar políticas' })}
               >
@@ -972,7 +972,7 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleToggleBilling(acc.id)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.billing_section', { defaultValue: 'Facturación' })}
               >
@@ -1117,7 +1117,7 @@ export default function CorporateProfileScreen() {
                             {t('corporate.billing_recent_rides', { defaultValue: 'Viajes recientes' })}
                           </Text>
                           {corporateRides.map((ride) => (
-                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
+                            <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50 dark:border-cuban-dark-border">
                               <Text variant="caption" color="secondary">
                                 {new Date(ride.created_at).toLocaleDateString('es-CU', {
                                   day: 'numeric',
@@ -1150,7 +1150,7 @@ export default function CorporateProfileScreen() {
             <>
               <Pressable
                 onPress={() => handleToggleReports(acc.id)}
-                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100"
+                className="flex-row items-center justify-between py-2 mt-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                 accessibilityRole="button"
                 accessibilityLabel={t('corporate.reports_section', { defaultValue: 'Reportes por empleado' })}
               >

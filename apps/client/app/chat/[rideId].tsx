@@ -286,7 +286,7 @@ export default function ChatScreen() {
              name + plate (we always do during an active ride) show them
              so the rider has instant certainty they're messaging the
              right person. Falls back to the generic label pre-match. */}
-        <View className="px-4 py-3 border-b border-neutral-100">
+        <View className="px-4 py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
           <ScreenHeader
             // `string.split()[0]` is typed `string | undefined` under
             // noUncheckedIndexedAccess. It's unreachable in practice
@@ -410,7 +410,7 @@ export default function ChatScreen() {
         )}
 
         {!chatOpen ? (
-          <View className="px-4 py-3 border-t border-neutral-100">
+          <View className="px-4 py-3 border-t border-neutral-100 dark:border-cuban-dark-border">
             <Text variant="bodySmall" color="secondary" className="text-center">
               {t('chat.closed', { defaultValue: 'El chat se cerró al terminar el viaje.' })}
             </Text>
@@ -425,7 +425,7 @@ export default function ChatScreen() {
         />
 
         {/* Input bar */}
-        <View className="px-4 py-2 border-t border-neutral-100">
+        <View className="px-4 py-2 border-t border-neutral-100 dark:border-cuban-dark-border">
           <View className="flex-row items-center">
             <TextInput
               value={text}

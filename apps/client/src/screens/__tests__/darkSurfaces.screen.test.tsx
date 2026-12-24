@@ -230,6 +230,8 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     see.text(getField(tr('chat.placeholder', rider)), elev1, colors.neutral[100]);
     see.surface(getButton(tr('chat.send', rider)), elev2, colors.neutral[200]);
     see.surface(getButton(tr('chat.safety_menu_title', { ...rider, defaultValue: 'Seguridad' })), elev1, colors.neutral[100]);
+    // The lines under the header and above the field.
+    for (const side of ['border-b', 'border-t']) see.border(document.querySelector(`[data-nw~="${side}"]`)!, cubanDark.border, colors.neutral[100]);
   });
 
   it('wallet: the amounts and the summary of a recharge', async () => {

@@ -442,7 +442,7 @@ export default function RideDetailScreen() {
               />
             )}
             {deliveryDetails.recipient_name && (
-              <View className="flex-row justify-between mt-3 pt-3 border-t border-neutral-200">
+              <View className="flex-row justify-between mt-3 pt-3 border-t border-neutral-200 dark:border-cuban-dark-border">
                 <Text variant="caption" color="secondary">
                   {t('delivery.recipient', { defaultValue: 'Destinatario' })}
                 </Text>

@@ -8,6 +8,7 @@
 //   - a color picked by the theme in code: isDark ? colors.neutral[900] : …,
 //     or isDark ? 'bg-neutral-700' : …
 //   - the old palette in the rider: darkColors.background, .border, .card, .hover
+// and for a line drawn in a light grey with no color of its own in dark.
 // Text and icon colors are not its business (textTokenContrast.test.ts).
 // A new hit fails; an entry of ALLOWED that no longer matches anything fails too.
 // ============================================================
@@ -82,6 +83,24 @@ function findDarkGreys(source: string, file: string, scanOldPalette: boolean): H
   return hits;
 }
 
+/** The lines written with a light grey and no dark border: they shine on a navy page. */
+function findLightLines(source: string, file: string): Hit[] {
+  const sf = parse(source, file);
+  const hits: Hit[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxAttribute(node) && node.name.getText(sf) === 'className' && node.initializer && ts.isStringLiteral(node.initializer)) {
+      const names = node.initializer.text.split(/\s+/);
+      const line = names.find((name) => /^border-neutral-(?:50|100|200)$/.test(name));
+      if (line && !names.some((name) => /^dark:!?border-/.test(name))) {
+        hits.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, text: line });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     if (name === 'node_modules' || name === '__tests__') return [];
@@ -111,6 +130,12 @@ describe('dark greys detector', () => {
     expect(texts('const a = darkColors.card; const b = darkColors.background.primary;')).toEqual(['darkColors.card', 'darkColors.background']);
   });
 
+  it('finds a light line with no dark border', () => {
+    const lines = (source: string) => findLightLines(source, 'x.tsx').map((hit) => hit.text);
+    expect(lines('const a = <View className="border-t border-neutral-100" />;')).toEqual(['border-neutral-100']);
+    expect(lines('const a = <View className="border-t border-neutral-100 dark:border-cuban-dark-border" />;')).toEqual([]);
+  });
+
   it('leaves the light theme, the texts, the comments and the navy alone', () => {
     expect(texts('const a = isDark ? cubanDark.bg.elev1 : colors.neutral[800];')).toEqual([]);
     expect(texts('const a = <View className="bg-neutral-900 dark:bg-white dark:text-neutral-700 dark:bg-cuban-dark-elev1" />;')).toEqual([]);
@@ -132,6 +157,12 @@ describe('the rider paints its dark surfaces with the brand navy (TG-101)', () =
 
   it('has no dark grey outside the list', () => {
     expect(found.filter((hit) => !allowed(hit)).map((hit) => `${hit.file}:${hit.line} ${hit.text}`)).toEqual([]);
+  });
+
+  it('has no light line without its dark border', () => {
+    const lines = files.flatMap((path) => findLightLines(readFileSync(path, 'utf8'), path)
+      .map((hit) => `${relative(REPO, path).replace(/\\/g, '/')}:${hit.line} ${hit.text}`));
+    expect(lines).toEqual([]);
   });
 
   // A misspelled class (cuban-dark-elev3) paints nothing and nothing fails.
