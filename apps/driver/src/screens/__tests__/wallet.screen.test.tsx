@@ -103,7 +103,7 @@ it.each(['light', 'dark'] as const)('keeps pressed gift and recharge labels at A
       const label = getByText(tr(`wallet.${key}`, { ns: 'driver' }));
       // What the finger sees: the fill of the touch, over the button's own colour.
       const resting = parseColor(getComputedStyle(button).backgroundColor)!;
-      const fill = [...button.querySelectorAll('*')].map((el) => getComputedStyle(el)).find((css) => css.position === 'absolute' && /^rgb/.test(css.backgroundColor));
+      const fill = Array.from(button.querySelectorAll('*')).map((el) => getComputedStyle(el)).find((css) => css.position === 'absolute' && /^rgb/.test(css.backgroundColor));
       const background = fill ? over(parseColor(fill.backgroundColor)!, resting) : resting;
       if (button === gift) expect.soft(contrast(background, resting), `gift changes its fill in ${scheme}`).toBeGreaterThan(1.15);
       let opacity = 1;
