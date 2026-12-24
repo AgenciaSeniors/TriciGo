@@ -354,6 +354,42 @@ describe('when it does not answer', () => {
     answer(reply());
     await see('assistant-answer');
   });
+  it('closed in the middle of a conversation: no other question and no other try, and what was said stays', async () => {
+    await open();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    // The account of the provider ran out, or the money of the month: it will say the same to everybody.
+    backend.onFunction('driver-assistant', () => json({ status: 'off' }));
+    await ask('¿Y para mañana?');
+    expect((await see('assistant-problem')).textContent).toBe(tr('assistant.closed_title'));
+    expect(byId('assistant-field')).toBeNull();
+    expect(byId('assistant-retry')).toBeNull();
+    expect(byId('assistant-person')).not.toBeNull();
+    expect(useAssistantStore.getState().open).toBe(false);
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain(ANSWER.text);
+    // Until somebody says that it is open again.
+    facts = { available: false, reason: 'provider' };
+    await act(async () => { refocusScreens(); });
+    expect(byId('assistant-field')).toBeNull();
+    facts = mine();
+    await act(async () => { refocusScreens(); });
+    await see('assistant-field');
+    expect(useAssistantStore.getState().open).toBe(true);
+  });
+  it('and a "yes" from before does not open it again', async () => {
+    let late!: (response: Response) => void;
+    await open();
+    backend.onPath('/rest/v1/rpc/get_my_assistant', () => new Promise<Response>((resolve) => { late = resolve; }));
+    await act(async () => { refocusScreens(); });
+    backend.onFunction('driver-assistant', () => json({ status: 'off' }));
+    await ask('¿Me alcanza?');
+    await see('assistant-problem');
+    await act(async () => { late(json(mine())); });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(byId('assistant-field')).toBeNull();
+    expect(useAssistantStore.getState().open).toBe(false);
+  });
   it('an answer for somebody who is no longer on the screen is not drawn', async () => {
     let answer!: (response: Response) => void;
     backend.onFunction('driver-assistant', () => new Promise<Response>((resolve) => { answer = resolve; }));
@@ -419,12 +455,49 @@ describe('somebody in danger', () => {
     await see('assistant-answer');
     await police();
   });
+  it.each(['Me están golpeando', 'El pasajero me está atacando', 'me van a disparar'])('nor do the words matter: %s', async (words) => {
+    const waits = () => new Promise<Response>(() => {});
+    for (const respond of [waits, () => { throw new TypeError('Network request failed'); }, () => json({ status: 'daily_limit', limit: 20 }), () => json({ status: 'off' }), () => reply()] as Array<() => Response>) {
+      backend.onFunction('driver-assistant', respond);
+      const screen = await open();
+      await ask(words);
+      await police();
+      await screen.unmount();
+    }
+  });
   it('and nobody else gets it', async () => {
     backend.onFunction('driver-assistant', () => json({ status: 'unavailable' }));
     await open();
     await ask('Me quitaron 450 y no sé por qué');
     await see('assistant-problem');
     expect(byId('assistant-police')).toBeNull();
+  });
+  it('and whoever says it in words that nobody foresaw has the number on the screen too: greeted, answered, failed or closed', async () => {
+    const call = async () => {
+      const link = await see('assistant-emergency');
+      expect(link.textContent).toContain('106');
+      vi.mocked(Linking.openURL).mockClear();
+      await press(link);
+      expect(Linking.openURL).toHaveBeenCalledWith('tel:106');
+    };
+    const screen = await open();
+    await call();
+    await ask('¿Me alcanza?');
+    await see('assistant-answer');
+    await call();
+    backend.onFunction('driver-assistant', () => { throw new TypeError('Network request failed'); });
+    await ask('Hay un tipo raro aquí');
+    await see('assistant-problem');
+    await call();
+    // Once is enough: next to the big button it is not repeated.
+    await ask('Me están asaltando');
+    await see('assistant-police');
+    expect(byId('assistant-emergency')).toBeNull();
+    await screen.unmount();
+    facts = { available: false, reason: 'off' };
+    await renderScreen(AssistantRoute);
+    await see('assistant-closed');
+    await call();
   });
 });
 
@@ -444,6 +517,22 @@ describe('the cards', () => {
     expect(order()).toEqual(['assistant-answer', 'assistant-facts', 'assistant-open', 'assistant-source', 'assistant-helped']);
     await press(byId('assistant-not-helped')!);
     expect(order()).toEqual(['assistant-answer', 'assistant-facts', 'assistant-source', 'assistant-card']);
+  });
+  it.each([
+    ['nothing', null], ['a screen', { type: 'navigate', screen: 'recharge' }], ['a report', { type: 'incident', rideId: RIDE }],
+  ] as Array<[string, AssistantAction | null]>)('the ticket of an answer that did not help is not what it had offered: %s', async (_what, action) => {
+    for (const button of ['assistant-card-confirm', 'assistant-card-cancel']) {
+      backend.requests.length = 0;
+      const screen = await answered(action as AssistantAction);
+      await press(byId('assistant-not-helped')!);
+      await press(byId(button)!);
+      if (button === 'assistant-card-confirm') await see('assistant-card-sent');
+      await waitFor(() => expect(rpc('rate_assistant_turn')).toHaveLength(1));
+      // Only that it did not help: the team does not read that the driver accepted what they were offered.
+      expect(rpc('rate_assistant_turn')).toEqual([{ p_turn_id: 't-1', p_helped: false, p_proposal_outcome: null }]);
+      await screen.unmount();
+      await AsyncStorage.clear();
+    }
   });
   it('what was already sent stays sent when the answer did not help, and is not offered twice', async () => {
     for (const type of ['ticket', 'review'] as const) {
@@ -589,16 +678,58 @@ describe('the cards', () => {
       expect(Toast.show).not.toHaveBeenCalled();
     });
   });
-  it('the same words about another thing, or an hour later, are another message', () => {
-    const id = messageId([USER, 'ticket', null, null, 'Hola'], 0);
-    expect(messageId([USER, 'ticket', null, null, 'Hola'], 9 * 60_000)).toBe(id);
-    expect(messageId([USER, 'ticket', null, null, 'Hola'], 60 * 60_000)).not.toBe(id);
+  it('the same words about another thing, or an hour later, are another message', async () => {
+    const id = await messageId(USER, ['ticket', null, null, 'Hola'], 0);
+    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 9 * 60_000)).toBe(id);
+    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 60 * 60_000)).not.toBe(id);
     // A clock that was moved back an hour does not keep it for ever.
-    const moved = messageId([USER, 'ticket', null, null, 'Hola'], 0);
-    expect(messageId([USER, 'ticket', null, null, 'Hola'], 0)).toBe(moved);
-    for (const other of [[RIDE, 'ticket', null, null, 'Hola'], [USER, 'incident', null, null, 'Hola'], [USER, 'ticket', RIDE, null, 'Hola'], [USER, 'ticket', null, 'payment_dispute', 'Hola'], [USER, 'ticket', null, null, 'Hola.']]) {
-      expect(messageId(other, 0)).not.toBe(moved);
+    const moved = await messageId(USER, ['ticket', null, null, 'Hola'], 0);
+    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 0)).toBe(moved);
+    expect(await messageId(RIDE, ['ticket', null, null, 'Hola'], 0)).not.toBe(moved);
+    for (const other of [['incident', null, null, 'Hola'], ['ticket', RIDE, null, 'Hola'], ['ticket', null, 'payment_dispute', 'Hola'], ['ticket', null, null, 'Hola.']]) {
+      expect(await messageId(USER, other, 0)).not.toBe(moved);
     }
+  });
+  describe('the app that was closed after one that nobody answered', () => {
+    const restarted = async () => { vi.resetModules(); return (await import('@/components/assistant/sentMessages')).messageId; };
+    const parts = ['ticket', null, null, 'Me quitaron 450'];
+    it('sends the same words with the same id when it opens again', async () => {
+      const id = await messageId(USER, parts);
+      const again = await restarted();
+      expect(again).not.toBe(messageId);
+      expect(await again(USER, parts)).toBe(id);
+      expect(await again(USER, [...parts.slice(0, 3), 'Otra cosa'])).not.toBe(id);
+      expect(await (await restarted())(RIDE, parts)).not.toBe(id);
+      expect(await (await restarted())(USER, parts, Date.now() + 11 * 60_000)).not.toBe(id);
+    });
+    it('keeps none of the words, and only for ten minutes', async () => {
+      await messageId(USER, parts, 0);
+      const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map((key) => AsyncStorage.getItem(key)))).join(' ');
+      expect(await kept()).not.toMatch(/quitaron|450/);
+      const before = await kept();
+      await messageId(USER, ['ticket', null, null, 'Hola'], 11 * 60_000);
+      const id = /[0-9a-f-]{36}/.exec(before)![0];
+      expect(await kept()).not.toContain(id);
+    });
+    it('and a phone that cannot write it down sends it all the same', async () => {
+      vi.spyOn(AsyncStorage, 'setItem').mockRejectedValue(new Error('disk full'));
+      vi.spyOn(AsyncStorage, 'getItem').mockRejectedValue(new Error('broken'));
+      const id = await messageId(USER, ['ticket', null, null, 'Sin disco']);
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await messageId(USER, ['ticket', null, null, 'Sin disco'])).toBe(id);
+      vi.mocked(AsyncStorage.setItem).mockRestore(); vi.mocked(AsyncStorage.getItem).mockRestore();
+    });
+    it('writes it down before it sends anything', async () => {
+      let keptWhenSent = '';
+      backend.onPath('/rest/v1/support_tickets', async (request) => {
+        keptWhenSent = (await Promise.all((await AsyncStorage.getAllKeys()).map((key) => AsyncStorage.getItem(key)))).join(' ');
+        return json({ id: (request.body as { id: string }).id });
+      });
+      await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect(keptWhenSent).toContain((written()[0]!.body as { id: string }).id);
+    });
   });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });

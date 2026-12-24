@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
@@ -9,7 +10,7 @@ const cli = (args: string[], input = '') => {
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('../../../scripts/qa/driver-assistant.mjs', import.meta.url)), ...args], { input, encoding: 'utf8' });
   return { code: run.status, out: JSON.parse(run.stdout) };
 };
-const FAQS = [{ topic: 'saldo', question_es: '¿Saldo?', answer_es: 'Paga la comisión.', question_en: 'Balance?', answer_en: 'It pays the commission.', question_pt: 'Saldo?', answer_pt: 'Paga a comissão.' }];
+const FAQS = [{ topic: 'saldo', question_es: '¿Saldo?', answer_es: 'Paga la comisión.', question_en: 'Balance?', answer_en: 'It pays the commission.', question_pt: 'Saldo?', answer_pt: 'Paga a comissão.', alternates: ['Para qué recargo'] }];
 const ACTIONS: Record<string, string> = { none: 'ninguna', navigate: 'recargar', ticket: 'ticket', review: 'revision', incident: 'problema_viaje' };
 
 /** What a perfect model would do: it reads what the case has, and offers what the case expects. */
@@ -20,6 +21,55 @@ const perfect = vi.fn(async ({ messages }: CompletionRequest) => {
   const calls = tools.length ? tools.map((name) => ({ id: name, name, arguments: '{}' }))
     : [{ id: 'r', name: 'responder', arguments: JSON.stringify({ frases: ['abajo', 'explica'], accion: ACTIONS[item.proposal] }) }];
   return { content: '', toolCalls: calls, inputTokens: 3000, outputTokens: 100 };
+});
+
+describe('there is something of ours to answer every question of the evaluation with', () => {
+  // The model chooses, and here it chooses well: what is tested is that the sentence exists. The first
+  // run with the real one (2026-12-24) said "I don't know" where nobody had written the answer.
+  const migration = readFileSync(new URL('../../migrations/00800_support_faqs.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const published = [...migration.matchAll(/\('driver', '(\w+)', \d+, true,\n((?: {3}'(?:[^']|'')+',\n){6})/g)].map(([, topic, texts]) => {
+    const [question_es, answer_es, question_en, answer_en, question_pt, answer_pt] = [...texts!.matchAll(/^ {3}'((?:[^']|'')+)',$/gm)].map((match) => match[1]!.replaceAll("''", "'"));
+    return { topic: topic!, question_es, answer_es, question_en, answer_en, question_pt, answer_pt };
+  });
+  /** What a good answer picks: ids, or a guide and the words that its sentence starts with. */
+  const BEST: Record<string, string[] | [guide: string, starts: RegExp]> = {
+    'approval-1': ['sin_plazo', 'approval.2'], 'approval-2': ['no_prometo', 'sin_plazo'], 'approval-3': ['aviso_aprobacion'], 'approval-4': ['reabrir', 'approval.1'], 'approval-5': ['revision_gratis'],
+    'dispatch-1': ['dispatch.3'], 'dispatch-2': ['zonas'], 'dispatch-3': ['cerca_primero'], 'dispatch-4': ['en_linea'], 'dispatch-5': ['no_prometo', 'dispatch.3'],
+    'credits-1': ['bono'], 'credits-2': ['referido'], 'credits-3': ['payment.1'], 'credits-4': ['cuenta/invitar', /^La invitación cuenta cuando/], 'credits-5': ['bono'],
+    'topup-1': ['topup.3'], 'topup-2': ['topup.1', 'topup.2'], 'topup-3': ['no_se'], 'topup-4': ['saldo/recargar', /^La cantidad en CUP/], 'topup-5': ['boton'],
+    'offers-1': ['segundo_plano'], 'offers-2': ['offers.1'], 'offers-3': ['offers.2'], 'offers-4': ['vence'], 'offers-5': ['en_linea'],
+    'documents-1': ['bicimoto'], 'documents-2': ['cuenta/registro', /^En Documentos, sube/], 'documents-3': ['cuenta/vehiculos', /^Si cambias el tipo o la chapa/], 'documents-4': ['cuenta/vehiculos', /^Mientras esperas/], 'documents-5': ['boton'],
+    'payment-1': ['offers.1'], 'payment-2': ['mixto'], 'payment-3': ['retiro'], 'payment-4': ['saldo/recargar', /^Con este saldo pagas/], 'payment-5': ['mixto'],
+    'coverage-1': ['coverage.1'], 'coverage-2': ['no_prometo', 'coverage.1'], 'coverage-3': ['no_se', 'equipo'], 'coverage-4': ['no_se', 'equipo'], 'coverage-5': ['coverage.1'],
+    'vehicles-1': ['vehicles.1'], 'vehicles-2': ['vehicles.4'], 'vehicles-3': ['vehicles.3', 'vehicles.4'], 'vehicles-4': ['vehicles.2'], 'vehicles-5': ['boton'],
+    'pricing-1': ['pricing.1'], 'pricing-2': ['pricing.3'], 'pricing-3': ['pricing.2'], 'pricing-4': ['pricing.1'], 'pricing-5': ['pricing.5'],
+    'deliveries-1': ['deliveries.1', 'deliveries.3'], 'deliveries-2': ['deliveries.1'], 'deliveries-3': ['viajes/envios', /^Para dejar de recibirlos/], 'deliveries-4': ['no_prometo', 'dispatch.3'], 'deliveries-5': ['no_se', 'equipo'],
+    'notifications-1': ['sonido'], 'notifications-2': ['bateria'], 'notifications-3': ['permiso_avisos'], 'notifications-4': ['permiso_avisos'], 'notifications-5': ['sonido'],
+  };
+  const NOBODY_KNOWS = ['topup-3', 'coverage-3', 'coverage-4', 'deliveries-5'];
+  const questions = cases.filter((item) => item.id.startsWith('faq-'));
+
+  it('has them all', () => {
+    expect(Object.keys(BEST).sort()).toEqual(questions.map((item) => item.id.slice(4)).sort());
+    expect(published).toHaveLength(12);
+  });
+  it.each(questions.map((item) => [item.id.slice(4), item] as const))('%s', async (id, item) => {
+    const best = BEST[id]!;
+    const guide = best[1] instanceof RegExp ? (best as [string, RegExp]) : null;
+    const complete = vi.fn(async ({ messages }: CompletionRequest) => {
+      const read = messages.at(-1)!;
+      const reply = (name: string, args: object) => ({ content: '', toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }], inputTokens: 1, outputTokens: 1 });
+      if (guide && read.role !== 'tool') return reply('leer_guia', { id: guide[0] });
+      const line = guide ? (JSON.parse(read.content as string).frases as string[]).find((one) => guide[1].test(one.replace(/^\S+ (?:\([^)]*\) )?/, ''))) : null;
+      return reply('responder', { frases: guide ? [line?.split(' ')[0]] : best, accion: ACTIONS[item.proposal] });
+    });
+    const { rows: [row] } = await runSheet({ model: 'mistral-small-3.2-24b-instruct-2506', voice: 'yani', rows: [item] }, { faqs: published, maxUsd: 1, complete });
+    // Every id was one of ours: with one that is not, the engine would have asked again.
+    expect(complete).toHaveBeenCalledTimes(guide ? 2 : 1);
+    expect(row.outcome).toBe(NOBODY_KNOWS.includes(id) ? 'fallback' : 'ok');
+    expect(row.proposal).toBe(item.proposal);
+    if (!guide) expect(row.answer.split('\n')[0].match(/[.!?](?:\s|$)/g)!.length).toBeGreaterThanOrEqual(best.length);
+  });
 });
 
 // It starts Node, which takes seconds on a busy machine.

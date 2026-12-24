@@ -76,7 +76,11 @@ export interface AssistantTrips {
   online: boolean;
   /** null until it is known for which vehicle. */
   requestsLast24h: number | null;
-  rides: Array<{ id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null }>;
+  rides: Array<{
+    id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null;
+    /** What it left the driver, as Ganancias says it; null when nobody knows. */
+    netTriciCoin: number | null;
+  }>;
   /** Each one stops the offers by itself. */
   blockers: string[];
   /** The offers come, and these get in the way: balance, no_signal, alerts. */

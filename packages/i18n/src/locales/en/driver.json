@@ -1468,6 +1468,7 @@
     "failed": "I couldn’t answer you. Your question is still here.",
     "busy": "I’m still on your previous question. Try again in a moment.",
     "try_again": "Try again",
+    "emergency": "In danger? Call 106",
     "closed_title": "La Piquera is closed right now",
     "closed_body": "The assistant isn’t available. A person on the team will help you.",
     "write_support": "Write to support",

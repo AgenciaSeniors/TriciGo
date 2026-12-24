@@ -91,11 +91,11 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
     sending.current = true;
     setState('sending');
     onProgress?.('out');
-    const parts = [userId, action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
+    const parts = [action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
     const sent = JSON.stringify(parts);
-    if (last.current?.sent !== sent) last.current = { sent, id: messageId(parts) };
-    const { id } = last.current;
     try {
+      if (last.current?.sent !== sent) last.current = { sent, id: await messageId(userId, parts) };
+      const { id } = last.current;
       if (action.type === 'ticket') {
         const ticket = await supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() });
         setTicketId(ticket.id);

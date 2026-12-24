@@ -5,7 +5,7 @@
 //
 // The account of each question is the fixture of its case: no database, no session, nothing is written.
 // It calls the provider, so it costs money: --max-usd is mandatory, and it stops before going over.
-// `faqs.json` is [{ topic, question_es, answer_es, question_en, … }], as support_faqs exports it.
+// `faqs.json` is [{ topic, question_es, answer_es, question_en, …, alternates }], as support_faqs exports it.
 // The grade of each row is left empty: a person gives it. See docs/qa/driver-assistant.md.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -39,7 +39,7 @@ export async function runSheet(sheet, { faqs, maxUsd, complete, onRow = () => {}
         character: sheet.voice, locale: row.locale, question: row.question, model: sheet.model, history: [],
         // Who has no application in the case drives already.
         approved: (row.fixtures.mi_aprobacion?.status ?? 'approved') === 'approved',
-        faqs: faqs.map((faq) => ({ topic: faq.topic, question: faq[`question_${row.locale}`], answer: faq[`answer_${row.locale}`] })),
+        faqs: faqs.map((faq) => ({ topic: faq.topic, alternates: faq.alternates ?? [], question: faq[`question_${row.locale}`], answer: faq[`answer_${row.locale}`] })),
       },
       { complete, readAccount: async (tool) => row.fixtures[tool] ?? null, timeLeft: () => deadline - Date.now() },
     );

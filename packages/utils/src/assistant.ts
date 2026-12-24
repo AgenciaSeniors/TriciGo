@@ -82,8 +82,8 @@ export function assistantHeadline(facts: Partial<AssistantFacts>, now: number = 
   if (warnings.length) return say('no_alerts', 'normal', null, ['why_no_trips', 'last_movement', 'my_rating']);
 
   const last = trips.rides?.[0];
-  if (last?.status === 'completed' && last.fareTriciCoin !== null && now - Date.parse(last.at) < DAY_MS) {
-    return say('last_trip', 'glad', null, ['last_movement', 'why_no_trips', 'my_rating'], { amount: last.fareTriciCoin - (last.commissionTriciCoin ?? 0) });
+  if (last?.status === 'completed' && typeof last.netTriciCoin === 'number' && now - Date.parse(last.at) < DAY_MS) {
+    return say('last_trip', 'glad', null, ['last_movement', 'why_no_trips', 'my_rating'], { amount: last.netTriciCoin });
   }
   return say('ready', 'glad', null, ['why_no_trips', 'last_movement', 'my_rating']);
 }

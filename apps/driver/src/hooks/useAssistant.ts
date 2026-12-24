@@ -135,6 +135,8 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
             settle({ status: 'limit', limit: reply.limit });
             break;
           case 'off':
+            // It would say the same to anybody. What was asked before does not open it again.
+            loads.current++;
             settle({ status: 'failed' });
             setAccess('closed');
             break;

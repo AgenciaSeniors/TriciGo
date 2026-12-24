@@ -33,11 +33,13 @@ export function chooseCharacter(userId: string, character: AssistantCharacter): 
   AsyncStorage.setItem(storageKey(userId), character).catch(() => {});
 }
 
+let asked = 0;
+/** What the conversation found is newer than what another screen was still asking. */
 export function setAssistantOpen(userId: string, open: boolean): void {
+  asked++;
   if (current(userId)) useAssistantStore.setState({ open });
 }
 
-let asked = 0;
 /** Asks the server again. Without a network, what was known stays. */
 export async function refreshAssistantOpen(userId: string): Promise<void> {
   const mine = ++asked;

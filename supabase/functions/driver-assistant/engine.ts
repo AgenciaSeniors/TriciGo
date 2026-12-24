@@ -20,8 +20,8 @@ const MAX_GUIDES = 2;
 const ROOM_FOR_READING = 16_000;
 /** For the model's own words, which go back to it (MAX_OUTPUT_TOKENS), and for one correction. */
 const ROOM_FOR_CORRECTION = 2_500;
-/** Of published questions, in the order of the panel: some fifty like the first twelve. */
-const MAX_FAQ_CHARS = 18_000;
+/** Of published questions, in the order of the panel: some forty like the first twelve. */
+const MAX_FAQ_CHARS = 15_000;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
 
