@@ -139,6 +139,7 @@ export type { PendingChatBubble } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
+export { readErrorKey } from './readErrors';
 // Home announcement (CAMPAÑAS) CTA resolution — single source of truth shared
 // by the client handler and the admin editor. Prevents cta_url values that
 // would 404 (e.g. the web-only '/book' route on the mobile client).
@@ -157,7 +158,7 @@ export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuest
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';

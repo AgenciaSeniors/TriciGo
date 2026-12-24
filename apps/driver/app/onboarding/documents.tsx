@@ -23,6 +23,7 @@ import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
+import { describeError } from '@/utils/rideActionOutcome';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -119,7 +120,7 @@ export default function DocumentsScreen() {
         // surfaced as an error — nothing the driver can act on, and a failed
         // hydration only costs a redundant re-upload.
         if (!cancelled) hydratedProfileRef.current = null;
-        console.warn('[Documents] Hydration failed:', getErrorMessage(err));
+        console.warn('[Documents] Hydration failed:', describeError(err));
       })
       .finally(() => {
         if (!cancelled) setHydrating(false);
