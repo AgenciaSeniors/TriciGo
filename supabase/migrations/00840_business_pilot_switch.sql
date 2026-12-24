@@ -1,5 +1,5 @@
 -- ============================================================
--- 00827 (TG-444, slice S1 of TG-5) — the switch of the business deliveries pilot
+-- 00840 (TG-444, slice S1 of TG-5) — the switch of the business deliveries pilot
 --
 -- WHY
 --   A business of the pilot is an ordinary approved row of corporate_accounts. The new page
@@ -28,8 +28,8 @@
 --   the message is a Spanish sentence (packages/api/src/services/_corporate-rides.ts).
 --
 -- tg_rides_validate_corporate is patched in place on the live body, md5-guarded. A later
--- redefinition of it has to keep the "-- 00827" lines, or the old doors open again without any
--- error. Rehearsal: supabase/tests/00827/run.sh.
+-- redefinition of it has to keep the "-- 00840" lines, or the old doors open again without any
+-- error. Rehearsal: supabase/tests/00840/run.sh.
 -- ============================================================
 
 SET lock_timeout = '5s';
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS public.business_pilot_accounts (
   changed_at timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE public.business_pilot_accounts IS
-  '00827: companies in the business deliveries pilot (TG-5). Written only by admin_set_business_pilot(); who and why is in admin_actions.';
+  '00840: companies in the business deliveries pilot (TG-5). Written only by admin_set_business_pilot(); who and why is in admin_actions.';
 ALTER TABLE public.business_pilot_accounts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.business_pilot_accounts FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_pilot_accounts TO service_role;
@@ -202,10 +202,10 @@ $crlf$;
 DO $patch$
 DECLARE
   c_live CONSTANT text := '48e76f032b380bf3fbe8d1814b4adb5c';  -- the body 00722 leaves
-  c_new  CONSTANT text := 'e499c78298e6dc78f2b1f8cc9ab44e30';
+  c_new  CONSTANT text := '5f42342821dabddbb083fbb01a37a97c';
   c_at   CONSTANT text := $a$  IF v_status IS DISTINCT FROM 'approved' THEN
 $a$;
-  c_add  CONSTANT text := $b$  -- 00827 (TG-444): nobody charges or attaches a ride to a business of the deliveries pilot
+  c_add  CONSTANT text := $b$  -- 00840 (TG-444): nobody charges or attaches a ride to a business of the deliveries pilot
   -- from outside its own page. Only when the company comes into the ride: one it was already
   -- paying goes on.
   IF (TG_OP = 'INSERT'
@@ -215,7 +215,7 @@ $a$;
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Este negocio pide sus envíos desde su propia página de TriciGo, no desde aquí.',
       DETAIL = 'corporate_pilot_only';
-  END IF;  -- 00827
+  END IF;  -- 00840
 
 $b$;
   v_md5 text;
@@ -225,21 +225,21 @@ BEGIN
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.tg_rides_validate_corporate()'::regprocedure;
   IF v_md5 = c_new THEN
-    RAISE NOTICE '00827: tg_rides_validate_corporate already patched';
+    RAISE NOTICE '00840: tg_rides_validate_corporate already patched';
   ELSIF v_md5 = c_live THEN
     v_def := pg_get_functiondef('public.tg_rides_validate_corporate()'::regprocedure);
     IF (length(v_def) - length(replace(v_def, v_at, ''))) / length(v_at) <> 1 THEN
-      RAISE EXCEPTION '00827: the patched segment is not exactly once in the live body';
+      RAISE EXCEPTION '00840: the patched segment is not exactly once in the live body';
     END IF;
     EXECUTE replace(v_def, v_at, replace(c_add, chr(13), '') || v_at);
   ELSE
-    RAISE EXCEPTION '00827: tg_rides_validate_corporate has an unknown body (md5 %): re-read it from prod and redo the patch', v_md5;
+    RAISE EXCEPTION '00840: tg_rides_validate_corporate has an unknown body (md5 %): re-read it from prod and redo the patch', v_md5;
   END IF;
 
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc
    WHERE oid = 'public.tg_rides_validate_corporate()'::regprocedure;
   IF v_md5 <> c_new THEN
-    RAISE EXCEPTION '00827: the patched body has md5 %, expected %', v_md5, c_new;
+    RAISE EXCEPTION '00840: the patched body has md5 %, expected %', v_md5, c_new;
   END IF;
 END
 $patch$;
@@ -253,33 +253,33 @@ BEGIN
   FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'] LOOP
       IF has_table_privilege(v_role, 'public.business_pilot_accounts', v_priv) THEN
-        RAISE EXCEPTION '00827: % has % on business_pilot_accounts', v_role, v_priv;
+        RAISE EXCEPTION '00840: % has % on business_pilot_accounts', v_role, v_priv;
       END IF;
     END LOOP;
   END LOOP;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.business_pilot_accounts'::regclass)
      OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.business_pilot_accounts'::regclass) THEN
-    RAISE EXCEPTION '00827: business_pilot_accounts must have RLS and no policy';
+    RAISE EXCEPTION '00840: business_pilot_accounts must have RLS and no policy';
   END IF;
   IF has_function_privilege('anon', 'public.admin_set_business_pilot(uuid,boolean,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.is_pilot_business(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._business_pilot_enrolled(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00827: a client can call a function it must not';
+    RAISE EXCEPTION '00840: a client can call a function it must not';
   END IF;
   IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.tg_corporate_employees_pilot_guard()'::regprocedure) THEN
-    RAISE EXCEPTION '00827: the staff guard must run as its caller, or it lets every client through';
+    RAISE EXCEPTION '00840: the staff guard must run as its caller, or it lets every client through';
   END IF;
   IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.tg_rides_validate_corporate()'::regprocedure) THEN
-    RAISE EXCEPTION '00827: tg_rides_validate_corporate is no longer SECURITY DEFINER';
+    RAISE EXCEPTION '00840: tg_rides_validate_corporate is no longer SECURITY DEFINER';
   END IF;
   IF (SELECT count(*) FROM pg_trigger
       WHERE tgenabled = 'O' AND ((tgname = 'trg_corporate_employees_pilot_guard' AND tgrelid = 'public.corporate_employees'::regclass)
                               OR (tgname = 'trg_rides_validate_corporate' AND tgrelid = 'public.rides'::regclass))) <> 2 THEN
-    RAISE EXCEPTION '00827: a guard is missing or off';
+    RAISE EXCEPTION '00840: a guard is missing or off';
   END IF;
   -- Applying this enrolls nobody.
   IF public._business_pilot_enrolled(gen_random_uuid()) THEN
-    RAISE EXCEPTION '00827: an unknown company counts as enrolled';
+    RAISE EXCEPTION '00840: an unknown company counts as enrolled';
   END IF;
 END
 $check$;

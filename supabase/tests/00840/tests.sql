@@ -1,4 +1,4 @@
--- Checks of the 00827 rehearsal. rehearsal.t() runs one statement as somebody (JWT subject and role),
+-- Checks of the 00840 rehearsal. rehearsal.t() runs one statement as somebody (JWT subject and role),
 -- undoes it, and compares its first value, or 'sqlstate:detail' if it failed.
 -- People of the 00675 scaffold: Ana created company A and is its admin, Beto is A's second admin,
 -- Cora its employee, Fede a former one, Dani owns B, Gil belongs to nobody, Eva is a platform admin,

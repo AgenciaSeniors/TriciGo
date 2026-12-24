@@ -34,7 +34,7 @@ change in B. Run each failure case below before changing its behavior.
 ## Rules every slice follows
 
 **Old doors stay closed (P1-4).** A company of the pilot is marked in
-`business_pilot_accounts` (00827), a table of its own that only
+`business_pilot_accounts` (00840), a table of its own that only
 `admin_set_business_pilot()` writes. For a marked company
 `tg_rides_validate_corporate` refuses every ride that starts being charged or
 attached to it, and `corporate_employees` takes no direct insert. S7 adds the one
@@ -312,12 +312,12 @@ One day of review each. S13 has a server half and an app half.
 
 | | Ticket | Delivers | Migration | Needs |
 | --- | --- | --- | --- | --- |
-| S1 | 444 | The switch of the pilot, off, and the old doors closed | 00827 | — |
+| S1 | 444 | The switch of the pilot, off, and the old doors closed | 00840 | — |
 | S2 | 444 | Invitations by confirmed phone, members with pages | Yes | S1 |
 | S3 | 444 | Branches, pickups, booking permission, company reader without money | Yes | S1 |
-| S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00828 | S1 |
-| S5 | 445 | Quote issued by the server | 00829 and an Edge Function | S1 |
-| S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00830 | S4 |
+| S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00841 | S1 |
+| S5 | 445 | Quote issued by the server | 00842 and an Edge Function | S1 |
+| S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00843 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | Yes | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
 | S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |

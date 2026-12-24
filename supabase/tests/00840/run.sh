@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Rehearsal of migration 00827 (TG-444): the switch of the business deliveries pilot and the old doors
+# Rehearsal of migration 00840 (TG-444): the switch of the business deliveries pilot and the old doors
 # it closes. Same contract as supabase/tests/_template/run.sh.
-#   supabase/tests/00827/run.sh none                                                  -> must FAIL (exit 1)
-#   supabase/tests/00827/run.sh supabase/migrations/00827_business_pilot_switch.sql   -> must PASS:
+#   supabase/tests/00840/run.sh none                                                  -> must FAIL (exit 1)
+#   supabase/tests/00840/run.sh supabase/migrations/00840_business_pilot_switch.sql   -> must PASS:
 #     scaffold + migration twice + tests, then a CRLF copy, and broken copies the tests must catch.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).

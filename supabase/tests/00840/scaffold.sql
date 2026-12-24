@@ -1,7 +1,7 @@
--- Scaffold of the 00827 rehearsal: the one of 00675 (users and the corporate tables with every live
+-- Scaffold of the 00840 rehearsal: the one of 00675 (users and the corporate tables with every live
 -- policy, grant and helper), brought up to date with the migrations that came after it: 00675 (staff
 -- policies and the creator's guard) and 00722 (the ride gate). run.sh compares the md5 of the two
--- live functions 00827 touches or leans on. Added here: what 00722 reads of rides and
+-- live functions 00840 touches or leans on. Added here: what 00722 reads of rides and
 -- corporate_accounts, and admin_actions.
 \ir ../00675/scaffold.sql
 SET SESSION AUTHORIZATION tricigo_owner;
