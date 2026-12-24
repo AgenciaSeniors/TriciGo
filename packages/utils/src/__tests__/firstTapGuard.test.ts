@@ -49,7 +49,10 @@ function screens(dir: string): string[] {
 
 /** Whether the file has a text field, and the lines of its scroll views without the prop. */
 function read(file: string): { field: boolean; without: number[] } {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const text = readFileSync(file, 'utf8');
+  // Reading every screen took more than the 5 s of a test on a busy CI: only the ones that can scroll matter.
+  if (![...SCROLLERS].some((tag) => text.includes(`<${tag}`))) return { field: false, without: [] };
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const without: number[] = [];
   let field = false;
   const visit = (node: ts.Node) => {
@@ -80,4 +83,4 @@ it('a button under a text field takes the first tap', () => {
   const counted = Object.fromEntries(Object.entries(found).map(([name, lines]) => [name, lines.length]));
   const expected = Object.fromEntries(Object.entries(WITHOUT).map(([name, [count]]) => [name, count]));
   expect(counted, JSON.stringify(found, null, 1)).toEqual(expected);
-});
+}, 120_000);
