@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, readErrorKey, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -509,6 +509,8 @@ function NativeRidesScreen() {
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // TG-390: why the next page did not come. The rides already here stay.
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(0);
   // Whether the last read came back full, so another page may follow. Counted
@@ -640,11 +642,15 @@ function NativeRidesScreen() {
           setShown({ userId, filters, page });
           covered = true;
           setError(null);
+          setMoreError(null);
         }
       } catch (err) {
         logger.error('Error fetching rides', { error: String(err) });
         // A failed quiet reload leaves the list it had on screen.
-        if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) setError(getErrorMessage(err));
+        if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) {
+          if (page === 0) setError(readErrorKey(err, 'rider/rides'));
+          else setMoreError(readErrorKey(err, 'rider/rides_more'));
+        }
       } finally {
         if (isCurrentQuery()) {
           // A quiet reload that failed leaves the page still being read as it was.
@@ -692,6 +698,14 @@ function NativeRidesScreen() {
     // page + 1, not p + 1: two taps in the same frame ask for the same page.
     if (hasMore && pageShown) setPage(page + 1);
   }, [hasMore, pageShown, page]);
+
+  // `page` is already the one that failed: the tick reads it again.
+  const retryMore = useCallback(() => {
+    setMoreError(null);
+    setLoading(true);
+    quietReloadRef.current = false;
+    setReloadTick((n) => n + 1);
+  }, []);
 
   // Pull-to-refresh is the same quiet reload as a focus, so successful
   // responses share their ordering, and it refreshes the scheduled rides
@@ -998,7 +1012,7 @@ function NativeRidesScreen() {
         {error && !loading ? (
           <ErrorState
             title={t('rides_history.error_title', { defaultValue: 'Error al cargar viajes' })}
-            description={error}
+            description={t(error)}
             onRetry={() => {
               setError(null);
               setPage(0);
@@ -1063,7 +1077,14 @@ function NativeRidesScreen() {
               )
             }
             ListFooterComponent={
-              hasMore ? (
+              moreError && !loading ? (
+                <EmptyState
+                  compact
+                  icon="cloud-offline-outline"
+                  title={t(moreError)}
+                  action={{ label: t('common:retry', { defaultValue: 'Reintentar' }), onPress: retryMore }}
+                />
+              ) : hasMore ? (
                 <Button
                   title={t('rides_history.load_more')}
                   variant="outline"

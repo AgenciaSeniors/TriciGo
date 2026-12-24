@@ -137,6 +137,11 @@ const VEHICLE_EXAMPLES: Record<VehicleType, { make: string; model: string }> = {
   confort: { make: 'Toyota', model: 'Corolla' },
 };
 
+/** The make and model hints for a type, the same in the signup and in the profile forms (TG-396). */
+export function vehicleExample(type: VehicleType | null): { make: string; model: string } | undefined {
+  return type ? VEHICLE_EXAMPLES[type] : undefined;
+}
+
 /** The type selector and the vehicle's details (make, model, year, color, plate, capacity). */
 export function VehicleFields({
   value,
@@ -158,7 +163,7 @@ export function VehicleFields({
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
-  const example = value.type ? VEHICLE_EXAMPLES[value.type] : undefined;
+  const example = vehicleExample(value.type);
 
   return (
     <>

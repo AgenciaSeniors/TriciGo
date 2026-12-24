@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -12,7 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { cubaTimeZone, getErrorMessage, logger } from '@tricigo/utils';
+import { cubaTimeZone, logger, readErrorKey } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
@@ -51,15 +51,21 @@ export default function RecurringRidesScreen() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingRide, setEditingRide] = useState<RecurringRide | null>(null);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchRides = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     try {
       const data = await recurringRideService.getRecurringRides(userId);
+      if (read !== latestRead.current) return;
       setRides(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.recurring_rides'));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [userId]);
 
@@ -139,16 +145,16 @@ export default function RecurringRidesScreen() {
   // No create action while the list could not load.
   if (error) {
     return (
-      <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
+      <Screen bg="cuban" className="pt-4" edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
-        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />
+        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); fetchRides(); }} />
       </Screen>
     );
   }
 
   if (!enabled) {
     return (
-      <Screen>
+      <Screen bg="cuban" className="pt-4">
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
         <View className="flex-1 items-center justify-center px-6">
           <Ionicons name="time-outline" size={48} color={isDark ? darkColors.text.tertiary : colors.neutral[300]} />
@@ -159,7 +165,7 @@ export default function RecurringRidesScreen() {
   }
 
   return (
-    <Screen edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" className="pt-4" edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('recurring.title')}
         onBack={() => router.back()}
