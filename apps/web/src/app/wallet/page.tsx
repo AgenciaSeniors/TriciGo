@@ -211,7 +211,13 @@ function WalletView({ userId }: { userId: string }) {
   // (its link, or somebody else signing in here) is forgotten. While whose it is
   // is not known, or cannot be read, the page says only that: no result, no
   // reference and no other payment, as /profile/corporate.
-  const [returnIntent, setReturnIntent] = useState('');
+  // Read before the first draw, so that the form to pay is not drawn meanwhile. This view is
+  // mounted only with the session read, in the browser; without one, the login comes back here.
+  const [returnIntent, setReturnIntent] = useState(() => {
+    const intentId = new URLSearchParams(window.location.search).get('intent');
+    // Legacy success/cancel params from previous integrations: ignore.
+    return !intentId || intentId === 'success' || intentId === 'cancel' ? '' : intentId;
+  });
   const recharge = useRechargeResult(returnIntent, userId);
   const returnResult = recharge.result;
   const ownerUnknown = !!returnIntent && recharge.owned !== 'yes';
@@ -221,13 +227,6 @@ function WalletView({ userId }: { userId: string }) {
     await recharge.askOwner();
     setAskingOwner(false);
   }
-  useEffect(() => {
-    const intentId = new URLSearchParams(window.location.search).get('intent');
-    // Legacy success/cancel params from previous integrations: ignore.
-    if (!intentId || intentId === 'success' || intentId === 'cancel') return;
-    // Without a session this is not mounted: the login comes back here with the id.
-    setReturnIntent(intentId);
-  }, []);
 
   useEffect(() => {
     if (!returnIntent) return;
@@ -517,6 +516,11 @@ function WalletView({ userId }: { userId: string }) {
               >
                 {t('common:retry')}
               </button>
+              <p style={{ margin: '0.85rem 0 0', fontSize: '0.875rem' }}>
+                <Link href="/support" style={{ display: 'inline-block', padding: '0.75rem 0.5rem', color: 'var(--primary-text)', fontWeight: 600 }}>
+                  {t('recharge_check.support')}
+                </Link>
+              </p>
             </div>
           ) : (
             <p role="status" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', textAlign: 'center', margin: 0, padding: '1rem 0', lineHeight: 1.5 }}>

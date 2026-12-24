@@ -594,6 +594,8 @@ describe('TG-454: a payment of another account', { timeout: 30_000 }, () => {
     await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
     expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
     expect(screenText()).not.toContain('Continuar al pago');
+    // Whoever has just paid can write to somebody. Without the reference: it may not be theirs.
+    expect([...purchase().querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Escribir a soporte', '/support']]);
     // The balance and the history are of this account: they stay.
     expect(screenText()).toContain('Feliz cumple');
     expect(reads(RESULT)).toHaveLength(0);
@@ -609,11 +611,13 @@ describe('TG-454: a payment of another account', { timeout: 30_000 }, () => {
     const answer = gate();
     backend.onPath(PAYMENTS, async (req) => { await answer.wait; return paymentOf(RIDER)(req); });
     backend.onPath(RESULT, () => json('processing'));
-    await renderScreen(WalletPage);
-    await waitFor(() => expect(purchase().textContent).toContain(ASKING));
+    // Neither before asking nor once it is known is the form to pay drawn.
+    const first = await drawnDuring(async () => {
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(purchase().textContent).toContain(ASKING));
+    });
+    expect(first).not.toContain('Continuar al pago');
     expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
-    expect(screenText()).not.toContain('Continuar al pago');
-    // Once it is known, straight to it: the form to pay is not drawn in between.
     const drawn = await drawnDuring(async () => {
       await answer.open();
       await waitFor(() => expect(purchase().textContent).toContain('Pago en proceso'));
