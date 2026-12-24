@@ -36,6 +36,10 @@ BEGIN
   v2 := rehearsal.gift('beto', 'carla', 1, '');
   PERFORM rehearsal.ok('G7 the same with an empty key', rehearsal.key_of(v1) || ' ' || rehearsal.key_of(v2),
     'gift:' || rehearsal.uid('ana') || ': gift:' || rehearsal.uid('beto') || ':');
+  -- Other functions keep their own keys in the same column and do nothing when theirs exists.
+  PERFORM rehearsal.gift('ana', 'carla', 2, 'recharge_refund_d0000000-0000-4000-8000-00000000000b');
+  PERFORM rehearsal.ok('G8 a gift never takes the key of another function',
+    (SELECT count(*)::text FROM public.ledger_transactions WHERE idempotency_key LIKE 'recharge_refund_%'), '0');
 END $t$;
 
 -- ── Gifts made before the migration ─
@@ -116,6 +120,8 @@ BEGIN
   INSERT INTO public.ledger_transactions (idempotency_key, type, status, created_by) VALUES ('r-old', 'quota_recharge', 'posted', rehearsal.uid('dani'));
   PERFORM rehearsal.ok('Q4 a repeat of a recharge stored with the bare key credits nothing', rehearsal.quota('dani', 100, 'r-old'), '{"balance": 100, "already_processed": true}');
   PERFORM rehearsal.ok('Q5 for another driver it is a new one', rehearsal.quota('eva', 5, 'r-old'), '{"balance": 75, "already_processed": false}');
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status, created_by) VALUES ('r-gift', 'transfer_out', 'posted', rehearsal.uid('eva'));
+  PERFORM rehearsal.ok('Q5 nor is a gift of that driver a recharge', rehearsal.quota('eva', 5, 'r-gift'), '{"balance": 80, "already_processed": false}');
   PERFORM rehearsal.quota('dani', 1, NULL);
   PERFORM rehearsal.ok('Q6 without a key each call is a recharge', rehearsal.quota('dani', 1, NULL), '{"balance": 102, "already_processed": false}');
   PERFORM rehearsal.ok('Q7 admins only', rehearsal.quota('dani', 1, 'r-2', 'dani'), 'ERR Forbidden: recharge_driver_quota is admin/internal only');
