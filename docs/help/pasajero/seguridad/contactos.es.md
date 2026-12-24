@@ -33,4 +33,4 @@ En la lista de la app puedes cambiar el envío automático. Para corregir el nom
 
 ## En la web
 
-Usa **+ Agregar contacto** y confirma con **Agregar**. El envío automático queda activado. Desde la lista puedes cambiar **Compartir viaje automáticamente** y **Contacto de emergencia**.
+Usa **Agregar contacto** y confirma con **Agregar**. El envío automático queda activado. Desde la lista puedes cambiar **Compartir viaje automáticamente** y **Contacto de emergencia**.
