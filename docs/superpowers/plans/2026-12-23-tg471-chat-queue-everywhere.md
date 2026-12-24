@@ -91,11 +91,13 @@ saved it or the chat is known to be over. Not knowing is waiting.
   it: the package category, the dispute photos, popular and partner places, the
   fleet request form and the options of the driver's signup. A guard
   (`firstTapGuard.test.ts`) reads the next one. Referrals (both apps) is missing:
-  #2032 changes those files.
+  that screen is being changed in its own branch.
 - **The driver's trip detail that does not load** says so, with a retry, on the
   cream page with the shared header. "Viaje no encontrado" is only for a trip the
   server does not have.
-- **My trips, one notice for both failures**, waits for #2032, which brings the second one.
+- **My trips, one notice for both failures.** The next page that did not load drew an
+  orange cloud with a filled button; now it is the shared `ErrorState` of the first
+  page, in both apps (it came in with #2032, merged here).
 
 ## Checked
 
