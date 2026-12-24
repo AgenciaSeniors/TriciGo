@@ -777,6 +777,44 @@ describe('rideService.addWaypointToActiveRide', () => {
     expect(mockInsert).toHaveBeenCalledTimes(1);
   });
 
+  // Review of #2065: a second try looked for the stop and then inserted it, and the first one could be saved in
+  // between. The id of the row is the same in every try, so the server keeps one.
+  describe('the same stop sent twice, because the first answer was lost', () => {
+    const STOP = 'aaaaaaaa-0000-4000-8000-0000000000aa';
+    const again = () => rideService.addWaypointToActiveRide('r-1', 'Stop B', 23.13, -82.36, ends, STOP);
+    const mine = { ...stop(2, 23.13, -82.36), id: STOP };
+    /** The first try is saved right after this one read the stops, and the server refuses with `error`. */
+    const savedMeanwhile = (before: unknown[], after: unknown[], error: Record<string, unknown>) => {
+      mockRpc.mockResolvedValueOnce({ data: before, error: null }).mockResolvedValue({ data: after, error: null });
+      mockInsert.mockImplementation(() => ({ select: () => ({ single: () => Promise.resolve({ data: null, error }) }) }));
+    };
+
+    it('is the one it already has, without another insert', async () => {
+      mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), mine, stop(3, 23.13, -82.38)], error: null });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 2 });
+      expect(mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('is the one the server kept when the first try arrives between the read and the insert', async () => {
+      savedMeanwhile([stop(1, 23.13, -82.37)], [stop(1, 23.13, -82.37), mine], { code: '23505', message: 'duplicate key value violates unique constraint "ride_waypoints_pkey"' });
+      await expect(again()).resolves.toMatchObject({ id: STOP });
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockInsert.mock.calls[0]![0]).toMatchObject({ id: STOP });
+    });
+
+    it('also as the third stop, which the server refuses for the limit before it looks at the id', async () => {
+      const two = [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)];
+      savedMeanwhile(two, [...two, { ...mine, sort_order: 3 }], { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 3 });
+    });
+
+    it('a refusal of a stop that is not there is still a refusal', async () => {
+      const three = [1, 2, 3].map((n) => stop(n, 23.13, -82.37));
+      savedMeanwhile(three.slice(0, 2), three, { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    });
+  });
+
   it('saves nothing when the stops of the ride cannot be read', async () => {
     mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
     await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });

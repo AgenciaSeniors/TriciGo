@@ -3583,12 +3583,21 @@ export const rideService = {
     return { extraDistanceKm, extraFareCup };
   },
 
+  /** The id of a stop about to be added, to keep for every try (addWaypointToActiveRide). createRide does the same. */
+  newStopId(): string {
+    return newBookingId();
+  },
+
   /**
    * Add a waypoint to an active ride (max 3 waypoints).
    *
    * The stops are read here, right before saving, and not taken from the screen: its list
    * may not have loaded yet, or may have changed since the preview (TG-397). If they, or the
    * ends of the ride, cannot be read, nothing is saved.
+   *
+   * `stopId` is the id of the row, which the caller keeps for every try of one stop (TG-18).
+   * It is the primary key, so a try whose answer was lost and the next one save one stop,
+   * whatever order they arrive in: the one that is there is the answer.
    */
   addWaypointToActiveRide(
     rideId: string,
@@ -3596,9 +3605,12 @@ export const rideService = {
     latitude: number,
     longitude: number,
     ends: { pickup: GeoPoint; dropoff: GeoPoint },
+    stopId?: string,
   ): Promise<Waypoint> {
     return afterOtherStops(rideId, async () => {
       const stops = await this.getRideWaypoints(rideId);
+      const already = stopId && stops.find((stop) => stop.id === stopId);
+      if (already) return already;
       const nextOrder = Math.max(0, ...stops.map((stop) => stop.sort_order)) + 1;
       if (nextOrder > 3) throw new ValidationError('MAX_WAYPOINTS_REACHED');
       assertStopFits(await endsToMeasure(rideId, ends), stops.map((stop) => stop.location), { latitude, longitude });
@@ -3606,6 +3618,7 @@ export const rideService = {
       const { data, error } = await supabase
         .from('ride_waypoints')
         .insert({
+          ...(stopId ? { id: stopId } : {}),
           ride_id: rideId,
           address,
           location: `POINT(${longitude} ${latitude})`,
@@ -3614,6 +3627,12 @@ export const rideService = {
         .select()
         .single();
       if (error) {
+        // The try before this one can be saved after the read above. The server refuses this one then, for
+        // the id (23505) or, as the third stop, for the limit, which it looks at first.
+        if (stopId && error.code) {
+          const saved = (await this.getRideWaypoints(rideId).catch(() => [])).find((stop) => stop.id === stopId);
+          if (saved) return saved;
+        }
         // 00655: the server caps a ride at 3 stops and closes them once the trip ends.
         if (error.details === 'waypoint_limit') throw new ValidationError('MAX_WAYPOINTS_REACHED');
         if (error.details === 'waypoint_locked' && error.message) {

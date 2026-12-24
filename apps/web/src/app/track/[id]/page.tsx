@@ -229,7 +229,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const [estimatingStop, setEstimatingStop] = useState(false);
   const [addingStop, setAddingStop] = useState(false);
   const [pendingStop, setPendingStop] = useState<
-    | { address: string; latitude: number; longitude: number; extraDistanceKm: number; extraFareCup: number; extraDurationMin: number; estimateFailed?: boolean }
+    | { id: string; address: string; latitude: number; longitude: number; extraDistanceKm: number; extraFareCup: number; extraDurationMin: number; estimateFailed?: boolean }
     | null
   >(null);
   const [maxStopsReached, setMaxStopsReached] = useState(false);
@@ -438,16 +438,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   // A stop is charged: one at a time, also with two taps before the button is drawn as busy.
   const oneStopAtATime = useOneAtATime();
-  // The stops of the ride before the first try to add the pending one. That try can have arrived with its
-  // answer lost, so the next one looks first for a stop that was not here.
-  const stopsBeforeRef = useRef<Set<string> | null>(null);
 
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
     setStopTooFar(null);
-    stopsBeforeRef.current = null;
     setEstimatingStop(true);
+    // The id of its row, the same in every try: one whose answer was lost cannot leave a second stop.
+    const id = rideService.newStopId();
     let chooseAnother = false;
     try {
       const existing = waypoints.map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude }));
@@ -455,7 +453,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
         rideId, result.latitude, result.longitude, existing,
         ride ? { pickup: ride.pickup_location, dropoff: ride.dropoff_location } : undefined,
       );
-      setPendingStop({ address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm, extraFareCup, extraDurationMin: extraMinFromKm(extraDistanceKm) });
+      setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm, extraFareCup, extraDurationMin: extraMinFromKm(extraDistanceKm) });
     } catch (err) {
       // TG-397: with this stop the ride is longer than the longest one we do.
       if (isRideTooFarError(err)) {
@@ -467,7 +465,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       // but flag it so the modal says "estimate unavailable" instead of
       // rendering misleading "+$0 / +0.0 km" as if it were real data (the
       // server still charges the actual detour).
-      setPendingStop({ address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
+      setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
     } finally {
       setEstimatingStop(false);
       setAddStopOpen(chooseAnother);
@@ -480,17 +478,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
     setAddingStop(true);
     setAddStopFailure(null);
     try {
-      const before = stopsBeforeRef.current;
-      const arrived = before && (await rideService.getRideWaypoints(rideId)).some((stop) => !before.has(stop.id)
-        && Math.abs(stop.location.latitude - pendingStop.latitude) < 1e-6
-        && Math.abs(stop.location.longitude - pendingStop.longitude) < 1e-6);
-      stopsBeforeRef.current ??= new Set(waypoints.map((stop) => stop.id));
-      if (!arrived) {
-        await rideService.addWaypointToActiveRide(
-          rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
-          { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
-        );
-      }
+      await rideService.addWaypointToActiveRide(
+        rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
+        { pickup: ride.pickup_location, dropoff: ride.dropoff_location }, pendingStop.id,
+      );
       setPendingStop(null);
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
@@ -508,8 +499,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
         setAddStopFailure(getErrorMessage(err, t));
         refetchWaypoints();
       } else {
-        // The network or the server: the dialog stays open and says so.
+        // The network or the server: the dialog stays open and says so. If only the answer was lost, the
+        // stop is there: the page shows it and there is nothing to try again.
         setAddStopFailure(t('track.add_stop_failed', { defaultValue: 'No se pudo agregar la parada. Intenta de nuevo.' }));
+        void rideService.getRideWaypoints(rideId).then((stops) => {
+          setWaypoints(stops);
+          if (!stops.some((stop) => stop.id === pendingStop.id)) return;
+          setPendingStop((shown) => (shown?.id === pendingStop.id ? null : shown));
+          void fetchRide();
+        }, () => { /* the next try looks again */ });
       }
     } finally {
       setAddingStop(false);

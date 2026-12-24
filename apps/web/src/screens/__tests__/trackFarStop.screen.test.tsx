@@ -162,9 +162,10 @@ describe('a stop is added once', () => {
   const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
   const FAILED = 'No se pudo agregar la parada. Intenta de nuevo.';
   let saved: Array<Record<string, unknown>>;
+  let down: boolean;
   const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
   const save = (body: unknown) => {
-    const row = { ...(body as Record<string, unknown>), id: `aaaaaaaa-0000-4000-8000-00000000001${saved.length}`, arrived_at: null, departed_at: null, latitude: TRILLO.latitude, longitude: TRILLO.longitude };
+    const row = { id: `aaaaaaaa-0000-4000-8000-00000000001${saved.length}`, ...(body as Record<string, unknown>), arrived_at: null, departed_at: null, latitude: TRILLO.latitude, longitude: TRILLO.longitude };
     saved.push(row);
     return row;
   };
@@ -173,7 +174,8 @@ describe('a stop is added once', () => {
     backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? answer(req.body) : json(saved)));
   beforeEach(() => {
     saved = [];
-    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(saved));
+    down = false;
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => { if (down) throw new TypeError('Failed to fetch'); return json(saved); });
     onInsert((body) => json(save(body), { status: 201 }));
   });
 
@@ -186,14 +188,60 @@ describe('a stop is added once', () => {
   });
 
   it('when the answer of the first try is lost and the person tries again', async () => {
-    onInsert((body) => { save(body); throw new TypeError('Failed to fetch'); });
+    // The network goes with the answer: the page cannot look either.
+    onInsert((body) => { save(body); down = true; throw new TypeError('Failed to fetch'); });
     await choose(TRILLO);
     await press(await waitFor(() => getButton('Confirmar parada')));
     await waitFor(() => expect(screenText()).toContain(FAILED));
+    down = false;
     await press(getButton('Confirmar parada'));
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(inserts()).toHaveLength(1);
     expect(screenText()).toContain('Parque Trillo');
+  });
+
+  // Review of #2065: a try that is saved after the next one looked for it was added again.
+  it('when the first try is saved between the look of the second one and its insert', async () => {
+    let late: (() => void) | null = null;
+    onInsert((body) => { late = () => { save(body); }; throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    // The server, as it is: a row with the same id is refused (ride_waypoints_pkey).
+    onInsert((body) => {
+      late?.();
+      late = null;
+      if (saved.some((row) => row.id === (body as { id?: string }).id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint "ride_waypoints_pkey"' }, { status: 409 });
+      return json(save(body), { status: 201 });
+    });
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(saved).toHaveLength(1);
+    expect(new Set(inserts().map((r) => (r.body as { id: string }).id)).size).toBe(1);
+  });
+
+  it('shows it, and asks nothing, when the look after a lost answer finds it', async () => {
+    onInsert((body) => { save(body); throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+    expect(screenText()).not.toContain(FAILED);
+  });
+
+  it('another stop, chosen after one that failed, is another one', async () => {
+    onInsert(() => { throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    await press([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Cancelar')!);
+    await press(getButton('Agregar parada'));
+    await press(getButton('Elegir la parada'));
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    const [first, second] = inserts().map((r) => (r.body as { id: string }).id);
+    expect(first).not.toBe(second);
   });
 
   it('and one that never arrived is sent again', async () => {
