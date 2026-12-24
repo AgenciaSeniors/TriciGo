@@ -59,6 +59,17 @@ second, as 00447 does today, is what let that job kill a settlement in the revie
 Booking reads the membership and the pickup with `FOR SHARE` before step 3 and never
 locks `corporate_accounts` with anything stronger than the foreign key does.
 
+A transaction that already holds an account does not wait for another one: it takes
+it at once or leaves the work to the cron job. One statement can cancel shipments of
+several shops, and waiting there is what a deadlock with the nightly job needs.
+
+**Dispatch comes after the money, and the money after the dispatch of others.** The
+booking (S7) opens the hold **before** it inserts `delivery_details`: that insert
+dispatches, and each offer locks its driver's profile, so a booking that waited for
+the shop's account would stop the heartbeat of every driver it was offered to. When a
+ride ends, the trigger that moves its money fires last (`zz_`), after the one that
+dispatches the other searches (00388).
+
 **A failure leaves a row (P1-3).** Nothing that moves money ends in a `WARNING`. If a
 release or a settlement fails, the ride keeps its state, the hold stays `active`, the
 failure is written down, a cron job retries with the same key and the existing
@@ -356,6 +367,10 @@ What the reviews of S4, S5 and S6 left for later:
 - **What a booked quote keeps** (S7). `anonymize_old_rides` unlinks a ride from its
   person after two years. The quote it was booked with still has `requested_by` and the
   two points: that job has to clear them too.
+- **A stop, or any other rise of the estimate** (S7). On a ride with a hold,
+  `tg_rides_validate_corporate` would check the rise against the creator's own wallet and
+  leave the hold as it was. The pilot has no stops: the server has to refuse one on a
+  ride that has a hold, not only the page.
 - **Several vehicles for one address** (S10). Each vehicle is its own call today, with
   its own route and one of the 60 an hour. The page needs one call with a list of
   vehicles over one measured route, and the vehicles checked before the router.

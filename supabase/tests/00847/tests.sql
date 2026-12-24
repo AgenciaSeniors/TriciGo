@@ -93,6 +93,10 @@ BEGIN
   PERFORM rehearsal.t('F6 with nothing to do, it does nothing', NULL, NULL, h1 || s || 'SELECT public.release_canceled_business_holds()', '0');
   PERFORM rehearsal.t('F7 the job is scheduled', NULL, NULL, 'SELECT schedule || '' '' || command FROM cron.job', '4-59/5 * * * * SELECT public.release_canceled_business_holds();');
 
+  PERFORM rehearsal.t('F8 the other rides are dispatched before the accounts are locked', NULL, NULL,
+    h1 || s || 'UPDATE public.rides SET status = ''accepted'', driver_id = gen_random_uuid() WHERE id = ''' || r || '1'' RETURNING 1' || s || x1 || s ||
+    'SELECT hold_status || ''/'' || (SELECT status FROM public.business_holds) FROM public.redispatch_saw', 'active/released');
+
   -- ── Another company of the same creator, out of the pilot ── Ana has 5,000 in her own wallet.
   PERFORM rehearsal.t('O1 a reserved shipment does not take from it', NULL, NULL,
     format('UPDATE public.corporate_accounts SET created_by = %L WHERE id = %L RETURNING 1', ana, d) || s || h1 || s || format(open_, 2, 3000) || s ||

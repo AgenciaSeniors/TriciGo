@@ -28,6 +28,14 @@ CREATE FUNCTION public.ledger_down() RETURNS trigger LANGUAGE plpgsql AS $$ BEGI
   IF current_setting('rehearsal.ledger_down', true) = '1' THEN RAISE EXCEPTION USING MESSAGE = 'the ledger is down'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER ledger_down BEFORE INSERT ON public.ledger_entries FOR EACH ROW EXECUTE FUNCTION public.ledger_down();
+-- 00388 dispatches the other searches when a ride with a driver ends, and dispatch_ride locks them. This one
+-- only writes what it finds: the reserve has to be whole still, or the business stays locked meanwhile.
+CREATE TABLE public.redispatch_saw (hold_status text);
+CREATE FUNCTION public.tg_redispatch_searching_on_ride_freed() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+  INSERT INTO public.redispatch_saw SELECT h.status FROM public.business_holds h WHERE h.ride_id = NEW.id; RETURN NEW; END $$;
+CREATE TRIGGER trg_redispatch_searching_on_ride_freed AFTER UPDATE OF status ON public.rides FOR EACH ROW
+  WHEN (OLD.status = 'accepted' AND NEW.status = 'canceled' AND NEW.driver_id IS NOT NULL)
+  EXECUTE FUNCTION public.tg_redispatch_searching_on_ride_freed();
 RESET SESSION AUTHORIZATION;
 
 \ir ../00845/cron.sql

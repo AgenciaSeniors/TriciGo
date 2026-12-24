@@ -24,7 +24,8 @@
 --      other companies of the same creator: its money already left another account.
 --
 --   Lock order of everything here: the ride, its hold, every wallet by ascending id in one
---   statement. It is the order of revalue_anchored_wallets().
+--   statement. It is the order of revalue_anchored_wallets(). A transaction that releases several
+--   holds waits only for the first one: with accounts in hand, it never waits for others.
 --
 --   The ledger has the types ride_hold and ride_hold_release, and they are NOT used: the anchor
 --   trigger ignores both, so the dollars would stay behind and the nightly job would put the
@@ -159,9 +160,11 @@ $function$;
 
 -- 2. Give it back. ---------------------------------------------------------------------
 -- released, or why not: no_hold, already_released, not_canceled, picked_up.
--- It waits half of production's deadlock_timeout (1 s). A cancellation of several rides at once, or
--- the cron job, locks the accounts of several businesses in the order of the rides: against the
--- nightly job this one has to be the one that gives up, or no wallet is revalued that night.
+-- A cancellation of several rides at once, or the cron job, locks the accounts of several businesses
+-- in the order of the rides. If it waited for one while it holds another, it could deadlock with the
+-- nightly job, and then no wallet is revalued that night. So app.business_hold_tried marks the
+-- transaction: only its first release waits, 0.5 s at most, and the next ones take the accounts at
+-- once or leave them to the cron job.
 CREATE OR REPLACE FUNCTION public._business_hold_release(p_ride_id uuid)
  RETURNS text
  LANGUAGE plpgsql
@@ -189,7 +192,12 @@ BEGIN
 
   v_available := public._business_wallet(v_hold.corporate_account_id, 'corporate_cash');
   v_reserved  := public._business_wallet(v_hold.corporate_account_id, 'business_hold');
-  PERFORM 1 FROM public.wallet_accounts w WHERE w.id IN (v_available, v_reserved) ORDER BY w.id FOR UPDATE;
+  IF current_setting('app.business_hold_tried', true) = '1' THEN
+    PERFORM 1 FROM public.wallet_accounts w WHERE w.id IN (v_available, v_reserved) ORDER BY w.id FOR UPDATE NOWAIT;
+  ELSE
+    PERFORM 1 FROM public.wallet_accounts w WHERE w.id IN (v_available, v_reserved) ORDER BY w.id FOR UPDATE;
+  END IF;
+  PERFORM set_config('app.business_hold_tried', '1', true);
   PERFORM public._business_hold_move('transfer_in', 'business_hold_release', p_ride_id, 'Devolución de una reserva',
     v_available, v_reserved, -v_hold.amount_cup, v_hold.anchor_usd_cents, v_hold.unbacked_cup);
   UPDATE public.business_holds SET status = 'released', closed_at = now() WHERE ride_id = p_ride_id;
@@ -210,6 +218,7 @@ BEGIN
       PERFORM public._business_hold_release(NEW.id);
     EXCEPTION WHEN OTHERS THEN
       -- The person canceled: that stands. The hold stays active and the cron job tries again.
+      PERFORM set_config('app.business_hold_tried', '1', true);  -- the error undid the one of the release
       PERFORM public.log_rpc_attempt('business_hold_release', auth.uid(), NEW.id, 'failed',
         jsonb_build_object('sqlstate', SQLSTATE, 'error', left(SQLERRM, 300)));
     END;
@@ -218,7 +227,9 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE TRIGGER rides_business_hold_release
+-- zz_: the last of the ride's AFTER triggers. Before it, trg_redispatch_searching_on_ride_freed (00388)
+-- would dispatch, and lock, other rides with the accounts of this business in hand.
+CREATE OR REPLACE TRIGGER zz_rides_business_hold_release
   AFTER UPDATE OF status ON public.rides
   FOR EACH ROW WHEN (NEW.status = 'canceled' AND OLD.status IS DISTINCT FROM 'canceled')
   EXECUTE FUNCTION public.tg_rides_business_hold_release();
@@ -248,6 +259,7 @@ BEGIN
       END IF;
     EXCEPTION WHEN OTHERS THEN
       v_failed := v_failed + 1;
+      PERFORM set_config('app.business_hold_tried', '1', true);  -- the error undid the one of the release
       v_error := format('ride %s: %s %s', v_ride, SQLSTATE, SQLERRM);
       PERFORM public.log_rpc_attempt('business_hold_release', NULL, v_ride, 'failed',
         jsonb_build_object('sqlstate', SQLSTATE, 'error', left(SQLERRM, 300), 'retry', true));
@@ -350,7 +362,7 @@ BEGIN
     RAISE EXCEPTION '00847: business_holds has no RLS';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.rides'::regclass
-                   AND tgname = 'rides_business_hold_release' AND tgenabled = 'O') THEN
+                   AND tgname = 'zz_rides_business_hold_release' AND tgenabled = 'O') THEN
     RAISE EXCEPTION '00847: the trigger that releases a canceled shipment is missing';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname = 'release-business-holds' AND active) <> 1 THEN

@@ -43,24 +43,34 @@ is "the account is busy: the shipment is canceled and the reserve waits" "$got" 
 is "and the job gives it back" "$(db -c "SELECT public.release_canceled_business_holds()") $(db -c "$acc")" "1 100000/10000.00/0"
 
 # Many at once: nobody waits for ever and the money adds up. The order of the locks is L1 in tests.sql.
-again
-db -c "INSERT INTO public.business_pilot_accounts (corporate_account_id, enrolled) VALUES ('bbbbbbbb-0000-4000-8000-00000000000b', true)
-         ON CONFLICT (corporate_account_id) DO UPDATE SET enrolled = true;
-       SELECT set_config('request.jwt.claim.sub', 'e0000000-0000-4000-8000-000000000005', false);
-       SELECT public.admin_credit_business('bbbbbbbb-0000-4000-8000-00000000000b', 100000, 'Transfer 0002', 'Recibo 18');
-       ALTER TABLE public.rides DISABLE TRIGGER trg_rides_validate_corporate;
-       INSERT INTO public.rides (id, customer_id, corporate_account_id, payment_method, estimated_fare_cup)
-         SELECT ('88888888-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'c0000000-0000-4000-8000-000000000003',
-                (ARRAY['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'])[1 + n % 2]::uuid, 'corporate', 100
-         FROM generate_series(1, 122) n;" >/dev/null || exit 2
-# One transaction cancels shipments of two businesses, the one with the highest account first, while the
-# nightly job goes up through them. The release gives up, never the job: it revalues every wallet or none.
-P=88888888-0000-4000-8000-000000000; high=$(db -c "SELECT CASE WHEN corporate_account_id::text LIKE 'b%' THEN 121 ELSE 122 END FROM public.wallet_accounts WHERE corporate_account_id IS NOT NULL AND account_type = 'corporate_cash' ORDER BY id DESC LIMIT 1")
-db -c "SELECT public._business_hold_open('${P}121', 1000); SELECT public._business_hold_open('${P}122', 1000); UPDATE public.exchange_rates SET usd_cup_rate = 1100" >/dev/null
-s_ -c BEGIN -c "UPDATE public.rides SET status = 'canceled' WHERE id = '$P$high'" -c "SELECT pg_sleep(0.35)" \
-   -c "UPDATE public.rides SET status = 'canceled' WHERE id = '$P$((243 - high))'" -c COMMIT >/dev/null & sleep 0.2
-got=$(s_ -c "SELECT public.revalue_anchored_wallets()"); wait
-is "two businesses canceled at once during the nightly job: the job ends, one reserve waits" "$got $(db -c "SELECT count(*) FILTER (WHERE status = 'active') || '/' || public.release_canceled_business_holds() FROM public.business_holds")" "3 1/1"
+P=88888888-0000-4000-8000-000000000
+crowd() {
+  db -c "INSERT INTO public.business_pilot_accounts (corporate_account_id, enrolled) VALUES ('bbbbbbbb-0000-4000-8000-00000000000b', true)
+           ON CONFLICT (corporate_account_id) DO UPDATE SET enrolled = true;
+         SELECT set_config('request.jwt.claim.sub', 'e0000000-0000-4000-8000-000000000005', false);
+         SELECT public.admin_credit_business('bbbbbbbb-0000-4000-8000-00000000000b', 100000, 'Transfer 0002', 'Recibo 18');
+         ALTER TABLE public.rides DISABLE TRIGGER trg_rides_validate_corporate;
+         INSERT INTO public.rides (id, customer_id, corporate_account_id, payment_method, estimated_fare_cup)
+           SELECT ('88888888-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'c0000000-0000-4000-8000-000000000003',
+                  (ARRAY['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b'])[1 + n % 2]::uuid, 'corporate', 100
+           FROM generate_series(1, 128) n;" >/dev/null || exit 2
+}
+# One transaction cancels a shipment of the business with the highest account and four of the other, as the
+# cron job of the abandoned searches does, while the nightly job goes up through the accounts. The release
+# gives up, never the job: it revalues every wallet or none. 'wallets revalued, reserves waiting, given back later'.
+night_meets() {
+  local high; high=$(db -c "SELECT CASE WHEN corporate_account_id::text LIKE 'b%' THEN 121 ELSE 122 END FROM public.wallet_accounts WHERE corporate_account_id IS NOT NULL AND account_type = 'corporate_cash' ORDER BY id DESC LIMIT 1")
+  db -c "SELECT public._business_hold_open(id, 1000) FROM public.rides WHERE id IN ('$P$high', '$P$((243 - high))', '$P$((245 - high))', '$P$((247 - high))', '$P$((249 - high))');
+         UPDATE public.exchange_rates SET usd_cup_rate = 1100" >/dev/null
+  s_ -c BEGIN -c "UPDATE public.rides SET status = 'canceled' WHERE id = '$P$high'" -c "SELECT pg_sleep(0.35)" \
+     -c "UPDATE public.rides SET status = 'canceled' WHERE id IN (SELECT ride_id FROM public.business_holds WHERE status = 'active')" -c COMMIT >/dev/null & sleep 0.2
+  local night; night=$(s_ -c "SELECT public.revalue_anchored_wallets()" | grep -oE '^[0-9]+$|deadlock detected'); wait
+  echo "$night $(db -c "SELECT count(*) FILTER (WHERE status = 'active') || '/' || public.release_canceled_business_holds() FROM public.business_holds")"
+}
+sed 's/ FOR UPDATE NOWAIT;$/ FOR UPDATE;/' "$MIG" > "$TMP/waits.sql"; fresh; apply "$TMP/waits.sql" || exit 1; crowd
+is "if every release waited, a cancellation of several shipments would kill the nightly job" "$(night_meets | cut -d' ' -f1,2)" "deadlock detected"
+again; crowd
+is "several shipments canceled at once during the nightly job: the job ends, their reserves wait" "$(night_meets)" "3 4/4"
 db -c "DELETE FROM public.business_holds" >/dev/null
 night="UPDATE public.ledger_transactions SET idempotency_key = idempotency_key || ':' || id WHERE type = 'fx_revaluation'; UPDATE public.exchange_rates SET usd_cup_rate = 900 + (random() * 200)::int; SELECT public.revalue_anchored_wallets();"
 for w in 0 1 2; do
