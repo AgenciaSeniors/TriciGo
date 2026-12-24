@@ -16,6 +16,13 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 
+/**
+ * One column on a phone, two from 640 px and three from 1024 px. Fewer when the text is enlarged:
+ * 13rem holds «12,345,678 CUP» at the size of the figure plus the padding of its card (TG-15).
+ */
+const TILE_GRID =
+  'grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,max(13rem,40%)),1fr))] lg:grid-cols-[repeat(auto-fit,minmax(min(100%,max(13rem,30%)),1fr))]';
+
 const PERIODS = [7, 30, 90] as const;
 
 const STATUS_TONE: Record<string, string> = {
@@ -466,7 +473,7 @@ export default function MotoDeportivaPage() {
         {metrics === undefined ? (
           <p role="status" className="text-sm text-ink-muted">{t('common.loading')}</p>
         ) : metrics ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className={TILE_GRID}>
             {tiles.map((tile) => (
               <div key={tile.label} className="admin-card flex flex-col gap-0.5 p-4">
                 <p className="text-[12px] text-ink-muted">{tile.label}</p>

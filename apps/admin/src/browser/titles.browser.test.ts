@@ -83,6 +83,32 @@ describe.concurrent('the titles', () => {
     expect(words).toBeLessThanOrEqual(box! + 1.5);
   });
 
+  /** Moto Deportiva with eight digits billed: its cards of figures. */
+  const openFigures = async (open: (options: OpenOptions) => Promise<Page>, width: number, text: number) => {
+    const page = await open({ show: 'moto', width, text, answers: { admin_moto_deportiva_overview: { active: true, visible: true, status: 'available', pilots: [] }, admin_moto_deportiva_metrics: {
+      days: 30, subscribers_now: 1240, subscribers_new: 85, notices_sent: 12, people_notified: 900, requests: 420, completed: 300,
+      canceled: 90, switched_to_moto: 30, revenue_cup: 12345678, first_ride_people: 210, pilot_hours_online: 123.5,
+    } } });
+    await page.getByText('Facturado', { exact: true }).waitFor();
+    return page.evaluate(() => [...document.querySelectorAll('main p.text-page')].map((figure) => {
+      const words = document.createRange();
+      words.selectNodeContents(figure);
+      const [text, card, style] = [words.getBoundingClientRect(), figure.parentElement!.getBoundingClientRect(), getComputedStyle(figure.parentElement!)];
+      return { value: figure.textContent!, left: Math.round(card.left), room: card.right - Number.parseFloat(style.paddingRight) - text.right };
+    }));
+  };
+
+  it.for([[320, 2], [360, 1.3], [640, 2], [768, 2], [1024, 1], [1024, 1.3], [1024, 1.5], [1024, 2], [1366, 2]] as const)('what Moto Deportiva billed stays inside its card at $0 px with text x$1', async ([width, text], { open }) => {
+    const figures = await openFigures(open, width, text);
+    expect(figures).toHaveLength(9);
+    expect(figures.some(({ value }) => value.includes('12,345,678'))).toBe(true);
+    expect(figures.filter(({ room }) => room < -0.5)).toEqual([]);
+  });
+
+  it.for([[360, 1], [640, 2], [768, 2], [1023, 2], [1024, 3], [1366, 3], [1920, 3]] as const)('at the normal text size its cards keep their columns: at $0 px, $1', async ([width, columns], { open }) => {
+    expect(new Set((await openFigures(open, width, 1)).map(({ left }) => left)).size).toBe(columns);
+  });
+
   it.for([[768, 2], [1024, 3], [1366, 3]] as const)('at the normal text size Ajustes keeps its columns: at $0 px, $1', async ([width, columns], { open }) => {
     const page = await open({ show: 'titles', width });
     const lefts = await page.evaluate(() => [...document.querySelectorAll('main a.admin-card')].map((card) => Math.round(card.getBoundingClientRect().left)));

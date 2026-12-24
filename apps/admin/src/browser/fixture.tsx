@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import MotoDeportivaPage from '@/app/moto-deportiva/page';
 import SettingsPage from '@/app/settings/page';
 import SupportPage from '@/app/support/page';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
@@ -71,6 +72,7 @@ function List({ state }: { state: string }) {
   const [checked, setChecked] = useState('');
   const { showToast } = useToast();
   if (state === 'titles') return <Titles />;
+  if (state === 'moto') return <MotoDeportivaPage />;
   if (state === 'support') return <SupportPage />;
   return (
     <div className="flex flex-col gap-5">
