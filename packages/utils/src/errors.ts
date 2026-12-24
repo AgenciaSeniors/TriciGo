@@ -53,8 +53,14 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
     // TG-357: getLocalFareEstimate's RIDE_TOO_FAR, a trip longer than the
     // longest ride TriciGo prices. Never the server's own wording.
     if (e.code === 'RIDE_TOO_FAR') {
-      const details = e.details as { max_km?: unknown } | undefined;
+      const details = e.details as { max_km?: unknown; cause?: unknown } | undefined;
       const km = typeof details?.max_km === 'number' ? details.max_km : 50;
+      // TG-397: its ends are close enough, the stops make it too long.
+      if (details?.cause === 'stops') {
+        return t
+          ? t('common:errors.ride_too_far_stops', { km })
+          : `Con las paradas, el viaje mide más de ${km} km, el máximo que hacemos. Quita una parada o elige otra más cercana.`;
+      }
       return t
         ? t('common:errors.ride_too_far', { km })
         : `El viaje mide más de ${km} km, el máximo que hacemos. Cambia la recogida o el destino.`;

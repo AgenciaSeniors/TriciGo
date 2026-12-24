@@ -190,7 +190,7 @@ export default function DriverTicketDetailScreen() {
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <KeyboardAwareView>
         <View className="flex-1">

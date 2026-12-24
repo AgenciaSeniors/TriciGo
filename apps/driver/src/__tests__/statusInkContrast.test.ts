@@ -115,8 +115,8 @@ describe('status inks in className (TG-100)', () => {
 
   it('the promo line of the rider home on the web reads in both themes', () => {
     const home = readFileSync(join(ROOT, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
-    expect(home).toContain("color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'light' : 'dark']");
-    for (const tone of [colors.success, colors.error]) {
+    expect(home).toContain("color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'onDark' : 'dark']");
+    for (const tone of [colors.success, { dark: colors.error.dark, light: colors.error.onDark }]) {
       expect(contrast(parseColor(tone.dark)!, parseColor(PAGE.light)!)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(parseColor(tone.light)!, parseColor(PAGE.dark)!)).toBeGreaterThanOrEqual(4.5);
     }

@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Conferir cancelamentos e penalidades",
-  "date": "2026-12-18",
+  "title": "Ver seu desempenho e o que acontece se você cancelar uma viagem",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "performance"
@@ -15,8 +15,16 @@
 }
 ---
 
-1. Em **Perfil**, abra **Meu desempenho**. **Aceitação** se refere às ofertas que você aceitou. **Cancelamentos** considera os cancelamentos atribuídos a você. Se o passageiro cancelou a viagem, esse cancelamento fica fora da sua taxa.
-2. Veja **Cancelamento · 30 dias** para acompanhar a variação diária da taxa. Se aparecer um aviso, confira separadamente se há alguma penalidade registrada.
-3. Abra **Ganhos** e escolha um período com viagens concluídas. Quando a seção **Como você está** carregar, toque em **Ver penalidades**. Confira o motivo, a data e o valor de cada registro.
+1. Em **Perfil**, abra **Meu desempenho**. **Aceitação** é a parte das ofertas que você aceitou.
+2. Veja **Cancelamentos**. Ele não conta as viagens que o passageiro cancelou nem as que você cancelou por uma pane, por segurança, por uma emergência ou porque o passageiro não apareceu.
+3. Em **Cancelamento · 30 dias** você vê como essa porcentagem mudou de um dia para o outro.
 
-O **Total de penalidades** soma até as 50 penalidades mais recentes, mesmo que você tenha selecionado **Hoje** em Ganhos. Se a lista não carregar, toque em **Tentar novamente**. Tenha a data e o valor em mãos se precisar falar com o suporte sobre uma cobrança.
+## Se você vai cancelar uma viagem
+
+Antes de você confirmar, o app diz o que acontece com esse cancelamento. Se ele contar, você ficará um tempo sem receber ofertas, e mais tempo se cancelar de novo nos dias seguintes. Enquanto a pausa durar, o início mostra até que horas. Você pode continuar online, e as ofertas voltam sozinhas.
+
+Você não paga nada por cancelar. Se cancelar várias vezes no mesmo dia, sua avaliação também pode cair.
+
+## Penalidades anteriores
+
+Em **Ganhos**, a seção **Como você está** tem **Ver penalidades**. Ali só há cobranças antigas por cancelar. Se você não tiver nenhuma, aparece **Você não tem penalidades**. Se a lista der erro, toque em **Tentar novamente**.

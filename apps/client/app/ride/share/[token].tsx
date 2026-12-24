@@ -16,12 +16,18 @@ import { colors } from '@tricigo/theme';
  */
 export default function RideShareTokenScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
+  // Each link owns its own lookup, including when the navigator reuses the route.
+  return <SharedRideLookup key={token} token={token} />;
+}
+
+function SharedRideLookup({ token }: { token?: string }) {
   const { t } = useTranslation('rider');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<'missing' | 'unavailable' | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!token) {
-      setError(true);
+      setError('missing');
       return;
     }
 
@@ -35,27 +41,38 @@ export default function RideShareTokenScreen() {
           // Replace so back button doesn't return to this loading screen
           router.replace(`/ride/${ride.id}`);
         } else {
-          setError(true);
+          setError('missing');
         }
       } catch {
-        if (!cancelled) setError(true);
+        if (!cancelled) setError('unavailable');
       }
     }
 
     resolve();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   if (error) {
     return (
       <Screen bg="cuban" padded>
         <View className="flex-1 items-center justify-center">
           <Text variant="h3" className="mb-2">
-            {t('deeplink.ride_not_found', { defaultValue: 'Viaje no encontrado' })}
+            {error === 'missing' ? t('deeplink.ride_not_found') : t('deeplink.lookup_failed')}
           </Text>
           <Text variant="body" color="secondary" className="mb-6 text-center">
-            {t('deeplink.ride_not_found_desc', { defaultValue: 'El enlace del viaje no es válido o ha expirado.' })}
+            {error === 'missing' ? t('deeplink.ride_not_found_desc') : t('deeplink.lookup_retry')}
           </Text>
+          {error === 'unavailable' && (
+            <Button
+              title={t('common:retry')}
+              onPress={() => {
+                setError(null);
+                setAttempt(previous => previous + 1);
+              }}
+              size="lg"
+              className="mb-3"
+            />
+          )}
           <Button
             title={t('common.go_home', { defaultValue: 'Ir al inicio' })}
             onPress={() => router.replace('/(tabs)')}

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conectarte para recibir ofertas y pausar el turno",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "active-driver"
@@ -12,16 +12,24 @@
 }
 ---
 
-1. En el inicio de la app de conductor, comprueba con qué vehículo vas a trabajar. Si aparece **Cambiar**, úsalo antes de conectarte. También puedes elegir el vehículo en **Mis vehículos** cuando estés desconectado.
-2. Con conexión a internet, toca **Conectarme**. Si el teléfono solicita tu ubicación, concede el permiso para poder conectarte. Si ya lo habías denegado, usa **Abrir Ajustes** cuando aparezca, revisa el permiso y vuelve a la app.
-3. Espera la confirmación **Estás en línea**. Si aparece **Sin conexión · reintentando**, recupera la conexión y comprueba tu estado antes de contar con nuevas ofertas.
+1. En el inicio de la app, mira debajo de **Conectarme** con qué vehículo trabajas. Si hoy vas a usar otro, toca **Cambiar** antes de conectarte.
+2. Con internet, toca **Conectarme**. Si el teléfono te pide la ubicación, dale permiso, porque sin ella no puedes conectarte. Si antes la negaste, toca **Abrir Ajustes** cuando aparezca, activa el permiso y vuelve a la app.
+3. Espera a ver **Estás en línea**. Si aparece **Sin conexión · reintentando**, recupera el internet antes de contar con nuevas ofertas.
 
-Si ves **No vas a recibir viajes** aunque estés en línea, comprueba que el GPS esté activo y que TriciGo tenga permiso para usar tu ubicación. Después toca **Reintentar**.
+## Si no te llegan ofertas
+
+- Si ves **No vas a recibir viajes**, comprueba que el GPS esté activo y que TriciGo tenga permiso de ubicación. Después toca **Reintentar**.
+- Si ves **No vas a recibir avisos de viaje**, toca **Abrir Ajustes** y permite las notificaciones de TriciGo. Puedes conectarte sin ellas, pero se te pueden pasar ofertas.
+- Si el inicio dice que estás sin ofertas hasta cierta hora, es porque cancelaste un viaje. Mira [qué pasa si cancelas](rendimiento.es.md).
 
 ## Si no puedes conectarte
 
-Lee el aviso sobre el botón. Si aparece **Recargar TriciCoin**, revisa el saldo de tu cuenta. Si el aviso indica que las notificaciones están desactivadas, usa **Abrir Ajustes** y permite los avisos de TriciGo.
+- Si aparece **Recargar TriciCoin**, tu saldo está en negativo. Toca ese botón, recarga y vuelve al inicio.
+- Si ves **Necesitas conexión para continuar.**, recupera el internet.
+- Si la app te pide elegir un vehículo, entra en **Mis vehículos** y toca **Trabajar con este** en uno aprobado.
 
 ## Pausar o terminar
 
-Cuando no tengas un viaje activo, toca **Pausar** para dejar de recibir solicitudes. Usa **Reanudar trabajo** para volver. Para terminar el turno, pulsa **Desconectar** o, si estás en pausa, **Desconectar completamente**. Comprueba que aparezca **Estás desconectado**.
+Cuando no tengas un viaje activo, toca **Pausar** para dejar de recibir solicitudes y **Reanudar trabajo** para volver. Para terminar el turno, toca **Desconectar** o, si estás en pausa, **Desconectar completamente**. Comprueba que aparezca **Estás desconectado**.
+
+Si te desconectas en pausa, la próxima vez seguirás en pausa. Si al conectarte ves **En descanso · No recibes solicitudes**, toca **Reanudar trabajo**.

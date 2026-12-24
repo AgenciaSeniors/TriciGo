@@ -13,14 +13,20 @@ const RIDER = '11111111-1111-4111-8111-111111111111';
 const ACCOUNT = '22222222-2222-4222-8222-222222222222';
 const RIDE = '33333333-3333-4333-8333-333333333333';
 const UNREADABLE = '44444444-4444-4444-8444-444444444444';
+// A row of get_my_wallet_movements (00778): the ride id only when the caller created the payment.
 const MOVEMENT = {
-  id: 'payment',
-  type: 'ride_payment',
-  status: 'posted',
-  reference_type: 'ride',
-  reference_id: RIDE,
+  account_id: ACCOUNT,
+  account_type: 'customer_cash',
+  transaction_id: 'payment',
+  txn_type: 'ride_payment',
+  txn_status: 'posted',
+  reference_category: 'ride',
+  kind: 'ride',
+  net_amount: -2284,
+  leg_amounts: [-2284],
+  ride_id: RIDE as string | null,
   created_at: '2026-12-10T12:00:00Z',
-  ledger_entries: [{ account_id: ACCOUNT, amount: -2284 }],
+  has_more: false,
 };
 
 let backend: FakeSupabase;
@@ -37,10 +43,10 @@ beforeEach(async () => {
 
 describe('web wallet ride movements', { timeout: 30_000 }, () => {
   it('links the readable partial payment and keeps both kinds of unavailable reference unlinked', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([
       MOVEMENT,
-      { ...MOVEMENT, id: 'hidden', reference_id: UNREADABLE, description: 'Viaje sin acceso' },
-      { ...MOVEMENT, id: 'redacted', reference_id: null, description: 'Viaje sin referencia' },
+      { ...MOVEMENT, transaction_id: 'hidden', ride_id: UNREADABLE, net_amount: -71, leg_amounts: [-71] },
+      { ...MOVEMENT, transaction_id: 'redacted', ride_id: null, net_amount: -72, leg_amounts: [-72] },
     ]));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
       { id: RIDE, final_fare_cup: 4568, payment_method: 'tricicoin' },
@@ -51,12 +57,12 @@ describe('web wallet ride movements', { timeout: 30_000 }, () => {
     const link = getByText(copy).closest('a');
     expect(link?.getAttribute('href')).toBe(`/rides/${RIDE}`);
     expect(link?.textContent).toContain('−2,284 TriciCoin');
-    expect(getByText('Viaje sin acceso').closest('a')).toBeNull();
-    expect(getByText('Viaje sin referencia').closest('a')).toBeNull();
+    expect(getByText('−71 TriciCoin').closest('a')).toBeNull();
+    expect(getByText('−72 TriciCoin').closest('a')).toBeNull();
   });
 
   it('explains the empty wallet and links to cash ride history', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
     expect(screenText()).toContain('recargas, regalos y pagos con TriciCoin');
@@ -64,7 +70,7 @@ describe('web wallet ride movements', { timeout: 30_000 }, () => {
   });
 
   it('distinguishes an unavailable history from a genuinely empty wallet', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('No pudimos cargar tus movimientos'));
     expect(screenText()).not.toContain('Los viajes en efectivo se ven en Mis viajes.');

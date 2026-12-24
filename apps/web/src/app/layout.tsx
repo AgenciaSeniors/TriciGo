@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { montserrat, montserratLatinExt } from './webFonts';
+import { inter, interLatinExt } from './webFonts';
 import './globals.css';
 import { I18nProvider } from './providers';
 import { WebHeader } from './web-header';
@@ -9,6 +9,7 @@ import { siteJsonLd } from '../lib/siteJsonLd';
 import { siteMetadata } from '../lib/siteMetadata';
 import { THEME_SCRIPT } from '../lib/themeScript';
 import { DemoBanner } from '../components/DemoBanner';
+import { SiteTop } from '../components/SiteTop';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
 import { CookieConsent } from '../components/CookieConsent';
@@ -23,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // THEME_SCRIPT adds data-theme before React hydrates, so <html> never matches
     // the server's attributes; the suppression covers this element only.
-    <html lang="es" className={`${montserrat.variable} ${montserratLatinExt.variable}`} suppressHydrationWarning>
+    <html lang="es" className={`${inter.variable} ${interLatinExt.variable}`} suppressHydrationWarning>
       <head>
         {/* First: the theme is set before anything paints (TG-125, lib/themeScript.ts). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
@@ -36,21 +37,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             NEXT_PUBLIC_DEMO_MODE=true. Mirrors the mobile DemoBanner. */}
         <DemoBanner />
         <I18nProvider>
-          {/* Reserve the live warning's actual height above the header. Let
-              the mobile menu scroll within the remaining viewport space. */}
-          <div
-            style={{
-              position: 'sticky',
-              top: 0,
-              zIndex: 50,
-              display: 'grid',
-              gridTemplateRows: 'auto minmax(0, 1fr)',
-              maxHeight: '100dvh',
-            }}
-          >
+          <SiteTop>
             <WebOfflineBanner />
             <WebHeader />
-          </div>
+          </SiteTop>
           {/* The rider's ride in progress, from any page: closing /track/<id>
               no longer loses it. Inside I18nProvider for useAuth and t(). */}
           <ActiveRideBanner />

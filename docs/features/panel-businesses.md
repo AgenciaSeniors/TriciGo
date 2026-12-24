@@ -14,6 +14,10 @@ and 20 rides, plus the balance and fleet membership. The employee count
 is the length of that result. The commission field accepts 0 through 15
 percent. An empty value restores the general rate.
 
+For a pending request that is not a fleet, `BusinessRequestDetails` shows
+what the applicant wrote in the form (00796). It needs corporate.clients,
+so the operator does not see it. Requests sent before 00796 have no details.
+
 The Flota badge and review section use is_fleet_owner or a linked
 driver_fleets row. The account handlers use onboardingService.reviewFleetAccount
 only for a linked fleet. A flag alone can expose the section without
@@ -28,6 +32,10 @@ relationship to the account. The latter compares the invitation with
 the fields shown to the reviewer. Both require at least three trimmed
 characters for a rejection. On FLEET_MEMBER_CHANGED the component
 reloads the invitations and prompts the reviewer to check the changes.
+The panel asks the same of every company, fleet or not, to reject or to
+suspend it (`isReasonValid`): the button stays off without a reason, and
+the reason is sent without the spaces around it. A rejected company reads
+its reason in the app and on the web.
 
 For an offline check, compare a pending ordinary account and a linked
 fleet for both roles. Include a pending driver on an approved account,
