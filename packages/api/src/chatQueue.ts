@@ -316,20 +316,24 @@ export function createChatQueue(
         // While the account changes, the next one's messages wait for its own
         // start: before that nobody would hear what happened to them.
         const userId = started !== undefined && started?.userId !== session ? null : session;
-        const batch = (userId ? (await pendingItems(userId)).items : [])
-          .filter((m) => attempted.get(m.localId) !== connectionGeneration);
+        // A ride whose earlier message could not go out: the server dates a message when it
+        // arrives, so the ones behind it wait, or both people would read them in another order.
+        // They are not counted as tried: they go right after the earlier one does.
+        const held = new Set<string>();
+        const batch: QueuedChatMessage[] = [];
+        for (const m of userId ? (await pendingItems(userId)).items : []) {
+          if (attempted.get(m.localId) === connectionGeneration) held.add(m.rideId);
+          else if (!held.has(m.rideId)) batch.push(m);
+        }
         if (batch.length === 0) {
           if (drainRequested) continue;
           return;
         }
-        // A ride whose earlier message could not go out: the server dates a message when it
-        // arrives, so the ones behind it wait, or both people would read them in another order.
-        const held = new Set<string>();
         for (const item of batch) {
+          if (held.has(item.rideId)) { tell(item.localId, 'waiting'); continue; }
           // Capture immediately before this attempt: an earlier notice must not
           // retry a later item that has not started sending yet.
           attempted.set(item.localId, connectionGeneration);
-          if (held.has(item.rideId)) { tell(item.localId, 'waiting'); continue; }
           if (await isGone(item)) continue;
           if (!(await isSignedIn(item.senderId))) break;
           try {

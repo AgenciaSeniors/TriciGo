@@ -176,7 +176,8 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
       await flush();
     }
     await vi.waitFor(async () => expect(await loadQueue()).toEqual([item('local-second')]));
-    expect(sent).toEqual(['local-first', 'local-second', 'local-first']);
+    // The second one waits its turn behind the first (TG-471): tried once, after it.
+    expect(sent).toEqual(['local-first', 'local-first', 'local-second']);
     expect(sendSpy).toHaveBeenCalledTimes(3);
   });
 
