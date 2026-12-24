@@ -194,7 +194,7 @@ export default function SavedLocationsScreen() {
       if (form === formRef.current) closeForm();
       if (!kept) {
         // Deleted while its form was open: it does not come back.
-        Toast.show({ type: 'error', text1: t('web.location_edit_gone', { defaultValue: 'Esta ubicación ya se eliminó. No se guardaron los cambios.' }) });
+        Toast.show({ type: 'error', text1: t('web.location_edit_gone', { defaultValue: 'Este lugar ya se eliminó. No se guardaron los cambios.' }) });
         return;
       }
       Toast.show({ type: 'success', text1: t('profile.location_saved', { defaultValue: 'Ubicación guardada' }) });
