@@ -287,8 +287,8 @@ describe('the rider cancels with a driver on the way', () => {
     afterEach(() => { stop?.(); stop = undefined; vi.useRealTimers(); });
 
     /** The pending cancel goes in an object: an async function returning it would wait for it. */
-    async function cancelWhileTheWatcherClears(): Promise<{ pending: Promise<boolean> }> {
-      row = { ...DRIVER_ON_THE_WAY };
+    async function cancelWhileTheWatcherClears(extra: { promo_code_id?: string } = {}): Promise<{ pending: Promise<boolean> }> {
+      row = { ...DRIVER_ON_THE_WAY, ...extra };
       backend.onPath('/rest/v1/rides', (req) => {
         // getActiveRide asks only for active statuses; the watcher then reads the ride by id.
         const status = new URL(req.path, 'https://screen.test').searchParams.get('status') ?? '';
@@ -296,7 +296,7 @@ describe('the rider cancels with a driver on the way', () => {
       });
       backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
       vi.useFakeTimers();
-      useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+      useRideStore.setState({ activeRide: { ...DRIVER_ON_THE_WAY, ...extra } as never, flowStep: 'active' });
       await renderScreen(RideActions);
       stop = startRideWatcher(RIDER.id);
       let pending!: Promise<boolean>;
@@ -363,7 +363,8 @@ describe('the rider cancels with a driver on the way', () => {
 
     it('gives the code back when no booking started since', async () => {
       useRideStore.setState({ promoCode: 'OLD10', promoResult: OLD10 });
-      const { pending } = await cancelWhileTheWatcherClears();
+      // The ride took that code (TG-84: only the code of the canceled ride goes back).
+      const { pending } = await cancelWhileTheWatcherClears({ promo_code_id: OLD10.promotionId });
       await act(async () => { answer(json(NO_PENALTY)); });
       await advance(1000);
       expect(await pending).toBe(true);
@@ -374,6 +375,15 @@ describe('the rider cancels with a driver on the way', () => {
       // The next booking validates it again.
       expect(after.promoResult).toBeNull();
       expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);
+    });
+
+    it('a code that did not go with the ride stays out of the next booking', async () => {
+      useRideStore.setState({ promoCode: 'OLD10', promoResult: OLD10 });
+      const { pending } = await cancelWhileTheWatcherClears({ promo_code_id: 'another' });
+      await act(async () => { answer(json(NO_PENALTY)); });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      expect(useRideStore.getState().promoEntry.origin).not.toBe('carried');
     });
 
     it('stays quiet for an account that signed in since', async () => {

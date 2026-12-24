@@ -230,13 +230,15 @@ export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed';
  * the only one the home may fill in. `autoCheck`: the sheet may check it by itself. The last answer
  * decides: an accepted code is checked again on another price, and one that was refused or could not
  * be checked waits for a tap; a vehicle, payment or destination change, or opening the sheet, gives
- * nothing back. `tapped`: the rider tapped "Aplicar" on it, so a refusal is said and not hidden.
+ * nothing back. `tapped`: the rider tapped "Aplicar" on it, so a refusal is said and not hidden;
+ * `taps`: how many times, because each one asks again what a ride on its way was confirmed with.
  */
 export interface PromoEntry {
   id: number;
   origin: PromoOrigin | null;
   autoCheck: boolean;
   tapped: boolean;
+  taps: number;
 }
 
 /**
@@ -249,7 +251,7 @@ export type FirstBookingProof = 'pending' | 'failed' | 'empty' | 'completed';
 let promoEntrySeq = 0;
 let motoReplacementSeq = 0;
 function newPromoEntry(origin: PromoOrigin | null): PromoEntry {
-  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false };
+  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false, taps: 0 };
 }
 
 /** A new code in the field: no answer about it, and no check of an earlier one counts for it. */
@@ -540,6 +542,30 @@ function withoutDisprovedHomeCode(
   return { promoCode: '', promoResult: null, promoEntry: newPromoEntry('home') };
 }
 
+/**
+ * What a ride of the account that just ended says about its history: the next booking is not the
+ * first one (TG-84). The home's own read may be from before, or not come until the rider is back on it.
+ */
+function afterCompletedRide(s: RideState, ride: Ride): Partial<RideState> {
+  const userId = ride.customer_id ?? s.homeHistory.userId;
+  if (ride.status !== 'completed' || !userId || (s.homeHistory.userId && s.homeHistory.userId !== userId)) return {};
+  return s.homeHistory.proof === 'completed' ? {} : withHomeHistory(s, userId, 'completed');
+}
+
+/** The proof, and the home's code out of the field (and of a booking on hold) when there is a completed ride. */
+function withHomeHistory(s: RideState, userId: string | null, read: FirstBookingProof): Partial<RideState> {
+  // A completed ride stays one: a read that started before it ended does not take it back.
+  const known = !!userId && s.homeHistory.userId === userId && s.homeHistory.proof === 'completed';
+  const homeHistory = { userId, proof: known ? 'completed' as const : read };
+  if (homeHistory.proof !== 'completed') return { homeHistory };
+  const paused = s.motoReplacement?.pausedBooking;
+  return {
+    homeHistory,
+    ...withoutDisprovedHomeCode({ homeHistory }, s),
+    ...(paused && { motoReplacement: { ...s.motoReplacement!, pausedBooking: { ...paused, ...withoutDisprovedHomeCode({ homeHistory }, paused) } } }),
+  };
+}
+
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
   return {
@@ -654,13 +680,13 @@ export const useRideStore = create<RideState>((set, get) => {
 
   // A rating already given or closed stays closed: a read that started before it closed (the restart
   // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
-  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id]
+  queueRideReview: (ride) => set((s) => ({ ...afterCompletedRide(s, ride), ...(s.closedReviewIds[ride.id]
     || (s.pendingReviewsById[ride.id] && isOlderRide(ride, s.pendingReviewsById[ride.id]!))
     || (s.activeRide?.id === ride.id && isOlderRide(ride, s.activeRide)) ? {} : {
     pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
     ...(s.activeRide?.id === ride.id && s.activeRide.status === 'completed'
       && ride.status === 'completed' && s.activeRide.driver_id === ride.driver_id && { activeRide: ride }),
-  })),
+  }) })),
 
   selectRide: (rideId) => {
     const s = get();
@@ -823,6 +849,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
     set((s) => ({
       activeRide,
+      ...(activeRide && afterCompletedRide(s, activeRide)),
       ...(activeRide && s.pendingReviewsById[activeRide.id] && {
         pendingReviewsById: { ...s.pendingReviewsById, [activeRide.id]: activeRide },
       }),
@@ -931,6 +958,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
     if (released || assignmentChanged) void clearDriverPositionCache();
     set((s) => ({ activeRide: ride,
+      ...afterCompletedRide(s, ride),
       ...(ride.status === 'completed' && s.pendingReviewsById[ride.id] && {
         pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
       }),
@@ -1047,24 +1075,13 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.promoEntry.origin === 'home' && s.promoCode ? writePromoField('', 'home') : s)),
   tapPromoCode: (entryId) =>
     set((s) => (s.promoEntry.id === entryId
-      ? { promoEntry: { ...s.promoEntry, tapped: true, ...(promoCodeHeld(s) && { origin: 'typed' as const }) } } : s)),
+      ? { promoEntry: { ...s.promoEntry, tapped: true, taps: s.promoEntry.taps + 1, ...(promoCodeHeld(s) && { origin: 'typed' as const }) } } : s)),
   setPromoAutoCheck: (entryId, autoCheck) =>
     set((s) => (s.promoEntry.id === entryId && s.promoEntry.autoCheck !== autoCheck
       ? { promoEntry: { ...s.promoEntry, autoCheck } } : s)),
   dropPromoDiscount: () =>
     set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
-  setHomeHistory: (userId, proof) =>
-    set((s) => ({
-      homeHistory: { userId, proof },
-      // A completed ride takes the home's code out of the field (and of a paused booking).
-      ...(proof === 'completed' && withoutDisprovedHomeCode({ homeHistory: { userId, proof } }, s)),
-      ...(proof === 'completed' && s.motoReplacement?.pausedBooking && {
-        motoReplacement: {
-          ...s.motoReplacement,
-          pausedBooking: { ...s.motoReplacement.pausedBooking, ...withoutDisprovedHomeCode({ homeHistory: { userId, proof } }, s.motoReplacement.pausedBooking) },
-        },
-      }),
-    })),
+  setHomeHistory: (userId, proof) => set((s) => withHomeHistory(s, userId, proof)),
   setPromoResult: (promoResult) => set({ promoResult }),
   setPromoValidating: (promoValidating) => set({ promoValidating }),
   setSignupPromo: (signupPromo, signupPromoKnown) => set({ signupPromo, signupPromoKnown }),

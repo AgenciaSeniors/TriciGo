@@ -1,3 +1,4 @@
+import NetInfo from '@react-native-community/netinfo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -70,7 +71,14 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
   useEffect(() => {
     if (!onHome) return;
     const sub = AppState.addEventListener('change', (state) => { if (state === 'active') readHome(); });
-    return () => sub.remove();
+    // Back with a connection: what could not be read while there was none.
+    let offline = false;
+    const stopListening = NetInfo.addEventListener((state) => {
+      const online = state.isConnected !== false && state.isInternetReachable !== false;
+      if (online && offline) readHome();
+      offline = !online;
+    });
+    return () => { sub.remove(); stopListening(); };
   }, [onHome, readHome]);
 
   const own = history && history.userId === userId ? history : null;
@@ -80,10 +88,11 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
   useEffect(() => {
     useRideStore.getState().setHomeHistory(userId ?? null, proof);
   }, [userId, proof]);
+  const firstCode: unknown = promos.list[0]?.code;
   return {
     activePromos: promos.list,
     lastRide,
-    homePromoCode: lastRide === null && promos.latest ? promos.list[0]?.code?.trim() || null : null,
+    homePromoCode: lastRide === null && promos.latest && typeof firstCode === 'string' ? firstCode.trim() || null : null,
   };
 }
 
