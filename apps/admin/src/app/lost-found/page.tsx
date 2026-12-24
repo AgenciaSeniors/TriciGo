@@ -239,7 +239,7 @@ export default function LostFoundPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('lost_found.page_eyebrow', { defaultValue: 'Operación · objetos perdidos' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('lost_found.title', { defaultValue: 'Objetos perdidos' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -264,7 +264,7 @@ export default function LostFoundPage() {
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('lost_found.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
-            <h2 className="font-display text-[15px] font-semibold text-ink">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t('lost_found.tray_title', { defaultValue: 'Reportes' })} ({items.length})
             </h2>
           </div>
@@ -356,7 +356,7 @@ function ItemDetail({
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
             {t('lost_found.field_category', { defaultValue: 'Categoría' })}
           </p>
-          <h2 className="font-display text-[17px] font-semibold text-ink">
+          <h2 className="font-display text-title-md font-semibold text-ink">
             {categoryLabel(item.category, t)}
           </h2>
         </div>
@@ -379,7 +379,7 @@ function ItemDetail({
       </div>
 
       <section className="px-5 py-4">
-        <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('lost_found.rider_story_title', { defaultValue: 'Relato del pasajero' })}
         </h3>
         <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -408,7 +408,7 @@ function ItemDetail({
       </section>
 
       <section className="px-5 py-4">
-        <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('lost_found.driver_response_title', { defaultValue: 'Respuesta del conductor' })}
         </h3>
         <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -441,7 +441,7 @@ function ItemDetail({
       {showReturn && (
         <section className="px-5 py-4">
           <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-            <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
+            <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
               {t('lost_found.return_title', { defaultValue: 'Detalles de entrega' })}
             </h3>
             {item.return_fee_cup != null && item.return_fee_cup > 0 && (
@@ -465,7 +465,7 @@ function ItemDetail({
 
       {!readOnly ? (
         <section className="px-5 py-4">
-          <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('lost_found.admin_notes_title', { defaultValue: 'Notas internas' })}
           </h3>
           <textarea
@@ -496,7 +496,7 @@ function ItemDetail({
         </section>
       ) : canReadNotes ? (
         <section className="px-5 py-4">
-          <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('lost_found.admin_notes_title', { defaultValue: 'Notas internas' })}
           </h3>
           {item.admin_notes?.trim() ? (
