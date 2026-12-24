@@ -44,7 +44,7 @@ read_fails() {
 # The body, the owner, the grants and the settings of the function, and of the list of places that it reads.
 state() {
   local out
-  out=$(db -c "SELECT concat_ws('|', proname, md5(prosrc), length(prosrc), pg_get_function_result(oid), pg_get_userbyid(proowner), proacl, proconfig, prosecdef, provolatile) FROM pg_proc WHERE oid IN (to_regprocedure('public.$FN'), to_regprocedure('public._wallet_movement_text_shown(text)')) ORDER BY proname DESC") || { echo "could not read the function" >&2; exit 2; }
+  out=$(db -c "SELECT concat_ws('|', proname, md5(prosrc), length(prosrc), pg_get_function_result(oid), pg_get_userbyid(proowner), proacl, proconfig, prosecdef, provolatile) FROM pg_proc WHERE oid IN (to_regprocedure('public.$FN'), to_regprocedure('public._wallet_movement_text_shown(text, text)')) ORDER BY proname DESC") || { echo "could not read the function" >&2; exit 2; }
   printf '%s' "${out//$'\r'/}"
 }
 
@@ -114,6 +114,12 @@ if [ "$MIG" != none ]; then
   sed "s/^  SELECT split_part(p_key, ':', 1) = ANY (ARRAY\\[/  SELECT split_part(p_key, ':', 1) IS NOT NULL OR p_key = ANY (ARRAY[/" "$MIG" > "$tmp"
   cmp -s "$MIG" "$tmp" && { echo "could not set up N8"; exit 2; }
   stops "N8 a list that shows every place stops the migration" "hide a place it does not know" "$before"
+
+  # N9: a list that shows what the team wrote for itself stops.
+  fresh
+  sed "s/'reset bono '/'resetbono '/" "$MIG" > "$tmp"
+  cmp -s "$MIG" "$tmp" && { echo "could not set up N9"; exit 2; }
+  stops "N9 a list that shows the team's own notes stops the migration" "wrote for itself" "$before"
 
   # N5: without 00778 there is nothing to start from.
   fresh

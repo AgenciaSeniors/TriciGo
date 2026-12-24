@@ -108,6 +108,17 @@ INSERT INTO rehearsal.places (key, type, ref, words, meta, shown) VALUES
   -- the note of the team
   ('admin_adjust:x', 'adjustment', 'admin_action', 'Devolución por la espera del martes', NULL, true),
   ('admin_gift:x', 'promo_credit', 'admin_action', 'Feliz cumpleaños', '{"kind": "gift", "admin": true}', true),
+  ('admin_adjust:x-1', 'adjustment', 'admin_action', 'Fundador', NULL, true),
+  ('admin_adjust:x-2', 'adjustment', 'admin_action', 'Bono de conductor', NULL, true),
+  ('admin_adjust:x-3', 'adjustment', 'admin_action', 'Ganadora de Sorteo', NULL, true),
+  ('admin_adjust:x-4', 'adjustment', 'admin_action', 'Corrección: comisión cobrada dos veces', NULL, true),
+  ('admin_adjust:x-5', 'adjustment', 'admin_action', 'Devolución de tu «Reset bono» del 12', NULL, true),
+  ('admin_adjust:x-6', 'adjustment', 'admin_action', 'Reset bonos del mes', NULL, true),
+  -- the notes of an adjustment that the team wrote for itself: how they start, or a key inside
+  ('admin_adjust:x-7', 'adjustment', 'admin_action', 'Reset bono inicial (Fundador) antes de borrar perfil de conductor', NULL, false),
+  ('admin_adjust:x-8', 'adjustment', 'admin_action', E' \n\treset BONO de prueba', NULL, false),
+  ('admin_adjust:x-9', 'adjustment', 'admin_action', 'Revertir doble pago de bono de referido: duplicado manual (admin_adjust:11111111-2222)', NULL, false),
+  ('admin_adjust:x-10', 'adjustment', 'admin_action', repeat('a', 600) || ' Admin_Adjust:1', NULL, false),
   -- technical
   ('cargo_bonus:x', 'adjustment', 'ride', 'Bonus cargo +5% (OTP validado + foto delivery)', '{"source": "cargo_completion_trigger"}', false),
   ('account_deletion_zero:x', 'adjustment', 'account_deletion', 'Saldo no reclamado movido a platform_revenue al borrar la cuenta', NULL, false),
@@ -135,7 +146,7 @@ INSERT INTO rehearsal.places (key, type, ref, words, meta, shown) VALUES
   ('p2p:x', 'transfer_out', 'wallet_transfer', 'Para la gasolina', NULL, false),
   -- places nobody knows: a new one, a script, a key without a place, and names close to a known one
   ('a_new_place:x', 'adjustment', 'admin_action', 'Texto de una función nueva', NULL, false),
-  ('reset_bono:x', 'adjustment', 'admin_action', 'Reset bono inicial (10000) antes de borrar perfil de conductor', NULL, false),
+  ('a_script:x', 'adjustment', 'admin_action', 'Ajuste por fuera del panel', NULL, false),
   ('x', 'ride_payment', 'ride', 'Pago de viaje #e1000000 sin origen', NULL, false),
   ('admin_adjust_batch:x', 'adjustment', 'admin_action', 'Ajuste por lote 7', NULL, false),
   (' admin_adjust:x', 'adjustment', 'admin_action', 'Con un espacio delante', NULL, false),

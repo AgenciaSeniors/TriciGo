@@ -33,7 +33,10 @@ moves money sets with its own name. `_wallet_movement_text_shown` (00820) has
 the list. The technical ones (the cargo bonus, a recharge, what a migration
 moved) and any origin that is not in the list keep their title and their amount
 and show no text. A new function that writes for the person must add its origin
-to that list in its own migration; without it, its text never shows.
+to that list in its own migration; without it, its text never shows. Among the
+notes of an adjustment, it also hides the ones that start with «Reset bono » and
+the ones with an internal key inside (`admin_adjust:`): the team wrote them for
+itself before the panel said who reads them.
 
 The apps, the web and the exported file only format what arrives, with
 `movementNote` (`packages/utils/src/ledger.ts`): plain text, and nothing when it

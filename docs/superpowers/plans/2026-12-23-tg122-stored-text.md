@@ -17,6 +17,7 @@ On 24 December he left the technical texts out, and asked for the server to deci
 | the code of a referral or of a sign-up | what one person wrote to another: gift (its note is `gift_note`) and the transfers before the gifts |
 | the team's note: an adjustment, a gift from the panel | any origin that is not in the list |
 
+- Production has fourteen adjustments of July 2026 whose note the team wrote for itself: thirteen «Reset bono inicial (…) antes de borrar perfil de conductor…» and one with the key of another movement («… duplicado manual (admin_adjust:…)»). They come from the same place as a note for the person, so the origin cannot tell them apart. Only inside `admin_adjust` the words count: a note that starts with «Reset bono », in any case, or that has `admin_adjust:` in it, is hidden. The panel says next to the field that the person reads it, so the next ones should not be of that kind.
 - A new function that writes for the person adds its origin to the list in its own migration. If it forgets, the text is not shown: that is the safe side.
 - NULL for a gift between two people. Its stored text is the sender's note, which 00778 already gives in `gift_note`, only to the two of them. A second way to it would skip that check. A gift that the team sends from the panel (`admin_send_gift`) has no `gift_note` there, so its text comes in `description`.
 - At most 500 characters, the limit of a gift's note.
@@ -41,5 +42,5 @@ Without 00820 the field is absent and each history is as before. The order of de
 
 - A note written for the team is now read by the person. The panel says so next to the field, in an adjustment and in a gift.
 - The notes written before that are read too, from the moment 00820 is applied. They are read first: the query is in the pull request.
-- A note of the team is recognised by where it was written, not by what it says. An adjustment made with `admin_adjust_wallet` for a technical reason shows its note like any other: the query in the pull request lists them with their origin, before applying.
+- A note of the team is recognised by where it was written, not by what it says. An adjustment made with `admin_adjust_wallet` shows its note, but for the two kinds above: the query in the pull request lists all of them, before applying.
 - The function is `SECURITY DEFINER`: the field leaves only through rows that already belong to the caller.
