@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 
@@ -30,7 +31,33 @@ type Props = {
 
 export const ADMIN_PAGE_SIZES = [10, 20, 25, 50, 100];
 
-const buttonClass = 'inline-flex min-h-11 items-center gap-1 rounded-lg border border-line px-[12px] text-ink-muted lg:min-h-8 lg:px-[8px] transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line';
+/**
+ * «Anterior» and «Siguiente», in the lists and in the histories of the records. `aria-disabled` and
+ * not `disabled`: the browser takes the focus away from a disabled button, so whoever turned a page
+ * with the keyboard started again from the top of the panel while it loaded.
+ */
+export function PageButton({ to, disabled, onClick, label, children }: {
+  to: 'previous' | 'next';
+  disabled: boolean;
+  onClick: () => void;
+  /** The full name for a screen reader. Left out: the text of the button. */
+  label?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+      onClick={() => { if (!disabled) onClick(); }}
+      className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line px-[12px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:border-line aria-disabled:hover:text-ink-muted lg:min-h-8 lg:px-[8px]"
+    >
+      {to === 'previous' && <ChevronLeft className="h-4 w-4" aria-hidden="true" />}
+      {children}
+      {to === 'next' && <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+    </button>
+  );
+}
 
 export function DataTablePagination({
   state,
@@ -89,31 +116,17 @@ export function DataTablePagination({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 lg:gap-1">
-        <button
-          type="button"
-          onClick={() => onChange({ ...state, page: page - 1 })}
-          aria-label={t('pagination.previous_page')}
-          disabled={!canPrev}
-          className={buttonClass}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+        <PageButton to="previous" label={t('pagination.previous_page')} disabled={!canPrev} onClick={() => onChange({ ...state, page: page - 1 })}>
           {t('common.previous')}
-        </button>
+        </PageButton>
         {!failed && totalPages !== undefined && page < totalPages && (
           <span className="px-[8px] text-center font-mono text-[0.6875rem] text-ink-muted" data-tabular>
             {page + 1} / {totalPages}
           </span>
         )}
-        <button
-          type="button"
-          onClick={() => onChange({ ...state, page: page + 1 })}
-          aria-label={t('pagination.next_page')}
-          disabled={!canNext}
-          className={buttonClass}
-        >
+        <PageButton to="next" label={t('pagination.next_page')} disabled={!canNext} onClick={() => onChange({ ...state, page: page + 1 })}>
           {t('common.next')}
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </PageButton>
       </div>
     </div>
   );
