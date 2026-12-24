@@ -47,6 +47,7 @@ vi.mock('@tricigo/utils', async (original) => ({
 }));
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+const PROMO_ID = '33333333-3333-4333-8333-333333333333';
 vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
@@ -137,7 +138,7 @@ describe('web /book, the fare summary', () => {
 
   it('with a code, the rows add up and the dollars are of the final price', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion_id: 'p1', promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
     window.history.replaceState({}, '', '/book?promo=BIENVENIDA');
     await pricedPage();
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
@@ -172,7 +173,7 @@ describe('web /book, a partner place at the destination', () => {
   it('takes its discount off and names it, and the larger one wins over a code', async () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion_id: 'p1', promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
     window.history.replaceState({}, '', '/book?promo=CIEN');
     await pricedPage();
     const lines = [
