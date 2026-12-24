@@ -68,6 +68,13 @@ function inlineColors(node: ts.Expression): Record<Scheme, Rgba[]> | null {
     if (/^(isDark|mode === 'dark')$/.test(node.condition.getText())) return { light: no.light, dark: yes.dark };
     return { light: [...yes.light, ...no.light], dark: [...yes.dark, ...no.dark] };
   }
+  // `${token}1F`: the token with that alpha.
+  const tint = ts.isTemplateExpression(node) && !node.head.text && node.templateSpans.length === 1 ? node.templateSpans[0]! : undefined;
+  if (tint && /^[0-9a-f]{2}$/i.test(tint.literal.text)) {
+    const base = inlineColors(tint.expression);
+    const faded = (paints: Rgba[]) => paints.map((c) => ({ ...c, a: parseInt(tint.literal.text, 16) / 255 }));
+    return base && { light: faded(base.light), dark: faded(base.dark) };
+  }
   const paint = (value: unknown) => (typeof value === 'string' ? parseColor(value) : null);
   let [light, dark] = ts.isStringLiteralLike(node) ? [paint(node.text), paint(node.text)] : [null, null];
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
@@ -117,7 +124,8 @@ function boxesAround(node: ts.Node): Box[] {
     const style = attr('style');
     if (style) look(style);
     if (at.openingElement.tagName.getText() === 'Card') {
-      out.push(cardBox(attr, (name) => at.openingElement.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText() === name)));
+      const card = cardBox(attr, (name) => at.openingElement.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText() === name));
+      out.push(inline ? { ...card, inline } : card); // Its own style wins over its variant.
       continue;
     }
     out.push({ classes: (className ? classLists(className) : ['']).map((list) => list.split(/\s+/).filter(Boolean)), inline });
