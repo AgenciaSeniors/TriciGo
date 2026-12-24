@@ -3,7 +3,7 @@
 // is not in public/ shows a broken image; a glow layer placed above the
 // labels would cover the street names and the route.
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAP_STYLE_FIRST_LABEL_LAYER_ID, rideDriverMarkerType, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
 import { vehicleImageUrl, vehicleOf } from '../lib/map/vehicleArt';
@@ -11,6 +11,7 @@ import {
   DRIVER_GLOW_IMAGE_ID,
   DRIVER_GLOW_IMAGE_URL,
   DRIVER_GLOW_LAYER_ID,
+  DRIVER_GLOW_PIXEL_RATIO,
   DRIVER_GLOW_SOURCE_ID,
   addDriverGlow,
   driverGlowFeature,
@@ -56,10 +57,14 @@ describe('Moto Deportiva glow layer', () => {
     expect(driverGlowLayer('moto_deportiva', false).beforeId).toBeUndefined();
   });
 
-  it('is sized against the moto it sits under', () => {
-    // The PNG was drawn around a moto of 42 px, nose to tail. The one of the ride
-    // is 44 points long, and the Moto Deportiva 10 % more (TG-66).
-    expect(driverGlowLayer('moto_deportiva', true).layer.layout?.['icon-size']).toBeCloseTo((VEHICLE_MARKER_LENGTH.trip * 1.1) / 42);
+  it('keeps its proportion to the moto it sits under, whatever its file measures', () => {
+    // The moto of the ride is 44 points long, and the Moto Deportiva 10 % more (TG-66).
+    const moto = VEHICLE_MARKER_LENGTH.trip * 1.1;
+    const side = readFileSync(publicFile(DRIVER_GLOW_IMAGE_URL)).readUInt32BE(16) / DRIVER_GLOW_PIXEL_RATIO;
+    const size = driverGlowLayer('moto_deportiva', true).layer.layout?.['icon-size'] as number;
+    // BOX_TO_MOTO_LENGTH of scripts/generate-moto-deportiva-glow.js; the file is rounded to whole pixels.
+    const proportion = 1.4 / (37 / 48);
+    expect(Math.abs((side * size) / moto / proportion - 1)).toBeLessThan(0.05);
   });
 
   it('follows the marker position and rotation', () => {

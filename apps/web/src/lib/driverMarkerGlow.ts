@@ -15,7 +15,7 @@
 
 import type mapboxgl from 'mapbox-gl';
 import type { SymbolLayerSpecification } from 'mapbox-gl';
-import { driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
+import { driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, VEHICLE_ARTWORK_LENGTH, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
 
 const MARKER_DIR = '/images/vehicles/markers';
 
@@ -26,8 +26,8 @@ export const DRIVER_GLOW_IMAGE_ID = 'driver-glow-moto_deportiva';
 export const DRIVER_GLOW_IMAGE_URL = `${MARKER_DIR}/moto_deportiva_glow@2x.png`;
 export const DRIVER_GLOW_PIXEL_RATIO = 2;
 
-/** Length of the moto the glow PNG was made around, nose to tail, in CSS px. */
-const GLOW_AROUND_PX = 42;
+/** The glow PNG is made around the moto of the markers, nose to tail, in CSS px. */
+const GLOW_AROUND_PX = VEHICLE_ARTWORK_LENGTH.moto!;
 
 /** The glow layer, and the layer it goes before (none when the style lacks
  *  it: mapbox-gl reports an unknown `beforeId` as an error and skips the
