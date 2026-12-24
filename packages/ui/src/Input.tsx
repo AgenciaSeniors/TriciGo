@@ -50,7 +50,9 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     const textColor = isDark ? 'text-white' : 'text-neutral-900';
     const labelColor = isDark ? 'text-neutral-300' : 'text-neutral-700';
     const hintColor = isDark ? 'text-neutral-400' : 'text-cuban-ink-3';
-    const errorColor = isDark ? 'text-error-light' : 'text-error-dark';
+    // Dark: red-300 (#FCA5A5), the app's error ink on dark, 7.8:1 or more on the navy fields;
+    // error.light is a tint for backgrounds and read as near-white text (TG-100).
+    const errorColor = isDark ? 'text-red-300' : 'text-error-dark';
     // Light: 5.7:1 on the white field (#A3A3A3 was 2.5:1, TG-100).
     // Dark: a cool grey, 5.3:1 on the navy field (#737373 was 3.75:1 on it, TG-101).
     const placeholderColor = isDark ? '#7E8E9E' : colors.text.tertiary;
