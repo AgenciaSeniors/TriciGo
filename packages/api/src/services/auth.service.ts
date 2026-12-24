@@ -428,6 +428,17 @@ export const authService = {
     }
   },
 
+  /** True when this session's account can sign in with Apple. Read from the session on the phone; false when unknown. */
+  async hasAppleIdentity(): Promise<boolean> {
+    try {
+      const { data } = await getSupabaseClient().auth.getSession();
+      const providers: unknown = data.session?.user?.app_metadata?.providers;
+      return Array.isArray(providers) && providers.includes('apple');
+    } catch {
+      return false;
+    }
+  },
+
   /**
    * Request hard-delete of the calling user's account. Invokes the
    * `delete-account` edge function which (1) anonymizes all
@@ -453,14 +464,19 @@ export const authService = {
    * dispute, a debt, a payment in flight), it throws an AppError whose
    * code starts with DELETION_ and whose message is the server's Spanish
    * text, ready to show (see isAccountDeletionRefusal).
+   *
+   * `apple` is a fresh code of Apple's sheet, and the app that showed it: with it the server also revokes
+   * TriciGo's permission at Apple, after the deletion. Without it, everything
+   * else is the same. `appleRevoked` is true only when the server says so (an
+   * older function says nothing, and does not revoke).
    */
-  async deleteAccount() {
+  async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }): Promise<{ appleRevoked: boolean }> {
     const supabase = getSupabaseClient();
     // Read now: once the server deletes it, any other request can end the session before we are back.
     const userId = await currentCallerId(supabase);
-    const { error } = await supabase.functions.invoke('delete-account', {
+    const { data, error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
-      body: {},
+      body: apple ? { apple } : {},
     });
     if (error) {
       const ctx = (error as { context?: Response } | null)?.context;
@@ -489,6 +505,7 @@ export const authService = {
     }
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
+    return { appleRevoked: data?.apple === 'revoked' };
   },
 
   /**
