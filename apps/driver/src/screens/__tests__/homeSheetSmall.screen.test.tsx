@@ -14,7 +14,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { Animated } from 'react-native';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 import { HOME_SHEET_CONTENT_TOP, HOME_SHEET_MIN_MAP_H, homeFooterHeight } from '@/utils/homeSheet';
@@ -93,6 +93,17 @@ describe('m3 B4: the lowest sheet shows the whole summary and the action at 320�
       expect(room, `room the lowest snap leaves the summary at ${containerHeight}`).toBeGreaterThanOrEqual(blockHeight(summary()));
       await view.unmount();
     }
+  });
+
+  // 360 × 640 with three-button navigation: the greeting took the place of why «Conectarme» is off.
+  it.each([
+    ['a short phone, with a notice', 528, true, false],
+    ['a short phone, without one', 528, false, true],
+    ['a tall phone, with a notice', 688, true, true],
+  ])('%s: the greeting (container %i, no credit: %s) shows: %s', async (_, containerHeight, isIneligible, greets) => {
+    await renderScreen(Sheet, { ...base, containerHeight, isIneligible });
+    expect(screenText()).toContain(tr('home.offline', { ns: 'driver' }));
+    expect(screenText().includes(', Triciclo')).toBe(greets);
   });
 
   it('a big phone keeps the full summary', async () => {

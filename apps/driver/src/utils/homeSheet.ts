@@ -248,6 +248,15 @@ export function homeSummaryVariant({
   return full <= cap ? 'full' : 'compact';
 }
 
+/**
+ * Off shift, whether the greeting gives its place to the notice. Over the map reserve a phone of
+ * 360 × 640 has 284 pt: with the numbers, the state, the greeting and the button, none was left for
+ * the notice that says why the button is off.
+ */
+export function homeGreetingGivesWay({ containerH, topInset }: { containerH: number; topInset: number }): boolean {
+  return containerH > 0 && containerH - topInset < 480;
+}
+
 /** What the lowest snap must hold: the handle and paddings, the summary and the pinned footer. */
 export function homeSheetMustShow({ summaryH, footerH }: { summaryH: number; footerH: number }): number {
   return HOME_SHEET_CONTENT_TOP + Math.round(summaryH) + Math.round(footerH);

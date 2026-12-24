@@ -8,7 +8,7 @@
 // ============================================================
 
 import { describe, expect, it } from 'vitest';
-import { getButton, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeHeader, HOME_HEADER_ITEM_H } from '@/components/HomeHeader';
 
@@ -29,7 +29,9 @@ describe('home header', () => {
     expect(new Set(items.map((el) => getComputedStyle(el).height))).toEqual(new Set([`${HOME_HEADER_ITEM_H}px`]));
     expect(new Set(items.map((el) => getComputedStyle(el).backgroundColor)).size).toBe(1);
     for (const gaps of [row, row.parentElement!]) expect(getComputedStyle(gaps).columnGap || getComputedStyle(gaps).gap).toBe('8px');
-    expect(screenText()).toContain(isOnline ? tr('home.online', D) : tr('home.offline', D));
+    // Off shift, only the dot: the words are for a screen reader and in the sheet (TG-389).
+    expect(items[3]!.textContent).toBe(isOnline ? tr('home.online', D) : '');
+    expect(items[3]!.getAttribute('aria-label')).toBe(isOnline ? tr('home.online', D) : tr('home.offline', D));
   });
 
   it('"Conductor" sits under the wordmark, without a dash, on one line', async () => {

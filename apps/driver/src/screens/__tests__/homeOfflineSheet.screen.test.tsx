@@ -17,6 +17,7 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '
 import { tr } from '@tricigo/screen-test/i18n';
 import * as Notifications from 'expo-notifications';
 import NetInfo from '@react-native-community/netinfo';
+import { colors, cubanLight } from '@tricigo/theme';
 
 const network = vi.hoisted(() => ({ config: null as null | { reachabilityUrl: string; reachabilityMethod: string; useNativeReachability: boolean; reachabilityTest: (r: Response) => Promise<boolean> }, failure: null as null | (() => void), listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
@@ -76,6 +77,23 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     ctaScaleAnim: new Animated.Value(1), onCtaPressIn: noop, onCtaPressOut: noop,
   };
   const Sheet = (p: HomeBottomSheetProps) => <HomeBottomSheet {...p} />;
+
+  // The owner decided dark text on orange (2026-12-20). White was 3.3:1 at the start of the gradient and 1.8:1 at its end.
+  it.each([
+    ['home.go_online', { isOnline: false }],
+    ['home.resume_work', { isOnline: true, isOnBreak: true }],
+  ])('%s is read on both ends of its orange', async (key, state) => {
+    await renderScreen(Sheet, { ...props, ...state });
+    const label = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].find((el) => el.textContent === tr(key, D))!;
+    const luminance = (rgb: number[]) => rgb
+      .map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const text = luminance(getComputedStyle(label).color.match(/\d+/g)!.slice(0, 3).map(Number));
+    for (const end of [colors.brand.orange, cubanLight.accent.warm]) {
+      const ground = luminance([1, 3, 5].map((i) => parseInt(end.slice(i, i + 2), 16)));
+      expect((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it('keeps the shift but replaces searching when Supabase is unreachable, including unknown recovery', async () => {
     await renderScreen(Sheet, { ...props, isOnline: true });

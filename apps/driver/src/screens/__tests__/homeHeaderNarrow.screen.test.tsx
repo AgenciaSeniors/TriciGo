@@ -3,8 +3,8 @@
 //
 // Side by side with the logo, "Conductor" had 16 pt left at 360 pt offline; reconnecting, the full
 // header needed 490 pt. Now the role goes under the wordmark (TG-8), a state of two words goes in
-// two lines, and at 320 the header takes tighter spaces: every state is said whole and nothing
-// overlaps.
+// two lines, off shift there is only a dot (TG-389), and at 320 the header takes tighter spaces:
+// nothing is cut and nothing overlaps.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,17 +55,17 @@ describe('home header on narrow phones', () => {
     for (const [isOnline, up] of [[false, true], [true, true], [true, false]] as const) {
       await setNet(up);
       const view = await renderScreen(Header, { isOnline });
-      const state = isOnline ? tr('home.online', D) : tr('home.offline', D);
-      // TG-113: without signal the pill is an icon, and its words are for a screen reader.
-      expect(statusText(), `${width} ${isOnline} ${up}`).toBe(isOnline && !up ? '' : state);
-      if (isOnline && !up) expect(statusPill().getAttribute('aria-label')).toBe(tr('home.reconnecting', D));
+      const words = isOnline && up;
+      // TG-113, TG-389: without signal the pill is an icon and off shift a dot, and their words are for a screen reader.
+      expect(statusText(), `${width} ${isOnline} ${up}`).toBe(words ? tr('home.online', D) : '');
+      expect(statusPill().getAttribute('aria-label')).toBe(tr(!isOnline ? 'home.offline' : up ? 'home.online' : 'home.reconnecting', D));
       expect(logoText()).toContain(tr('common.driver_label', D));
-      expect(homeHeaderFits({ width, bell: true, state, compact: isCompact() }), `${width} ${isOnline} ${up}`).toBe(true);
+      expect(homeHeaderFits({ width, bell: true, state: words ? tr('home.online', D) : '', compact: isCompact() }), `${width} ${isOnline} ${up}`).toBe(true);
       await view.unmount();
     }
   });
 
-  it.each([[320, 1, true], [360, 1, false], [360, 1.3, true], [430, 1, false]] as const)(
+  it.each([[320, 1, true], [360, 1, false], [360, 1.3, false], [430, 1, false]] as const)(
     '%i pt with the text at %f: tighter spaces %s, the same online and offline', async (width, fontScale, tight) => {
       Object.assign(network, { width, fontScale });
       for (const isOnline of [true, false]) {

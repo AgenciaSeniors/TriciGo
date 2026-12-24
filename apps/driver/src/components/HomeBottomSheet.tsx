@@ -57,6 +57,7 @@ import {
   homeFooterHeight,
   homeSheetHeightAt,
   homeSheetMustShow,
+  homeGreetingGivesWay,
   homeSheetSnapPoints,
   homeSummaryHeight,
   homeSummaryHasTrips,
@@ -75,6 +76,8 @@ const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nu
 // Semantic colors (Cuban-agnostic — same in light + dark)
 const STATE_SUCCESS = '#22C55E';
 const STATE_WARNING = '#F59E0B';
+/** The grey of the header's dot off shift. */
+const STATE_OFFLINE = '#737373';
 const STATE_DANGER = '#EF4444';
 const STATE_INFO = '#3B82F6';
 
@@ -392,6 +395,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       accuracyEnabling={accuracyEnabling}
       autoNavSuspended={autoNavSuspended}
       summaryVariant={summaryVariant}
+      greetingGivesWay={homeGreetingGivesWay({ containerH, topInset })}
       onNoticeShown={setShownNotice}
       t={t}
       palette={palette}
@@ -487,6 +491,8 @@ interface SheetContentProps extends HomeBottomSheetProps {
   autoNavCompact?: boolean;
   /** m3 B6: no room for the countdown: it is left out of the choice of the one notice. */
   autoNavSuspended?: boolean;
+  /** On a small phone: with a notice there is no greeting. */
+  greetingGivesWay?: boolean;
   /** m3 B4: the compact summary, and on a break the two actions in one row, on a small phone. */
   summaryVariant?: HomeSummaryVariant;
   /** m2 R1: the "turn on accuracy" request, held by the part of the sheet that never remounts. */
@@ -551,6 +557,7 @@ function SheetContent({
   accuracy,
   accuracyEnabling,
   autoNavSuspended,
+  greetingGivesWay,
   summaryVariant,
   onNoticeShown,
   t,
@@ -867,17 +874,23 @@ function SheetContent({
           />
         </>
       ) : (
-        <RNText
-          style={{
-            fontFamily: 'Inter_700Bold',
-            fontSize: 22,
-            letterSpacing: -0.3,
-            color: palette.ink.primary,
-            marginBottom: 12,
-          }}
-        >
-          {greetingFull}
-        </RNText>
+        <>
+          {/* The header shows only a grey dot off shift, so the words are here (TG-389). */}
+          <StatusPill variant="offline" label={t('home.offline')} palette={palette} />
+          {!(greetingGivesWay && banners) && (
+            <RNText
+              style={{
+                fontFamily: 'Inter_700Bold',
+                fontSize: 22,
+                letterSpacing: -0.3,
+                color: palette.ink.primary,
+                marginBottom: 12,
+              }}
+            >
+              {greetingFull}
+            </RNText>
+          )}
+        </>
       )}
       {/* TG-113: what is left of a trip or an offer, before the one notice. After the day's numbers,
           so the lowest snap (homeSheetMustShow) still holds them and the action; the opening height
@@ -1004,7 +1017,7 @@ function SheetContent({
 }
 
 /** The ink on the brand orange: 5.7:1 or more on the button's gradient, where white was 3.3:1 or less (TG-399). */
-const ON_ORANGE = colors.neutral[950];
+const ON_ORANGE = colors.brand.black;
 
 /**
  * The action of each state, pinned to the bottom of the sheet (TG-110): "Conectarme" offline,
@@ -1671,16 +1684,19 @@ function Banner({
 }
 
 interface StatusPillProps {
-  variant: 'online' | 'break';
+  variant: 'online' | 'break' | 'offline';
   label: string;
   pulseAnim?: Animated.Value;
   palette: Palette;
 }
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
-  const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
-  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
-  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
+  const dotColor = variant === 'online' ? STATE_SUCCESS : variant === 'offline' ? STATE_OFFLINE : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406). The grey is for the dot only.
+  const labelColor =
+    variant === 'offline' ? palette.ink.secondary
+      : variant === 'break' && palette === cubanLight ? colors.warning.dark
+        : dotColor;
   return (
     <View
       style={{

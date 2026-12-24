@@ -6,7 +6,8 @@
  * and "Conductor" was squeezed against a divider. Now every pill is HOME_HEADER_ITEM_H tall on the
  * same background, with the same gap. TG-8: the role goes under the wordmark and the language is a
  * round button like the bell, so the four fit on a phone of 320. The state is the only part that
- * gives way: "Fuera de línea" goes in two lines.
+ * gives way: with large text "En línea" goes in two lines. TG-389: off shift it is only the grey dot;
+ * the screen reader still says the words, and the sheet below shows them.
  */
 import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, View, Image, StyleSheet, Platform, Text as RNText, useWindowDimensions } from 'react-native';
@@ -33,9 +34,11 @@ const MAX_TEXT_SCALE = 1.3;
 
 /** The spaces of the header, and the tighter ones for a phone where those do not fit (320). */
 const SPACES = {
-  full: { gap: 8, logoPad: 14, statusPad: 14, dot: 10, dotGap: 6 },
-  compact: { gap: 5, logoPad: 10, statusPad: 8, dot: 8, dotGap: 5 },
+  full: { gap: 8, logoPad: 14, statusPad: 14, dotGap: 6 },
+  compact: { gap: 5, logoPad: 10, statusPad: 8, dotGap: 5 },
 } as const;
+/** Beside the words, and alone in the circle off shift (TG-389). */
+const DOT = { online: 8, offline: 10 } as const;
 
 /** What the home leaves at each side of the header ((tabs)/index.tsx, floatingHeaderContainer). */
 const SCREEN_MARGIN = 16;
@@ -57,7 +60,7 @@ export function homeHeaderFits({ width, bell, state, compact, fontScale = 1 }: {
   const s = SPACES[compact ? 'compact' : 'full'];
   const logo = WORDMARK_W + 2 * s.logoPad + BORDERS;
   const rounds = (bell ? 2 : 1) * (HOME_HEADER_ITEM_H + s.gap);
-  const status = 2 * s.statusPad + BORDERS + s.dot + s.dotGap + stateWidth(state) * Math.min(fontScale, MAX_TEXT_SCALE);
+  const status = 2 * s.statusPad + BORDERS + DOT.online + s.dotGap + stateWidth(state) * Math.min(fontScale, MAX_TEXT_SCALE);
   return 2 * SCREEN_MARGIN + logo + s.gap + rounds + status <= width;
 }
 
@@ -85,9 +88,9 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
   // The same spaces in every state: the header does not move when the driver goes online. A width
   // of 0 is not known yet.
   const { width, fontScale } = useWindowDimensions();
-  const compact = width > 0 && [t('home.online'), t('home.offline')].some((state) => (
-    !homeHeaderFits({ width, bell: notifEnabled, state, compact: false, fontScale })));
+  const compact = width > 0 && !homeHeaderFits({ width, bell: notifEnabled, state: t('home.online'), compact: false, fontScale });
   const spaces = SPACES[compact ? 'compact' : 'full'];
+  const dot = isOnline ? DOT.online : DOT.offline;
   return (
     <View style={[styles.row, { gap: spaces.gap }]} pointerEvents="box-none">
       <View
@@ -110,10 +113,12 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
             <Ionicons name="cloud-offline-outline" size={NO_SIGNAL_ICON} color={midnightEmber.state.warning} />
           ) : (
             <>
-              <View style={{ width: spaces.dot, height: spaces.dot, borderRadius: spaces.dot / 2, backgroundColor: isOnline ? '#22c55e' : '#737373' }} />
-              <RNText numberOfLines={2} maxFontSizeMultiplier={MAX_TEXT_SCALE} style={[styles.statusText, { color: isOnline ? '#4ade80' : '#C9CDD4' }]}>
-                {connectionLabel}
-              </RNText>
+              <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: isOnline ? '#22c55e' : '#737373' }} />
+              {isOnline && (
+                <RNText numberOfLines={2} maxFontSizeMultiplier={MAX_TEXT_SCALE} style={[styles.statusText, { color: '#4ade80' }]}>
+                  {connectionLabel}
+                </RNText>
+              )}
             </>
           )}
         </View>

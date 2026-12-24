@@ -188,9 +188,10 @@ describe('the home over the map', () => {
   });
 
   // jsdom gives nothing a size, so this adds up what the styles say. The widths of the words are
-  // Inter's at 13 points, measured in a browser: "En línea" whole, and "Fuera de" over "línea".
+  // Inter's at 13 points, measured in a browser: "En línea" whole. Off shift the pill has only its dot (TG-389),
+  // which needs less: noSignalNotices.screen.test.tsx.
   it.each([
-    ['En línea', true, 360, 50], ['Fuera de línea', false, 360, 55], ['En línea', true, 320, 50], ['Fuera de línea', false, 320, 55],
+    ['En línea', true, 360, 50], ['En línea', true, 320, 50],
   ] as const)('the logo, "Conductor", the language, the bell and "%s" fit side by side (online: %s, %i points wide)', async (state, online, width, longestLine) => {
     vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
     await showHome('light', { online, bell: true });
