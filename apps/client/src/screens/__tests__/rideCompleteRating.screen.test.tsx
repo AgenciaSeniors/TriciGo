@@ -23,6 +23,31 @@ import { STORE_REVIEW_CALM_MS, STORE_REVIEW_KEY, STORE_REVIEW_PENDING_KEY, watch
 import { isRiderCalm, setHomeFocusedForStoreReview, subscribeRiderCalm } from '@/lib/storeReview';
 import { RideCompleteView } from '@/components/RideCompleteView';
 
+// jsdom has no layout engine. Deliver native layout events in either order
+// while keeping the actual rating controls and ScrollView mounted.
+type LayoutProps = {
+  onLayout?: (event: { nativeEvent: { layout: { y: number; height: number } } }) => void;
+  onScroll?: (event: { nativeEvent: { contentOffset: { y: number } } }) => void;
+  onScrollBeginDrag?: () => void;
+};
+const layout = vi.hoisted(() => ({ list: {} as LayoutProps, stars: {} as LayoutProps, comment: {} as LayoutProps }));
+vi.mock('react-native', async original => {
+  const rn = await original<typeof import('react-native')>();
+  const { createElement, forwardRef } = await import('react');
+  return {
+    ...rn,
+    ScrollView: forwardRef<import('react-native').ScrollView, import('react-native').ScrollViewProps>((props, ref) => {
+      if (props.testID === 'ride-complete-scroll') layout.list = props as LayoutProps;
+      return createElement(rn.ScrollView, { ...props, ref });
+    }),
+    View: forwardRef<import('react-native').View, import('react-native').ViewProps>((props, ref) => {
+      if (props.accessibilityRole === 'radiogroup') layout.stars = props as LayoutProps;
+      if (props.testID === 'rating-comment') layout.comment = props as LayoutProps;
+      return createElement(rn.View, { ...props, ref });
+    }),
+  };
+});
+
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
   phone: '+5350000001',
@@ -114,6 +139,56 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   setHomeFocusedForStoreReview(false);
+});
+
+describe('TG-330 rating visibility when the fixed actions grow', () => {
+  const place = (props: LayoutProps, y: number, height: number) =>
+    props.onLayout?.({ nativeEvent: { layout: { y, height } } });
+
+  async function choose() {
+    layout.comment = {};
+    const { container } = await renderScreen(RideCompleteView);
+    const scrollTo = vi.fn();
+    const list = container.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    Object.assign(list, { scrollTo });
+    place(layout.list, 0, 464);
+    place(layout.stars, 538, 44);
+    layout.list.onScroll?.({ nativeEvent: { contentOffset: { y: 154 } } });
+    await press(star(3));
+    return scrollTo;
+  }
+
+  it.each(['list', 'comment'])('reveals the whole rating once, %s measured first', async first => {
+    const scrollTo = await choose();
+    const viewport = () => place(layout.list, 0, 420);
+    const comment = () => place(layout.comment, 740, 110);
+    (first === 'list' ? viewport : comment)();
+    expect(scrollTo).not.toHaveBeenCalled();
+    (first === 'list' ? comment : viewport)();
+    // Content inset + comment bottom - post-selection viewport.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 32 + 850 - 420, animated: true });
+    await press(star(3));
+    await press(star(4));
+    place(layout.comment, 790, 130);
+    viewport();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(reviewInserts()).toHaveLength(0);
+  });
+
+  it('keeps the stars at the top when the entire form cannot fit', async () => {
+    const scrollTo = await choose();
+    place(layout.comment, 1080, 150);
+    place(layout.list, 0, 320);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 32 + 538, animated: true });
+  });
+
+  it.each(['manual scroll', 'already visible'])('respects %s', async scenario => {
+    const scrollTo = await choose();
+    if (scenario === 'manual scroll') layout.list.onScrollBeginDrag?.();
+    place(layout.comment, 740, 110);
+    place(layout.list, 0, scenario === 'manual scroll' ? 420 : 850);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
 });
 
 describe('rider rates the driver', { timeout: 30_000 }, () => {

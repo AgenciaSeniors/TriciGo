@@ -7,9 +7,9 @@ import { useTranslation } from '@tricigo/i18n';
 import { launchPulseService, type LaunchPulse, type LaunchPulseWeek } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { exportToCsv } from '@/lib/exportCsv';
-import { formatAdminDate, formatAdminDay } from '@/lib/formatDate';
+import { formatAdminDate, formatAdminCalendarDay } from '@/lib/formatDate';
 import { usePanelRole } from '@/lib/panelRole';
 import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
 import { usePanelMetadata } from '@/hooks/usePanelList';
@@ -70,7 +70,7 @@ function pointsDelta(current: number | null, previous: number | null): number | 
 }
 
 /** "28 sept" for a YYYY-MM-DD Havana date (the date itself, no time zone shift). */
-const dayLabel = formatAdminDay;
+const dayLabel = formatAdminCalendarDay;
 
 type CellFormat = 'int' | 'dec' | 'pct';
 
@@ -564,7 +564,7 @@ export default function LaunchPulsePage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className={KPI_GRID}>
               <KpiCard
                 label={t('launch_pulse.kpi_requests', { defaultValue: 'Pedidos' })}
                 value={latest ? num(latest.requests) : dash}

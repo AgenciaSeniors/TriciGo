@@ -11,12 +11,13 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, rideFareBreakdown, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -29,11 +30,14 @@ import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
+import { FareLines } from '@/components/FareLines';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import type { RideSplit } from '@tricigo/types';
+
+const LIST_TOP_PADDING = 32;
 
 // Fallback tags in case DB fetch fails
 const FALLBACK_POSITIVE_TAGS = [
@@ -89,11 +93,12 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 }
 
 export function RideCompleteView() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
+  const fareRecord = useRideFareRecord(activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   // R6-08: the finished ride listed only pickup → dropoff, without its stops.
   const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
@@ -249,22 +254,30 @@ export function RideCompleteView() {
     };
   }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
 
-  // UBER-4.1: When rating changes, pre-select first tag of the appropriate category.
-  // TG-177: only while the categories are shown; with them off nothing is selected.
+  // Never attach feedback the rider did not select. A change within the
+  // same group keeps deliberate choices, switching groups or hiding clears them.
   const ratingCategory = selectedRating ? (selectedRating >= 4 ? 'positive' : 'negative') : null;
   useEffect(() => {
-    // Bugfix: guarded array access for noUncheckedIndexedAccess.
-    // `positiveTags[0]`/`negativeTags[0]` are `string | undefined`
-    // despite the length check above — narrow with a local var so
-    // setSelectedTags receives a concrete string[] instead of
-    // `(string | undefined)[]`.
-    if (!categorizedRatingsEnabled || !ratingCategory) {
-      setSelectedTags([]);
-      return;
-    }
-    const first = ratingCategory === 'positive' ? positiveTags[0] : negativeTags[0];
-    setSelectedTags(first ? [first] : []);
-  }, [ratingCategory, categorizedRatingsEnabled]);
+    setSelectedTags([]);
+  }, [ratingCategory, categorizedRatingsEnabled, activeRide?.id]);
+
+  // TG-330: the fixed skip button shrinks the list while the comment mounts.
+  // Wait for both new layouts, in either order, and reveal the form only once.
+  const scrollOffset = useRef(0);
+  const starsTop = useRef<number | null>(null);
+  const reveal = useRef<{ viewport?: number; bottom?: number } | null>(null);
+  useEffect(() => () => { reveal.current = null; }, [activeRide?.id]);
+
+  function revealRating() {
+    const pending = reveal.current;
+    if (!pending?.viewport || !pending.bottom || starsTop.current === null) return;
+    reveal.current = null;
+    // Both children are relative to the same content view. If tips or large
+    // text make the form taller than the viewport, keep the stars visible.
+    const target = LIST_TOP_PADDING + Math.min(starsTop.current, pending.bottom - pending.viewport);
+    if (target > scrollOffset.current) listRef.current?.scrollTo({ y: target, animated: true });
+  }
+
   // TG-177: the tag choices on screen right now. Only these can be sent: a tag the
   // rider cannot see (categories off, a late catalogue that moved it) never is.
   const visibleTagOptions = categorizedRatingsEnabled && selectedRating
@@ -413,11 +426,7 @@ export function RideCompleteView() {
     try {
       const data = await rideService.getReceiptData(activeRide.id, 'passenger');
       stage = 'render';
-      // Override the raw payment_method with a translated label when corporate.
-      const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
-        : data;
-      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) }, i18n.language);
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
@@ -455,7 +464,7 @@ export function RideCompleteView() {
     if (!activeRide || !userId) return;
     setSendingEmail(true);
     try {
-      await notificationService.sendRideReceipt(activeRide.id);
+      await notificationService.sendRideReceipt(activeRide.id, 'rider', i18n.language);
       setReceiptEmailed(true);
       Toast.show({ type: 'success', text1: t('ride.receipt_emailed', { defaultValue: 'Recibo enviado a tu email' }) });
     } catch (err) {
@@ -575,7 +584,16 @@ export function RideCompleteView() {
     <ScrollView
       ref={listRef}
       style={{ flex: 1 }}
-      contentContainerStyle={{ paddingTop: 32, paddingBottom: 16 }}
+      contentContainerStyle={{ paddingTop: LIST_TOP_PADDING, paddingBottom: 16 }}
+      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={16}
+      onScrollBeginDrag={() => { reveal.current = null; }}
+      onTouchStart={() => { reveal.current = null; }}
+      onLayout={event => {
+        if (!reveal.current) return;
+        reveal.current.viewport = event.nativeEvent.layout.height;
+        revealRating();
+      }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
@@ -671,12 +689,10 @@ export function RideCompleteView() {
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>}
-      {activeRide.discount_amount_cup > 0 && (
-        <Text variant="caption" className="mb-4 text-green-600">
-          {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}
-        </Text>
-      )}
-      {activeRide.discount_amount_cup === 0 && !showSplitCard && <View className="mb-4" />}
+      {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
+      <View className="w-full mb-4">
+        <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={showTrc} />
+      </View>
 
       {/* Split breakdown */}
       {showSplitCard && splitBreakdown && (
@@ -764,7 +780,7 @@ export function RideCompleteView() {
            receipt are one tap away. */}
       <Pressable
         onPress={() => setReceiptActionsOpen((v) => !v)}
-        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev1"
         accessibilityRole="button"
         accessibilityState={{ expanded: receiptActionsOpen }}
       >
@@ -829,14 +845,27 @@ export function RideCompleteView() {
       {hasDriver ? (
         <>
           {/* U3.2: Stars with cascade fill animation */}
-          <View className="flex-row gap-2 mb-2" accessibilityRole="radiogroup" accessibilityLabel={t('ride.rate_driver')}>
+          <View
+            className="flex-row gap-2 mb-2"
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('ride.rate_driver')}
+            onLayout={event => {
+              starsTop.current = event.nativeEvent.layout.y;
+              revealRating();
+            }}
+          >
             {[1, 2, 3, 4, 5].map((star, index) => (
               <AnimatedStar
                 key={star}
                 filled={!!selectedRating && star <= selectedRating}
                 label={t('ride.rate_stars', { count: star })}
                 checked={selectedRating === star}
-                onPress={() => { setSelectedRating(star); triggerSelection(); triggerHaptic('light'); }}
+                onPress={() => {
+                  reveal.current = selectedRating === null ? {} : null;
+                  setSelectedRating(star);
+                  triggerSelection();
+                  triggerHaptic('light');
+                }}
                 delay={index * 80}
               />
             ))}
@@ -1019,8 +1048,18 @@ export function RideCompleteView() {
           )}
 
           {selectedRating && (
-            <View className="w-full">
+            <View
+              className="w-full"
+              testID="rating-comment"
+              onLayout={event => {
+                if (!reveal.current) return;
+                const { y, height } = event.nativeEvent.layout;
+                reveal.current.bottom = y + height;
+                revealRating();
+              }}
+            >
               <Input
+                onFocus={() => { reveal.current = null; }}
                 placeholder={t('ride.your_comment')}
                 value={comment}
                 onChangeText={setComment}

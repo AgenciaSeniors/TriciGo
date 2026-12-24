@@ -145,12 +145,13 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       try {
         const outcome = await draft.submit({
           name: name.trim(),
+          contact_name: contactName.trim() || undefined,
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
           tax_id: taxId.trim() || undefined,
           sector,
           employees_count_range: size,
-          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          estimated_rides_per_month: estimatedRides.trim() ? Number(estimatedRides) : undefined,
           operating_hours_start: hoursStart.trim() || undefined,
           operating_hours_end: hoursEnd.trim() || undefined,
           preferred_payment: payment || undefined,
@@ -190,7 +191,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
-          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+          : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
       }`}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
@@ -278,6 +279,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         </Text>
         <Input
           label={t('corporate.form_contact_name_label', { defaultValue: 'Nombre del responsable' })}
+          maxLength={200}
           value={contactName}
           onChangeText={setContactName}
         />

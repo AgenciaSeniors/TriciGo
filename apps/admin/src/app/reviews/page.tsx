@@ -512,6 +512,13 @@ export default function ReviewsPage() {
           title: t('reviews.empty_title', { defaultValue: 'Sin reseñas aún' }),
           body: t('reviews.empty_body', { defaultValue: 'Cuando lleguen las primeras opiniones, van a aparecer aquí.' }),
         }}
+        filtered={ratingFilter !== 'all' || Boolean(dateFrom || dateTo)}
+        onClearFilters={() => {
+          setRatingFilter('all');
+          setDateFrom('');
+          setDateTo('');
+          setPage(0);
+        }}
         sort={sort}
         onSortChange={setSort}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore }}

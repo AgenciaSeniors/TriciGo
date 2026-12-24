@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { createBrowserClient } from '@/lib/supabase-server';
@@ -145,9 +144,7 @@ export default function CitiesPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <SettingsHeader title={t('cities.title')} />
       {error && (
         <AdminErrorBanner
           message={error}
@@ -155,7 +152,6 @@ export default function CitiesPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <SettingsHeader title={t('cities.title')} />
 
       <div className="admin-card overflow-x-auto">
         <table className="w-full text-sm min-w-[700px]">
@@ -236,7 +232,8 @@ export default function CitiesPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
+                          disabled={saving}
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
@@ -244,7 +241,9 @@ export default function CitiesPage() {
                     ) : (
                       <button
                         onClick={() => startEdit(city)}
-                        className="text-sm text-primary-500 hover:underline"
+                        // The answer of the row being saved closes the editor: it must be that row's.
+                        disabled={saving}
+                        className="text-sm text-primary-500 hover:underline disabled:opacity-50"
                       >
                         {t('common.edit')}
                       </button>

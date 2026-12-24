@@ -115,7 +115,7 @@ describe('support: one ticket at a time', () => {
 
 const detailText = () => document.querySelector('[data-testid="support-detail"]')!.textContent ?? '';
 const detailTitle = () => document.querySelector('[data-testid="support-detail"] h2')?.textContent ?? '';
-const toastText = () => [...document.querySelectorAll('[role="alert"]')].map((n) => n.textContent).join(' | ');
+const toastText = () => [...document.querySelectorAll('[data-above-dialogs] p')].map((n) => n.textContent).join(' | ');
 const pressEnter = async (field: HTMLInputElement) => {
   await act(async () => {
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));

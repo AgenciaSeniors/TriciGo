@@ -5,6 +5,7 @@ import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
@@ -31,12 +32,6 @@ const RULES: AutomationRule[] = [
     titleKey: 'automation.fraud_resolve',
     descKey: 'automation.fraud_resolve_desc',
     threshold: { key: 'auto_resolve_fraud_hours', label: 'automation.hours' },
-  },
-  {
-    enabledKey: 'auto_close_incidents_enabled',
-    titleKey: 'automation.incident_close',
-    descKey: 'automation.incident_close_desc',
-    threshold: { key: 'auto_close_incidents_hours', label: 'automation.hours' },
   },
 ];
 
@@ -73,7 +68,7 @@ export default function AutomationPage() {
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +107,6 @@ export default function AutomationPage() {
       setConfigs((prev) => ({ ...prev, [key]: value }));
       setSavedKey(key);
       showToast('success', t('automation.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -215,6 +209,7 @@ export default function AutomationPage() {
                     type="number"
                     aria-label={t(threshold.label)}
                     className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
+                    disabled={!isSuperAdmin || savingKey === threshold.key}
                     value={thresholdVal}
                     onChange={(e) => handleThresholdChange(threshold.key, e.target.value)}
                   />

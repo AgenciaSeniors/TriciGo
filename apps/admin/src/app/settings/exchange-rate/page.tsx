@@ -7,6 +7,7 @@ import type { ExchangeRate } from '@tricigo/types';
 import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
+import { useBriefly } from '@/hooks/useBriefly';
 
 /** "+12.5", "-3" or "0": how much the rate moves, so that an extra digit stands out. */
 function percentChange(from: number, to: number): string {
@@ -22,7 +23,7 @@ export default function ExchangeRatePage() {
   const [loading, setLoading] = useState(true);
   const [manualRate, setManualRate] = useState('');
   const [saving, setSaving] = useState(false);
-  const [savedMsg, setSavedMsg] = useState(false);
+  const [savedMsg, setSavedMsg] = useBriefly<true>(3000);
   const [error, setError] = useState<string | null>(null);
   const [pendingRate, setPendingRate] = useState<number | null>(null);
   const closeConfirm = useCallback(() => setPendingRate(null), []);
@@ -68,7 +69,7 @@ export default function ExchangeRatePage() {
     setPendingRate(null);
     setSaving(true);
     setError(null);
-    setSavedMsg(false);
+    setSavedMsg(null);
 
     try {
       await adminService.setManualExchangeRate(rate);
@@ -81,7 +82,6 @@ export default function ExchangeRatePage() {
       setHistory(newHist);
       setManualRate('');
       setSavedMsg(true);
-      setTimeout(() => setSavedMsg(false), 3000);
     } catch {
       setError(t('exchange_rate.error_saving'));
     } finally {

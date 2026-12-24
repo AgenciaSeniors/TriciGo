@@ -1,21 +1,24 @@
 'use client';
-import React from 'react';
+
+import { Fragment } from 'react';
 import Link from 'next/link';
+import { useTranslation } from '@tricigo/i18n';
 
 interface BreadcrumbItem { label: string; href?: string; }
 
 export function AdminBreadcrumb({ items }: { items: BreadcrumbItem[] }) {
+  const { t } = useTranslation('admin');
   return (
-    <nav className="flex items-center gap-2 text-sm text-ink-muted mb-4" aria-label="Breadcrumb">
+    <nav className="[overflow-wrap:anywhere] text-sm text-ink-muted mb-4" aria-label={t('header.breadcrumb')}>
       {items.map((item, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && <span>/</span>}
+        <Fragment key={i}>
+          {i > 0 && <span aria-hidden="true"> / </span>}
           {item.href ? (
             <Link href={item.href} className="hover:text-primary-700 dark:hover:text-primary-500 transition-colors">{item.label}</Link>
           ) : (
-            <span className="text-ink font-medium">{item.label}</span>
+            <span aria-current={i === items.length - 1 ? 'page' : undefined} className="text-ink font-medium">{item.label}</span>
           )}
-        </React.Fragment>
+        </Fragment>
       ))}
     </nav>
   );

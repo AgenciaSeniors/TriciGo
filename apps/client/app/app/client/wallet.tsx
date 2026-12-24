@@ -28,7 +28,7 @@
 
 import { useEffect } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { View, ActivityIndicator } from 'react-native';
+import { LinkLanding } from '@/components/LinkLanding';
 
 export default function ClientUniversalLinkRedirect() {
   const { intent } = useLocalSearchParams<{ intent?: string }>();
@@ -43,16 +43,5 @@ export default function ClientUniversalLinkRedirect() {
     return () => clearTimeout(t);
   }, [intent]);
 
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#0a0a0a',
-      }}
-    >
-      <ActivityIndicator size="large" color="#ff6a00" />
-    </View>
-  );
+  return <LinkLanding />;
 }

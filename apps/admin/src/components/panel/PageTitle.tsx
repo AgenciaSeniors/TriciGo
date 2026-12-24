@@ -6,8 +6,8 @@ import type { ReactNode } from 'react';
 export function PageTitle({ eyebrow, children }: { eyebrow: ReactNode; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">{eyebrow}</p>
-      <h1 className="break-words font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">{children}</h1>
+      <p className="font-mono text-[0.625rem] font-semibold uppercase tracking-[0.18em] text-ink-subtle">{eyebrow}</p>
+      <h1 className="break-words font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">{children}</h1>
     </div>
   );
 }

@@ -2,10 +2,9 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  formatAdminCalendarDay,
   formatAdminDate,
   formatAdminDateShort,
-  formatAdminDay,
-  formatAdminDayYear,
   formatAdminLongDay,
   formatAdminTime,
 } from '../formatDate';
@@ -70,19 +69,13 @@ describe('panel dates', () => {
     // 2026-01-15 18:30 UTC is 13:30 in Havana (UTC−5 in January).
     expect(formatAdminTime('2026-01-15T18:30:00Z')).toBe('13:30');
     expect(formatAdminDate('2026-01-15T18:30:00Z')).toContain('13:30');
-    expect(formatAdminDateShort('2026-01-15T03:00:00Z')).toBe(formatAdminDay('2026-01-14'));
+    expect(formatAdminDateShort('2026-01-15T03:00:00Z')).toBe(formatAdminCalendarDay('2026-01-14'));
   });
 
   it('reads a YYYY-MM-DD as that day, with no zone shift', () => {
-    expect(formatAdminDay('2026-09-28')).toBe(formatAdminDateShort('2026-09-28T12:00:00Z'));
-    expect(formatAdminDay('2026-09-28', 6)).toBe(formatAdminDateShort('2026-10-04T12:00:00Z'));
-    expect(formatAdminDay('')).toBe('—');
-  });
-
-  it('keeps the year of a calendar day when asked, with no zone shift', () => {
-    expect(formatAdminDayYear('2025-12-31')).toBe('31 dic 2025');
-    expect(formatAdminDayYear('2026-01-01')).toBe('01 ene 2026');
-    expect(formatAdminDayYear(null)).toBe('—');
+    expect(formatAdminCalendarDay('2026-09-28')).toBe(formatAdminDateShort('2026-09-28T12:00:00Z'));
+    expect(formatAdminCalendarDay('2026-09-28', 6)).toBe(formatAdminDateShort('2026-10-04T12:00:00Z'));
+    expect(formatAdminCalendarDay('')).toBe('—');
   });
 
   it('writes the long day of the home greeting in Cuba', () => {

@@ -39,8 +39,8 @@ describe('quests period', () => {
     await renderScreen(() => <AdminToastProvider><QuestsPage /></AdminToastProvider>);
     await waitFor(() => expect(screenText()).toContain('Fin de año'));
     const text = screenText();
-    expect(text).toContain('01 ene 2025 → 15 ene 2025');
-    expect(text).toContain('01 ene 2026 → 15 ene 2026');
-    expect(text).toContain('28 dic 2025 → 04 ene 2026');
+    expect(text).toContain('1 ene → 15 ene 2025');
+    expect(text).toContain('1 ene → 15 ene 2026');
+    expect(text).toContain('28 dic 2025 → 4 ene 2026');
   });
 });

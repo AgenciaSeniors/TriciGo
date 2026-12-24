@@ -31,8 +31,11 @@ describe('suggested places page', () => {
   it('shows a skeleton while the list loads', async () => {
     backend.onPath('/rest/v1/rpc/list_poi_submissions', () => new Promise(() => {}));
     await renderScreen(Page);
-    expect(document.querySelector('[role="status"][aria-label="Cargando datos"]')).not.toBeNull();
-    expect(screenText()).not.toContain('Cargando...');
+    const status = document.querySelector('.admin-card [role="status"]')!;
+    expect(status.querySelector('.animate-pulse')).not.toBeNull();
+    // The words are for a screen reader only.
+    const words = [...status.children].find((el) => el.textContent === at('common.loading'))!;
+    expect(words.className).toBe('sr-only');
   });
 
   it('says which filter is empty, and offers the other tabs', async () => {

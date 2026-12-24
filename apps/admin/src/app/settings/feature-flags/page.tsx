@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { FeatureFlag } from '@tricigo/types';
@@ -11,6 +10,7 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
+import { announceFeatureFlagsChanged } from '@/lib/menuFlags';
 
 export default function FeatureFlagsPage() {
   const { t } = useTranslation('admin');
@@ -48,15 +48,14 @@ export default function FeatureFlagsPage() {
 
   async function handleToggle(flag: FeatureFlag) {
     if (!isSuperAdmin) {
-      showToast('error', t('feature_flags.requires_super_admin', {
-        defaultValue: 'Solo super_admin puede cambiar feature flags',
-      }));
+      showToast('error', t('feature_flags.requires_super_admin'));
       return;
     }
     const newValue = !flag.value;
     setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
       await adminService.updateFeatureFlag(flag.id, { value: newValue });
+      announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
       setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
@@ -66,9 +65,7 @@ export default function FeatureFlagsPage() {
   async function handleCreate() {
     if (!newKey.trim()) return;
     if (!isSuperAdmin) {
-      showToast('error', t('feature_flags.requires_super_admin', {
-        defaultValue: 'Solo super_admin puede crear feature flags',
-      }));
+      showToast('error', t('feature_flags.requires_super_admin'));
       return;
     }
     setCreating(true);
@@ -78,6 +75,7 @@ export default function FeatureFlagsPage() {
         value: false,
         description: newDesc.trim(),
       });
+      announceFeatureFlagsChanged();
       const data = await adminService.getFeatureFlags();
       setFlags(data);
       setNewKey('');
@@ -93,9 +91,19 @@ export default function FeatureFlagsPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <SettingsHeader
+        title={t('feature_flags.title')}
+        actions={(
+            <button
+              onClick={() => setShowCreate(!showCreate)}
+              disabled={!isSuperAdmin}
+              title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {t('feature_flags.add_flag')}
+            </button>
+        )}
+      />
       {error && (
         <AdminErrorBanner
           message={error}
@@ -103,26 +111,10 @@ export default function FeatureFlagsPage() {
           onDismiss={() => setError(null)}
         />
       )}
-      <SettingsHeader
-        title={t('feature_flags.title')}
-        actions={(
-            <button
-              onClick={() => setShowCreate(!showCreate)}
-              disabled={!isSuperAdmin}
-              title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede modificar feature flags' }) : undefined}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {t('feature_flags.add_flag')}
-            </button>
-        )}
-      />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
-          {t('feature_flags.requires_super_admin', {
-            defaultValue:
-              'Solo super_admin puede modificar feature flags. Tu cuenta puede consultar los flags actuales pero no toggle ni crear nuevos.',
-          })}
+          {t('feature_flags.requires_super_admin')}
         </div>
       )}
 
@@ -185,9 +177,9 @@ export default function FeatureFlagsPage() {
                 onClick={() => setPendingFlag(flag)}
                 role="switch"
                 aria-checked={flag.value}
-                aria-label={`Toggle ${flag.key}`}
+                aria-label={flag.key}
                 disabled={!isSuperAdmin}
-                title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede toggle' }) : undefined}
+                title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
                 className={`relative w-12 h-6 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   flag.value ? 'bg-primary-500' : 'bg-line-strong'
                 }`}

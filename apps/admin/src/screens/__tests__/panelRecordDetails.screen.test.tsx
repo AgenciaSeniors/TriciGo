@@ -71,7 +71,7 @@ it('keeps navigation and a retry when the submissions RPC fails', async () => {
 });
 
 // #1566, on the redesigned page: the status filter is the FilterBar's tabs and the loading state is
-// the DataTable skeleton, labelled «Cargando datos».
+// the DataTable skeleton, which says «Cargando...» to a screen reader.
 const statusTab = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.trim() === label)!;
 
@@ -80,13 +80,13 @@ it('keeps a slow read out of the empty state and formats the submission in Cuba 
   const created = '2026-06-15T02:10:00Z';
   backend.onPath('/rest/v1/rpc/list_poi_submissions', () => slow.promise);
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
-  expect.soft(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toContain('Cargando');
+  expect.soft(document.querySelector('.admin-card [role="status"]')?.textContent).toContain('Cargando');
   expect(screenText()).not.toContain('No hay sugerencias');
   slow.release(json([{ id: 's', submitted_by: 'u', name: 'Test Park', tricigo_category: 'park',
     lat: 23, lng: -82, status: 'pending', submitter_role: 'driver', created_at: created }]));
   await waitFor(() => expect(screenText()).toContain('Test Park'));
   expect(screenText()).not.toContain('Cargando');
-  expect(document.querySelector('[role="status"][aria-label="Cargando datos"]')).toBeNull();
+  expect(document.querySelector('.admin-card [role="status"]')).toBeNull();
   expect(document.querySelector<HTMLTableRowElement>('tbody tr')?.cells[4]?.textContent).toBe(formatAdminDate(created));
 });
 
@@ -181,7 +181,7 @@ it('retries the same place filter and clears it only on request', async () => {
   await waitFor(() => expect(screenText()).toContain('Reintentar'));
   expect(screenText()).not.toContain('0 resultados');
   await press(getButton('Reintentar'));
-  await waitFor(() => expect(screenText()).toContain('No hay lugares con estos filtros'));
+  await waitFor(() => expect(screenText()).toContain('Nada coincide con estos filtros'));
   expect(reads[2]).toMatchObject({ p_search: 'Missing' });
   await press(getButton('Limpiar filtros'));
   await waitFor(() => expect(screenText()).toContain('Test Park'));

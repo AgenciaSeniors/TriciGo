@@ -117,7 +117,9 @@
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* None at all: with 0.01ms, a menu that had just been shown was still hidden for a frame and
+         could not take the focus (TG-15). */
+      transition-duration: 0s !important;
       scroll-behavior: auto !important;
     }
   }
@@ -131,6 +133,10 @@
   [tabindex]:focus-visible {
     outline: 2px solid #FF4D00;
     outline-offset: 2px;
+  }
+  /* A rounded outline for a control with no corners of its own. Zero specificity: a round button
+     stays round while it has the focus. */
+  :where(button, a, input, select, textarea, [tabindex]):where(:focus-visible) {
     border-radius: 8px;
   }
 
@@ -215,10 +221,4 @@
     background: rgb(var(--ink));
     border-radius: 999px;
   }
-}
-
-/* TG-155: dark map tiles. Inverts the OpenStreetMap tile layer only (see
-   components/maps/mapTiles.ts); the hue turn keeps water blue and parks green. */
-.dark .panel-map-tiles {
-  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
 }

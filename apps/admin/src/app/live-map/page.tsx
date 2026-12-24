@@ -19,7 +19,7 @@
 // This page replaces the former separate /admin/fleet page (PR-MAP-1):
 // both maps were the same surface conceptually, so they were merged.
 //
-// Stack: react-leaflet (SSR-disabled). No new dependencies.
+// Stack: react-leaflet (SSR-disabled), over Mapbox's tiles (PanelTiles).
 // ============================================================
 
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
@@ -29,7 +29,6 @@ import type { Ride, OnlineFleetDriver, VehicleType } from '@tricigo/types';
 import dynamic from 'next/dynamic';
 import { hasRecentSignal } from '@tricigo/utils';
 import { markerSizeForZoom } from './markerSize';
-import { MAP_TILE_ATTRIBUTION, MAP_TILE_CLASS, MAP_TILE_URL } from '@/components/maps/mapTiles';
 import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { StatusBadge } from '@/components/data/StatusBadge';
 
@@ -45,10 +44,8 @@ const MapContainer = dynamic(
   () => import('react-leaflet').then((m) => m.MapContainer),
   { ssr: false },
 );
-const TileLayer = dynamic(
-  () => import('react-leaflet').then((m) => m.TileLayer),
-  { ssr: false },
-);
+// Mapbox's tiles in the panel's theme, with its logo and attribution.
+const PanelTilesDynamic = dynamic(() => import('@/components/maps/PanelTiles'), { ssr: false });
 const CircleMarkerDynamic = dynamic(
   () => import('react-leaflet').then((m) => m.CircleMarker),
   { ssr: false },
@@ -431,8 +428,9 @@ export default function LiveMapPage() {
         )}
       </div>
 
-      {/* Map */}
-      <div className="flex-1 relative">
+      {/* Map. The floor keeps it readable on a small phone, where the header above
+          and the panel below left it 33 px tall at 320 × 640: the page scrolls. */}
+      <div className="relative min-h-64 flex-1">
         {typeof window !== 'undefined' && (
           <link
             rel="stylesheet"
@@ -450,7 +448,7 @@ export default function LiveMapPage() {
             scrollWheelZoom
             style={{ height: '100%', width: '100%' }}
           >
-            <TileLayer url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} className={MAP_TILE_CLASS} />
+            <PanelTilesDynamic />
             <MapFitBoundsDynamic points={visiblePoints} fitKey={fitKey} />
             <MapZoomWatcherDynamic onZoomChange={handleZoomChange} />
 
@@ -511,7 +509,7 @@ export default function LiveMapPage() {
       </div>
 
       {/* Bottom panel — rides table (when rides layer on) / driver count */}
-      <div data-testid="live-rides-panel" className="h-40 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
+      <div data-testid="live-rides-panel" className="h-40 shrink-0 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
         {loading ? (
           // TG-155: the first read is out; no count and no "no rides" until it answers.
           <div role="status" aria-label={t('panel_settings.loading')} className="space-y-2.5 px-4 py-3">

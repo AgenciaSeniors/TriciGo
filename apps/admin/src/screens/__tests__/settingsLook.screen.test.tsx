@@ -30,7 +30,8 @@ describe('settings pages', () => {
 
   // TG-155 review (R5): the absence of the old line is not enough; a page that loads draws a skeleton.
   it.each(pages)('/settings/%s draws a skeleton while it loads', (_name, src) => {
-    if (/\bloading\b/.test(src)) expect(src).toMatch(/<(SettingsSkeleton|SettingsSkeletonRow|AdminTableSkeleton)\b/);
+    // DataTable draws its own while `loading`.
+    if (/\bloading\b/.test(src)) expect(src).toMatch(/<(SettingsSkeleton|SettingsSkeletonRow|AdminTableSkeleton)\b|<DataTable[\s\S]*?\bloading=/);
   });
 });
 
@@ -38,7 +39,7 @@ describe('SettingsHeader', () => {
   it('goes back to Ajustes, with the eyebrow and the display title', async () => {
     await renderScreen(() => <SettingsHeader title="Zonas" description="Las zonas de la ciudad" actions={<button>Crear</button>} />);
     const back = document.querySelector('a[href="/settings"]')!;
-    expect(back.textContent).toContain(at('panel_settings.back'));
+    expect(back.textContent).toContain(at('settings.back_to_settings'));
     expect(document.body.textContent).toContain(at('settings_hub.page_eyebrow'));
     const h1 = document.querySelector('h1')!;
     expect(h1.textContent).toBe('Zonas');

@@ -225,10 +225,15 @@ export default function CancellationReviewsPage() {
           setError(null);
           void fetchReviews();
         }}
-        empty={{
-          icon: ShieldAlert,
-          title: t('cancellations.empty_title', { defaultValue: 'Sin casos para revisar' }),
-          body: t('cancellations.empty_body', { defaultValue: 'No se detectaron pares sospechosos. Buena señal.' }),
+        // Only «Todos» can say that no pair was detected. The page opens on «Pendientes», which is
+        // a filter that nobody chose: it says what it knows, without «Limpiar filtros».
+        empty={statusFilter === 'pending'
+          ? { icon: ShieldAlert, title: t('cancellations.empty_pending_title'), body: t('cancellations.empty_pending_body') }
+          : { icon: ShieldAlert, title: t('cancellations.empty_title'), body: t('cancellations.empty_body') }}
+        filtered={statusFilter === 'sanctioned' || statusFilter === 'dismissed'}
+        onClearFilters={() => {
+          setStatusFilter('all');
+          setPage(0);
         }}
         rowActions={[
           {

@@ -2,7 +2,7 @@
 // and an edit or a switch does not blank the table. And the two actions of a suggestion fit a phone.
 import type { ComponentProps, ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
@@ -24,6 +24,7 @@ import PoisPage from '@/app/pois/page';
 import SubmissionsPage from '@/app/pois/submissions/page';
 import CitiesPage from '@/app/settings/cities/page';
 import ServiceTypesPage from '@/app/settings/service-types/page';
+import ZonesPage from '@/app/settings/zones/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 const at = (key: string, opts: Record<string, unknown> = {}) => tr(key, { ns: 'admin', ...opts });
@@ -68,32 +69,57 @@ describe('a list read again keeps what is on screen (TG-155)', () => {
     expect(button('Anterior')?.disabled).toBe(false);
   });
 
-  it.each<[string, ComponentType, string, Record<string, unknown>, string]>([
-    ['/settings/cities', CitiesPage, 'cities', {
+  it('/settings/cities: saving an edit reads the list again without blanking the table', async () => {
+    const row = {
       id: 'c1', name: 'La Habana', slug: 'la-habana', timezone: 'America/Havana', is_active: true, created_at: '2026-01-01',
       bounds_ne_lat: null, bounds_ne_lng: null, bounds_sw_lat: null, bounds_sw_lng: null,
-    }, 'La Habana'],
-    ['/settings/service-types', ServiceTypesPage, 'service_type_configs', {
-      id: 's1', slug: 'triciclo_basico', name_es: 'Triciclo de prueba', name_en: 'Tricycle', base_fare_cup: 100, per_km_rate_cup: 50,
-      per_minute_rate_cup: 10, min_fare_cup: 200, max_passengers: 2, is_active: true,
-    }, 'Triciclo de prueba'],
-  ])('%s: saving an edit reads the list again without blanking the table', async (_path, Page, table, row, name) => {
+    };
     const again = held();
     let reads = 0;
-    backend.onPath(`/rest/v1/${table}`, (req) => {
+    backend.onPath('/rest/v1/cities', (req) => {
       if (req.method !== 'GET') return json([row]);
       reads += 1;
       return reads === 1 ? restRowsResponse(req, [row]) : again.response;
     });
-    await open(Page);
-    await waitFor(() => expect(screenText()).toContain(name));
+    await open(CitiesPage);
+    await waitFor(() => expect(screenText()).toContain('La Habana'));
     await press(getButton(at('common.edit')));
     await press(getButton(at('common.save')));
     await waitFor(() => expect(reads).toBe(2));
     const typed = [...document.querySelectorAll('input')].map((i) => i.value);
-    expect([screenText(), ...typed].join(' ')).toContain(name);
+    expect([screenText(), ...typed].join(' ')).toContain('La Habana');
     again.answer(json([row]));
     await waitFor(() => expect(getButton(at('common.edit'))).toBeTruthy());
+  });
+
+  // These two edit in a window: once it closes, the table says what was saved while it is read again.
+  it.each<[string, ComponentType, string, Record<string, unknown>, string]>([
+    ['/settings/service-types', ServiceTypesPage, 'service_type_configs', {
+      id: 's1', slug: 'triciclo_basico', name_es: 'Triciclo de prueba', name_en: 'Tricycle', base_fare_cup: 100, per_km_rate_cup: 50,
+      per_minute_rate_cup: 10, min_fare_cup: 200, max_passengers: 2, is_active: true,
+    }, 'name_es'],
+    ['/settings/zones', ZonesPage, 'zones', {
+      id: 'z1', name: 'Centro de prueba', type: 'operational', is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01',
+    }, 'name'],
+  ])('%s: saving an edit keeps the table, with the new name, while it is read again', async (_path, Page, table, row, field) => {
+    const again = held();
+    let reads = 0;
+    backend.onPath(`/rest/v1/${table}`, (req) => {
+      if (req.method !== 'GET') return json([{ ...row, [field]: 'Nombre nuevo' }]);
+      reads += 1;
+      return reads === 1 ? restRowsResponse(req, [row]) : again.response;
+    });
+    await open(Page);
+    await waitFor(() => expect(screenText()).toContain(row[field] as string));
+    // The table and the phone card both have the button.
+    await press(queryAllButtons(`${at('common.edit')} ${row[field] as string}`)[0]!);
+    await typeInto(document.querySelector<HTMLInputElement>('[role="dialog"] input')!, 'Nombre nuevo');
+    await press(getButton(at('common.save')));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('tbody')?.textContent).toContain('Nombre nuevo');
+    expect(document.querySelector('main [role="status"], .admin-card [role="status"]')).toBeNull();
+    again.answer(json([{ ...row, [field]: 'Nombre nuevo' }]));
   });
 });
 

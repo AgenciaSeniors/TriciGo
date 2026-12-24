@@ -6,6 +6,7 @@ import type { PendingAccountDeletability } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 
 function formatCurrency(amount: number): string {
   return `${Math.round(amount).toLocaleString('es-CU')} TRC`;
@@ -66,8 +67,6 @@ export function DeletePendingAccountModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, userId]);
 
-  if (!open) return null;
-
   const handleDelete = async () => {
     setDeleting(true);
     try {
@@ -88,17 +87,31 @@ export function DeletePendingAccountModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="delete-account-title" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-        <h3 id="delete-account-title" className="text-lg font-bold mb-2">{t('users.delete_account_title')}</h3>
-        <p className="text-sm text-ink-muted mb-4">{t('users.delete_account_desc')}</p>
-
+    <AdminDialog
+      open={open}
+      title={t('users.delete_account_title')}
+      description={t('users.delete_account_desc')}
+      onClose={onClose}
+      busy={deleting}
+      actions={
+        <>
+          <DialogButton onClick={onClose} disabled={deleting}>{t('common.cancel')}</DialogButton>
+          {deletability?.deletable && (
+            <DialogButton tone="danger" onClick={handleDelete} disabled={deleting}>
+              {deleting ? t('common.processing') : t('users.delete_account_confirm')}
+            </DialogButton>
+          )}
+        </>
+      }
+    >
+      {/* Live: the answer of the check arrives after the window opened. */}
+      <div aria-live="polite">
         {checking ? (
-          <p className="text-sm text-ink-subtle py-4">{t('users.delete_account_checking')}</p>
+          <p className="py-4 text-sm text-ink-subtle">{t('users.delete_account_checking')}</p>
         ) : deletability ? (
-          <div className="mb-4">
-            <div className="bg-surface-sunken rounded-lg p-3 mb-3 space-y-1">
-              <p className="text-sm font-medium">{userName}</p>
+          <>
+            <div className="mb-3 space-y-1 rounded-lg bg-surface-sunken p-3">
+              <p className="text-sm font-medium text-ink">{userName}</p>
               <p className="text-xs text-ink-muted">
                 {t('users.delete_account_summary_rides', {
                   customer: deletability.summary.rides_as_customer,
@@ -112,52 +125,33 @@ export function DeletePendingAccountModal({
               </p>
             </div>
             {deletability.deletable ? (
-              <p className="text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
+              <p className="rounded-lg bg-green-500/10 px-3 py-2 text-sm text-green-700 dark:text-green-400">
                 {t('users.delete_account_deletable')}
               </p>
             ) : (
-              <div className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">
-                <p className="font-medium mb-1">{t('users.delete_account_not_deletable')}</p>
-                <ul className="list-disc list-inside space-y-0.5">
+              <div className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+                <p className="mb-1 font-medium">{t('users.delete_account_not_deletable')}</p>
+                <ul className="list-inside list-disc space-y-0.5">
                   {deletability.blockers.map((b) => (
                     <li key={b}>{t(`users.delete_blocker_${b}`, { defaultValue: b })}</li>
                   ))}
                 </ul>
               </div>
             )}
-          </div>
+          </>
         ) : null}
-
-        {deletability?.deletable && (
-          <input
-            type="text"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder={t('users.delete_account_reason_ph')}
-            aria-label={t('users.delete_account_reason_ph')}
-            className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:border-primary-500"
-          />
-        )}
-
-        <div className="flex gap-3 justify-end">
-          <button
-            onClick={onClose}
-            disabled={deleting}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-ink-muted hover:bg-surface-sunken transition-colors disabled:opacity-50"
-          >
-            {t('common.cancel')}
-          </button>
-          {deletability?.deletable && (
-            <button
-              onClick={handleDelete}
-              disabled={deleting}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors disabled:opacity-50"
-            >
-              {deleting ? t('common.processing') : t('users.delete_account_confirm')}
-            </button>
-          )}
-        </div>
       </div>
-    </div>
+
+      {deletability?.deletable && (
+        <input
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder={t('users.delete_account_reason_ph')}
+          aria-label={t('users.delete_account_reason_ph')}
+          className="mt-4 min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-subtle sm:text-sm"
+        />
+      )}
+    </AdminDialog>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
@@ -314,16 +313,6 @@ export default function PricingPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      {error && (
-        <AdminErrorBanner
-          message={error}
-          onRetry={refresh}
-          onDismiss={dismissError}
-        />
-      )}
       <SettingsHeader
         title={t('pricing.title')}
         actions={(
@@ -337,6 +326,13 @@ export default function PricingPage() {
             </button>
         )}
       />
+      {error && (
+        <AdminErrorBanner
+          message={error}
+          onRetry={refresh}
+          onDismiss={dismissError}
+        />
+      )}
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -446,7 +442,6 @@ export default function PricingPage() {
                     <button
                       key={idx}
                       type="button"
-                      aria-label={`${label} ${selected ? '(selected)' : ''}`}
                       aria-pressed={selected}
                       className={`px-2 py-1 rounded text-xs font-medium ${
                         selected ? 'bg-primary-500 text-white' : 'bg-surface-sunken text-ink-muted'
@@ -574,7 +569,6 @@ export default function PricingPage() {
                               <button
                                 key={idx}
                                 type="button"
-                                aria-label={`${label} ${selected ? '(selected)' : ''}`}
                                 aria-pressed={selected}
                                 className={`px-1 py-0.5 rounded text-[10px] ${
                                   selected ? 'bg-primary-500 text-white' : 'bg-surface-sunken text-ink-muted'
@@ -628,7 +622,8 @@ export default function PricingPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
+                          disabled={saving}
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
@@ -637,7 +632,8 @@ export default function PricingPage() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => startEdit(r)}
-                          disabled={!isSuperAdmin}
+                          // The answer of the row being saved closes the editor: it must be that row's.
+                          disabled={saving || !isSuperAdmin}
                           title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
                           className="text-sm text-primary-500 hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
                         >
