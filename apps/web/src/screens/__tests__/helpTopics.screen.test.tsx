@@ -204,6 +204,10 @@ describe('a link to one question', () => {
     await renderScreen(() => { help = useProfileHelpTopics(); support = useSupportTopics(); return null; });
     const ids = support.map((topic) => topic.id);
     expect(help.map((topic) => topic.id).filter((id) => !ids.includes(id))).toEqual([]);
+    // The link says what was shared, not only the same subject (the payment answer was another one).
+    for (const topic of help) {
+      expect(support.find((other) => other.id === topic.id)?.answer, topic.id).toBe(topic.answer);
+    }
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });

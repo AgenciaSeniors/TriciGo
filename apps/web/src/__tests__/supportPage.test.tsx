@@ -61,6 +61,7 @@ function helpFaqs(lang: string): { q: string; a: string }[] {
     help('q7'),
     help('q5'),
     help('q4'),
+    help('q2'),
   ];
 }
 
@@ -208,8 +209,8 @@ describe('/support in the browser', () => {
 // The title, the contact labels and the questions follow the language the
 // visitor chose (web i18n); only Spanish is the default of the server HTML.
 // The app questions are the rider app's own en/pt help texts, with the web's names for the car
-// services, and the last five are the web's Help; the two that come from the home FAQ (Spanish only
-// there) are written here.
+// services; the last six are the web's Help, and the two that come from the home FAQ (Spanish
+// only there) are written here.
 const TRANSLATED = {
   en: {
     title: 'Support',

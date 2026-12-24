@@ -199,20 +199,21 @@ export default function LostFoundPage() {
                 type="button"
                 onClick={() => handleSelect(item)}
                 aria-current={active ? 'true' : undefined}
-                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
+                className={`flex w-full items-start gap-[12px] px-[16px] py-3 text-left transition-colors ${
                   active ? 'bg-primary-500/[0.08]' : 'hover:bg-surface-sunken'
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Icon className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {categoryLabel(item.category, t)} · {item.description.slice(0, 48)}
                       {item.description.length > 48 ? '…' : ''}
                     </span>

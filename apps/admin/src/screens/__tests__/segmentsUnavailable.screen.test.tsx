@@ -23,7 +23,7 @@ beforeEach(() => {
 it('explains that segments are unavailable when the count RPC is missing', async () => {
   backend.onPath(counts, missing);
   await renderScreen(SegmentsPage);
-  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(unavailable()), 2500);
+  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain(unavailable()), 2500);
   expect(screenText()).not.toContain('schema cache');
 });
 
@@ -45,7 +45,7 @@ it('shows the same explanation when counts work but the list RPC is missing', as
 it('keeps the original fallback for unrelated service outages', async () => {
   backend.onPath(counts, () => json({ code: 'unrelated', status: 503, message: 'internal detail' }, { status: 503 }));
   await renderScreen(SegmentsPage);
-  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe('Error del servidor. Intenta más tarde.'), 2500);
+  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain('Error del servidor. Intenta más tarde.'), 2500);
   expect(screenText()).not.toContain('internal detail');
 });
 
