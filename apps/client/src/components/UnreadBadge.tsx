@@ -15,6 +15,7 @@ export function UnreadBadge({ count, testID }: { count: number; testID?: string 
   const scale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_SCALE);
   if (count <= 0) return null;
   const height = Math.round(18 * scale);
+  const grown = height - 18;
   return (
     // primary[700] (#BF3800), not accent.orange: the 10 px cream count
     // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
@@ -22,8 +23,9 @@ export function UnreadBadge({ count, testID }: { count: number; testID?: string 
       testID={testID}
       style={{
         position: 'absolute',
-        top: -5,
-        right: -5,
+        // What it grows goes up and to the side, not over the bell.
+        top: -5 - grown,
+        right: -5 - Math.min(grown, 2),
         minWidth: height,
         maxWidth: Math.round(28 * scale),
         height,

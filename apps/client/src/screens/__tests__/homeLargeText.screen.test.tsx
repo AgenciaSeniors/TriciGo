@@ -8,11 +8,14 @@ import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { BalanceHeroCard } from '@tricigo/ui';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
+import { contrast } from './colour';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -98,6 +101,11 @@ it('at the normal size the home is as it was', async () => {
   expect(getByText('Centro Habana')).toBeTruthy();
   expect(px(getComputedStyle(byTestId('home-unread-badge')).height)).toBe(18);
 }, 30_000);
+
+it.each([['light', cubanLight.bg.elev1], ['dark', cubanDark.bg.elev1]] as const)('the label of the balance reads on its card in %s', async (mode, card) => {
+  await renderScreen(BalanceHeroCard, { balanceTc: 12500, balanceUsd: 12.76, mode, label: 'Saldo' });
+  expect(contrast(getComputedStyle(getByText('SALDO')).color, card)).toBeGreaterThanOrEqual(4.5);
+});
 
 it.each([[1, '25%'], [1.3, '50%'], [2, '50%']])('with text at %s the categories take %s of the row each', async (scale, width) => {
   fontScale(scale);

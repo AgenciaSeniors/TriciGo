@@ -84,7 +84,7 @@ export function BalanceHeroCard({
 
       <View style={styles.labelRow}>
         <View style={[styles.labelDiamond, { backgroundColor: tokens.accent.orange }]} />
-        <RNText style={[styles.label, { color: tokens.ink.subtle }]}>
+        <RNText style={[styles.label, { color: tokens.ink.secondary }]}>
           {label.toUpperCase()}
         </RNText>
       </View>
