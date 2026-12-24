@@ -435,7 +435,7 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   countBadgeText: {
-    color: '#fff',
+    color: colors.neutral[950],
     fontSize: 12,
     fontWeight: '700',
   },

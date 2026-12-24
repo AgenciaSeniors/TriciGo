@@ -174,7 +174,7 @@ describe('the rider paints its dark surfaces with the brand navy (TG-101)', () =
     };
     for (const path of files) collect(parse(readFileSync(path, 'utf8'), path));
     expect(names.size).toBeGreaterThan(5);
-    const compiled = await compileNativewind(names, createRequire(import.meta.url)('../../tailwind.config.js'));
+    const compiled = await compileNativewind(names, { appConfig: createRequire(import.meta.url)('../../tailwind.config.js') });
     expect([...names].filter((name) => !compiled.has(name))).toEqual([]);
   });
 

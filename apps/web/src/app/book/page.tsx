@@ -32,35 +32,14 @@ import { ScheduleRideField } from '@/components/ScheduleRideField';
 import { serverNowMs } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
+import { MapLoading } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { DeliveryVehiclePicker, blockedReason, packageSpecsFromForm, reasonLang } from '@/components/DeliveryVehiclePicker';
 
 /* Dynamic import — Mapbox GL JS requires `window` */
-function MapLoadingFallback() {
-  const { t } = useTranslation('web');
-  return (
-    <div
-      style={{
-        height: 420,
-        width: '100%',
-        borderRadius: 'var(--radius-md)',
-        border: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#1a1a2e',
-        color: 'var(--text-secondary)',
-        fontSize: 'var(--text-base)',
-        boxShadow: 'var(--shadow-md)',
-      }}
-    >
-      {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
-    </div>
-  );
-}
-
 const BookingMap = dynamic(() => import('./BookingMap'), {
   ssr: false,
-  loading: () => <MapLoadingFallback />,
+  loading: () => <div className="booking-map-canvas"><MapLoading style={{ borderRadius: 12 }} /></div>,
 });
 
 // Each service with the keys of its name and its line, and their Spanish defaults.
@@ -639,6 +618,8 @@ export default function BookPage() {
       };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
+      // Each setter reads the other end as it was before the draft: with both, nothing is left to choose.
+      if (ok(d.pickup) && ok(d.dropoff)) setSelectionStep('done');
       if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1587,6 +1568,7 @@ export default function BookPage() {
         <SplitInviteBanner userId={user?.id ?? null} />
 
         {/* On a desktop: the map on the left, the form on the right (V09). */}
+        <MapThemeStyle />
         <div className="book-layout">
         {/* ═══ Address Autocomplete (WF-2) ═══ */}
         <div className="book-addresses" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
@@ -1607,6 +1589,7 @@ export default function BookPage() {
             <div style={{ display: 'flex', justifyContent: 'center', margin: '-0.25rem 0', opacity: pickup && dropoff ? 1 : 0.3, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
               <button
                 type="button"
+                className="book-swap"
                 onClick={handleSwapLocations}
                 aria-label={t('book.swap_aria', { defaultValue: 'Intercambiar origen y destino' })}
                 style={{
@@ -1719,18 +1702,19 @@ export default function BookPage() {
                 style={{
                   padding: '0.5rem 0.75rem',
                   borderRadius: '0.5rem',
-                  background: 'rgba(34,197,94,0.12)',
-                  border: '1px solid rgba(34,197,94,0.3)',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
                   fontSize: '0.85rem',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span
+                    // The colours of its pin on the map (lib/map/theme.ts).
                     style={{
                       width: 10,
                       height: 10,
                       borderRadius: '50%',
-                      background: 'var(--success)',
+                      background: 'var(--map-pickup-disc)',
                       flexShrink: 0,
                     }}
                   />
@@ -1758,8 +1742,8 @@ export default function BookPage() {
                 style={{
                   padding: '0.5rem 0.75rem',
                   borderRadius: '0.5rem',
-                  background: 'rgba(239,68,68,0.12)',
-                  border: '1px solid rgba(239,68,68,0.3)',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
                   fontSize: '0.85rem',
                 }}
               >
@@ -1769,7 +1753,7 @@ export default function BookPage() {
                       width: 10,
                       height: 10,
                       borderRadius: '50%',
-                      background: 'var(--error)',
+                      background: 'var(--map-dropoff-fill)',
                       flexShrink: 0,
                     }}
                   />
@@ -1800,8 +1784,8 @@ export default function BookPage() {
                     style={{
                       padding: '0.5rem 0.75rem',
                       borderRadius: '0.5rem',
-                      background: 'rgba(245,158,11,0.12)',
-                      border: '1px solid rgba(245,158,11,0.3)',
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border)',
                       fontSize: '0.85rem',
                       display: 'flex',
                       alignItems: 'center',
@@ -1809,15 +1793,7 @@ export default function BookPage() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '50%',
-                          background: '#f59e0b',
-                          flexShrink: 0,
-                        }}
-                      />
+                      <span className="map-key-stop" aria-hidden="true">{idx + 1}</span>
                       <span style={{ fontWeight: 600 }}>{t('book.stop_number', { defaultValue: 'Parada {{n}}:', n: idx + 1 })}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>{shownName(wp.label)}</span>
                     </div>
@@ -1981,7 +1957,7 @@ export default function BookPage() {
                           </div>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
+                      <div style={{ textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
