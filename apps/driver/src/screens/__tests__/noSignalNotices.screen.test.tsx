@@ -410,7 +410,7 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
     expect(icon).toBeNull();
     expect(el.children).toHaveLength(state === 'online' ? 2 : 1);
     const dot = getComputedStyle(el.children[0]!);
-    expect([dot.width, dot.height]).toEqual(['10px', '10px']);
+    expect([dot.width, dot.height]).toEqual(state === 'online' ? ['8px', '8px'] : ['10px', '10px']);
     expect(hex(parseColor(dot.backgroundColor)!)).toBe(state === 'online' ? '#22C55E' : '#737373');
   }
 
@@ -533,16 +533,15 @@ describe('the header pill off shift: its shape and its dot (TG-389)', () => {
   });
   const pill = () => document.querySelector<HTMLElement>(`[aria-live="polite"][aria-label="${tr('home.offline', D)}"]`)!;
 
-  it('without words it is as tall as the language button, with the dot in the middle', () => {
+  it('without words it is a circle like the language button, with the dot in the middle', () => {
     const box = getComputedStyle(pill());
-    expect(box.paddingLeft).toBe('12px');
-    expect(box.paddingRight).toBe(box.paddingLeft);
-    // The language button: a 16 dp line, 7 dp above and below, and its border.
-    const language = document.querySelector<HTMLElement>('[data-icon="Ionicons:globe-outline"]')!.parentElement!;
-    const lang = getComputedStyle(language);
-    const languageHeight = 16 + parseFloat(lang.paddingTop) + parseFloat(lang.paddingBottom) + parseFloat(lang.borderTopWidth) + parseFloat(lang.borderBottomWidth);
-    expect(box.minHeight).toBe(`${languageHeight}px`);
-    expect(box.alignItems).toBe('center');
+    const language = getComputedStyle(document.querySelector<HTMLElement>('[data-icon="Ionicons:globe-outline"]')!.parentElement!);
+    expect([box.minWidth, box.minHeight]).toEqual([language.width, language.height]);
+    expect(parseFloat(box.borderTopLeftRadius)).toBe(parseFloat(language.width) / 2);
+    // Nothing in it makes it wider than that.
+    const inside = 10 + parseFloat(box.paddingLeft) + parseFloat(box.paddingRight) + 2 * parseFloat(box.borderLeftWidth);
+    expect(inside).toBeLessThanOrEqual(parseFloat(box.minWidth));
+    expect([box.alignItems, box.justifyContent]).toEqual(['center', 'center']);
   });
 
   it.each(['#000000', '#FFFFFF'])('the dot is seen on the pill over a %s map', (map) => {
