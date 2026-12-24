@@ -50,6 +50,9 @@ export interface BookingMapProps {
   onUserMove?: () => void;
 }
 
+/** How long a nearby vehicle is at `icon-size` 1, in px. */
+const VEHICLE_IMAGE_LENGTH = 80;
+
 /** The vehicle images of the map. A new style starts without them. */
 function addVehicleImages(map: mapboxgl.Map) {
   const images: [string, string][] = [
@@ -62,10 +65,12 @@ function addVehicleImages(map: mapboxgl.Map) {
   ];
   images.forEach(([name, url]) => {
     if (!map.hasImage(name)) {
-      const img = new Image(80, 80);
+      // No size here: Mapbox takes an <img> at its width × height, and a marker is
+      // as narrow as its vehicle (TG-8), so a square would stretch it.
+      const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
-        if (!map.hasImage(name)) map.addImage(name, img);
+        if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: img.naturalHeight / VEHICLE_IMAGE_LENGTH });
       };
       img.src = url;
     }

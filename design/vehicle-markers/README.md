@@ -1,12 +1,12 @@
 # Vehicle markers
 
-One SVG per vehicle the maps draw, seen from above and pointing north: black body, white outline, and orange where the person or the parcel rides. Family A of TG-8 (D21), in the flat style approved in TG-456 and chosen by Eduardo on 2026-12-23, with the electric triciclo and the almendrón. Every marker PNG of the two apps comes out of these files.
+One SVG per vehicle the maps draw, seen from above and pointing north: black body, white outline, and orange where the person or the parcel rides. Family A of TG-8 (D21), in the flat style approved in TG-456 and chosen by Eduardo on 2026-12-23, with the electric triciclo and the almendrón. Every marker PNG of the two apps, the web and the panel comes out of these files.
 
 ```bash
 node scripts/generate-vehicle-markers.mjs
 ```
 
-It writes the PNGs of both apps at every density and the Moto Deportiva's glow. It fails if a drawing has an empty margin or if `VEHICLE_ARTWORK_LENGTH` (`packages/utils/src/mapBrand.ts`) does not say its length. Never edit a PNG: `packages/utils/src/__tests__/vehicleMarkerArtwork.test.ts` compares each one with a fresh render of its drawing.
+It writes the PNGs of every map at every density and the Moto Deportiva's glow. It fails if a drawing has an empty margin or if `VEHICLE_ARTWORK_LENGTH` (`packages/utils/src/mapBrand.ts`) does not say its length. Never edit a PNG: `packages/utils/src/__tests__/vehicleMarkerArtwork.test.ts` compares each one with a fresh render of its drawing.
 
 | Drawing | What tells it apart at 28 pt | Width × length |
 |---|---|---|

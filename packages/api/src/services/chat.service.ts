@@ -20,6 +20,14 @@ export function isFinalChatSendError(err: unknown): boolean {
   return err instanceof Error && err.message.startsWith('Validation error');
 }
 
+/** The unique index of 00811: one message per sender and client key. */
+const CLIENT_KEY_INDEX = 'ride_messages_sender_client_key';
+
+/** 00811 is not applied yet: PostgREST (or Postgres) does not know the column. */
+function isMissingClientKeyColumn(error: { code?: string; message?: string }): boolean {
+  return (error.code === 'PGRST204' || error.code === '42703') && !!error.message?.includes('client_key');
+}
+
 export const chatService = {
   /**
    * Messages of a ride, oldest first.
@@ -100,18 +108,45 @@ export const chatService = {
     return typeof data === 'number' ? data : 0;
   },
 
+  /**
+   * Send a message. With `clientKey` (the id of the bubble on the device) the
+   * server saves it once: when the answer to an earlier send was lost, sending
+   * it again returns the message that is already there.
+   */
   async sendMessage(
     rideId: string,
     senderId: string,
     body: string,
+    clientKey?: string,
   ): Promise<ChatMessage> {
-    const valid = validate(sendMessageSchema, { rideId, senderId, body });
+    const valid = validate(sendMessageSchema, { rideId, senderId, body, clientKey });
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('ride_messages')
-      .insert({ ride_id: valid.rideId, sender_id: valid.senderId, body: valid.body })
-      .select()
-      .single();
+    const row = { ride_id: valid.rideId, sender_id: valid.senderId, body: valid.body };
+    const insert = (values: typeof row & { client_key?: string }) =>
+      supabase.from('ride_messages').insert(values).select().single();
+
+    let { data, error } = await insert(valid.clientKey ? { ...row, client_key: valid.clientKey } : row);
+    if (error && valid.clientKey && isMissingClientKeyColumn(error)) {
+      // Nothing was saved, so sending it without the key cannot repeat it.
+      ({ data, error } = await insert(row));
+    }
+    if (error && valid.clientKey && error.code === '23505' && error.message.includes(CLIENT_KEY_INDEX)) {
+      const { data: saved } = await supabase
+        .from('ride_messages')
+        .select('*')
+        .eq('sender_id', valid.senderId)
+        .eq('client_key', valid.clientKey)
+        .maybeSingle();
+      // It is saved even if it cannot be read back now. The stand-in carries
+      // the key, so `addChatMessage` swaps it for the row when that arrives.
+      return (saved as ChatMessage | null) ?? {
+        ...row,
+        id: valid.clientKey,
+        client_key: valid.clientKey,
+        created_at: new Date().toISOString(),
+        read_at: null,
+      };
+    }
     if (error) {
       // 00653: the chat closes when the ride ends, and a message is at most
       // 1000 characters. The server's message is a sentence for the user.

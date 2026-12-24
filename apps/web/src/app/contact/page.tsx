@@ -22,10 +22,6 @@ const contactLinkStyle = {
   fontWeight: 600,
   textDecoration: 'underline',
   textUnderlineOffset: '0.15em',
-  // The guest header can wrap above the global 80px scroll padding.
-  // Leave room below for the 2px outline and its 2px offset.
-  scrollMarginBlockStart: 'min(6rem, 35vh)',
-  scrollMarginBlockEnd: '4px',
 };
 
 export default function ContactPage() {

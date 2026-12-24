@@ -1,7 +1,7 @@
 ---
 {
   "title": "Usar el SOS durante un viaje como pasajero",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "sos"
@@ -21,6 +21,6 @@ Si estás en peligro en Cuba, llama a la policía al 106. Si no se abre el telé
 - Si ya abriste **Seguridad** en la barra del viaje, mantén presionado **SOS · Policía (106)** durante dos segundos. Al completar los dos segundos se activa sin otra confirmación. Si lo tocaste por error, suéltalo antes.
 - En la web, abre el seguimiento del viaje. Si aparece **SOS**, pulsa el botón y confirma. Necesitas un dispositivo que pueda hacer llamadas.
 
-TriciGo intenta registrar el incidente y avisar por SMS a tus contactos de confianza que tengan activados los avisos automáticos o de emergencia. Puede faltar la ubicación o aparecer la del vehículo o la del punto de recogida. Explica dónde estás al hablar con la policía. El aviso de la app no garantiza que alguien haya recibido el mensaje.
+TriciGo intenta registrar el incidente y avisar por SMS a tus [contactos de confianza](contactos.es.md). Puede faltar la ubicación o aparecer la del vehículo o la del punto de recogida. Explica dónde estás al hablar con la policía. El aviso de la app no garantiza que alguien haya recibido el mensaje.
 
-Si pediste el viaje para otra persona y no viajas con ella, el SOS de ese viaje no avisa a tus contactos. Puedes llamar al 106. Reserva el SOS para emergencias reales.
+Reserva el SOS para emergencias reales.

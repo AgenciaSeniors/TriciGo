@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { formatDistance, legMinutes } from '@tricigo/utils';
 import type { LegProgress, NavigationStep, TripLeg } from '@tricigo/utils';
@@ -42,8 +42,6 @@ const TEXT = {
 } as const;
 
 const TOUCH = { minWidth: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
-// Night blue, like the sheet and the map in dark. The orange is for the step's button under it.
-const SURFACE = { bar: darkColors.card, second: darkColors.hover } as const;
 
 function NavigationOverlayInner({
   currentStep,
@@ -113,7 +111,7 @@ function NavigationOverlayInner({
   // inline in normal flow — the parent decides where to place it.
   return (
     <View className="mb-2" testID="nav-banner">
-      <View className="rounded-2xl overflow-hidden shadow-xl" style={{ backgroundColor: SURFACE.bar }}>
+      <View className="bg-cuban-dark-elev1/95 rounded-2xl overflow-hidden shadow-xl">
         {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
           {/* The arrow is what is looked for in one glance: black on white, 18.9:1. */}
@@ -141,7 +139,7 @@ function NavigationOverlayInner({
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
         {(nextStepLabel || isRerouting || onToggleVoice) && (
-          <View className="flex-row items-center px-3 gap-2" style={{ backgroundColor: SURFACE.second }}>
+          <View className="flex-row items-center px-3 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>
                 <Ionicons

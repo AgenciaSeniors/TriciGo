@@ -155,6 +155,16 @@ describe('web /book, the fare summary', () => {
   });
 });
 
+describe('web /book, the promo code field', () => {
+  it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
+    await renderScreen(BookPage);
+    const field = getField(tr('book.promo_question', { ns: 'web' }));
+    // jsdom has no layout; the widths were measured in Chrome (see the PR).
+    expect(field.style.minWidth).toBe('0px');
+    expect(field.parentElement!.style.flexWrap).toBe('wrap');
+  });
+});
+
 // 00559: the server takes the discount off by itself; the quote was higher than the charge (TG-36).
 describe('web /book, a partner place at the destination', () => {
   const partner = (body: unknown) => backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json(body));
@@ -211,7 +221,7 @@ describe('web /book, a partner place at the destination', () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 150 });
     await press(button);
     await waitFor(() => expect(screenText()).toBe('Pagas 850'));
-  });
+ });
 });
 
 describe('web /book, the minutes of each vehicle', () => {

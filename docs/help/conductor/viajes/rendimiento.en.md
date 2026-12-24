@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Check cancellations and penalties",
-  "date": "2026-12-18",
+  "title": "See how you are doing and what happens if you cancel a ride",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "performance"
@@ -15,8 +15,16 @@
 }
 ---
 
-1. In **Profile**, open **My performance**. **Acceptance** refers to the offers you accepted. **Cancellations** counts cancellations attributed to you. A ride canceled by the rider stays out of your cancellation rate.
-2. Look at **Cancellation · 30 days** to see how the rate changed from day to day. If a warning appears, check separately for a recorded penalty.
-3. Open **Earnings** and choose a period with completed rides. Once **How you're doing** loads, tap **View penalties**. Check each entry's reason, date and amount.
+1. In **Profile**, open **My performance**. **Acceptance** is the share of offers you accepted.
+2. Look at **Cancellations**. It leaves out rides the rider canceled and rides you canceled because of a breakdown, for safety, because of an emergency or because the rider did not show up.
+3. **Cancellation · 30 days** shows how that percentage changed from one day to the next.
 
-**Total penalties** shows the sum of your most recent penalties (up to 50 entries), even if you selected **Today** in Earnings. If the list fails to load, tap **Retry**. Have the date and amount ready if you need to ask support about a charge.
+## If you are going to cancel a ride
+
+Before you confirm, the app tells you what that cancellation does. If it counts, you will go some time without offers, and longer if you cancel again in the following days. While the pause lasts, the home screen tells you until what time. You can stay online, and offers come back on their own.
+
+You are not charged money for canceling. If you cancel several times on the same day, your rating can also go down.
+
+## Earlier penalties
+
+In **Earnings**, the **How you're doing** section has **View penalties**. It only holds old charges for canceling. If you have none, you will see **You have no penalties**. If the list fails to load, tap **Retry**.

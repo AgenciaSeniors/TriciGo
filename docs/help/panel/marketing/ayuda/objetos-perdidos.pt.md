@@ -12,7 +12,9 @@
 }
 ---
 
-1. Em **Objetos perdidos**, escolha **Todos** e selecione um relato. Confira **Categoría** e **Respuesta del conductor**. Os rótulos do painel estão em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+1. Em **Objetos perdidos**, escolha **Todos** e selecione um relato. Confira **Categoría** e **Respuesta del conductor**.
 2. Use **Entrega agendada** para localizar entregas combinadas e **Devueltos** para ver devoluções registradas. **Cerrados** reúne relatos encerrados cuja situação não confirma a devolução.
 
 A equipe de marketing só pode consultar. Uma taxa pode aparecer mesmo que a tela oculte o local da entrega e as notas. O valor por si só não confirma um pagamento.
