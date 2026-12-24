@@ -78,6 +78,8 @@ describe('by itself', () => {
   it('sounds once, when the driver chooses somebody, with its words on the picture', async () => {
     const screen = await speaking('rafa');
     expect(audioPlayers()[0]!.source).toBe(VOICES.rafa.source);
+    // Good news are told with a smile, but it is the other picture that has a mouth to move.
+    expect(byId('assistant-pose-talk')).not.toBeNull();
     // The greeting with the name and the news of the account stays.
     expect(byId('assistant-greeting')!.textContent).toMatch(/^Buenas, Eduardo\./);
     await sound({ didJustFinish: true });
@@ -93,6 +95,11 @@ describe('by itself', () => {
     await speaking('pancho');
     await press(byId('assistant-change')!);
     silent();
+    // Going back without choosing anybody is not choosing.
+    await press(getButton(text('common:back')));
+    getButton(tr('assistant.voice_play', { name: 'Pancho' }));
+    expect(audioPlayers()).toHaveLength(1);
+    await press(byId('assistant-change')!);
     await choose('mariela');
     await waitFor(() => expect(audioPlayers()).toHaveLength(2));
     expect(audioPlayers()[1]!.source).toBe(VOICES.mariela.source);
