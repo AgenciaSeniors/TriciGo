@@ -302,6 +302,22 @@ describe('send-login-email-link handler', () => {
     expect(db.links).toEqual([]);
     expect(sent).toEqual([]);
   });
+  it('one connection cannot ask for a whole list of addresses: 60 an hour', async () => {
+    blocked('login-email-link-ip:');
+    await error(await login(), 429, 'rate_limited');
+    expect(limiter.rateLimit.mock.calls).toEqual([['login-email-link-ip:192.0.2.1', 60, 3_600_000]]);
+    expect(db.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  it('a send-email that cannot be reached is in the log, without the address or the link', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    relay.mockRejectedValueOnce(new TypeError('network down'));
+    expect(await (await login()).json()).toEqual({ success: true });
+    const logged = log.mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('network down');
+    expect(logged).not.toContain(EMAIL);
+    expect(logged).not.toContain('abcdef');
+  });
   it.each(['unknown', 'unverified', 'synthetic', 'verified'])(
     'hides account existence for %s addresses',
     async (kind) => {

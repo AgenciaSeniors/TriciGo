@@ -181,6 +181,15 @@ Deno.serve(async (req) => {
 
     const normalized = email.trim().toLowerCase();
 
+    // Tope por conexión: sin él, alguien con una lista de correos hace que noreply@ le
+    // escriba a todos. Alto a propósito: muchos teléfonos salen por la misma IP de ETECSA,
+    // y la hora más cargada hasta el 2026-12-24 tuvo 25 correos entre todas las conexiones.
+    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+    const rlIp = await rateLimit(`login-email-link-ip:${clientIP}`, 60, 3600_000);
+    if (!rlIp.allowed) {
+      return json({ error: 'rate_limited', retry_after_ms: rlIp.retryAfterMs }, 429);
+    }
+
     // Tope por correo: el enlace da acceso a la cuenta, así que un atacante no
     // debe poder inundar la casilla de la víctima ni sondear a ciegas.
     const rl = await rateLimit(`login-email-link:${normalized}`, 3, 3600_000);
