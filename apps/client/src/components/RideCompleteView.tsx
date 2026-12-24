@@ -11,12 +11,13 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, rideFareBreakdown, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -29,6 +30,7 @@ import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
+import { FareLines } from '@/components/FareLines';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
@@ -91,11 +93,12 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 }
 
 export function RideCompleteView() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
+  const fareRecord = useRideFareRecord(activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
   // R6-08: the finished ride listed only pickup → dropoff, without its stops.
   const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
@@ -423,11 +426,7 @@ export function RideCompleteView() {
     try {
       const data = await rideService.getReceiptData(activeRide.id, 'passenger');
       stage = 'render';
-      // Override the raw payment_method with a translated label when corporate.
-      const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
-        : data;
-      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
+      const html = generateReceiptHTML({ ...data, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) }, i18n.language);
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
@@ -465,7 +464,7 @@ export function RideCompleteView() {
     if (!activeRide || !userId) return;
     setSendingEmail(true);
     try {
-      await notificationService.sendRideReceipt(activeRide.id);
+      await notificationService.sendRideReceipt(activeRide.id, 'rider', i18n.language);
       setReceiptEmailed(true);
       Toast.show({ type: 'success', text1: t('ride.receipt_emailed', { defaultValue: 'Recibo enviado a tu email' }) });
     } catch (err) {
@@ -690,12 +689,10 @@ export function RideCompleteView() {
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>}
-      {activeRide.discount_amount_cup > 0 && (
-        <Text variant="caption" className="mb-4 text-green-600">
-          {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}
-        </Text>
-      )}
-      {activeRide.discount_amount_cup === 0 && !showSplitCard && <View className="mb-4" />}
+      {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
+      <View className="w-full mb-4">
+        <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={showTrc} />
+      </View>
 
       {/* Split breakdown */}
       {showSplitCard && splitBreakdown && (
@@ -783,7 +780,7 @@ export function RideCompleteView() {
            receipt are one tap away. */}
       <Pressable
         onPress={() => setReceiptActionsOpen((v) => !v)}
-        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+        className="w-full mb-3 flex-row items-center justify-between py-2 px-3 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev1"
         accessibilityRole="button"
         accessibilityState={{ expanded: receiptActionsOpen }}
       >

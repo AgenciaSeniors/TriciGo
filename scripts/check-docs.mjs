@@ -7,6 +7,8 @@ import { findVoseo } from '../packages/utils/src/__tests__/tuteo.mjs';
 
 const REGISTRY = 'docs/features/registry.json';
 const PENDING = 'docs/features/pending.json';
+// Written by packages/utils/src/__tests__/helpGuides.test.ts. It is a list, not a guide.
+const INDEX = 'docs/help/README.md';
 const AUDIENCE = /^(pasajero|conductor|panel\/(admin|operador|marketing))$/;
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const nonempty = (value) => typeof value === 'string' && value.trim() !== '';
@@ -98,7 +100,7 @@ function main() {
     if (!Object.hasOwn(features, id)) errors.push(`${PENDING}: unknown feature ${id}`);
   }
   for (const file of files) {
-    if (file.startsWith('docs/help/') && file.endsWith('.md')) {
+    if (file.startsWith('docs/help/') && file.endsWith('.md') && file !== INDEX) {
       if (!/\.(es|en|pt)\.md$/.test(file)) errors.push(`${file}: expected .es.md, .en.md or .pt.md`);
       const spanish = file.replace(/\.(en|pt)\.md$/, '.es.md');
       if (!files.has(spanish)) errors.push(`${file}: no Spanish source`);

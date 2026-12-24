@@ -14,6 +14,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { i18n } from '@tricigo/i18n';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -88,9 +89,15 @@ describe('rider profile header', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('12025550146');
   });
 
-  it('shows the phone hint when the saved phone is only spaces', async () => {
-    await showProfile({ phone: '   ' });
-    expect(screenText()).toContain('+53 5XXXXXXX o 6XXXXXXX');
+  it.each([
+    ['es', '   ', 'Sin teléfono registrado'],
+    ['en', null, 'No phone number on file'],
+    ['pt', '', 'Nenhum telefone cadastrado'],
+  ] as const)('labels a missing phone without showing an example number in %s', async (language, phone, label) => {
+    await i18n.changeLanguage(language);
+    await showProfile({ phone });
+    expect(screenText()).toContain(label);
+    expect(screenText()).not.toMatch(/5X{7}|6X{7}/);
   });
 
   it('shows the requested +1 phone in international form', async () => {

@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Solicitar una cuenta para los viajes de tu empresa",
-  "date": "2026-12-18",
+  "title": "Pedir una cuenta de empresa y viajar a su cargo",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "corporate"
@@ -15,11 +15,23 @@
 }
 ---
 
-1. Abre **Perfil** → **Corporativo** en la app del pasajero. Si ya aparece tu empresa, revisa esa cuenta antes de enviar otra solicitud.
-2. Para registrar la empresa en la web, entra en [Empresas](https://tricigo.com/empresas) y elige **Solicitar mi cuenta corporativa**. Inicia sesión con la cuenta que usará la empresa. También puedes completar el formulario en la app si aparece.
-3. Escribe el nombre de la empresa y un teléfono móvil cubano de contacto. Selecciona el sector y el tamaño de la empresa. Revisa los datos y elige **Enviar solicitud**.
-4. En la web, elige **Ver mi solicitud**. También puedes regresar a **Corporativo** en la app. Si aparece **Solicitud en revisión**, espera la respuesta. Ante una **Solicitud rechazada**, revisa el motivo si aparece y corrige los datos en **Cuentas corporativas** en la web.
+1. En la app de pasajero, abre **Perfil** → **Corporativo**. Si ya aparece tu empresa, revisa esa cuenta antes de enviar otra solicitud. En la web, entra en [Empresas](https://tricigo.com/empresas) y toca **Solicitar mi cuenta corporativa**.
+2. Inicia sesión con la cuenta que usará la empresa. Escribe el nombre de la empresa y un móvil cubano de contacto, y elige el sector y el tamaño. Revisa los datos y toca **Enviar solicitud**.
+3. Si aparece **Solicitud en revisión**, vuelve a abrir **Corporativo** más tarde para ver la respuesta, porque la app no te avisa cuando cambia. En la web, toca **Ver mi solicitud**.
+4. Si aparece **Solicitud rechazada**, lee el motivo si lo hay. Debajo verás el formulario vacío. Escribe otra vez los datos, ya corregidos, y toca **Enviar solicitud**.
 
-Si pierdes la conexión al enviar, la empresa podría haber quedado registrada. Cuando vuelva la conexión, consulta el estado de la solicitud. Repetir el envío puede duplicar el registro. Si sigues sin ver el estado, consulta con soporte antes de intentarlo otra vez.
+## Si se interrumpe el envío
 
-Cuando tengas acceso a la cuenta aprobada, busca su nombre en la app. Si administras la cuenta, podrás consultar **Empleados**, **Editar políticas** y **Facturación**. Para gestionar un grupo de conductores, abre **Flota de conductores**.
+Si el formulario sigue abierto, vuelve a intentarlo con los mismos datos cuando recuperes la conexión. Si ya recibimos la solicitud, verás la que enviaste. Si cerraste el formulario, vuelve a abrirlo con la misma cuenta en la misma app o el mismo navegador. No empieces otra solicitud desde otro dispositivo para comprobarlo.
+
+- Si el perfil confirma que ya recibimos la solicitud pero no puede mostrar el estado, toca **Actualizar estado**. No hace falta enviarla de nuevo.
+- Si un aviso dice que ya recibimos otros datos, revisa la solicitud original. Los cambios posteriores no se aplicaron.
+- Si no se puede leer la solicitud guardada o no queda claro si se envió, [escribe a soporte](../ayuda/contacto.es.md) antes de empezar otra.
+
+## Cuando se apruebe la cuenta
+
+La empresa paga con un saldo que se recarga antes. Si administras la cuenta, abre **Corporativo** en la app, busca **Facturación**, escribe el monto y toca **Recargar**. El pago es con tarjeta y no funciona desde Cuba. Sin saldo suficiente no se puede pedir el viaje a cuenta de la empresa.
+
+Para que otra persona viaje a cuenta de la empresa, usa **Empleados** → **Agregar empleado**. Esa persona ya debe tener una cuenta de TriciGo con su teléfono confirmado.
+
+Para pedir un viaje a cuenta de la empresa, usa [la web](https://tricigo.com/book). Cuando aparezca el precio, busca **Cobrar a** y toca el nombre de la empresa. En la app todavía no existe esa opción.

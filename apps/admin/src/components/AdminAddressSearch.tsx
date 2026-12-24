@@ -147,6 +147,12 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
           value={query}
           onChange={(e) => handleChange(e.target.value)}
           onFocus={() => { if (results.length > 0) setOpen(true); }}
+          // The first Escape closes the list, not the window around it.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !open) return;
+            e.preventDefault();
+            setOpen(false);
+          }}
           // Blur is delayed so a click on a row lands before the list unmounts.
           onBlur={() => setTimeout(() => setOpen(false), 150)}
         />

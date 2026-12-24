@@ -37,7 +37,7 @@ function ownRide(status: Ride['status']): Ride {
   } as Ride;
 }
 
-/** The own ride is on its way; a Moto booking for someone else waits on its confirmation. */
+/** The own ride is on its way; a Moto booking for someone else waits on the trip form, priced. */
 function pauseMotoBookingAndOpenOwnRide(flags: { guestRidesEnabled: boolean; trackingRideSlots: boolean }) {
   useRideStore.setState(flags);
   const own = ownRide('in_progress');
@@ -53,8 +53,8 @@ function pauseMotoBookingAndOpenOwnRide(flags: { guestRidesEnabled: boolean; tra
     fareEstimate: moto,
     fareEstimatedAt: now,
   });
-  store().setFlowStep('reviewing');
-  expect(store().bookingStep).toBe('reviewing');
+  store().setFlowStep('selecting');
+  expect(store().bookingStep).toBe('selecting');
   store().selectRide(own.id);
   expect(store().flowStep).toBe('active');
   return own;
@@ -70,7 +70,7 @@ describe.each([
   { name: 'new bookings on', guestRidesEnabled: true, trackingRideSlots: false },
   { name: 'new bookings off, two rides followed', guestRidesEnabled: false, trackingRideSlots: true },
 ])('a paused booking when the ride on screen completes ($name)', (flags) => {
-  it('keeps the booking\'s vehicle and prices, and resumes on a usable confirmation', () => {
+  it('keeps the booking\'s vehicle and prices, and resumes the trip form with them', () => {
     const own = pauseMotoBookingAndOpenOwnRide(flags);
 
     expect(store().updateRideFromRealtime({ ...ownRide('completed'), updated_at: '2026-12-13T11:59:00.000Z' })).toBe(true);
@@ -81,18 +81,18 @@ describe.each([
     expect(store().allFareEstimates?.moto_standard?.estimated_fare_cup).toBe(2200);
 
     store().resumeBooking();
-    expect(store().flowStep).toBe('reviewing');
+    expect(store().flowStep).toBe('selecting');
     expect(store().activeRide).toBeNull();
     expect(store().draft.dropoff?.address).toBe('Hotel Nacional');
     expect(store().fareEstimate?.service_type).toBe('moto_standard');
   });
 
-  it('closing the rating of that ride goes back to the same confirmation', () => {
+  it('closing the rating of that ride goes back to the same booking', () => {
     const own = pauseMotoBookingAndOpenOwnRide(flags);
     store().updateRideFromRealtime({ ...ownRide('completed'), updated_at: '2026-12-13T11:59:00.000Z' });
 
     store().dismissRide(own.id);
-    expect(store().flowStep).toBe('reviewing');
+    expect(store().flowStep).toBe('selecting');
     expect(store().activeRide).toBeNull();
     expect(store().draft.serviceType).toBe('moto_standard');
     expect(store().fareEstimate?.estimated_fare_cup).toBe(2200);
@@ -115,8 +115,8 @@ describe('a completed ride with no booking paused', () => {
   });
 });
 
-describe('resuming a confirmation that has no price any more', () => {
-  it('goes back to the trip form, which prices it again, instead of an empty confirmation', () => {
+describe('resuming a booking whose prices were cleared', () => {
+  it('goes back to the trip form, which prices it again', () => {
     const own = pauseMotoBookingAndOpenOwnRide({ guestRidesEnabled: true, trackingRideSlots: false });
     store().clearFares();
     expect(store().fareEstimate).toBeNull();

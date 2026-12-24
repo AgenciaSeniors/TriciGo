@@ -23,6 +23,8 @@ function buttonTag(file: string, marker: string): string {
 
 it.each([
   ['src/components/BookingStopRows.tsx', "t('ride.add_stop'"],
+  // Seen on the emulator (P21): 16 by 17 on Android, with no background.
+  ['app/(tabs)/profile.tsx', 'name="pencil"'],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });

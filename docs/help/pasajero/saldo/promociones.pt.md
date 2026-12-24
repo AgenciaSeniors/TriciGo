@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir o desconto antes de pedir a corrida",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "promos"
@@ -15,10 +15,12 @@
 }
 ---
 
-1. Escolha o local de embarque, o destino e o serviço. Aguarde a estimativa de preço.
-2. Procure **Código promocional**. Se aparecer **Tem um código?**, toque nessa opção para abrir o campo. Digite seu código ou confira o que veio pelo link. Toque em **Aplicar** se o desconto ainda não apareceu.
-3. Confira o desconto e o total antes de confirmar. Se mudar o destino ou o serviço, aguarde a nova estimativa e confira os dois valores de novo.
+1. Escolha o embarque, o destino e o serviço. Espere aparecer o preço estimado.
+2. No app, toque em **Código promocional** para abrir o campo. No site, o campo já está aberto. Digite seu código, ou confira o que veio com o link, e toque em **Aplicar** se ainda não aparecer o desconto.
+3. Confira o desconto e o total antes de confirmar a viagem. Se mudar o destino, o serviço, a hora ou a forma de pagamento, o desconto pode sair: espere o novo preço e toque em **Aplicar** de novo.
 
-Se o desconto não aparecer, leia o aviso e confira as datas e condições da oferta. Algumas promoções só valem para a primeira corrida ou para a conta que recebeu o código. Se precisar do desconto, espere até vê-lo no preço antes de pedir a corrida.
+Se o desconto não aparecer, leia o aviso e confira as datas e as condições da oferta. Algumas só valem para a primeira viagem ou para a conta que recebeu o código. Se o desconto for indispensável para você, espere vê-lo no preço antes de pedir a viagem.
 
-Uma promoção de cadastro pode aparecer automaticamente em uma corrida que você paga. Essa oferta de cadastro não vale para entregas nem para corridas pagas por uma empresa. Se aplicar outro código, confira qual desconto entrou no total.
+Você precisa ter o telefone confirmado, e cada código só pode ser usado uma vez por telefone, mesmo que abra outra conta. Se cancelar a viagem, pode usá-lo de novo.
+
+Se você se cadastrou com um código que trazia uma promoção, ela pode ser aplicada sozinha em uma viagem paga por você. Não vale para entregas nem para viagens pagas por uma empresa.

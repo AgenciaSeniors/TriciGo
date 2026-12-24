@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { RecordRides } from '@/components/panel/RecordRides';
 import { RecordWalletEntries } from '@/components/panel/RecordWalletEntries';
@@ -23,6 +23,7 @@ import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { Ban, Trash2 } from 'lucide-react';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
@@ -89,11 +90,13 @@ function AdminUserDetailPage() {
   const openRides = useOpenRides(id, blockModalOpen && detail?.user.is_active === true);
   const riderRides = openRides.state === 'ready' ? openRides.rides.filter((r) => r.role === 'rider') : [];
 
+  const blockReasonRef = useRef<HTMLTextAreaElement>(null);
   const openBlockModal = () => {
     setBlockReason('');
     setCancelRides(false);
     setBlockModalOpen(true);
   };
+  const closeBlockModal = () => { setBlockModalOpen(false); setBlockReason(''); };
 
   const handleAdjustWallet = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     if (!id) return;
@@ -105,8 +108,8 @@ function AdminUserDetailPage() {
         defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
       }));
       setWalletModalOpen(false);
-      // Refresh user detail to see new balance
-      await refreshDetail();
+      // The new balance. Not waited for: the window can be opened again meanwhile.
+      refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -178,7 +181,7 @@ function AdminUserDetailPage() {
   };
 
   const handleToggleActive = async () => {
-    if (!id || !detail) return;
+    if (!id || !detail || blockUpdating) return;
     const newActive = !detail.user.is_active;
     if (!isReasonValid(blockReason)) return;
     const toCancel = !newActive && cancelRides ? riderRides : [];
@@ -192,8 +195,7 @@ function AdminUserDetailPage() {
       // be canceled does not undo the block: support is told to finish it from Asistir.
       const canceled = await Promise.allSettled(toCancel.map((r) => adminService.cancelRide(r.id, BLOCK_CANCEL_REASON)));
       if (toCancel.length > 0) notifySupportRidesChanged();
-      setBlockModalOpen(false);
-      setBlockReason('');
+      closeBlockModal();
       // With the dialog closed: it asks to block or to unblock by this flag.
       setDetail((prev) =>
         prev
@@ -588,51 +590,50 @@ function AdminUserDetailPage() {
       />
 
       {/* Block / unblock modal */}
-      {blockModalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="block-user-title" className="bg-surface-elevated rounded-xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto">
-            <h3 id="block-user-title" className="text-lg font-bold mb-4">{t(user.is_active ? 'users.block_user' : 'users.unblock_user')}</h3>
-            <p className="text-sm text-ink-muted mb-4">{t(user.is_active ? 'users.block_confirm' : 'users.unblock_confirm')}</p>
-            {user.is_active && <OpenRidesNotice result={openRides} />}
-            {user.is_active && riderRides.length > 0 && can('rides.act') && (
-              <label className="mb-4 flex items-start gap-2 text-sm text-ink">
-                <input
-                  type="checkbox"
-                  checked={cancelRides}
-                  onChange={(e) => setCancelRides(e.target.checked)}
-                  className="mt-0.5"
-                />
-                {t('users.block_cancel_rides')}
-              </label>
-            )}
-            <textarea
-              value={blockReason}
-              onChange={(e) => setBlockReason(e.target.value)}
-              placeholder={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
-              aria-label={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
-              className="w-full border border-line bg-surface text-ink rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:border-primary-500"
-              rows={3}
+      <AdminDialog
+        open={blockModalOpen}
+        title={t(user.is_active ? 'users.block_user' : 'users.unblock_user')}
+        description={t(user.is_active ? 'users.block_confirm' : 'users.unblock_confirm')}
+        onClose={closeBlockModal}
+        busy={blockUpdating}
+        initialFocus={blockReasonRef}
+        actions={
+          <>
+            <DialogButton onClick={closeBlockModal} disabled={blockUpdating}>{t('common.cancel')}</DialogButton>
+            <DialogButton
+              tone={user.is_active ? 'danger' : 'primary'}
+              onClick={handleToggleActive}
+              disabled={blockUpdating || !isReasonValid(blockReason)}
+            >
+              {blockUpdating ? t('common.processing') : t('common.confirm')}
+            </DialogButton>
+          </>
+        }
+      >
+        {user.is_active && <OpenRidesNotice result={openRides} />}
+        {user.is_active && riderRides.length > 0 && can('rides.act') && (
+          <label className="mb-4 flex items-start gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={cancelRides}
+              onChange={(e) => setCancelRides(e.target.checked)}
+              disabled={blockUpdating}
+              className="mt-0.5"
             />
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => { setBlockModalOpen(false); setBlockReason(''); }}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-ink-muted hover:bg-surface-sunken transition-colors"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                onClick={handleToggleActive}
-                disabled={blockUpdating || !isReasonValid(blockReason)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50 ${
-                  user.is_active ? 'bg-red-600 hover:bg-red-700' : 'bg-green-700 hover:bg-green-800'
-                }`}
-              >
-                {blockUpdating ? t('common.processing') : t('common.confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            {t('users.block_cancel_rides')}
+          </label>
+        )}
+        <textarea
+          ref={blockReasonRef}
+          value={blockReason}
+          onChange={(e) => setBlockReason(e.target.value)}
+          disabled={blockUpdating}
+          placeholder={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
+          aria-label={t(user.is_active ? 'users.block_reason' : 'users.unblock_reason')}
+          className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm"
+          rows={3}
+        />
+      </AdminDialog>
     </div>
   );
 }
