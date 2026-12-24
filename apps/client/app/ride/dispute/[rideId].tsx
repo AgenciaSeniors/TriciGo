@@ -231,7 +231,7 @@ export default function DisputeFormScreen() {
           {t('dispute.evidence_hint', { defaultValue: 'Adjunta capturas o fotos como evidencia (máx. {{max}})', max: MAX_EVIDENCE_PHOTOS })}
         </Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-6">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-6">
           <View className="flex-row gap-2">
             {evidenceUris.map((uri, index) => (
               <View key={uri} className="relative">

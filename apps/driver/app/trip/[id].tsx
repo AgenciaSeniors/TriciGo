@@ -7,6 +7,8 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
+import { ErrorState } from '@tricigo/ui/ErrorState';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
@@ -40,6 +42,10 @@ export default function TripDetailScreen() {
   const [readingSubsidy, setReadingSubsidy] = useState(false);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // The read failed, which is not the same as a trip that is not there.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -65,6 +71,7 @@ export default function TripDetailScreen() {
           }
         }
         if (!cancelled) {
+          setFailed(false);
           setRide(rideData);
           setPricing(pricingData);
           setPromoSubsidy(subsidy);
@@ -104,14 +111,24 @@ export default function TripDetailScreen() {
         }
       } catch (err) {
         console.error('Error loading trip detail:', err);
+        // 22P02: the id of a broken link is not a uuid. Asking again gives the same answer.
+        if (!cancelled) setFailed((err as { code?: unknown } | null)?.code !== '22P02');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     }
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, attempt]);
+
+  function retryTrip() {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }
 
   async function retrySubsidy() {
     setReadingSubsidy(true);
@@ -154,12 +171,19 @@ export default function TripDetailScreen() {
 
   if (!ride) {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
-          </Pressable>
-          <Text variant="body" color="primary" className="opacity-50">{t('trip.not_found')}</Text>
+      <Screen bg="cuban" padded>
+        <View className="flex-1 pt-4">
+          <ScreenHeader title={t('trip.trip_detail')} onBack={() => router.back()} />
+          {failed ? (
+            <ErrorState
+              title={t('trip.unavailable_title')}
+              description={t('trip.unavailable_body')}
+              onRetry={retryTrip}
+              retrying={retrying}
+            />
+          ) : (
+            <ErrorState icon="search-outline" title={t('trip.not_found')} description={t('trip.not_found_body')} />
+          )}
         </View>
       </Screen>
     );

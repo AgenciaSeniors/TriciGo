@@ -1461,7 +1461,7 @@ function AddressSearchInputInner({
             <Text variant="caption" color="secondary" className="mb-2 px-1">
               {t('ride.popular_places', { defaultValue: 'Lugares populares' })}
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View className="flex-row gap-2">
                 {nearbyPresets.map((p) => (
                   <Pressable

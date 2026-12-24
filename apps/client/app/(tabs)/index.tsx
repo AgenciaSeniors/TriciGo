@@ -5137,7 +5137,7 @@ function SelectingView({ openPicker }: {
                 )}
                 {/* Package category chips */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.package_category', { defaultValue: 'Categoría' })}</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginBottom: 8 }}>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {/* UX/bugfix: chips used English keys ('documents',
                        'food', …) but PackageCategory is Spanish

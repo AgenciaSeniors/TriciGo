@@ -63,6 +63,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
           deceleration is the combination that actually pages these cards. */}
       <ScrollView
         horizontal
+        keyboardShouldPersistTaps="handled"
         snapToInterval={cardWidth + 10}
         snapToAlignment="start"
         decelerationRate="fast"
