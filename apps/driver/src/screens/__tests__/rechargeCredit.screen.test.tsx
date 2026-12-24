@@ -28,6 +28,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import RechargeScreen from '../../../app/wallet/recharge';
+import { router } from 'expo-router';
 import { colors } from '@tricigo/theme';
 
 const darkPageTertiary = (() => {
@@ -283,6 +284,30 @@ describe('driver recharge: from Cuba', () => {
     ), WAIT);
     expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  // Cross-review c6, R1-01: the payment of a relative goes to the wallet of the account's role. An
+  // admin with an approved driver profile keeps that role, and the money would land as a passenger.
+  it.each(['admin', 'super_admin', undefined] as const)('an account with the role %s is sent to support, before and after the refusal', async (role) => {
+    vi.mocked(Alert.alert).mockClear();
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    openURL.mockClear();
+    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
+    useAuthStore.getState().setUser({ ...DRIVER, role } as never);
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'region_unsupported', detail: 'x' }, { status: 451 }));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.'), WAIT);
+    expect(screenText()).not.toContain('tricigo.com/recargar');
+    const support = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === 'Escribir a soporte');
+    await press(support!);
+    expect(push).toHaveBeenCalledWith('/profile/help');
+    expect(openURL).not.toHaveBeenCalled();
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó', 'No se puede pagar con tarjeta desde tu país. Escribe a soporte para recargar tu saldo de trabajo.',
+    ), WAIT);
   });
 
   it('any other failure still says so in a toast', async () => {

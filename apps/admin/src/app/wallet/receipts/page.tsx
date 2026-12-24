@@ -15,7 +15,7 @@ import { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Download, RefreshCcw, Search, FileText } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
-import { TRICICOIN_NAME, formatCUP, formatTriciCoin, formatUSD } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatCUP, formatTRC, formatUSD } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
@@ -43,13 +43,14 @@ function formatCup(value: string | number) {
 }
 
 // tc_credited is whole TriciCoin (1 TriciCoin = 1 CUP) stored as numeric with
-// ".00", so it reads like the rest of the panel: formatTriciCoin (TG-120). A
+// ".00", so it reads like the rest of the panel (TG-120). A
 // row with a fraction (an old receipt) keeps its two decimals instead of
 // being rounded away.
 function formatTc(value: string | number) {
   const n = typeof value === 'string' ? parseFloat(value) : value;
   const amount = Number.isFinite(n) ? n : 0;
-  if (Number.isInteger(amount)) return formatTriciCoin(amount);
+  // formatTRC keeps the sign: a balance never goes under 0, a receipt can.
+  if (Number.isInteger(amount)) return formatTRC(amount);
   return `${amount.toLocaleString('es-CU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${TRICICOIN_NAME}`;
 }
 

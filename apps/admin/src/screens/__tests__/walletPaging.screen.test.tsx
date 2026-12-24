@@ -2,7 +2,7 @@ import WalletPage from '@/app/wallet/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReceiptsPage from '@/app/wallet/receipts/page';
 import { advance, getField, typeInto } from '@tricigo/screen-test/dom';
-import { formatTriciCoin, formatUSD } from '@tricigo/utils';
+import { formatTRC, formatTriciCoin, formatUSD } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import type { ComponentProps, ComponentType } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -203,6 +203,17 @@ it('shows whole TriciCoin amounts the way the rest of the panel does', async () 
   expect(cards[2]?.textContent).toBe(formatTriciCoin(13600));
   expect(rows()[0]?.textContent).toContain(formatTriciCoin(13600));
   expect(screenText()).not.toContain('13600.00');
+  expect(screenText()).not.toMatch(/\bTC\b/);
+});
+
+it('a whole amount under 0 keeps its sign: 0 would be another receipt', async () => {
+  const whole = [{ ...receipts[0], tc_credited: '-1500.00', usd_charged: '14.21' }];
+  serve(backend, 'wallet_receipts', whole);
+  await render(ReceiptsPage);
+  const cards = document.querySelectorAll('p.font-editorial');
+  expect(cards[2]?.textContent).toBe(formatTRC(-1500));
+  expect(rows()[0]?.textContent).toContain(formatTRC(-1500));
+  expect(screenText()).not.toContain('-1500.00');
   expect(screenText()).not.toMatch(/\bTC\b/);
 });
 
