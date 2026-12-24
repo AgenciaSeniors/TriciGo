@@ -63,6 +63,18 @@ The open chat owned the queue. Seen on the emulator:
   arrives by realtime or by the poll. If it is rejected, the tab that sent it
   says so.
 
+## Also here, seen on the emulator
+
+- **First tap with the keyboard open.** Six scroll views under or next to a field took
+  it: the package category, the dispute photos, popular and partner places, the
+  fleet request form and the options of the driver's signup. A guard
+  (`firstTapGuard.test.ts`) reads the next one. Referrals (both apps) is missing:
+  #2032 changes those files.
+- **The driver's trip detail that does not load** says so, with a retry, on the
+  cream page with the shared header. "Viaje no encontrado" is only for a trip the
+  server does not have.
+- **My trips, one notice for both failures**, waits for #2032, which brings the second one.
+
 ## Checked
 
 Tests per point and surface, each failing without its change, and both flows in
