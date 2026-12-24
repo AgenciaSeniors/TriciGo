@@ -150,6 +150,7 @@ describe('B5: back from the background, the sheet is mounted again where the dri
 // (popular zones, simple map, suggest a place). Online with a location, at 480, 640 and 800 pt,
 // with the sheet open and expanded: no two touch areas overlap.
 // ============================================================
+import { MAP_EDGE } from '@/components/MapRoundButton';
 import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom } from '@/utils/homeSheet';
 
 describe('m2 B6: the map controls never overlap', () => {
@@ -172,12 +173,12 @@ describe('m2 B6: the map controls never overlap', () => {
     const points = homeSheetSnapPoints({ containerH, topInset, ...measured });
     const columnBottom = homeMapControlsBottom({ safeTop: statusBar, popular: true, simple: true, suggest: true, preview: false });
     const column: Rect[] = (['popular', 'simple', 'suggest'] as const).map((name) => ({
-      name, x: W - 12 - SIZE, y: statusBar + HOME_MAP_CONTROL_TOPS[name],
+      name, x: W - MAP_EDGE - SIZE, y: statusBar + HOME_MAP_CONTROL_TOPS[name],
     }));
     for (let index = 0; index < points.length; index += 1) {
       const sheetH = homeSheetHeightAt(points, index);
       const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
-      const recenter: Rect = { name: 'recenter', x: recenterSide === 'left' ? 12 : W - 12 - SIZE, y: windowH - recenterBottom - SIZE };
+      const recenter: Rect = { name: 'recenter', x: recenterSide === 'left' ? MAP_EDGE : W - MAP_EDGE - SIZE, y: windowH - recenterBottom - SIZE };
       for (const button of column) expect(hit(recenter, button), `${button.name} at index ${index}`).toBe(false);
       // Still under the header and above the sheet's top edge or on it, as before.
       expect(recenter.y, `index ${index}`).toBeGreaterThanOrEqual(topInset);

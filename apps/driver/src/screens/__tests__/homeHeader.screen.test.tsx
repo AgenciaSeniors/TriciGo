@@ -3,47 +3,42 @@
 //
 // Four pills in three heights and four backgrounds, with gaps of 2, 14 and 15 pt;
 // "conductor" squeezed against a dash; and online, "C…" pushing the header down.
-// Now: the logo, the bell and the status, one height, one background, one gap.
-// The language lives in Settings, as for the rider.
+// Now: the logo, the language, the bell and the status, one height, one background, one gap.
+// TG-8 put the role under the wordmark and made the language a round button like the bell.
 // ============================================================
 
 import { describe, expect, it } from 'vitest';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeHeader, HOME_HEADER_ITEM_H } from '@/components/HomeHeader';
 
 const D = { ns: 'driver' };
 const Header = (p: { isOnline: boolean }) => <HomeHeader isOnline={p.isOnline} notifEnabled />;
 
-/** The header's pills, left to right. */
-const items = () => [...document.querySelectorAll('[data-testid^="home-header-"]')] as HTMLElement[];
+const part = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+const language = () => getButton(`${tr('onboarding.language', D)}, ES`);
 
 describe('home header', () => {
-  it.each([false, true])('online %s: logo, bell and status, one height, one background, one gap', async (isOnline) => {
+  it.each([false, true])('online %s: logo, language, bell and status, one height, one background, one gap', async (isOnline) => {
     await renderScreen(Header, { isOnline });
-    const found = items().map((el) => el.dataset.testid);
-    expect(found).toEqual(['home-header-logo', 'home-header-bell', 'home-header-status']);
-    const heights = new Set(items().map((el) => getComputedStyle(el).height));
-    const backgrounds = new Set(items().map((el) => getComputedStyle(el).backgroundColor));
-    expect([...heights]).toEqual([`${HOME_HEADER_ITEM_H}px`]);
-    expect(backgrounds.size).toBe(1);
-    const row = document.querySelector('[data-testid="header-actions"]') as HTMLElement;
-    expect(getComputedStyle(row).columnGap || getComputedStyle(row).gap).toBe('8px');
+    const row = part('header-actions');
+    const items = [part('home-header-logo'), language(), part('home-header-bell'), part('home-header-status')];
+    // Side by side, in that order, and nothing else.
+    expect([...row.parentElement!.children]).toEqual([items[0], row]);
+    expect([...row.children].map((child) => items.findIndex((item) => child.contains(item)))).toEqual([1, 2, 3]);
+    expect(new Set(items.map((el) => getComputedStyle(el).height))).toEqual(new Set([`${HOME_HEADER_ITEM_H}px`]));
+    expect(new Set(items.map((el) => getComputedStyle(el).backgroundColor)).size).toBe(1);
+    for (const gaps of [row, row.parentElement!]) expect(getComputedStyle(gaps).columnGap || getComputedStyle(gaps).gap).toBe('8px');
     expect(screenText()).toContain(isOnline ? tr('home.online', D) : tr('home.offline', D));
   });
 
-  it('no language pill (the language is in Settings)', async () => {
-    await renderScreen(Header, { isOnline: false });
-    expect(document.querySelector('[data-testid="language-switcher"]')).toBeNull();
-    expect(screenText()).not.toMatch(/\bES\b/);
-  });
-
-  it('"Conductor" sits apart from the logo, without a dash, on one line', async () => {
+  it('"Conductor" sits under the wordmark, without a dash, on one line', async () => {
     await renderScreen(Header, { isOnline: true });
-    const label = [...document.querySelectorAll('[data-testid="home-header-logo"] div[dir="auto"]')]
-      .find((el) => el.textContent === tr('common.driver_label', D)) as HTMLElement;
-    expect(label).toBeTruthy();
-    expect(getComputedStyle(label).marginLeft).toBe('8px');
-    expect(document.querySelector('[data-testid="home-header-logo-divider"]')).toBeNull();
+    const [wordmark, label, ...rest] = [...part('home-header-logo').children] as HTMLElement[];
+    expect(getComputedStyle(part('home-header-logo')).flexDirection).toBe('column');
+    expect(getComputedStyle(wordmark!).width).toBe('76px');
+    expect(label!.textContent).toBe(tr('common.driver_label', D));
+    expect(getComputedStyle(label!).whiteSpace).toBe('nowrap');
+    expect(rest).toEqual([]);
   });
 });

@@ -1,9 +1,11 @@
 import React, { useState, useCallback } from 'react';
-import { Pressable, View, StyleSheet } from 'react-native';
+import { Keyboard, Pressable, View, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from '@tricigo/i18n';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 const LANGUAGES = [
   { code: 'es', label: 'ES' },
@@ -12,14 +14,16 @@ const LANGUAGES = [
 ] as const;
 
 interface LanguageSwitcherProps {
-  /** 'pill' = glassmorphism for floating header, 'compact' = onboarding header */
-  variant?: 'pill' | 'compact';
+  /** 'pill' = login, 'compact' = onboarding header, 'round' = over the map, next to the bell */
+  variant?: 'pill' | 'compact' | 'round';
 }
 
 export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps) {
   const { i18n, t } = useTranslation('driver');
   const [showPicker, setShowPicker] = useState(false);
   const currentLang = i18n.language || 'es';
+  // Over the home it hides "Quedarme aquí": the auto-navigation does not count under it (TG-110).
+  useCoverHome('language', showPicker);
 
   const handleChange = useCallback(
     (code: string) => {
@@ -30,73 +34,89 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
     [i18n],
   );
 
-  const isPill = variant === 'pill';
+  const isPill = variant !== 'compact';
+  const isRound = variant === 'round';
 
   return (
-    <View style={s.wrapper}>
+    <View>
       <Pressable
-        onPress={() => setShowPicker(!showPicker)}
-        style={[s.trigger, isPill ? s.triggerPill : s.triggerCompact]}
+        onPress={() => {
+          Keyboard.dismiss();
+          setShowPicker(true);
+        }}
+        style={[s.trigger, isPill ? s.triggerPill : s.triggerCompact, isRound && s.triggerRound]}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('onboarding.language')}, ${currentLang.toUpperCase()}`}
+        accessibilityState={{ expanded: showPicker }}
       >
         <Ionicons name="globe-outline" size={isPill ? 15 : 14} color="#FF4D00" />
         <Text
           variant="caption"
-          style={{ color: '#FF4D00', fontWeight: '700', fontSize: isPill ? 12 : 11 }}
+          maxFontSizeMultiplier={isRound ? 1.2 : undefined}
+          style={[{ color: '#FF4D00', fontWeight: '700', fontSize: isPill ? 12 : 11 }, isRound && s.roundText]}
         >
           {currentLang.toUpperCase()}
         </Text>
-        <Ionicons name="chevron-down" size={12} color="rgba(255,255,255,0.7)" />
+        {!isRound && <Ionicons name="chevron-down" size={12} color="rgba(255,255,255,0.7)" />}
       </Pressable>
 
-      {showPicker && (
-        <View style={[s.dropdown, isPill ? s.dropdownPill : s.dropdownCompact]}>
+      {/* A window of its own. Hanging from the button it was outside the box of its parent, and
+          Android gives TalkBack only the part of a view that is inside. */}
+      <BottomSheet visible={showPicker} onClose={() => setShowPicker(false)}>
+        <Text variant="h4" accessibilityRole="header" className="mb-2">{t('onboarding.language')}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={t('onboarding.language')}>
           {LANGUAGES.map((lang) => {
             const isActive = currentLang === lang.code;
+            const name = t(`onboarding.lang_${lang.code}`, { defaultValue: lang.label });
             return (
               <Pressable
                 key={lang.code}
                 onPress={() => handleChange(lang.code)}
-                style={[s.option, isActive && s.optionActive]}
+                accessibilityRole="radio"
+                accessibilityLabel={name}
+                aria-checked={isActive}
+                style={s.option}
               >
-                {isActive && (
-                  <Ionicons name="checkmark" size={14} color="#FF4D00" />
-                )}
-                <Text
-                  variant="bodySmall"
-                  style={{
-                    color: isActive ? '#FF4D00' : '#FFFFFF',
-                    fontWeight: isActive ? '700' : '400',
-                    marginLeft: isActive ? 0 : 22,
-                  }}
-                >
-                  {t(`onboarding.lang_${lang.code}`, { defaultValue: lang.label })}
-                </Text>
+                <Text variant="body" style={isActive ? { fontWeight: '700' } : undefined}>{name}</Text>
+                {isActive && <Ionicons name="checkmark" size={22} color="#FF4D00" />}
               </Pressable>
             );
           })}
         </View>
-      )}
+      </BottomSheet>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrapper: {
-    position: 'relative',
-    zIndex: 200,
-  },
   trigger: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   triggerPill: {
-    backgroundColor: 'rgba(20,20,20,0.7)',
+    // Almost solid: over the light map the orange on a 70 % black was 2.2:1.
+    backgroundColor: 'rgba(13,13,26,0.94)',
     borderRadius: 20,
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
+  },
+  // The bell's shape and size. As a pill of 77 it covered the logo at 360 points of width.
+  triggerRound: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 0,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  roundText: {
+    fontSize: 11,
+    lineHeight: 13,
   },
   triggerCompact: {
     backgroundColor: '#1a1a2e',
@@ -104,33 +124,10 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  dropdown: {
-    position: 'absolute',
-    top: 38,
-    right: 0,
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
-    zIndex: 200,
-    minWidth: 130,
-  },
-  dropdownPill: {
-    backgroundColor: 'rgba(20,20,20,0.95)',
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  dropdownCompact: {
-    backgroundColor: '#1a1a2e',
-    borderColor: '#252540',
-  },
   option: {
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    gap: 8,
-    backgroundColor: 'transparent',
-  },
-  optionActive: {
-    backgroundColor: 'rgba(255,77,0,0.12)',
+    justifyContent: 'space-between',
   },
 });

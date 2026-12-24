@@ -299,6 +299,22 @@ describe('B6: the auto-navigation countdown runs only while "Quedarme aquí" can
     expect(openNavigation).toHaveBeenCalledTimes(1);
   });
 
+  // TG-8 made the header's language menu a sheet over the whole home.
+  it('the language sheet opened during the countdown stops it; closed, ten full seconds again', async () => {
+    await showIdleOnline();
+    await idleTenMinutes();
+    await seconds(4);
+    await press(getButton(`${tr('onboarding.language', D)}, ES`));
+    await seconds(15);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await press(getButton(tr('close', { ns: 'common' })));
+    expect(inFooter(countdownText(10))).toBe(true);
+    await seconds(9);
+    expect(openNavigation).not.toHaveBeenCalled();
+    await seconds(1);
+    expect(openNavigation).toHaveBeenCalledTimes(1);
+  });
+
   // m3 B5: the update sheet the tab layout mounts is a native Modal over the whole home. While it
   // is up, "Quedarme aquí" cannot be pressed: nothing counts; dismissed, ten full seconds again.
   const updateOpen = () => screenText().includes(tr('update.available_title', { ns: 'common' }));
