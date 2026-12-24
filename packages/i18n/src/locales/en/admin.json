@@ -1524,6 +1524,7 @@
     "min_help": "It is also the floor: a ride with a lower price is rejected.",
     "error_name": "Enter a name.",
     "error_amount": "Enter a whole number, 0 or more.",
+    "error_amount_high": "That is too high: the maximum is {{max}}.",
     "error_passengers": "Enter a whole number from 0 to {{max}}.",
     "deactivate_title": "Deactivate {{name}}?",
     "deactivate_confirm": "The app and the web stop quoting it, so nobody can request it. Rides of this service that were already requested cannot be accepted or charged until you turn it back on: wait for them to finish.",

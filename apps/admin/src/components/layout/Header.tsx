@@ -160,7 +160,7 @@ export function Header() {
             ))}
           </p>
         )}
-        <h1 className="font-display text-[0.9375rem] font-semibold break-words leading-tight text-ink lg:text-[1.0625rem] lg:tracking-[-0.02em]">
+        <h1 className="font-display text-title font-semibold break-words leading-tight text-ink lg:text-title-md lg:tracking-[-0.02em]">
           {t(page.title.labelKey)}
         </h1>
       </div>

@@ -1524,6 +1524,7 @@
     "min_help": "É também o piso: uma corrida com preço menor é rejeitada.",
     "error_name": "Digite um nome.",
     "error_amount": "Digite um número inteiro, de 0 em diante.",
+    "error_amount_high": "É alto demais: o máximo é {{max}}.",
     "error_passengers": "Digite um número inteiro, de 0 a {{max}}.",
     "deactivate_title": "Desativar {{name}}?",
     "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir. As corridas deste serviço que já foram pedidas não poderão ser aceitas nem cobradas até você ativar de novo: espere elas terminarem.",

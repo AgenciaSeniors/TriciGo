@@ -28,10 +28,16 @@ type Draft = Record<Field, string>;
 
 const MAX_PASSENGERS = 10;
 
-/** A whole number from 0, or null: a price that cannot be read is never saved as something else. */
+/** What an INTEGER column holds. */
+const MAX_AMOUNT = 2_147_483_647;
+
+/**
+ * A whole number from 0, or null: a price that cannot be read is never saved as something else. The
+ * digits are checked first, because Number reads «1e-400» as 0 and «10.0000000000000001» as 10.
+ */
 function wholeNumber(typed: string): number | null {
-  const n = typed.trim() === '' ? Number.NaN : Number(typed);
-  return Number.isInteger(n) && n >= 0 ? n : null;
+  const digits = typed.trim();
+  return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
 export default function ServiceTypesPage() {
@@ -109,6 +115,7 @@ export default function ServiceTypesPage() {
     for (const field of followsMoto(editing) ? [] : FARES) {
       const value = wholeNumber(draft[field]);
       if (value === null) errors[field] = t('service_types.error_amount');
+      else if (value > MAX_AMOUNT) errors[field] = t('service_types.error_amount_high', { max: formatCUP(MAX_AMOUNT) });
       else if (value !== editing[field]) updates[field] = value;
     }
 

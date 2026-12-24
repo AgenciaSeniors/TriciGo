@@ -174,7 +174,7 @@ export function NotificationBell() {
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                   <Bell className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
                 </span>
-                <p className="font-display text-[0.8125rem] font-semibold text-ink">
+                <p className="font-display text-title-xs font-semibold text-ink">
                   {t('notifications_bell.empty_title', { defaultValue: 'Sin novedades' })}
                 </p>
                 <p className="max-w-[28ch] text-xs text-ink-muted">
