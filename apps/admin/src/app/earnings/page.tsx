@@ -81,11 +81,11 @@ export default function EarningsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">{t('earnings.page_eyebrow')}</p>
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">{t('earnings.page_eyebrow')}</p>
           <h1 className="font-display text-page font-semibold text-ink md:text-page-lg">{t('earnings.title')}</h1>
-          <p className="mt-1 text-[12.5px] text-ink-muted">{t('earnings.metrics_description')}</p>
+          <p className="mt-1 text-12.5 text-ink-muted">{t('earnings.metrics_description')}</p>
         </div>
-        {earnings && <span className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] text-ink">
+        {earnings && <span className="rounded-lg border border-line bg-surface px-3 py-1.5 text-12 text-ink">
           {t('earnings.commission_rate', { pct: Math.round(earnings.commission_rate * 100) })}
         </span>}
       </div>
@@ -107,8 +107,8 @@ export default function EarningsPage() {
       </div>}
       <section>
         <h2 className="mb-2 font-display text-lg font-semibold text-ink">{t('earnings.top_drivers_title')}</h2>
-        <TestAccountsNote className="mb-2 text-[11.5px] text-ink-subtle" />
-        <p className="mb-3 text-[12px] text-ink-muted">{t('earnings.lifetime_scope')}</p>
+        <TestAccountsNote className="mb-2 text-11.5 text-ink-subtle" />
+        <p className="mb-3 text-12 text-ink-muted">{t('earnings.lifetime_scope')}</p>
         <DataTable<TopDriver> columns={columns} rows={drivers?.rows ?? []} keyField="driver_id"
           loading={authorized && !drivers} error={drivers?.error} onRetry={refresh}
           empty={{ icon: Users, tone: 'default', title: t('earnings.empty_top_title'), body: t('earnings.empty_top_body') }} />

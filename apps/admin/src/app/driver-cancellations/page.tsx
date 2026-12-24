@@ -173,7 +173,7 @@ export default function DriverCancellationsPage() {
           <Link href={`/drivers/${r.driver_profile_id}`} className="truncate font-medium text-ink hover:underline">
             {r.driver_name?.trim() || t('driver_cancellations.no_name', { defaultValue: 'Sin nombre' })}
           </Link>
-          <span className="text-[11px] text-ink-muted">{formatAdminDate(r.created_at)}</span>
+          <span className="text-11 text-ink-muted">{formatAdminDate(r.created_at)}</span>
         </span>
       ),
     },
@@ -183,7 +183,7 @@ export default function DriverCancellationsPage() {
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
           <span className="text-ink">{reasonLabel(r.reason_code)}</span>
-          {r.note && <span className="whitespace-pre-wrap text-[12px] text-ink-muted">“{r.note}”</span>}
+          {r.note && <span className="whitespace-pre-wrap text-12 text-ink-muted">“{r.note}”</span>}
         </span>
       ),
     },
@@ -192,7 +192,7 @@ export default function DriverCancellationsPage() {
       header: t('driver_cancellations.col_moment', { defaultValue: 'Momento' }),
       hideBelow: 'md',
       cell: (r) => (
-        <span className="flex flex-col text-[12px]">
+        <span className="flex flex-col text-12">
           <span className="text-ink">{r.from_status ? (STATUS_LABELS[r.from_status] ?? r.from_status) : '—'}</span>
           <span className="text-ink-muted">
             {[
@@ -213,7 +213,7 @@ export default function DriverCancellationsPage() {
       cell: (r) => {
         const pausedNow = !!r.pause_until && Date.parse(r.pause_until) > now;
         return (
-          <span className="flex flex-col gap-0.5 text-[12px]">
+          <span className="flex flex-col gap-0.5 text-12">
             <span className={r.counted ? 'font-medium text-amber-800 dark:text-amber-400' : 'text-ink'}>
               {t(`driver_cancellations.kind_${r.kind}`, { defaultValue: KIND_LABELS[r.kind] ?? r.kind })}
             </span>
@@ -254,7 +254,7 @@ export default function DriverCancellationsPage() {
                 type="button"
                 onClick={() => void review(r, true)}
                 disabled={busy !== null}
-                className="h-8 rounded-lg border border-line px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle"
+                className="min-h-8 rounded-lg border border-line px-2.5 py-1 text-12 font-medium text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle"
               >
                 {t('driver_cancellations.action_lift', { defaultValue: 'Quitar pausa' })}
               </button>
@@ -264,7 +264,7 @@ export default function DriverCancellationsPage() {
                 type="button"
                 onClick={() => void review(r, false)}
                 disabled={busy !== null}
-                className="h-8 rounded-lg bg-primary-700 px-2.5 text-[12px] font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle"
+                className="min-h-8 rounded-lg bg-primary-700 px-2.5 py-1 text-12 font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle"
               >
                 {t('driver_cancellations.action_reviewed', { defaultValue: 'Marcar revisada' })}
               </button>
@@ -311,7 +311,7 @@ export default function DriverCancellationsPage() {
 
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-[13px] text-ink-muted">
+      <p className="max-w-3xl text-13 text-ink-muted">
         {t('driver_cancellations.intro', {
           defaultValue:
             'Viajes que canceló el conductor después de aceptarlos, con el motivo y lo que escribió. Una cancelación que cuenta deja al conductor sin ofertas un rato (15 min la 1.ª de la semana, 1 h la 2.ª, 24 h desde la 3.ª). No cuentan las de los primeros 2 minutos, las de avería, seguridad o emergencia, ni la del pasajero que no apareció si el conductor esperó en la recogida.',
@@ -367,13 +367,13 @@ export default function DriverCancellationsPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[repeat(auto-fit,minmax(min(100%,max(20rem,40%)),1fr))]">
         <section className="rounded-2xl border border-line bg-surface p-4">
           <h2 className="mb-3 text-eyebrow-lg font-medium uppercase tracking-wide text-ink-muted">
             {t('driver_cancellations.reasons_title', { defaultValue: 'Motivos' })}
           </h2>
           {(summary?.by_reason ?? []).length === 0 ? (
-            <p className="text-[13px] text-ink-muted">{t('driver_cancellations.none', { defaultValue: 'Ninguna en este período.' })}</p>
+            <p className="text-13 text-ink-muted">{t('driver_cancellations.none', { defaultValue: 'Ninguna en este período.' })}</p>
           ) : (
             <ul className="space-y-2">
               {summary!.by_reason.map((x) => (
@@ -381,16 +381,16 @@ export default function DriverCancellationsPage() {
                   <button
                     type="button"
                     onClick={() => setReason(x.reason_code ?? 'none')}
-                    className="flex w-full items-center gap-3 text-left text-[13px]"
+                    className="flex w-full flex-wrap items-center gap-x-3 text-left text-13"
                   >
-                    <span className="w-48 shrink-0 truncate text-ink">{reasonLabel(x.reason_code)}</span>
+                    <span className="w-48 max-w-full shrink-0 truncate text-ink">{reasonLabel(x.reason_code)}</span>
                     <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
                       <span
                         className="block h-full rounded-full bg-primary-500"
                         style={{ width: `${reasonsTotal ? (x.count / reasonsTotal) * 100 : 0}%` }}
                       />
                     </span>
-                    <span className="w-14 shrink-0 text-right font-mono text-ink" data-tabular>
+                    <span className="ml-auto min-w-14 shrink-0 whitespace-nowrap text-right font-mono text-ink" data-tabular>
                       {x.count} · {pct(x.count, reasonsTotal)}
                     </span>
                   </button>
@@ -405,36 +405,38 @@ export default function DriverCancellationsPage() {
             {t('driver_cancellations.drivers_title', { defaultValue: 'Conductores que más cancelan' })}
           </h2>
           {(summary?.top_drivers ?? []).length === 0 ? (
-            <p className="text-[13px] text-ink-muted">{t('driver_cancellations.none', { defaultValue: 'Ninguna en este período.' })}</p>
+            <p className="text-13 text-ink-muted">{t('driver_cancellations.none', { defaultValue: 'Ninguna en este período.' })}</p>
           ) : (
-            <table className="w-full text-[13px]">
-              <thead>
-                <tr className="text-left text-[11px] uppercase tracking-wide text-ink-muted">
-                  <th className="pb-2 font-medium">{t('driver_cancellations.col_driver', { defaultValue: 'Conductor' })}</th>
-                  <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_cancelled', { defaultValue: 'Canceló' })}</th>
-                  <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_accepted', { defaultValue: 'Aceptó' })}</th>
-                  <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_completed', { defaultValue: 'Terminó' })}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary!.top_drivers.map((d) => (
-                  <tr key={d.driver_profile_id} className="border-t border-line">
-                    <td className="py-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setDriver({ id: d.driver_profile_id, name: d.driver_name })}
-                        className="text-left text-ink hover:underline"
-                      >
-                        {d.driver_name?.trim() || t('driver_cancellations.no_name', { defaultValue: 'Sin nombre' })}
-                      </button>
-                    </td>
-                    <td className="py-1.5 text-right font-mono" data-tabular>{d.cancellations}</td>
-                    <td className="py-1.5 text-right font-mono" data-tabular>{d.accepted}</td>
-                    <td className="py-1.5 text-right font-mono" data-tabular>{d.completed}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[16rem] text-13">
+                <thead>
+                  <tr className="text-left text-11 uppercase tracking-wide text-ink-muted">
+                    <th className="pb-2 font-medium">{t('driver_cancellations.col_driver', { defaultValue: 'Conductor' })}</th>
+                    <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_cancelled', { defaultValue: 'Canceló' })}</th>
+                    <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_accepted', { defaultValue: 'Aceptó' })}</th>
+                    <th className="pb-2 text-right font-medium">{t('driver_cancellations.col_completed', { defaultValue: 'Terminó' })}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {summary!.top_drivers.map((d) => (
+                    <tr key={d.driver_profile_id} className="border-t border-line">
+                      <td className="py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDriver({ id: d.driver_profile_id, name: d.driver_name })}
+                          className="text-left text-ink hover:underline"
+                        >
+                          {d.driver_name?.trim() || t('driver_cancellations.no_name', { defaultValue: 'Sin nombre' })}
+                        </button>
+                      </td>
+                      <td className="py-1.5 text-right font-mono" data-tabular>{d.cancellations}</td>
+                      <td className="py-1.5 text-right font-mono" data-tabular>{d.accepted}</td>
+                      <td className="py-1.5 text-right font-mono" data-tabular>{d.completed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>
@@ -444,12 +446,12 @@ export default function DriverCancellationsPage() {
         activeTab={view}
         onTabChange={setView}
         actions={
-          <span className="flex flex-wrap items-center gap-2">
+          <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {driver && (
               <button
                 type="button"
                 onClick={() => setDriver(null)}
-                className="h-8 rounded-lg border border-line px-2.5 text-[12px] text-ink hover:bg-surface-sunken"
+                className="h-8 rounded-lg border border-line px-2.5 text-12 text-ink hover:bg-surface-sunken"
               >
                 {t('driver_cancellations.driver_filter', {
                   name: driver.name ?? '—',
@@ -461,7 +463,7 @@ export default function DriverCancellationsPage() {
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               aria-label={t('driver_cancellations.reason_label', { defaultValue: 'Motivo' })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink"
+              className="h-8 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink"
             >
               <option value="">{t('driver_cancellations.reason_all', { defaultValue: 'Todos los motivos' })}</option>
               {Object.keys(REASON_LABELS).map((code) => (
@@ -473,7 +475,7 @@ export default function DriverCancellationsPage() {
               value={days}
               onChange={(e) => setDays(e.target.value as Days)}
               aria-label={t('driver_cancellations.days_label', { defaultValue: 'Período' })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink"
+              className="h-8 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink"
             >
               {DAYS.map((d) => (
                 <option key={d} value={d}>
@@ -485,7 +487,7 @@ export default function DriverCancellationsPage() {
               type="button"
               onClick={exportCsv}
               disabled={rows.length === 0}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-12 text-ink hover:bg-surface-sunken disabled:cursor-not-allowed disabled:text-ink-subtle"
             >
               <Download className="h-3.5 w-3.5" />
               {t('driver_cancellations.export', { defaultValue: 'Exportar CSV' })}
@@ -495,7 +497,7 @@ export default function DriverCancellationsPage() {
       />
 
       {total > rows.length && (
-        <p className="text-[12px] text-ink-muted">
+        <p className="text-12 text-ink-muted">
           {t('driver_cancellations.truncated', {
             shown: rows.length,
             total,

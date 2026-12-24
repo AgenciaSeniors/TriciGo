@@ -379,24 +379,24 @@ export default function DisputesPage() {
                 <span className="min-w-0 flex-1">
                   {/* With enlarged text the state goes under the title instead of taking its room. */}
                   <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-13 font-medium text-ink">
                       {reasonLabel(d.reason)}
                     </span>
                     <StatusBadge domain="dispute" status={d.status} />
                   </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-subtle">
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-11 text-ink-subtle">
                     <span
-                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${priorityClass}`}
+                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-10 font-medium ${priorityClass}`}
                     >
                       {priorityLabel(d.priority)}
                     </span>
                     {sla === 'expired' && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-red-500/10 px-1.5 py-0.5 text-10 font-medium text-red-700 dark:text-red-400">
                         <AlertTriangle className="h-2.5 w-2.5" /> {t('disputes.sla_expired', { defaultValue: 'SLA vencido' })}
                       </span>
                     )}
                     {sla === 'warning' && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-10 font-medium text-amber-800 dark:text-amber-400">
                         {t('disputes.sla_warning', { defaultValue: 'SLA < 6 h' })}
                       </span>
                     )}
@@ -424,13 +424,13 @@ export default function DisputesPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('disputes.page_eyebrow', { defaultValue: 'Operación · disputas' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('disputes.title', { defaultValue: 'Disputas' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {!ready
               ? ''
               : canAct
@@ -453,7 +453,7 @@ export default function DisputesPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="admin-card overflow-hidden lg:col-span-2">
           <div className="border-b border-line px-4 py-2.5">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('disputes.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
             <h2 className="font-display text-title font-semibold text-ink">
@@ -481,7 +481,7 @@ export default function DisputesPage() {
                   <Scale className="h-5 w-5" strokeWidth={1.8} />
                 </span>
                 <div className="flex-1">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                  <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                     {t('disputes.field_reason', { defaultValue: 'Motivo' })}
                   </p>
                   <h2 className="font-display text-title-md font-semibold text-ink">
@@ -491,7 +491,7 @@ export default function DisputesPage() {
                 <div className="flex items-center gap-1.5">
                   <StatusBadge domain="dispute" status={selected.status} size="md" />
                   <span
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${
                       PRIORITY_CLASS[selected.priority] ?? PRIORITY_CLASS.low!
                     }`}
                   >
@@ -502,16 +502,16 @@ export default function DisputesPage() {
 
               <div className="grid gap-4 px-5 py-4 md:grid-cols-2">
                 <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                  <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                     {t('disputes.field_ride', { defaultValue: 'Viaje' })}
                   </p>
-                  <p className="font-mono text-[12.5px] text-ink">{selected.ride_id}</p>
+                  <p className="font-mono text-12.5 text-ink">{selected.ride_id}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                  <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                     {t('disputes.field_created', { defaultValue: 'Creada' })}
                   </p>
-                  <p className="text-[12.5px] text-ink">{formatAdminDate(selected.created_at)}</p>
+                  <p className="text-12.5 text-ink">{formatAdminDate(selected.created_at)}</p>
                 </div>
               </div>
 
@@ -520,7 +520,7 @@ export default function DisputesPage() {
                   <button
                     type="button"
                     onClick={handleAssignToMe}
-                    className="rounded-full border border-primary-500/30 bg-primary-500/10 px-3 py-1.5 text-[12px] font-medium text-primary-700 hover:bg-primary-500/15 dark:text-primary-400"
+                    className="rounded-full border border-primary-500/30 bg-primary-500/10 px-3 py-1.5 text-12 font-medium text-primary-700 hover:bg-primary-500/15 dark:text-primary-400"
                   >
                     {t('disputes.assign_to_me', { defaultValue: 'Asignármela' })}
                   </button>
@@ -532,7 +532,7 @@ export default function DisputesPage() {
                   {t('disputes.rider_version', { defaultValue: 'Versión del pasajero' })}
                 </h3>
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
-                  <p className="text-[13px] text-ink">{selected.description}</p>
+                  <p className="text-13 text-ink">{selected.description}</p>
                   {(selected.evidence_urls?.length ?? 0) > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {(selected.evidence_urls ?? []).map((url, i) => (
@@ -541,7 +541,7 @@ export default function DisputesPage() {
                           href={url}
                           target="_blank"
                           rel="noopener"
-                          className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                          className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-11 font-medium text-ink-muted hover:text-ink"
                         >
                           {t('disputes.evidence_label', { defaultValue: 'Evidencia' })} {i + 1}
                         </a>
@@ -558,7 +558,7 @@ export default function DisputesPage() {
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
                   {selected.respondent_message ? (
                     <>
-                      <p className="text-[13px] text-ink">{selected.respondent_message}</p>
+                      <p className="text-13 text-ink">{selected.respondent_message}</p>
                       {(selected.respondent_evidence_urls?.length ?? 0) > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
                           {(selected.respondent_evidence_urls ?? []).map((url, i) => (
@@ -567,7 +567,7 @@ export default function DisputesPage() {
                               href={url}
                               target="_blank"
                               rel="noopener"
-                              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-11 font-medium text-ink-muted hover:text-ink"
                             >
                               {t('disputes.evidence_label', { defaultValue: 'Evidencia' })} {i + 1}
                             </a>
@@ -576,7 +576,7 @@ export default function DisputesPage() {
                       )}
                     </>
                   ) : (
-                    <p className="text-[12.5px] italic text-ink-subtle">
+                    <p className="text-12.5 italic text-ink-subtle">
                       {t('disputes.no_driver_response', { defaultValue: 'Aún sin respuesta del conductor.' })}
                     </p>
                   )}
@@ -592,15 +592,15 @@ export default function DisputesPage() {
                     <p className="font-display text-title font-semibold text-ink">
                       {formatTRC(escalation.suggested_trc)} · {resolutionLabel(escalation.resolution)}
                     </p>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] text-ink-muted">{escalation.reason}</p>
-                    <p className="mt-1 text-[11px] text-ink-subtle">{formatAdminDate(escalation.escalated_at)}</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-12.5 text-ink-muted">{escalation.reason}</p>
+                    <p className="mt-1 text-11 text-ink-subtle">{formatAdminDate(escalation.escalated_at)}</p>
                     {canRefund ? (
                       <div className="mt-3 flex justify-end">
                         <button
                           type="button"
                           onClick={() => void handleRefundEscalation()}
                           disabled={refundingEscalation}
-                          className="rounded-full bg-ink px-4 py-1.5 text-[12px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
+                          className="rounded-full bg-ink px-4 py-1.5 text-12 font-medium text-surface hover:opacity-90 disabled:opacity-50"
                         >
                           {refundingEscalation
                             ? t('disputes.resolving', { defaultValue: 'Resolviendo…' })
@@ -608,7 +608,7 @@ export default function DisputesPage() {
                         </button>
                       </div>
                     ) : (
-                      <p className="mt-2 text-[12px] text-ink-muted">
+                      <p className="mt-2 text-12 text-ink-muted">
                         {t('disputes.escalation_waiting', { defaultValue: 'Esperando a un administrador.' })}
                       </p>
                     )}
@@ -624,13 +624,13 @@ export default function DisputesPage() {
                     </h3>
                     <div className="flex flex-col gap-3">
                       <label className="flex flex-col gap-1">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                        <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                           {t('disputes.resolve_type_label', { defaultValue: 'Tipo de resolución' })}
                         </span>
                         <select
                           value={resolution}
                           onChange={(e) => setResolution(e.target.value as DisputeResolution)}
-                          className="h-9 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none"
+                          className="h-9 rounded-lg border border-line bg-surface px-2 text-13 text-ink focus:border-primary-500 focus:outline-none"
                         >
                           {RESOLUTION_OPTIONS.map((r) => (
                             <option key={r} value={r}>
@@ -642,7 +642,7 @@ export default function DisputesPage() {
 
                       {isNumericResolution && (
                         <label className="flex flex-col gap-1">
-                          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                          <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                             {t('disputes.refund_amount_label', { defaultValue: 'Monto de reembolso (TRC)' })}
                           </span>
                           <input
@@ -656,14 +656,14 @@ export default function DisputesPage() {
                               });
                             }}
                             placeholder="0"
-                            className={`h-9 rounded-lg border bg-surface px-2 text-[13px] text-ink focus:outline-none ${
+                            className={`h-9 rounded-lg border bg-surface px-2 text-13 text-ink focus:outline-none ${
                               formErrors.refundAmount
                                 ? 'border-red-500 focus:border-red-500'
                                 : 'border-line focus:border-primary-500'
                             }`}
                           />
                           {formErrors.refundAmount && (
-                            <span className="text-[11px] text-red-500">
+                            <span className="text-11 text-red-500">
                               {formErrors.refundAmount}
                             </span>
                           )}
@@ -671,7 +671,7 @@ export default function DisputesPage() {
                       )}
 
                       <label className="flex flex-col gap-1">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                        <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                           {t('disputes.resolve_notes_label', { defaultValue: 'Notas de resolución' })} <span className="normal-case text-red-500">*</span>
                         </span>
                         <textarea
@@ -685,14 +685,14 @@ export default function DisputesPage() {
                             });
                           }}
                           placeholder={t('disputes.resolve_notes_placeholder', { defaultValue: '¿Qué decidiste y por qué?' })}
-                          className={`rounded-lg border bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none ${
+                          className={`rounded-lg border bg-surface px-3 py-2 text-13 text-ink placeholder:text-ink-subtle focus:outline-none ${
                             formErrors.resolutionNotes
                               ? 'border-red-500 focus:border-red-500'
                               : 'border-line focus:border-primary-500'
                           }`}
                         />
                         {formErrors.resolutionNotes && (
-                          <span className="text-[11px] text-red-500">
+                          <span className="text-11 text-red-500">
                             {formErrors.resolutionNotes}
                           </span>
                         )}
@@ -702,7 +702,7 @@ export default function DisputesPage() {
                         <button
                           onClick={() => void handleResolve()}
                           disabled={resolving || !resolutionNotes.trim()}
-                          className="rounded-full bg-ink px-4 py-1.5 text-[12px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
+                          className="rounded-full bg-ink px-4 py-1.5 text-12 font-medium text-surface hover:opacity-90 disabled:opacity-50"
                         >
                           {resolving
                             ? t('disputes.resolving', { defaultValue: 'Resolviendo…' })
@@ -726,12 +726,12 @@ export default function DisputesPage() {
                         {resolutionLabel(selected.resolution)}
                       </h3>
                       {selected.refund_amount_trc != null && selected.refund_amount_trc > 0 && (
-                        <p className="mt-1 text-[12.5px] text-emerald-700 dark:text-emerald-400">
+                        <p className="mt-1 text-12.5 text-emerald-700 dark:text-emerald-400">
                           {t('disputes.refund_suffix', { defaultValue: 'Reembolso:' })} {formatTRC(selected.refund_amount_trc)}
                         </p>
                       )}
                       {selected.resolution_notes && (
-                        <p className="mt-1 text-[12.5px] text-ink-muted">
+                        <p className="mt-1 text-12.5 text-ink-muted">
                           {selected.resolution_notes}
                         </p>
                       )}
@@ -748,12 +748,12 @@ export default function DisputesPage() {
                     value={adminNotes}
                     onChange={(e) => setAdminNotes(e.target.value)}
                     placeholder={t('disputes.admin_notes_placeholder', { defaultValue: 'Detalles de gestión, contactos, próximos pasos…' })}
-                    className="min-h-[80px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+                    className="min-h-[80px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
                   />
                   <div className="mt-2 flex justify-end">
                     <button
                       onClick={() => void handleSaveAdminNotes()}
-                      className="rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-surface-sunken"
+                      className="rounded-full border border-line bg-surface px-3 py-1.5 text-12 font-medium text-ink hover:bg-surface-sunken"
                     >
                       {t('disputes.save_notes', { defaultValue: 'Guardar notas' })}
                     </button>
@@ -766,11 +766,11 @@ export default function DisputesPage() {
                     {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
                   </h3>
                   {selected.admin_notes?.trim() ? (
-                    <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
+                    <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken px-3 py-2 text-13 text-ink">
                       {selected.admin_notes}
                     </p>
                   ) : (
-                    <p className="text-[12.5px] italic text-ink-subtle">
+                    <p className="text-12.5 italic text-ink-subtle">
                       {t('disputes.admin_notes_empty', { defaultValue: 'Sin notas internas.' })}
                     </p>
                   )}

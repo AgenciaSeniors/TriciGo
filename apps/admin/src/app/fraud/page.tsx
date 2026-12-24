@@ -165,7 +165,7 @@ export default function FraudAlertsPage() {
           const className = SEVERITY_CLASS[a.severity] ?? 'bg-surface-sunken text-ink-muted';
           return (
             <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${className}`}
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${className}`}
             >
               {labelFor(t, SEVERITY_LABEL, a.severity)}
             </span>
@@ -178,11 +178,11 @@ export default function FraudAlertsPage() {
         header: t('fraud.col_status', { defaultValue: 'Estado' }),
         cell: (a) =>
           a.resolved ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('fraud.status_resolved', { defaultValue: 'Resuelta' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
+            <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-10 font-medium text-red-700 dark:text-red-400">
               {t('fraud.status_pending', { defaultValue: 'Pendiente' })}
             </span>
           ),
@@ -209,14 +209,14 @@ export default function FraudAlertsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('fraud.page_eyebrow', { defaultValue: 'Operación · antifraude' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('fraud.title', { defaultValue: 'Alertas de fraude' })}
           </h1>
           {unresolvedCount !== null && (
-            <p className="mt-0.5 text-[12.5px] text-ink-muted">
+            <p className="mt-0.5 text-12.5 text-ink-muted">
               {unresolvedCount > 0
                 ? `${unresolvedCount} ${unresolvedCount === 1
                     ? t('fraud.pending_one', { defaultValue: 'alerta pendiente' })

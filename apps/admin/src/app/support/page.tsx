@@ -300,17 +300,17 @@ export default function SupportPage() {
                 <span className="min-w-0 flex-1">
                   {/* With enlarged text the state goes under the title instead of taking its room. */}
                   <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-13 font-medium text-ink">
                       {ticket.subject}
                     </span>
                     <StatusBadge domain="support" status={ticket.status} />
                   </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-subtle">
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-11 text-ink-subtle">
                     <span className="truncate">
                       {categoryLabel(ticket.category)}
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${priorityClass}`}
+                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-10 font-medium ${priorityClass}`}
                     >
                       {priorityLabel(ticket.priority)}
                     </span>
@@ -332,13 +332,13 @@ export default function SupportPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('support.page_eyebrow', { defaultValue: 'Operación · soporte' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('support.title', { defaultValue: 'Soporte' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('support.page_description', { defaultValue: 'Conversaciones con pasajeros y conductores. Responde rápido, resuelve mejor.' })}
           </p>
         </div>
@@ -356,7 +356,7 @@ export default function SupportPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="admin-card overflow-hidden lg:col-span-2">
           <div className="border-b border-line px-4 py-2.5">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('support.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
             <h2 className="font-display text-title font-semibold text-ink">
@@ -380,7 +380,7 @@ export default function SupportPage() {
               <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
                 {/* Asks for its longest word: the status goes below when they do not fit side by side. */}
                 <div className="max-w-full flex-1">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                  <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                     {categoryLabel(selected.category)}
                   </p>
                   <h2 className="break-words font-display text-title-md font-semibold text-ink">
@@ -388,12 +388,12 @@ export default function SupportPage() {
                   </h2>
                   <PersonCell id={selected.user_id} person={selected.requester} />
                   {selected.description && (
-                    <p className="mt-1 text-[12.5px] text-ink-muted">{selected.description}</p>
+                    <p className="mt-1 text-12.5 text-ink-muted">{selected.description}</p>
                   )}
                   {selected.ride_id && (
                     <Link
                       href={`/rides/${selected.ride_id}`}
-                      className="mt-1 inline-block text-[12.5px] font-medium text-primary-700 hover:underline dark:text-primary-400"
+                      className="mt-1 inline-block text-12.5 font-medium text-primary-700 hover:underline dark:text-primary-400"
                     >
                       {t('support.ticket_ride', { defaultValue: 'Ver el viaje' })} #{selected.ride_id.slice(0, 8)}
                     </Link>
@@ -406,7 +406,7 @@ export default function SupportPage() {
                       {selected.status !== 'resolved' && (
                         <button
                           onClick={() => void handleStatusChange(selected.id, 'resolved')}
-                          className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400"
+                          className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-11 font-medium text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400"
                         >
                           {t('support.btn_resolve', { defaultValue: 'Resolver' })}
                         </button>
@@ -414,7 +414,7 @@ export default function SupportPage() {
                       {selected.status !== 'closed' && (
                         <button
                           onClick={() => void handleStatusChange(selected.id, 'closed')}
-                          className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink-muted hover:text-ink"
+                          className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-11 font-medium text-ink-muted hover:text-ink"
                         >
                           {t('support.btn_close', { defaultValue: 'Cerrar' })}
                         </button>
@@ -427,7 +427,7 @@ export default function SupportPage() {
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 <div className="flex flex-col gap-3">
                   {history.status === 'loading' && (
-                    <p className="py-6 text-center text-[12.5px] text-ink-subtle">
+                    <p className="py-6 text-center text-12.5 text-ink-subtle">
                       {t('support.messages_loading', { defaultValue: 'Cargando mensajes…' })}
                     </p>
                   )}
@@ -450,13 +450,13 @@ export default function SupportPage() {
                         msg.is_admin ? 'items-end' : 'items-start'
                       }`}
                     >
-                      <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-subtle">
+                      <p className="font-mono text-9 uppercase tracking-[0.14em] text-ink-subtle">
                         {msg.is_admin
                           ? t('support.sender_support', { defaultValue: 'Soporte' })
                           : t('support.sender_user', { defaultValue: 'Usuario' })} · {formatAdminDate(msg.created_at)}
                       </p>
                       <div
-                        className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-[13px] ${
+                        className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-13 ${
                           msg.is_admin
                             ? 'bg-primary-500/10 text-ink'
                             : 'border border-line bg-surface-sunken text-ink'
@@ -467,7 +467,7 @@ export default function SupportPage() {
                     </div>
                   ))}
                   {history.status === 'ready' && history.messages.length === 0 && (
-                    <p className="py-6 text-center text-[12.5px] italic text-ink-subtle">
+                    <p className="py-6 text-center text-12.5 italic text-ink-subtle">
                       {t('support.no_messages', { defaultValue: 'Sin mensajes todavía.' })}
                     </p>
                   )}
@@ -492,12 +492,12 @@ export default function SupportPage() {
                     }}
                     placeholder={t('support.reply_placeholder', { defaultValue: 'Escribe tu respuesta y aprieta Enter…' })}
                     aria-label={t('support.reply_aria', { defaultValue: 'Respuesta' })}
-                    className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+                    className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
                   />
                   <button
                     onClick={() => void handleReply()}
                     disabled={sending || !draft.trim()}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-12 font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
                     {sending

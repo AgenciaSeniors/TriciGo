@@ -447,7 +447,7 @@ export default function IncompleteDriversPage() {
             <span className="font-medium text-ink">
               {r.full_name?.trim() || t('incomplete_drivers.no_name', { defaultValue: 'Sin nombre' })}
             </span>
-            <span className="font-mono text-[11.5px] font-normal text-ink-muted" data-tabular>
+            <span className="font-mono text-11.5 font-normal text-ink-muted" data-tabular>
               {r.phone || t('incomplete_drivers.no_phone', { defaultValue: 'Sin teléfono' })}
             </span>
           </span>
@@ -461,7 +461,7 @@ export default function IncompleteDriversPage() {
         cell: (r) => (
           <span className="flex flex-col" title={formatAdminDate(r.signed_up_at)}>
             <span className="whitespace-nowrap text-ink">{relativeDays(r.signed_up_at, t)}</span>
-            <span className="whitespace-nowrap text-[11px] text-ink-muted">{formatAdminDateShort(r.signed_up_at)}</span>
+            <span className="whitespace-nowrap text-11 text-ink-muted">{formatAdminDateShort(r.signed_up_at)}</span>
           </span>
         ),
         sortKey: 'signed_up_at',
@@ -492,14 +492,14 @@ export default function IncompleteDriversPage() {
         header: t('incomplete_drivers.col_docs', { defaultValue: 'Documentos' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col gap-1.5">
-            <span className="font-mono text-[12.5px] font-semibold text-ink" data-tabular>
+            <span className="font-mono text-12.5 font-semibold text-ink" data-tabular>
               {r.docs_uploaded}/{REQUIRED_DOC_COUNT}
             </span>
             <span className="flex flex-wrap gap-1">
               {r.rejected_docs.map((d) => (
                 <span
                   key={`rejected-${d}`}
-                  className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-[10.5px] font-medium text-red-700 dark:text-red-400"
+                  className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-10.5 font-medium text-red-700 dark:text-red-400"
                 >
                   {t('incomplete_drivers.doc_rejected', {
                     doc: driverDocLabel(d),
@@ -510,13 +510,13 @@ export default function IncompleteDriversPage() {
               {r.missing_docs.map((d) => (
                 <span
                   key={`missing-${d}`}
-                  className="inline-flex items-center rounded-full border border-line bg-surface-sunken px-2 py-0.5 text-[10.5px] text-ink-muted"
+                  className="inline-flex items-center rounded-full border border-line bg-surface-sunken px-2 py-0.5 text-10.5 text-ink-muted"
                 >
                   {driverDocLabel(d)}
                 </span>
               ))}
               {r.missing_docs.length === 0 && r.rejected_docs.length === 0 && (
-                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-400">
+                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-10.5 font-medium text-amber-800 dark:text-amber-400">
                   {t('incomplete_drivers.docs_complete', { defaultValue: 'Falta enviar la solicitud' })}
                 </span>
               )}
@@ -530,11 +530,11 @@ export default function IncompleteDriversPage() {
         header: t('incomplete_drivers.col_push', { defaultValue: 'Push' }),
         cell: (r) =>
           r.has_push ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10.5 font-medium text-emerald-700 dark:text-emerald-400">
               {t('incomplete_drivers.yes', { defaultValue: 'Sí' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10.5px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-10.5 font-medium text-ink-muted">
               {t('incomplete_drivers.no', { defaultValue: 'No' })}
             </span>
           ),
@@ -553,7 +553,7 @@ export default function IncompleteDriversPage() {
                 <span className="whitespace-nowrap text-ink" title={formatAdminDate(r.last_contact_at)}>
                   {relativeDays(r.last_contact_at, t)}
                 </span>
-                <span className="font-mono text-[10.5px] text-ink-subtle" data-tabular>
+                <span className="font-mono text-10.5 text-ink-subtle" data-tabular>
                   {r.contact_count === 1
                     ? t('incomplete_drivers.contact_count_one', { defaultValue: '1 contacto' })
                     : t('incomplete_drivers.contact_count_other', {
@@ -562,7 +562,7 @@ export default function IncompleteDriversPage() {
                       })}
                 </span>
               </span>
-              <span className="text-[11px] text-ink-muted">
+              <span className="text-11 text-ink-muted">
                 {[
                   r.last_contact_by,
                   r.last_contact_channel ? (channelLabels[r.last_contact_channel] ?? r.last_contact_channel) : null,
@@ -571,7 +571,7 @@ export default function IncompleteDriversPage() {
                   .join(' · ')}
               </span>
               {r.last_contact_note && (
-                <span className="line-clamp-2 text-[11px] italic text-ink-muted" title={r.last_contact_note}>
+                <span className="line-clamp-2 text-11 italic text-ink-muted" title={r.last_contact_note}>
                   {r.last_contact_note}
                 </span>
               )}
@@ -595,7 +595,7 @@ export default function IncompleteDriversPage() {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-emerald-800"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 py-1 text-12 font-medium text-white transition-colors hover:bg-emerald-800"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
                   {t('incomplete_drivers.action_whatsapp', { defaultValue: 'WhatsApp' })}
@@ -609,7 +609,7 @@ export default function IncompleteDriversPage() {
                   <button
                     type="button"
                     disabled
-                    className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-lg border border-line bg-surface-sunken px-2.5 text-[12px] font-medium text-ink-subtle"
+                    className="inline-flex min-h-8 cursor-not-allowed items-center gap-1.5 rounded-lg border border-line bg-surface-sunken px-2.5 py-1 text-12 font-medium text-ink-subtle"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                     {t('incomplete_drivers.action_whatsapp', { defaultValue: 'WhatsApp' })}
@@ -620,7 +620,7 @@ export default function IncompleteDriversPage() {
                 <button
                   type="button"
                   onClick={() => setContactRow(r)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-surface-sunken"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-12 font-medium text-ink transition-colors hover:bg-surface-sunken"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {t('incomplete_drivers.action_mark_contacted', { defaultValue: 'Marcar contactado' })}
@@ -655,19 +655,19 @@ export default function IncompleteDriversPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('incomplete_drivers.page_eyebrow', { defaultValue: 'Gente · recuperación' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('incomplete_drivers.title', { defaultValue: 'Choferes sin terminar el registro' })}
         </h1>
-        <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 max-w-[80ch] text-12.5 text-ink-muted">
           {t('incomplete_drivers.description', {
             defaultValue:
               'Empezaron el registro como conductor y nunca enviaron la solicitud. Escríbeles por WhatsApp con el mensaje ya armado y marca a quién contactaste.',
           })}
         </p>
-        <p className="mt-1 max-w-[80ch] text-[12px] text-ink-subtle">
+        <p className="mt-1 max-w-[80ch] text-12 text-ink-subtle">
           {t('incomplete_drivers.docs_only_note', {
             defaultValue:
               'El vehículo y el número de carné solo se guardan cuando el conductor envía la solicitud, así que aquí solo se ven los documentos que ya subió.',
@@ -734,7 +734,7 @@ export default function IncompleteDriversPage() {
             type="button"
             onClick={handleExport}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             {t('incomplete_drivers.export_csv', { defaultValue: 'Exportar CSV' })}

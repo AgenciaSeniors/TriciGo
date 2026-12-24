@@ -17,7 +17,7 @@ export function PushReach({ now, loading = false, error, onRetry }: {
   return (
     <section className="admin-card p-5" aria-busy={loading}>
       <h2 className="font-display text-title-md font-semibold text-ink">{t('metrics.push_title')}</h2>
-      <p className="mt-1 text-[12px] text-ink-muted">{t('metrics.push_scope')}</p>
+      <p className="mt-1 text-12 text-ink-muted">{t('metrics.push_scope')}</p>
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
       {!loading && !reach && <p className="mt-3 text-sm text-ink-muted">{t('metrics.unavailable')}</p>}
       {loading && <p className="mt-3 text-sm text-ink-muted">{t('common.loading')}</p>}
@@ -27,11 +27,11 @@ export function PushReach({ now, loading = false, error, onRetry }: {
             const fraction = reach[key];
             return (
               <div key={key}>
-                <dt className="text-[12px] text-ink-muted">{t(`metrics.push_${key}`)}</dt>
+                <dt className="text-12 text-ink-muted">{t(`metrics.push_${key}`)}</dt>
                 <dd className="mt-1 font-mono text-lg text-ink">
                   {fraction.percentage === null ? t('metrics.unavailable') : `${number.format(fraction.percentage)}%`}
                 </dd>
-                <dd className="font-mono text-[12px] text-ink-muted">
+                <dd className="font-mono text-12 text-ink-muted">
                   {number.format(fraction.numerator)} / {number.format(fraction.denominator)}
                 </dd>
               </div>

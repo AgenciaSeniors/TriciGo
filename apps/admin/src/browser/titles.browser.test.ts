@@ -7,12 +7,13 @@ import { brokenWords, coveredText, cutText, it, type OpenOptions } from './panel
 const sizes = (page: Page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-size]')]
   .map((title) => [(title as HTMLElement).dataset.size!, Number.parseFloat(getComputedStyle(title).fontSize)])));
 
-describe.concurrent('the titles', () => {
+describe.concurrent('the titles and the small text', () => {
   it.for([320, 360, 1366])('at $0 px and the normal text size, they measure what they measured in pixels', async (width, { open }) => {
     const wide = width >= 768;
     expect(await sizes(await open({ show: 'titles', width }))).toEqual({
       eyebrow: 10, 'title-sm': 14, title: 15, 'title-md': 17, 'title-lg': 18, '2xl': 24, '3xl': 30,
       page: wide ? 30 : 26, hero: wide ? 36 : 28,
+      9: 9, 9.5: 9.5, 10: 10, 10.5: 10.5, 11: 11, 11.5: 11.5, 12: 12, 12.5: 12.5, 13: 13, 14: 14, 15: 15,
     });
   });
 
@@ -46,11 +47,13 @@ describe.concurrent('the titles', () => {
   it('the clock stays next to the greeting while it fits, and goes below when it does not', async ({ open }) => {
     // The two greetings of the fixture: «Maria» and one whole word wider than the card at 200 %.
     const places = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.admin-aurora')].map((card) => {
-      const [name, clock] = [card.querySelector('h1')!, card.querySelector('[data-tabular]')!].map((el) => el.getBoundingClientRect());
-      return clock!.top > name!.bottom ? 'below' : 'next to it';
+      const [greeting, clock] = [...card.querySelector('h1')!.parentElement!.parentElement!.children].map((el) => el.getBoundingClientRect());
+      return clock!.top >= greeting!.bottom ? 'below' : 'next to it';
     }));
     expect(await places(await open({ show: 'titles', width: 1366 }))).toEqual(['next to it', 'next to it']);
-    expect(await places(await open({ show: 'titles', width: 768, text: 2 }))).toEqual(['next to it', 'below']);
+    expect(await places(await open({ show: 'titles', width: 1366, text: 2 }))).toEqual(['next to it', 'below']);
+    // The words of the clock grow too: on a tablet it does not fit next to any name.
+    expect(await places(await open({ show: 'titles', width: 768, text: 2 }))).toEqual(['below', 'below']);
   });
 
   /** The page of Soporte at 200 % with one ticket open, and the title of the ticket. */

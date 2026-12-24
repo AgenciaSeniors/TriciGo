@@ -313,7 +313,7 @@ export default function ReviewsPage() {
               </span>
               {r.involves_test && <TestChip />}
             </span>
-            <span className="truncate text-[11.5px] text-ink-muted">
+            <span className="truncate text-11.5 text-ink-muted">
               → {r.reviewee_name ?? r.reviewee_id.substring(0, 8) + '…'}
             </span>
           </span>
@@ -354,13 +354,13 @@ export default function ReviewsPage() {
               {(r.tag_keys ?? []).slice(0, 3).map((tag) => (
                 <span
                   key={tag}
-                  className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted"
+                  className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-9.5 text-ink-muted"
                 >
                   {labelFor(t, REVIEW_TAG_LABEL, tag)}
                 </span>
               ))}
               {(r.tag_keys ?? []).length > 3 && (
-                <span className="text-[10px] text-ink-subtle">+{(r.tag_keys ?? []).length - 3}</span>
+                <span className="text-10 text-ink-subtle">+{(r.tag_keys ?? []).length - 3}</span>
               )}
             </span>
           ) : (
@@ -375,16 +375,16 @@ export default function ReviewsPage() {
         cell: (r) => (
           <span className="flex items-center gap-1">
             {r.is_visible ? (
-              <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+              <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
                 {t('reviews.status_visible', { defaultValue: 'Visible' })}
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
+              <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-10 font-medium text-red-700 dark:text-red-400">
                 {t('reviews.status_hidden', { defaultValue: 'Oculta' })}
               </span>
             )}
             {r.is_featured && (
-              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-1.5 py-0.5 text-10 font-medium text-amber-800 dark:text-amber-400">
                 ★
               </span>
             )}
@@ -408,13 +408,13 @@ export default function ReviewsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('reviews.page_eyebrow', { defaultValue: 'Gente · reseñas' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('reviews.title', { defaultValue: 'Reseñas' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {canAct
               ? t('reviews.page_description', { defaultValue: 'Opiniones de pasajeros y conductores. Modera lo que se muestra y destaca lo mejor.' })
               : t('panel_view.reviews_page_body', { defaultValue: 'Lo que la gente dice de sus viajes: calificaciones, comentarios y etiquetas.' })}
@@ -455,7 +455,7 @@ export default function ReviewsPage() {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('reviews.filter_desde', { defaultValue: 'Desde' })}
             </span>
             <input
@@ -465,11 +465,11 @@ export default function ReviewsPage() {
                 setDateFrom(e.target.value);
                 setPage(0);
               }}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('reviews.filter_hasta', { defaultValue: 'Hasta' })}
             </span>
             <input
@@ -479,7 +479,7 @@ export default function ReviewsPage() {
                 setDateTo(e.target.value);
                 setPage(0);
               }}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
         </div>
@@ -492,7 +492,7 @@ export default function ReviewsPage() {
                 setDateTo('');
                 setPage(0);
               }}
-              className="text-[11.5px] font-medium text-ink-muted hover:text-ink"
+              className="text-11.5 font-medium text-ink-muted hover:text-ink"
             >
               {t('reviews.clear_dates', { defaultValue: 'Limpiar fechas' })}
             </button>

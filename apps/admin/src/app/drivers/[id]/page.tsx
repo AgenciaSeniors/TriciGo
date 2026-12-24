@@ -729,7 +729,7 @@ function AdminDriverDetailPage() {
                 return (
                   <div
                     key={docType}
-                    className={`rounded-lg border p-3 ${
+                    className={`rounded-lg border p-[12px] ${
                       docVerified ? 'border-green-200/80 bg-green-50/30 dark:border-green-900 dark:bg-green-500/10' :
                       docRejected ? 'border-red-200/80 bg-red-50/30 dark:border-red-900 dark:bg-red-500/10' :
                       docMissing ? 'border-dashed border-line bg-surface-sunken' :
@@ -737,14 +737,14 @@ function AdminDriverDetailPage() {
                     }`}
                   >
                     {/* Header */}
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 mb-2">
+                      <div className="flex max-w-full flex-1 items-center gap-2">
                         <FileText size={14} className="text-ink-subtle" />
                         <p className="text-sm font-medium text-ink">
                           {labelFor(t, DOC_TYPE_LABEL, docType)}
                         </p>
                       </div>
-                      <div className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                      <div className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-10 font-medium ${
                         docVerified ? 'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400' :
                         docRejected ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
                         docMissing ? 'bg-surface-sunken text-ink-muted' :
@@ -762,14 +762,14 @@ function AdminDriverDetailPage() {
                       /* Missing doc — upload placeholder */
                       <div className="flex flex-col items-center justify-center gap-2 py-4">
                         <Upload size={20} className="text-ink-subtle" />
-                        <span className="text-[11px] text-ink-muted text-center">
+                        <span className="text-11 text-ink-muted text-center">
                           {t('drivers.doc_not_uploaded', { defaultValue: 'El conductor no subió este documento' })}
                         </span>
                         {canReview && (
                           <button
                             onClick={() => handleAdminUploadDoc(docType)}
                             disabled={isUploading}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-11 font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
                           >
                             {isUploading
                               ? <><Clock size={11} className="animate-spin" /> {t('common.uploading', { defaultValue: 'Subiendo…' })}</>
@@ -788,10 +788,10 @@ function AdminDriverDetailPage() {
                               className="w-full h-28 flex flex-col items-center justify-center bg-surface-sunken border border-line rounded-md mb-2 hover:bg-surface-sunken transition-colors gap-1.5 group"
                             >
                               <FileText size={24} className="text-red-500" />
-                              <span className="text-[10px] text-ink-muted font-medium truncate max-w-[90%]">
+                              <span className="text-10 text-ink-muted font-medium truncate max-w-[90%]">
                                 {doc.file_name || 'PDF'}
                               </span>
-                              <span className="text-[10px] text-primary-700 dark:text-primary-600 group-hover:underline inline-flex items-center gap-1">
+                              <span className="text-10 text-primary-700 dark:text-primary-600 group-hover:underline inline-flex items-center gap-1">
                                 {t('drivers.view_document', { defaultValue: 'Ver documento' })}
                                 <ExternalLink size={10} />
                               </span>
@@ -808,7 +808,7 @@ function AdminDriverDetailPage() {
                         })()}
                         {url === '__error__' && (
                           <div className="w-full h-28 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-900 rounded-md mb-2 flex items-center justify-center">
-                            <span className="text-[10px] text-red-700 dark:text-red-400">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
+                            <span className="text-10 text-red-700 dark:text-red-400">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
                           </div>
                         )}
                         {!url && (
@@ -818,7 +818,7 @@ function AdminDriverDetailPage() {
                         )}
 
                         {/* Meta */}
-                        <div className="flex items-center justify-between text-[10px] text-ink-muted mb-2">
+                        <div className="flex items-center justify-between text-10 text-ink-muted mb-2">
                           <span>{formatAdminDate(doc.uploaded_at)}</span>
                           {doc.face_match_score != null && (
                             <span className={`font-medium ${doc.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
@@ -830,22 +830,22 @@ function AdminDriverDetailPage() {
                         {/* Rejection / Verification notes */}
                         {docRejected && doc.rejection_reason && (
                           <div className="px-2 py-1.5 mb-2 rounded bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-900">
-                            <p className="text-[10px] text-red-700 dark:text-red-400">{doc.rejection_reason}</p>
+                            <p className="text-10 text-red-700 dark:text-red-400">{doc.rejection_reason}</p>
                           </div>
                         )}
                         {docVerified && doc.verification_notes && (
                           <div className="px-2 py-1.5 mb-2 rounded bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-900">
-                            <p className="text-[10px] text-green-700 dark:text-green-400 italic">{doc.verification_notes}</p>
+                            <p className="text-10 text-green-700 dark:text-green-400 italic">{doc.verification_notes}</p>
                           </div>
                         )}
 
                         {/* Verify/Reject controls */}
                         {canReview && !docVerified && rejectingDocId !== doc.id && (
-                          <div className="mt-2 flex gap-1.5">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             <button
                               onClick={() => handleVerifyDoc(doc.id, true)}
                               disabled={verifyingDoc === doc.id}
-                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 transition-colors"
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-11 font-medium bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 transition-colors"
                             >
                               <CheckCircle2 size={12} />
                               {t('verification.verify_doc', { defaultValue: 'Verificar' })}
@@ -853,7 +853,7 @@ function AdminDriverDetailPage() {
                             <button
                               onClick={() => setRejectingDocId(doc.id)}
                               disabled={verifyingDoc === doc.id}
-                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-11 font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
                             >
                               <XCircle size={12} />
                               {t('verification.reject_doc', { defaultValue: 'Rechazar' })}
@@ -864,7 +864,7 @@ function AdminDriverDetailPage() {
                         {/* Reject panel — multi-select chips + optional note */}
                         {!docVerified && rejectingDocId === doc.id && (
                           <div className="mt-2 space-y-2 rounded-md border border-red-200 bg-red-50/50 p-2 dark:border-red-900 dark:bg-red-500/10">
-                            <p className="text-[10px] font-semibold text-red-700 dark:text-red-400 uppercase tracking-wider">
+                            <p className="text-10 font-semibold text-red-700 dark:text-red-400 uppercase tracking-wider">
                               {t('verification.reject_pick_reasons', { defaultValue: 'Elige los motivos' })}
                             </p>
                             <div className="flex flex-wrap gap-1">
@@ -875,7 +875,7 @@ function AdminDriverDetailPage() {
                                     key={preset.code}
                                     type="button"
                                     onClick={() => toggleRejectCode(doc.id, preset.code)}
-                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-11 font-medium border transition-colors ${
                                       active
                                         ? 'bg-red-600 text-white border-red-600'
                                         : 'bg-surface-elevated text-red-700 dark:text-red-400 border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-500/20'
@@ -892,13 +892,13 @@ function AdminDriverDetailPage() {
                               value={docNotes[doc.id] || ''}
                               onChange={(e) => setDocNotes((prev) => ({ ...prev, [doc.id]: e.target.value }))}
                               placeholder={t('verification.reject_note_placeholder', { defaultValue: 'Notas adicionales (opcional)' })}
-                              className="w-full border border-line bg-surface text-ink rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500"
+                              className="w-full border border-line bg-surface text-ink rounded px-2 py-1 text-11 focus:outline-none focus:ring-1 focus:ring-red-500 focus:border-red-500"
                             />
                             <div className="flex gap-1.5">
                               <button
                                 onClick={() => cancelReject(doc.id)}
                                 disabled={verifyingDoc === doc.id}
-                                className="flex-1 inline-flex items-center justify-center px-2 py-1 rounded text-[11px] font-medium bg-surface-elevated text-ink-muted border border-line hover:bg-surface-sunken disabled:opacity-50 transition-colors"
+                                className="flex-1 inline-flex items-center justify-center px-2 py-1 rounded text-11 font-medium bg-surface-elevated text-ink-muted border border-line hover:bg-surface-sunken disabled:opacity-50 transition-colors"
                               >
                                 {t('common.cancel', { defaultValue: 'Cancelar' })}
                               </button>
@@ -908,7 +908,7 @@ function AdminDriverDetailPage() {
                                   verifyingDoc === doc.id ||
                                   (selectedCodes[doc.id]?.size ?? 0) === 0
                                 }
-                                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
+                                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-11 font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
                               >
                                 <XCircle size={12} />
                                 {t('verification.confirm_reject', { defaultValue: 'Confirmar rechazo' })}
@@ -922,7 +922,7 @@ function AdminDriverDetailPage() {
                           <button
                             onClick={() => handleAdminUploadDoc(docType)}
                             disabled={isUploading}
-                            className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium border border-line text-ink-muted hover:bg-surface-sunken disabled:opacity-50 transition-colors"
+                            className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-11 font-medium border border-line text-ink-muted hover:bg-surface-sunken disabled:opacity-50 transition-colors"
                           >
                             {isUploading
                               ? <><Clock size={11} className="animate-spin" /> {t('common.uploading', { defaultValue: 'Subiendo…' })}</>
@@ -1091,10 +1091,10 @@ function AdminDriverDetailPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-line">
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_date', { defaultValue: 'Fecha' })}</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_status', { defaultValue: 'Estado' })}</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_match', { defaultValue: 'Parecido' })}</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_liveness', { defaultValue: 'Persona real' })}</th>
+                      <th className="text-left py-2 text-10 font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_date', { defaultValue: 'Fecha' })}</th>
+                      <th className="text-left py-2 text-10 font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_status', { defaultValue: 'Estado' })}</th>
+                      <th className="text-left py-2 text-10 font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_match', { defaultValue: 'Parecido' })}</th>
+                      <th className="text-left py-2 text-10 font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_liveness', { defaultValue: 'Persona real' })}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1102,7 +1102,7 @@ function AdminDriverDetailPage() {
                       <tr key={check.id} className="border-b border-line last:border-0 h-11">
                         <td className="text-sm text-ink-muted">{formatAdminDate(check.requested_at)}</td>
                         <td>
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-10 font-medium ${
                             check.status === 'passed' ? 'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400' :
                             check.status === 'failed' ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
                             check.status === 'processing' ? 'bg-blue-100 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400' :
@@ -1160,7 +1160,7 @@ function AdminDriverDetailPage() {
                       <p className="text-sm text-ink-muted truncate">
                         {labelFor(t, SCORE_EVENT_LABEL, evt.event_type)}
                       </p>
-                      <p className="text-[10px] text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
+                      <p className="text-10 text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
                     </div>
                     <span className={`text-sm font-medium tabular-nums shrink-0 ${
                       evt.delta > 0 ? 'text-green-700 dark:text-green-400' : evt.delta < 0 ? 'text-red-700 dark:text-red-400' : 'text-ink-subtle'
@@ -1211,14 +1211,14 @@ function AdminDriverDetailPage() {
             {/* Top review tags */}
             {topTags.length > 0 && (
               <div className="mt-4 pt-4 border-t border-line">
-                <p className="text-[10px] text-ink-muted uppercase tracking-wider mb-2">
+                <p className="text-10 text-ink-muted uppercase tracking-wider mb-2">
                   {t('drivers.top_review_tags', { defaultValue: 'Etiquetas de reseñas más frecuentes' })}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {topTags.slice(0, 5).map((tag) => (
                     <span
                       key={tag.tag_key}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-sunken text-[10px] text-ink-muted"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-sunken text-10 text-ink-muted"
                     >
                       {labelFor(t, REVIEW_TAG_LABEL, tag.tag_key)}
                       <span className="text-ink-subtle">{tag.count}</span>
@@ -1258,7 +1258,7 @@ function AdminDriverDetailPage() {
               </dl>
               {driver.profile.cargo_only && <div className="mt-3"><CargoOnlyBadge /></div>}
               {vehicle.accepts_cargo && (
-                <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-900">
+                <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-10 font-medium bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-900">
                   <Package size={10} />
                   {t('drivers.accepts_cargo', { defaultValue: 'Acepta carga' })} · {vehicle.max_cargo_weight_kg ?? '?'}kg
                 </div>
@@ -1271,7 +1271,7 @@ function AdminDriverDetailPage() {
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
               {t('drivers.metrics', { defaultValue: 'Métricas' })}
             </h2>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(4rem,28%)),1fr))] gap-3">
               <Metric
                 label={t('drivers.label_rating', { defaultValue: 'Calificación' })}
                 value={<RecordRating userId={profile.user_id} onSummary={receiveReviewSummary} />}
@@ -1306,7 +1306,7 @@ function AdminDriverDetailPage() {
                   style={{ width: `${Math.min(100, Math.max(0, Number(profile.match_score ?? 50)))}%` }}
                 />
               </div>
-              <p className="text-[10px] text-ink-subtle mt-1.5">
+              <p className="text-10 text-ink-subtle mt-1.5">
                 {profile.total_rides_offered ?? 0} {t('drivers.rides_offered', { defaultValue: 'viajes ofrecidos' })}
               </p>
             </div>
@@ -1336,7 +1336,7 @@ function AdminDriverDetailPage() {
                       {t('drivers.wallet_frozen', { defaultValue: 'Billetera congelada' })}
                     </p>
                     {wallet.frozen_reason && (
-                      <p className="text-[11px] text-red-700 dark:text-red-400 mt-0.5">{wallet.frozen_reason}</p>
+                      <p className="text-11 text-red-700 dark:text-red-400 mt-0.5">{wallet.frozen_reason}</p>
                     )}
                   </div>
                 )}
@@ -1360,7 +1360,7 @@ function AdminDriverDetailPage() {
                     {t('drivers.churn_risk', { defaultValue: 'Riesgo de abandono' })}
                   </h3>
                 </div>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                <span className={`px-2 py-0.5 rounded-full text-10 font-bold ${
                   churnRisk.risk_level === 'high' ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
                   churnRisk.risk_level === 'medium' ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400' :
                   'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400'
@@ -1399,7 +1399,7 @@ function AdminDriverDetailPage() {
               </span>
             </div>
             {profile.negative_balance_since && (
-              <p className="text-[11px] text-ink-subtle mt-2">
+              <p className="text-11 text-ink-subtle mt-2">
                 {t('drivers.negative_balance_since', { defaultValue: 'Balance negativo desde' })} {formatAdminDate(profile.negative_balance_since)}
               </p>
             )}
@@ -1545,7 +1545,7 @@ function Metric({ label, value, icon }: { label: string; value: React.ReactNode;
         {icon}
         {value}
       </div>
-      <div className="text-[10px] text-ink-subtle mt-0.5">{label}</div>
+      <div className="text-10 text-ink-subtle mt-0.5">{label}</div>
     </div>
   );
 }

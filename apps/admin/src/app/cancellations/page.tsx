@@ -149,7 +149,7 @@ export default function CancellationReviewsPage() {
         cell: (r) => {
           const lvl = riskLevel(r.risk_score);
           return (
-            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${RISK_CLASS[lvl]}`}>
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-10 font-medium ${RISK_CLASS[lvl]}`}>
               {riskLabel(lvl)} · {Math.round(r.risk_score)}
             </span>
           );
@@ -160,7 +160,7 @@ export default function CancellationReviewsPage() {
         id: 'status',
         header: t('cancellations.col_status', { defaultValue: 'Estado' }),
         cell: (r) => (
-          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_CLASS[r.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
+          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${STATUS_CLASS[r.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
             {labelFor(t, COLLUSION_STATUS_LABEL, r.status)}
           </span>
         ),
@@ -181,13 +181,13 @@ export default function CancellationReviewsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.title', { defaultValue: 'Revisión de cancelaciones' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('cancellations.page_description', { defaultValue: 'Pares que cancelan repetido tras encontrarse — posible colusión para evadir la comisión.' })}
           </p>
         </div>

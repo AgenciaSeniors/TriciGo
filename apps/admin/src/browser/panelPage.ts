@@ -133,6 +133,8 @@ export interface OpenOptions {
   role?: string;
   /** What the server answers, by function name. A function decides it on each call. */
   answers?: Record<string, Answer>;
+  /** How many rows the server says a table has, for what only counts them. */
+  counts?: Record<string, number>;
   /** Rides waiting for a driver in the red banner. The last one asked for help. */
   waiting?: number;
   /** The system's «reduce motion». On by default: nothing to wait for. */
@@ -140,7 +142,7 @@ export interface OpenOptions {
 }
 
 async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> {
-  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, waiting = 0, motion = 'reduce' } = options;
+  const { show = 'list', width, height = 740, text = 1, theme = 'light', role = 'super_admin', answers = {}, counts = {}, waiting = 0, motion = 'reduce' } = options;
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: theme, locale: 'es', reducedMotion: motion, timezoneId: 'America/Havana',
   });
@@ -164,7 +166,7 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
       const { status = 200, body } = await (answer as () => Promise<{ status?: number; body: unknown }>)();
       return route.fulfill({ status, json: body });
     }
-    return route.fulfill({ json: answer ?? [] });
+    return route.fulfill({ json: answer ?? [], headers: name in counts ? { 'content-range': `*/${counts[name]}` } : {} });
   });
   const page = await context.newPage();
   const errors: string[] = [];
@@ -254,6 +256,41 @@ export function coveredText(page: Page): Promise<string[]> {
       }
     }
     return [...covered];
+  });
+}
+
+/** Text out of its own box (the nearest one with a border or a colour), and a page that scrolls sideways. */
+export function spilledText(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const spilled = new Set<string>();
+    const main = document.querySelector('main')!;
+    if (main.scrollWidth > main.clientWidth + 1) spilled.add(`the page scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
+    const isBox = (el: Element) => {
+      const style = getComputedStyle(el);
+      return style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || (Number.parseFloat(style.borderTopWidth) > 0 && Number.parseFloat(style.borderLeftWidth) > 0);
+    };
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const words = node.textContent?.trim();
+      if (!el || !words || el.closest('script, style, option, .sr-only') || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      let box: Element | null = el;
+      let scrolls = false;
+      while (box && box !== main && !isBox(box)) {
+        if (/auto|scroll|hidden/.test(getComputedStyle(box).overflowX)) scrolls = true;
+        box = box.parentElement;
+      }
+      if (!box || box === main || scrolls || getComputedStyle(box).overflowX !== 'visible') continue;
+      const edge = box.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        if (line.width >= 1 && (line.right > edge.right + 1.5 || line.left < edge.left - 1.5 || line.bottom > edge.bottom + 3 || line.top < edge.top - 3)) {
+          spilled.add(`${el.tagName.toLowerCase()} «${words.slice(0, 50)}»`);
+        }
+      }
+    }
+    return [...spilled];
   });
 }
 

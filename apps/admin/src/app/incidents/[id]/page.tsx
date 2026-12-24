@@ -222,14 +222,14 @@ export default function IncidentDetailPage() {
       {/* Header */}
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('incidents.page_eyebrow', { defaultValue: 'Operación · incidentes' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {typeLabel} <span className="font-mono text-base text-ink-subtle">#{incident.id.slice(0, 8)}</span>
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${SEVERITY_CLASS[sev] ?? SEVERITY_CLASS.low}`}>
+            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-11 font-medium ${SEVERITY_CLASS[sev] ?? SEVERITY_CLASS.low}`}>
               {severityLabel[sev]}
             </span>
             <StatusBadge domain="incident" status={incident.status} />
@@ -278,7 +278,7 @@ export default function IncidentDetailPage() {
               <span className="text-amber-500">{'★'.repeat(review.rating)}{'☆'.repeat(Math.max(0, 5 - review.rating))}</span>
               <span className="text-sm text-ink-muted">{t('incidents.review_by', { defaultValue: 'por' })} {personLine(against, incident.against_user_id)}</span>
               {!review.is_visible && (
-                <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">{t('incidents.review_hidden_badge', { defaultValue: 'Oculta' })}</span>
+                <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-11 text-ink-muted">{t('incidents.review_hidden_badge', { defaultValue: 'Oculta' })}</span>
               )}
             </div>
             {review.comment ? (

@@ -64,7 +64,7 @@ export default function WalletPage() {
         id: 'type',
         header: t('wallet_admin.col_type', { defaultValue: 'Tipo' }),
         cell: (tx) => (
-          <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
+          <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-11 text-ink-muted">
             {ledgerTypeLabel(tx.type, 'Otro')}
           </span>
         ),
@@ -122,23 +122,23 @@ export default function WalletPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('wallet_admin.page_eyebrow', { defaultValue: 'Gente · billeteras' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('wallet_admin.title', { defaultValue: 'Billeteras' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('wallet_admin.page_description', { defaultValue: 'TriciCoin en circulación, recargas y el libro mayor de movimientos.' })}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {can('money.act') && <WalletV2BonusPushButton />}
           <button
             type="button"
             onClick={handleExport}
             disabled={ledger.rows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             {t('wallet_admin.export_csv', { defaultValue: 'Exportar CSV' })}

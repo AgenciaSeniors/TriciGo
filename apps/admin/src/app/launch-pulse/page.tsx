@@ -110,14 +110,18 @@ const FUNNEL_SEGMENTS = [
 
 type FunnelKey = (typeof FUNNEL_SEGMENTS)[number]['key'];
 
+/** Two, four and eight columns, and fewer when the text is enlarged: 6.25rem holds «NOVEDADES» and its margins. */
+const NOW_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.25rem,34%)),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.25rem,20%)),1fr))] xl:grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.25rem,11%)),1fr))]';
+
 function NowStat({ label, value, sub, action }: { label: string; value: string; sub?: string; action?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-surface-sunken/70 px-3.5 py-3">
-      <span className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-muted">{label}</span>
-      <span className="font-mono text-[20px] font-semibold leading-none text-ink" data-tabular>
+    <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-surface-sunken/70 px-[14px] py-3">
+      <span className="text-10.5 font-medium uppercase tracking-[0.12em] text-ink-muted">{label}</span>
+      <span className="font-mono text-xl font-semibold leading-none text-ink" data-tabular>
         {value}
       </span>
-      {sub && <span className="text-[11px] text-ink-muted">{sub}</span>}
+      {sub && <span className="text-11 text-ink-muted">{sub}</span>}
       {action}
     </div>
   );
@@ -461,13 +465,13 @@ export default function LaunchPulsePage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('launch_pulse.page_eyebrow', { defaultValue: 'Lanzamiento · cada lunes' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('launch_pulse.title', { defaultValue: 'Pulso del lanzamiento' })}
           </h1>
-          <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 max-w-[80ch] text-12.5 text-ink-muted">
             {t('launch_pulse.description', {
               defaultValue:
                 'Qué limita el servicio semana a semana: pedidos que nadie tomó, conductores en línea y registros nuevos. Semanas de lunes a domingo, hora de La Habana; sin cuentas de prueba.',
@@ -486,7 +490,7 @@ export default function LaunchPulsePage() {
                 type="button"
                 aria-pressed={weeks === n}
                 onClick={() => { setWeeks(n); setRevision(value => value + 1); }}
-                className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 text-12 font-medium transition-colors ${
                   weeks === n ? 'bg-ink text-surface' : 'text-ink-muted hover:bg-surface-sunken hover:text-ink'
                 }`}
               >
@@ -498,7 +502,7 @@ export default function LaunchPulsePage() {
             type="button"
             onClick={handleExport}
             disabled={rows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             {t('launch_pulse.export_csv', { defaultValue: 'Exportar CSV' })}
@@ -515,7 +519,7 @@ export default function LaunchPulsePage() {
             <p className="font-display text-title font-semibold text-ink">
               {t('launch_pulse.error_title', { defaultValue: 'No pudimos cargar el pulso del lanzamiento' })}
             </p>
-            <p className="mt-1 text-[12.5px] text-ink-muted">
+            <p className="mt-1 text-12.5 text-ink-muted">
               {error.missingBackend
                 ? t('launch_pulse.error_missing', {
                     defaultValue:
@@ -527,12 +531,12 @@ export default function LaunchPulsePage() {
                     })
                   : t('launch_pulse.error_generic', { defaultValue: 'Reintenta en un momento.' })}
             </p>
-            <p className="mt-1 break-words font-mono text-[11px] text-ink-subtle">{error.message}</p>
+            <p className="mt-1 break-words font-mono text-11 text-ink-subtle">{error.message}</p>
           </div>
           <button
             type="button"
             onClick={() => setRevision(value => value + 1)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             {t('launch_pulse.retry', { defaultValue: 'Reintentar' })}
@@ -552,7 +556,7 @@ export default function LaunchPulsePage() {
                     })
                   : t('launch_pulse.kpi_week_title_loading', { defaultValue: 'Última semana completa' })}
               </h2>
-              <p className="text-[12px] text-ink-muted">
+              <p className="text-12 text-ink-muted">
                 {previous
                   ? t('launch_pulse.kpi_compared_with', {
                       date: dayLabel(previous.week_start),
@@ -691,7 +695,7 @@ export default function LaunchPulsePage() {
                 {t('launch_pulse.now_title', { defaultValue: 'Ahora' })}
               </h2>
               {pulse && (
-                <span className="font-mono text-[10.5px] text-ink-subtle">
+                <span className="font-mono text-10.5 text-ink-subtle">
                   {t('launch_pulse.now_updated', {
                     date: formatAdminDate(pulse.generated_at),
                     defaultValue: 'Actualizado {{date}}',
@@ -699,15 +703,15 @@ export default function LaunchPulsePage() {
                 </span>
               )}
             </div>
-            <p className="mb-3 text-[12px] text-ink-muted">{t('launch_pulse.current_growth_scope')}</p>
+            <p className="mb-3 text-12 text-ink-muted">{t('launch_pulse.current_growth_scope')}</p>
             {kpiLoading || !now ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+              <div className={NOW_GRID}>
                 {Array.from({ length: 8 }).map((_, i) => (
                   <span key={i} className="h-[74px] animate-pulse rounded-xl bg-surface-sunken" />
                 ))}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+              <div className={NOW_GRID}>
                 <NowStat label={t('launch_pulse.now_users', { defaultValue: 'Usuarios' })} value={num(now.users)} />
                 <NowStat
                   label={t('launch_pulse.now_opted_in', { defaultValue: 'Aceptan novedades' })}
@@ -732,7 +736,7 @@ export default function LaunchPulsePage() {
                     canOpenIncompleteDrivers ? (
                       <Link
                         href="/incomplete-drivers"
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-primary-700 hover:underline dark:text-primary-400"
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-11 font-medium text-primary-700 hover:underline dark:text-primary-400"
                       >
                         {t('launch_pulse.now_drivers_pending_link', { defaultValue: 'Ver la lista' })}
                         <ArrowUpRight className="h-3 w-3" />
@@ -760,17 +764,17 @@ export default function LaunchPulsePage() {
               <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {t('launch_pulse.funnel_title', { defaultValue: 'Qué pasó con cada pedido' })}
               </h2>
-              <p className="mt-1 text-[12px] text-ink-muted">
+              <p className="mt-1 text-12 text-ink-muted">
                 {t('launch_pulse.funnel_description', {
                   defaultValue:
                     'Cada barra es una semana; su largo, la cantidad de pedidos. A la izquierda, los que se quedaron sin conductor.',
                 })}
               </p>
-              <p className="mt-1 text-[12px] text-ink-muted">{t('launch_pulse.growth_scope')}</p>
-              <p className="mt-1 text-[12px] text-ink-muted">{t('launch_pulse.acceptance_unavailable')}</p>
+              <p className="mt-1 text-12 text-ink-muted">{t('launch_pulse.growth_scope')}</p>
+              <p className="mt-1 text-12 text-ink-muted">{t('launch_pulse.acceptance_unavailable')}</p>
               <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5" aria-label={t('launch_pulse.legend_aria', { defaultValue: 'Leyenda' })}>
                 {FUNNEL_SEGMENTS.map((s) => (
-                  <li key={s.key} className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted">
+                  <li key={s.key} className="inline-flex items-center gap-1.5 text-11.5 text-ink-muted">
                     <span className={`h-2.5 w-2.5 rounded-sm ${s.swatch}`} aria-hidden="true" />
                     {funnelLabels[s.key]}
                   </li>
@@ -784,10 +788,10 @@ export default function LaunchPulsePage() {
                     .join(' · ');
                   return (
                     <div key={w.week_start} className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] items-center gap-3">
-                      <span className="text-[11.5px] text-ink-muted">
+                      <span className="text-11.5 text-ink-muted">
                         {dayLabel(w.week_start)}
                         {w.is_current && (
-                          <span className="block text-[10px] text-ink-subtle">
+                          <span className="block text-10 text-ink-subtle">
                             {t('launch_pulse.current_week', { defaultValue: 'en curso' })}
                           </span>
                         )}
@@ -810,12 +814,12 @@ export default function LaunchPulsePage() {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-ink-subtle">
+                          <span className="text-11 text-ink-subtle">
                             {t('launch_pulse.funnel_no_requests', { defaultValue: 'Sin pedidos' })}
                           </span>
                         )}
                       </div>
-                      <span className="text-right font-mono text-[11.5px] text-ink" data-tabular>
+                      <span className="text-right font-mono text-11.5 text-ink" data-tabular>
                         {num(w.requests)}
                       </span>
                     </div>
@@ -831,7 +835,7 @@ export default function LaunchPulsePage() {
               <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {t('launch_pulse.table_title', { defaultValue: 'Semana a semana' })}
               </h2>
-              <p className="mt-1 text-[12px] text-ink-muted">
+              <p className="mt-1 text-12 text-ink-muted">
                 {t('launch_pulse.table_description', {
                   defaultValue: 'La más reciente primero. Desliza a los lados para ver todas las columnas.',
                 })}
@@ -845,13 +849,13 @@ export default function LaunchPulsePage() {
               </div>
             ) : (
               <div className="w-full overflow-x-auto">
-                <table className="w-full border-separate border-spacing-0 text-[12.5px]">
+                <table className="w-full border-separate border-spacing-0 text-12.5">
                   <thead>
                     <tr>
                       <th
                         rowSpan={2}
                         scope="col"
-                        className="sticky left-0 z-[1] border-b border-r border-line bg-surface-elevated px-4 py-2 text-left align-bottom font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle"
+                        className="sticky left-0 z-[1] border-b border-r border-line bg-surface-elevated px-4 py-2 text-left align-bottom font-mono text-10 font-semibold uppercase tracking-[0.14em] text-ink-subtle"
                       >
                         {t('launch_pulse.col_week', { defaultValue: 'Semana' })}
                       </th>
@@ -860,7 +864,7 @@ export default function LaunchPulsePage() {
                           key={g.id}
                           colSpan={g.span}
                           scope="colgroup"
-                          className="border-b border-l border-line px-3 pb-1 pt-2 text-left text-[11px] font-semibold text-ink-muted"
+                          className="border-b border-l border-line px-3 pb-1 pt-2 text-left text-11 font-semibold text-ink-muted"
                         >
                           {g.label}
                         </th>
@@ -872,7 +876,7 @@ export default function LaunchPulsePage() {
                           key={c.id}
                           scope="col"
                           title={c.title}
-                          className={`border-b border-line px-3 py-2 text-right font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
+                          className={`border-b border-line px-3 py-2 text-right font-mono text-10 font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
                             c.groupStart ? 'border-l' : ''
                           } ${c.title ? 'cursor-help' : ''}`}
                         >
@@ -893,8 +897,8 @@ export default function LaunchPulsePage() {
                               last ? '' : 'border-b'
                             }`}
                           >
-                            <span className="block text-[12.5px] font-medium text-ink">{dayLabel(w.week_start)}</span>
-                            <span className="block text-[10.5px] text-ink-muted">
+                            <span className="block text-12.5 font-medium text-ink">{dayLabel(w.week_start)}</span>
+                            <span className="block text-10.5 text-ink-muted">
                               {w.is_current
                                 ? t('launch_pulse.current_week', { defaultValue: 'en curso' })
                                 : t('launch_pulse.week_until', {
@@ -938,7 +942,7 @@ export default function LaunchPulsePage() {
                 </table>
               </div>
             )}
-            <p className="border-t border-line px-5 py-3 text-[11.5px] text-ink-muted">
+            <p className="border-t border-line px-5 py-3 text-11.5 text-ink-muted">
               {pulse?.online_since
                 ? t('launch_pulse.online_since', {
                     date: formatAdminDate(pulse.online_since),

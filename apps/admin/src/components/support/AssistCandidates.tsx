@@ -63,7 +63,7 @@ const LINK_BTN =
   'inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-sunken';
 // The tab look of FilterBar.
 const FILTER_BTN =
-  'inline-flex flex-shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all';
+  'inline-flex flex-shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-12 font-medium transition-all';
 const FILTER_ON = 'border-line-strong bg-surface text-ink shadow-elev-1';
 const FILTER_OFF = 'border-transparent text-ink-muted hover:bg-surface-sunken';
 
@@ -370,7 +370,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
                 <span className="whitespace-nowrap">
                   {type === null ? t('ride_assist.vehicle_all') : labelFor(t, VEHICLE_TYPE_LABEL, type)}
                 </span>
-                <span className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-ink-muted" data-tabular>
+                <span className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-10 text-ink-muted" data-tabular>
                   {count}
                 </span>
               </button>

@@ -151,7 +151,7 @@ export default function TeamPage() {
       cell: (m) => (
         <span className="font-medium text-ink">
           {m.full_name || '—'}
-          {m.is_me && <span className="ml-2 rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">{t('team.you', { defaultValue: 'Tú' })}</span>}
+          {m.is_me && <span className="ml-2 rounded-full bg-surface-sunken px-2 py-0.5 text-11 text-ink-muted">{t('team.you', { defaultValue: 'Tú' })}</span>}
         </span>
       ),
     },
@@ -179,14 +179,14 @@ export default function TeamPage() {
             <button
               type="button"
               onClick={() => setRoleChange({ member: m, role: m.role, reason: '' })}
-              className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-[12px] text-ink hover:bg-surface-sunken"
+              className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-12 text-ink hover:bg-surface-sunken"
             >
               {t('team.change_role', { defaultValue: 'Cambiar rol' })}
             </button>
             <button
               type="button"
               onClick={() => setRemoval({ member: m, reason: '' })}
-              className="whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-[12px] text-red-700 hover:bg-red-500/10 dark:text-red-400"
+              className="whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-12 text-red-700 hover:bg-red-500/10 dark:text-red-400"
             >
               {t('team.remove', { defaultValue: 'Quitar acceso' })}
             </button>
@@ -215,13 +215,13 @@ export default function TeamPage() {
       align: 'right',
       cell: (i) => (
         <span className="inline-flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={() => copy(i.link)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 py-1 text-[12px] text-ink hover:bg-surface-sunken">
+          <button type="button" onClick={() => copy(i.link)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 py-1 text-12 text-ink hover:bg-surface-sunken">
             <Copy className="h-3 w-3" /> {t('team.copy_link', { defaultValue: 'Copiar enlace' })}
           </button>
-          <button type="button" onClick={() => resend(i)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 py-1 text-[12px] text-ink hover:bg-surface-sunken">
+          <button type="button" onClick={() => resend(i)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 py-1 text-12 text-ink hover:bg-surface-sunken">
             <RefreshCw className="h-3 w-3" /> {t('team.resend', { defaultValue: 'Reenviar' })}
           </button>
-          <button type="button" onClick={() => cancel(i)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-[12px] text-red-700 hover:bg-red-500/10 dark:text-red-400">
+          <button type="button" onClick={() => cancel(i)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-12 text-red-700 hover:bg-red-500/10 dark:text-red-400">
             <X className="h-3 w-3" /> {t('team.cancel', { defaultValue: 'Cancelar' })}
           </button>
         </span>
@@ -229,25 +229,25 @@ export default function TeamPage() {
     },
   ];
 
-  const inputCls = 'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
+  const inputCls = 'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
   const windowField = 'min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm';
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('team.eyebrow', { defaultValue: 'Sistema · equipo' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('team.title', { defaultValue: 'Equipo' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('team.description', { defaultValue: 'Quién entra al panel y con qué rol. La invitación llega por correo, y desde su enlace la persona entra con la cuenta de Google de esa dirección o con un código que le mandamos a ella.' })}
         </p>
       </div>
 
       <form onSubmit={invite} className="admin-card flex flex-col gap-3 p-5">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('team.invite_title', { defaultValue: 'Invitar a alguien' })}
         </p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -262,11 +262,11 @@ export default function TeamPage() {
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={sending || !role} className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50">
+          <button type="submit" disabled={sending || !role} className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50">
             <UserPlus className="h-3.5 w-3.5" /> {t('team.invite', { defaultValue: 'Invitar' })}
           </button>
           {sent && (
-            <button type="button" onClick={() => copy(sent.link)} className="inline-flex items-center gap-1 text-[12.5px] text-ink-muted underline">
+            <button type="button" onClick={() => copy(sent.link)} className="inline-flex items-center gap-1 text-12.5 text-ink-muted underline">
               <Copy className="h-3 w-3" /> {t('team.copy_link_for', { defaultValue: 'Copiar el enlace de {{email}}', email: sent.email })}
             </button>
           )}

@@ -239,14 +239,14 @@ export default function PoisAdminPage() {
       id: 'flags',
       header: 'Estado',
       cell: (p) => (
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {p.is_admin && (
-            <span title="La actualización automática no lo cambia" className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
+            <span title="La actualización automática no lo cambia" className="px-1.5 py-0.5 rounded text-10 font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
               EDITADO
             </span>
           )}
           {!p.is_active && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+            <span className="px-1.5 py-0.5 rounded text-10 font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
               CERRADO
             </span>
           )}

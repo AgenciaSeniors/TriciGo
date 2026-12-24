@@ -80,12 +80,12 @@ function parseDriverBonus(raw: string): number | null {
 }
 
 const inputCls =
-  'h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
+  'h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
 
 function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={`flex min-w-0 flex-col gap-1 ${className}`}>
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
@@ -132,7 +132,7 @@ function ActiveSwitch({
       aria-label={ariaLabel}
       disabled={busy}
       onClick={onToggle}
-      className="inline-flex items-center gap-2 text-[11px] font-medium disabled:cursor-wait disabled:opacity-60"
+      className="inline-flex items-center gap-2 text-11 font-medium disabled:cursor-wait disabled:opacity-60"
     >
       <span
         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
@@ -201,12 +201,12 @@ function DriverBonusEditor({
             code: row.code,
             defaultValue: 'Saldo para choferes de {{code}}, en CUP',
           })}
-          className="h-8 w-24 rounded-lg border border-line bg-surface px-2 font-mono text-[12px] text-ink focus:border-primary-500 focus:outline-none aria-[invalid=true]:border-amber-500 disabled:cursor-wait disabled:opacity-60"
+          className="h-8 w-24 rounded-lg border border-line bg-surface px-2 font-mono text-12 text-ink focus:border-primary-500 focus:outline-none aria-[invalid=true]:border-amber-500 disabled:cursor-wait disabled:opacity-60"
         />
-        <span className="text-[11px] text-ink-muted">CUP</span>
+        <span className="text-11 text-ink-muted">CUP</span>
       </span>
       {next !== null && (
-        <span id={changeId} className="whitespace-nowrap font-mono text-[11px] text-ink">
+        <span id={changeId} className="whitespace-nowrap font-mono text-11 text-ink">
           <span aria-hidden="true">
             {formatCUP(row.driver_bonus_cup)} → {formatCUP(next)}
           </span>
@@ -220,7 +220,7 @@ function DriverBonusEditor({
         </span>
       )}
       {invalid && (
-        <span id={errorId} className="text-[11px] text-amber-800 dark:text-amber-400">
+        <span id={errorId} className="text-11 text-amber-800 dark:text-amber-400">
           {invalidText}
         </span>
       )}
@@ -234,7 +234,7 @@ function DriverBonusEditor({
               code: row.code,
               defaultValue: 'Guardar el saldo para choferes de {{code}}',
             })}
-            className="inline-flex h-7 items-center rounded-full bg-ink px-3 text-[11px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 items-center rounded-full bg-ink px-3 text-11 font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t('code_performance.promo_save', { defaultValue: 'Guardar' })}
           </button>
@@ -251,7 +251,7 @@ function DriverBonusEditor({
               code: row.code,
               defaultValue: 'Cancelar el cambio de saldo para choferes de {{code}}',
             })}
-            className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-3 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-3 text-11 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t('code_performance.promo_cancel', { defaultValue: 'Cancelar' })}
           </button>
@@ -799,7 +799,7 @@ export default function CodePerformancePage() {
       {
         id: 'type',
         header: t('code_performance.col_type', { defaultValue: 'Descuento' }),
-        cell: (p) => <span className="font-mono text-[12px] text-ink-muted">{discountLabel(p)}</span>,
+        cell: (p) => <span className="font-mono text-12 text-ink-muted">{discountLabel(p)}</span>,
         hideBelow: 'md',
       },
       {
@@ -936,14 +936,14 @@ export default function CodePerformancePage() {
       {
         id: 'channel',
         header: t('code_performance.col_channel', { defaultValue: 'Canal' }),
-        cell: (c) => <span className="text-[12px] text-ink-muted">{channelLabels[c.channel] ?? c.channel}</span>,
+        cell: (c) => <span className="text-12 text-ink-muted">{channelLabels[c.channel] ?? c.channel}</span>,
         sortKey: 'channel',
         hideBelow: 'lg',
       },
       {
         id: 'audience',
         header: t('code_performance.col_audience', { defaultValue: 'Público' }),
-        cell: (c) => <span className="text-[12px] text-ink-muted">{audienceLabels[c.audience] ?? c.audience}</span>,
+        cell: (c) => <span className="text-12 text-ink-muted">{audienceLabels[c.audience] ?? c.audience}</span>,
         sortKey: 'audience',
         hideBelow: 'xl',
       },
@@ -988,7 +988,7 @@ export default function CodePerformancePage() {
             <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400" data-tabular>
               {num(c.first_rides)}
             </span>
-            <span className="whitespace-nowrap text-[11px] text-ink-muted">
+            <span className="whitespace-nowrap text-11 text-ink-muted">
               {firstRidesSplit(c.riders_with_ride, c.drivers_with_ride)}
             </span>
           </span>
@@ -1028,7 +1028,7 @@ export default function CodePerformancePage() {
                 }}
                 disabled={promotionsError || linking}
                 aria-label={noteText ? `${promotionAria}. ${noteText}` : promotionAria}
-                className={`${inputCls} h-8 min-w-0 text-[12px] md:w-44`}
+                className={`${inputCls} h-8 min-w-0 text-12 md:w-44`}
               >
                 <option value="">{t('code_performance.no_promotion', { defaultValue: 'Sin promoción' })}</option>
                 {c.promotion_id && !linked && (
@@ -1050,7 +1050,7 @@ export default function CodePerformancePage() {
                       code: c.code,
                       defaultValue: 'Guardar la promoción de {{code}}',
                     })}
-                    className="inline-flex h-7 items-center rounded-full bg-ink px-3 text-[11px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-7 items-center rounded-full bg-ink px-3 text-11 font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {t('code_performance.promo_save', { defaultValue: 'Guardar' })}
                   </button>
@@ -1067,13 +1067,13 @@ export default function CodePerformancePage() {
                       code: c.code,
                       defaultValue: 'Cancelar el cambio de promoción de {{code}}',
                     })}
-                    className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-3 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-3 text-11 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {t('code_performance.promo_cancel', { defaultValue: 'Cancelar' })}
                   </button>
                 </span>
               )}
-              {noteText && <span className="text-[11px] text-amber-800 dark:text-amber-400">{noteText}</span>}
+              {noteText && <span className="text-11 text-amber-800 dark:text-amber-400">{noteText}</span>}
             </span>
           );
         },
@@ -1160,13 +1160,13 @@ export default function CodePerformancePage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('code_performance.page_eyebrow', { defaultValue: 'Crecimiento · medición' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('code_performance.title', { defaultValue: 'Rendimiento de códigos' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {tab === 'promos'
             ? t('code_performance.description_promos', {
                 defaultValue: 'Qué descuento entregó cada código promo y cuántos viajes generó. Total histórico.',
@@ -1192,7 +1192,7 @@ export default function CodePerformancePage() {
               type="button"
               onClick={handleExportCodes}
               disabled={sortedCodes.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
               {t('code_performance.export_csv', { defaultValue: 'Exportar CSV' })}
@@ -1242,10 +1242,10 @@ export default function CodePerformancePage() {
               missing the form could only fail, so it stays hidden. */}
           {!codesError?.missingBackend && (
             <section className="admin-card p-5">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+              <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                 {t('code_performance.form_title', { defaultValue: 'Nuevo código' })}
               </p>
-              <p className="mt-1 max-w-[80ch] text-[12px] text-ink-muted">
+              <p className="mt-1 max-w-[80ch] text-12 text-ink-muted">
                 {t('code_performance.form_help', {
                   defaultValue:
                     'Estos códigos no pagan bono a quien los comparte: registran de dónde viene cada persona. La gente los escribe en «Código de invitación» al registrarse. Si eliges una promoción, quien se registre con el código la recibe en su próximo viaje sin escribir nada, mientras la promoción esté activa. Si pones un saldo para choferes, el chofer que se registre con el código lo recibe en su billetera al completar su primer viaje para un pasajero. Usa un código por influencer, lote de bolsas, pantalla o grupo.',
@@ -1269,7 +1269,7 @@ export default function CodePerformancePage() {
                     aria-invalid={form.code.trim() !== '' && !codeValid}
                     className={`${inputCls} font-mono uppercase tracking-wider`}
                   />
-                  <span className="text-[11px] leading-snug">
+                  <span className="text-11 leading-snug">
                     {form.code.trim() === '' ? (
                       <span className="text-ink-muted">
                         {t('code_performance.code_rule', { defaultValue: 'Letras, números y guiones (3 a 24).' })}
@@ -1343,7 +1343,7 @@ export default function CodePerformancePage() {
                     ))}
                   </select>
                   {promotionsError && (
-                    <span className="text-[11px] leading-snug text-ink-muted">
+                    <span className="text-11 leading-snug text-ink-muted">
                       {t('code_performance.promotions_load_failed', {
                         defaultValue: 'No se pudieron cargar las promociones. Recarga la página.',
                       })}
@@ -1355,7 +1355,7 @@ export default function CodePerformancePage() {
                 <div className="flex min-w-0 flex-col gap-1 sm:col-span-2 lg:col-span-1">
                   <label
                     htmlFor={`${bonusFieldId}-input`}
-                    className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle"
+                    className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle"
                   >
                     {t('code_performance.field_driver_bonus', { defaultValue: 'Saldo para choferes (CUP)' })}
                   </label>
@@ -1381,14 +1381,14 @@ export default function CodePerformancePage() {
                   {driverBonusInvalid ? (
                     <p
                       id={`${bonusFieldId}-error`}
-                      className="text-[11px] leading-snug text-amber-800 dark:text-amber-400"
+                      className="text-11 leading-snug text-amber-800 dark:text-amber-400"
                     >
                       {driverBonusInvalidText}
                     </p>
                   ) : (
                     formBonus !== null &&
                     formBonus > 0 && (
-                      <p id={`${bonusFieldId}-amount`} className="font-mono text-[11px] leading-snug text-ink">
+                      <p id={`${bonusFieldId}-amount`} className="font-mono text-11 leading-snug text-ink">
                         {t('code_performance.driver_bonus_preview', {
                           amount: formatCUP(formBonus),
                           defaultValue: '{{amount}} por chofer',
@@ -1399,7 +1399,7 @@ export default function CodePerformancePage() {
                   {bonusAudienceHint && (
                     <p
                       id={`${bonusFieldId}-audience`}
-                      className="text-[11px] leading-snug text-amber-800 dark:text-amber-400"
+                      className="text-11 leading-snug text-amber-800 dark:text-amber-400"
                     >
                       {t('code_performance.driver_bonus_audience_hint', {
                         defaultValue:
@@ -1407,7 +1407,7 @@ export default function CodePerformancePage() {
                       })}
                     </p>
                   )}
-                  <p id={`${bonusFieldId}-help`} className="text-[11px] leading-snug text-ink-muted">
+                  <p id={`${bonusFieldId}-help`} className="text-11 leading-snug text-ink-muted">
                     {t('code_performance.driver_bonus_help', {
                       defaultValue:
                         'Lo recibe en su billetera el chofer que se registre con este código, al completar su primer viaje para un pasajero. Una vez por teléfono. Si cambias el monto, vale para los choferes que todavía no hicieron ese viaje. Para dejar de pagarlo, pon 0: desactivar el código solo impide que se registre más gente con él.',
@@ -1432,7 +1432,7 @@ export default function CodePerformancePage() {
                   <button
                     type="submit"
                     disabled={!canCreate}
-                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-12.5 font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {creating
@@ -1443,7 +1443,7 @@ export default function CodePerformancePage() {
                 {createError && (
                   <p
                     role="alert"
-                    className="rounded-lg bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-400 sm:col-span-2 lg:col-span-4"
+                    className="rounded-lg bg-red-500/10 px-3 py-2 text-12 text-red-700 dark:text-red-400 sm:col-span-2 lg:col-span-4"
                   >
                     {createError}
                   </p>
@@ -1475,7 +1475,7 @@ export default function CodePerformancePage() {
                           : t('code_performance.acquisition_error_generic', {
                               defaultValue: 'El resto de esta página no se ve afectado. Reintenta en un momento.',
                             })}
-                        <span className="mt-1 block break-words font-mono text-[11px] text-ink-subtle">
+                        <span className="mt-1 block break-words font-mono text-11 text-ink-subtle">
                           {codesError.message}
                         </span>
                       </>

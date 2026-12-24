@@ -206,7 +206,7 @@ export default function NotificationsPage() {
         cell: (n) => (
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium text-ink">{n.title}</span>
-            <span className="truncate text-[11.5px] text-ink-muted">{n.body}</span>
+            <span className="truncate text-11.5 text-ink-muted">{n.body}</span>
           </span>
         ),
         primary: true,
@@ -217,7 +217,7 @@ export default function NotificationsPage() {
         cell: (n) => n.target_user_id ? (
           <PersonCell id={n.target_user_id} person={n.recipient} />
         ) : (
-          <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-400">
+          <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-10 font-medium text-sky-700 dark:text-sky-400">
             {audienceLabel(n.target_type)}
           </span>
         ),
@@ -252,7 +252,7 @@ export default function NotificationsPage() {
       cell: (n) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium text-ink">{n.title}</span>
-          <span className="truncate text-[11.5px] text-ink-muted">{n.body}</span>
+          <span className="truncate text-11.5 text-ink-muted">{n.body}</span>
         </span>
       ),
       primary: true,
@@ -261,7 +261,7 @@ export default function NotificationsPage() {
       id: 'type',
       header: t('notifications.col_type', { defaultValue: 'Tipo' }),
       cell: (n) => (
-        <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+        <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-10 text-ink-muted">
           {labelFor(t, PUSH_TYPE_LABEL, n.type)}
         </span>
       ),
@@ -280,11 +280,11 @@ export default function NotificationsPage() {
       header: t('notifications.col_status', { defaultValue: 'Estado' }),
       cell: (n) =>
         n.read ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
             {t('notifications.status_read', { defaultValue: 'Leída' })}
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-10 font-medium text-amber-800 dark:text-amber-400">
             {t('notifications.status_unread', { defaultValue: 'Sin leer' })}
           </span>
         ),
@@ -303,13 +303,13 @@ export default function NotificationsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('notifications.page_eyebrow', { defaultValue: 'Contenido · push' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('notifications.title', { defaultValue: 'Notificaciones' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('notifications.page_description', { defaultValue: 'Manda avisos a toda Cuba, a un segmento de usuarios o a una persona puntual.' })}
           </p>
         </div>
@@ -318,7 +318,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => (composeOpen ? closeCompose() : setComposeOpen(true))}
             disabled={sending}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {composeOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             {composeOpen
@@ -336,7 +336,7 @@ export default function NotificationsPage() {
         >
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <label className="flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+              <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                 {t('notifications.field_audience', { defaultValue: 'Audiencia' })} <span className="text-red-500">*</span>
               </span>
               <select
@@ -364,12 +364,12 @@ export default function NotificationsPage() {
                 )}
                 <option value="user">{t('notifications.audience_user', { defaultValue: 'Usuario específico' })}</option>
               </select>
-              {formErrors.audience && <span className="text-[11px] text-red-500">{formErrors.audience}</span>}
+              {formErrors.audience && <span className="text-11 text-red-500">{formErrors.audience}</span>}
             </label>
 
             {targetType === 'user' && (
               <label className="relative flex flex-col gap-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+                <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                   {t('notifications.field_choose_user', { defaultValue: 'Elegir usuario' })}
                 </span>
                 <input
@@ -385,25 +385,25 @@ export default function NotificationsPage() {
                         key={u.id}
                         type="button"
                         onClick={() => pickUser(u)}
-                        className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 hover:bg-surface-sunken"
+                        className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-12.5 last:border-b-0 hover:bg-surface-sunken"
                       >
                         <span className="truncate">{u.full_name || t('notifications.unavailable')}</span>
-                        <span className="flex-shrink-0 font-mono text-[10px] text-ink-subtle">{u.phone}</span>
+                        <span className="flex-shrink-0 font-mono text-10 text-ink-subtle">{u.phone}</span>
                       </button>
                     ))}
                   </div>
                 )}
                 {targetUserId && (
-                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                  <span className="text-11 text-emerald-700 dark:text-emerald-400">
                     {t('notifications.user_selected', { defaultValue: 'Usuario seleccionado' })}
                   </span>
                 )}
-                {formErrors.target && <span className="text-[11px] text-red-500">{formErrors.target}</span>}
+                {formErrors.target && <span className="text-11 text-red-500">{formErrors.target}</span>}
               </label>
             )}
 
             <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+              <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                 {t('notifications.field_title', { defaultValue: 'Título' })} <span className="text-red-500">*</span>
               </span>
               <input
@@ -415,11 +415,11 @@ export default function NotificationsPage() {
                 placeholder={t('notifications.placeholder_title', { defaultValue: 'Lo que aparece en la notificación' })}
                 className={errorInputCls(!!formErrors.title)}
               />
-              {formErrors.title && <span className="text-[11px] text-red-500">{formErrors.title}</span>}
+              {formErrors.title && <span className="text-11 text-red-500">{formErrors.title}</span>}
             </label>
 
             <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+              <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                 {t('notifications.field_body', { defaultValue: 'Cuerpo' })} <span className="text-red-500">*</span>
               </span>
               <textarea
@@ -432,14 +432,14 @@ export default function NotificationsPage() {
                 placeholder={t('notifications.placeholder_body', { defaultValue: 'Mensaje que va a leer el usuario' })}
                 className={errorTextareaCls(!!formErrors.body)}
               />
-              {formErrors.body && <span className="text-[11px] text-red-500">{formErrors.body}</span>}
+              {formErrors.body && <span className="text-11 text-red-500">{formErrors.body}</span>}
             </label>
           </div>
           <div className="mt-4 flex justify-end">
             <button
               onClick={handleSubmit}
               disabled={sending || !targetType || !title.trim() || !body.trim() || (targetType === 'user' && !targetUserId)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary-500 px-4 py-1.5 text-12.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
               {sending
@@ -505,7 +505,7 @@ export default function NotificationsPage() {
                   .map(([type, count]) => (
                     <span
                       key={type}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px]"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-11"
                     >
                       <span className="font-medium text-ink">{labelFor(t, PUSH_TYPE_LABEL, type)}</span>
                       <span className="font-mono font-semibold text-ink-muted">{count}</span>
@@ -574,16 +574,16 @@ export default function NotificationsPage() {
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 
 function errorInputCls(hasError: boolean) {
-  return `h-9 rounded-lg border bg-surface px-2.5 text-[13px] text-ink focus:outline-none ${
+  return `h-9 rounded-lg border bg-surface px-2.5 text-13 text-ink focus:outline-none ${
     hasError ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-primary-500'
   }`;
 }
 
 function errorTextareaCls(hasError: boolean) {
-  return `rounded-lg border bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:outline-none ${
+  return `rounded-lg border bg-surface px-2.5 py-1.5 text-13 text-ink focus:outline-none ${
     hasError ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-primary-500'
   }`;
 }

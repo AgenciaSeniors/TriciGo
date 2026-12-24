@@ -127,17 +127,17 @@ export default function CancellationReviewDetailPage() {
 
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.detail_title', { defaultValue: 'Detalle del caso' })} <span className="font-mono text-base text-ink-subtle">#{review.id.slice(0, 8)}</span>
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-medium text-white">
+            <span className="inline-flex items-center rounded-full bg-red-600 px-2.5 py-0.5 text-11 font-medium text-white">
               {t('cancellations.col_risk', { defaultValue: 'Riesgo' })} {Math.round(review.risk_score)}
             </span>
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2.5 py-0.5 text-11 font-medium text-ink-muted">
               {labelFor(t, COLLUSION_STATUS_LABEL, review.status)}
             </span>
           </div>
@@ -243,7 +243,7 @@ export default function CancellationReviewDetailPage() {
                       : t('cancellations.reason_none', { defaultValue: 'sin motivo' })}
                   </span>
                   {r.driver_gps_status && r.driver_gps_status !== 'healthy' && (
-                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-800 dark:text-amber-400">{t('cancellations.gps_badge', { status: labelFor(t, GPS_STATUS_LABEL, r.driver_gps_status), defaultValue: 'GPS: {{status}}' })}</span>
+                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-10 text-amber-800 dark:text-amber-400">{t('cancellations.gps_badge', { status: labelFor(t, GPS_STATUS_LABEL, r.driver_gps_status), defaultValue: 'GPS: {{status}}' })}</span>
                   )}
                 </div>
                 <span className="text-xs text-ink-subtle">{formatAdminDate(r.canceled_at)}</span>

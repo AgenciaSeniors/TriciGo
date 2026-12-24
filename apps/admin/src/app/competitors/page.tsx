@@ -80,7 +80,7 @@ export default function CompetitorsPage() {
       cell: (r) => (
         <div className="min-w-0">
           <div className="truncate font-medium text-ink">{r.route_label}</div>
-          <div className="text-[11px] text-ink-subtle">{r.province}</div>
+          <div className="text-11 text-ink-subtle">{r.province}</div>
         </div>
       ),
     },
@@ -89,7 +89,7 @@ export default function CompetitorsPage() {
       cell: (r) => (
         <div>
           <div className="text-ink">{COMPETITOR_LABEL[r.competitor] ?? r.competitor}</div>
-          <div className="text-[11px] text-ink-subtle">{r.competitor_category}</div>
+          <div className="text-11 text-ink-subtle">{r.competitor_category}</div>
         </div>
       ),
     },
@@ -123,13 +123,13 @@ export default function CompetitorsPage() {
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-5 px-4 py-6 sm:px-6">
       <header>
-        <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="mb-1 font-mono text-10 font-medium uppercase tracking-[0.18em] text-ink-subtle">
           {t('competitors.eyebrow', { defaultValue: 'Inteligencia de precios' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-tight text-ink">
           {t('competitors.title', { defaultValue: 'Precios de la competencia' })}
         </h1>
-        <p className="mt-1 text-[12.5px] text-ink-muted">
+        <p className="mt-1 text-12.5 text-ink-muted">
           {t('competitors.subtitle', {
             defaultValue: 'La Nave y CINCO cotizados 24/7 sobre una canasta fija, comparados con el precio de TriciGo en el mismo instante.',
           })}

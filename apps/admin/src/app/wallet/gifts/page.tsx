@@ -166,7 +166,7 @@ export default function GiftsPage() {
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
               {g.from_user?.phone && (
-                <span className="font-mono text-[11px] text-ink-muted">{g.from_user.phone}</span>
+                <span className="font-mono text-11 text-ink-muted">{g.from_user.phone}</span>
               )}
             </div>
           ) : (
@@ -188,7 +188,7 @@ export default function GiftsPage() {
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
             {g.to_user?.phone && (
-              <span className="font-mono text-[11px] text-ink-muted">{g.to_user.phone}</span>
+              <span className="font-mono text-11 text-ink-muted">{g.to_user.phone}</span>
             )}
           </div>
         ),
@@ -215,7 +215,7 @@ export default function GiftsPage() {
         header: t('gifts.col_status', { defaultValue: 'Estado' }),
         cell: (g) =>
           g.reversed_at ? (
-            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
+            <span className="rounded-full bg-red-50 px-2 py-0.5 text-11 font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
               {t('gifts.status_reversed', { defaultValue: 'Revertido' })}
             </span>
           ) : (
@@ -237,22 +237,22 @@ export default function GiftsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-full flex-[1_1_10rem]">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('gifts.page_eyebrow', { defaultValue: 'Billeteras · regalos' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('gifts.title', { defaultValue: 'Regalos' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('gifts.page_description', { defaultValue: 'Transferencias de saldo entre usuarios (closed-loop). Puedes enviar un regalo manual o revertir uno fraudulento.' })}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setSendOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-primary-400"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-13 font-medium text-black hover:bg-primary-400"
         >
           <Plus className="h-4 w-4" />
           {t('gifts.send_button', { defaultValue: 'Enviar regalo' })}

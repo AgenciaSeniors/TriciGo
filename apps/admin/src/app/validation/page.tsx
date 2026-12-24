@@ -188,13 +188,13 @@ export default function ValidationPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('validation.page_eyebrow', { defaultValue: 'Operación · validación' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('validation.title', { defaultValue: 'Validación automática' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('validation.page_description', { defaultValue: 'Qué tan bien el motor auto-acepta y auto-navega los viajes en las últimas semanas.' })}
           </p>
         </div>
@@ -204,7 +204,7 @@ export default function ValidationPage() {
               key={opt.value}
               onClick={() => setDaysBack(opt.value)}
               aria-pressed={daysBack === opt.value}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+              className={`rounded-full px-3 py-1 text-12 font-medium transition-colors ${
                 daysBack === opt.value
                   ? 'bg-surface-elevated text-ink shadow-elev-1'
                   : 'text-ink-muted hover:text-ink'

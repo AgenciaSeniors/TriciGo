@@ -42,13 +42,13 @@ export function ActivityRow({
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-medium text-ink">{primary}</div>
+        <div className="truncate text-13 font-medium text-ink">{primary}</div>
         {secondary && (
-          <div className="truncate text-[11.5px] text-ink-subtle">{secondary}</div>
+          <div className="truncate text-11.5 text-ink-subtle">{secondary}</div>
         )}
       </div>
       {trailing && (
-        <div className="max-w-[50%] shrink-0 text-right text-[11px] text-ink-muted">{trailing}</div>
+        <div className="max-w-[50%] shrink-0 text-right text-11 text-ink-muted">{trailing}</div>
       )}
     </div>
   );

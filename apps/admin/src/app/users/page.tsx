@@ -114,7 +114,7 @@ export default function UsersPage() {
           return (
             <span className="flex min-w-0 flex-col">
               <span className="truncate font-medium text-ink">{label}</span>
-              {email && <span className="truncate text-[11.5px] text-ink-muted">{email}</span>}
+              {email && <span className="truncate text-11.5 text-ink-muted">{email}</span>}
             </span>
           );
         },
@@ -134,7 +134,7 @@ export default function UsersPage() {
         header: t('users.col_role', { defaultValue: 'Rol' }),
         cell: (u) => (
           <span
-            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${
               ROLE_CLASS[u.role] ?? 'bg-surface-sunken text-ink-muted'
             }`}
           >
@@ -148,11 +148,11 @@ export default function UsersPage() {
         header: t('users.col_status', { defaultValue: 'Estado' }),
         cell: (u) =>
           u.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('users.status_active', { defaultValue: 'Activo' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
+            <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-10 font-medium text-red-700 dark:text-red-400">
               {t('users.status_blocked')}
             </span>
           ),
@@ -174,13 +174,13 @@ export default function UsersPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('users.page_eyebrow', { defaultValue: 'Gente · pasajeros' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('users.title', { defaultValue: 'Usuarios' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('users.page_description')}
           </p>
         </div>
@@ -188,7 +188,7 @@ export default function UsersPage() {
           type="button"
           onClick={handleExportCsv}
           disabled={users.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Download className="h-3.5 w-3.5" />
           {t('users.export_csv', { defaultValue: 'Exportar CSV' })}
@@ -210,13 +210,13 @@ export default function UsersPage() {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('users.filter_state_label', { defaultValue: 'Estado' })}
             </span>
             <select
               value={filters.isActive}
               onChange={(e) => updateFilter('isActive', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('users.filter_all', { defaultValue: 'Todos' })}</option>
               <option value="true">{t('users.filter_active', { defaultValue: 'Activos' })}</option>
@@ -224,25 +224,25 @@ export default function UsersPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('users.filter_desde', { defaultValue: 'Desde' })}
             </span>
             <input
               type="date"
               value={filters.dateFrom}
               onChange={(e) => updateFilter('dateFrom', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('users.filter_hasta', { defaultValue: 'Hasta' })}
             </span>
             <input
               type="date"
               value={filters.dateTo}
               onChange={(e) => updateFilter('dateTo', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
         </div>
@@ -251,7 +251,7 @@ export default function UsersPage() {
             <button
               type="button"
               onClick={clearFilters}
-              className="text-[11.5px] font-medium text-ink-muted hover:text-ink"
+              className="text-11.5 font-medium text-ink-muted hover:text-ink"
             >
               {t('users.clear_all', { defaultValue: 'Limpiar todo' })}
             </button>

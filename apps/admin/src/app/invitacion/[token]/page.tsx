@@ -105,7 +105,7 @@ export default function InvitationPage() {
       icon={invitation && !pending ? <MailX className="h-6 w-6" aria-hidden="true" /> : undefined}
     >
       {!invitation && !error && (
-        <p role="status" className="flex items-center gap-2.5 text-[15px] text-ink-muted">
+        <p role="status" className="flex items-center gap-2.5 text-15 text-ink-muted">
           <Spinner />
           {t('invitation.loading', { defaultValue: 'Cargando la invitación…' })}
         </p>
@@ -113,7 +113,7 @@ export default function InvitationPage() {
 
       {invitation?.status === 'pending' && (
         <>
-          <div className="space-y-2 text-[15px] leading-relaxed text-ink-muted">
+          <div className="space-y-2 text-15 leading-relaxed text-ink-muted">
             <p>
               {t('invitation.body', {
                 defaultValue: '{{inviter}} te invitó con el rol {{role}}.',
@@ -158,7 +158,7 @@ export default function InvitationPage() {
       )}
 
       {invitation && invitation.status !== 'pending' && (
-        <p role="alert" className="text-[15px] leading-relaxed text-ink">
+        <p role="alert" className="text-15 leading-relaxed text-ink">
           {invitation.status === 'expired'
             ? t('invitation.expired', { defaultValue: 'La invitación venció. Pídele a quien te invitó que te mande una nueva.' })
             : invitation.status === 'canceled'

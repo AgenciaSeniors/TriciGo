@@ -144,7 +144,7 @@ export default function IncidentsPage() {
           const className = SEVERITY_CLASS[sev] ?? SEVERITY_CLASS.low;
           return (
             <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${className}`}
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${className}`}
             >
               {severityLabel(sev)}
             </span>
@@ -190,13 +190,13 @@ export default function IncidentsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('incidents.page_eyebrow', { defaultValue: 'Operación · incidentes' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('incidents.title', { defaultValue: 'Incidentes' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('incidents.page_description', { defaultValue: 'Reportes de seguridad, conflictos y situaciones que requieren intervención.' })}
           </p>
         </div>

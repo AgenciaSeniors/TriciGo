@@ -292,7 +292,7 @@ export default function AnnouncementsAdminPage() {
               {a.title_es || t('announcements.no_title', { defaultValue: '(sin título)' })}
             </span>
             {a.cta_url && (
-              <span className="truncate text-[11px] text-ink-muted">{ctaTargetName(a.cta_url) ?? a.cta_url}</span>
+              <span className="truncate text-11 text-ink-muted">{ctaTargetName(a.cta_url) ?? a.cta_url}</span>
             )}
           </span>
         ),
@@ -304,11 +304,11 @@ export default function AnnouncementsAdminPage() {
         header: t('announcements.col_status', { defaultValue: 'Estado' }),
         cell: (a) =>
           a.is_active ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('announcements.status_active', { defaultValue: 'Activo' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-10 font-medium text-ink-muted">
               {t('announcements.status_inactive', { defaultValue: 'Inactivo' })}
             </span>
           ),
@@ -344,13 +344,13 @@ export default function AnnouncementsAdminPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('announcements.page_eyebrow', { defaultValue: 'Contenido · home cards' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('announcements.title', { defaultValue: 'Anuncios' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('announcements.page_description', { defaultValue: 'Cards destacadas que aparecen en el home del cliente entre Promos y Novedades.' })}
           </p>
         </div>
@@ -360,7 +360,7 @@ export default function AnnouncementsAdminPage() {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
@@ -371,7 +371,7 @@ export default function AnnouncementsAdminPage() {
       {showForm && (
         <div aria-busy={saving} className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editing
                 ? t('announcements.editing', { defaultValue: 'Editando anuncio' })
                 : t('announcements.new', { defaultValue: 'Nuevo anuncio' })}
@@ -439,7 +439,7 @@ export default function AnnouncementsAdminPage() {
                 )}
               </select>
               {!isValidAnnouncementCta(form.cta_url) && (
-                <span className="text-[11px] text-red-600 dark:text-red-400">
+                <span className="text-11 text-red-600 dark:text-red-400">
                   {t('announcements.cta_url_invalid')}
                 </span>
               )}
@@ -469,7 +469,7 @@ export default function AnnouncementsAdminPage() {
               />
             </Field>
             <Field label={t('announcements.field_active', { defaultValue: 'Activo' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.is_active}
@@ -480,7 +480,7 @@ export default function AnnouncementsAdminPage() {
               </label>
             </Field>
             <Field label={t('announcements.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.notify_on_publish}
@@ -496,14 +496,14 @@ export default function AnnouncementsAdminPage() {
             <button
               disabled={saving}
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('announcements.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('announcements.save', { defaultValue: 'Guardar' })}
             </button>
@@ -593,13 +593,13 @@ export default function AnnouncementsAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
