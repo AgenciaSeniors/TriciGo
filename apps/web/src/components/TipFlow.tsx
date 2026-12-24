@@ -70,6 +70,12 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     } catch (err) {
       if (err instanceof AppError && err.code === 'TIP_ALREADY_SENT') {
         setAlreadySent(Number(err.details?.amount));
+        // The total of the ride does not have it yet. Longer than a "Gracias": this one is to be read.
+        setTimeout(() => onTipSubmitted?.(), 5000);
+        return;
+      }
+      if (err instanceof AppError && err.code === 'TIP_UNCONFIRMED') {
+        setError(t('rider:ride.tip_unconfirmed'));
         return;
       }
       const msg = err instanceof Error ? err.message : '';

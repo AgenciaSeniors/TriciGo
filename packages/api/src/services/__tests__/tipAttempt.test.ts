@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 
 // addTip against a real supabase-js client, with a server that charges as add_tip_once does (00818):
@@ -7,6 +7,8 @@ type Body = { p_ride_id: string; p_from_user_id: string; p_amount: number; p_att
 const server = {
   /** Before 00818 is applied, PostgREST does not know add_tip_once. */
   keyed: true,
+  /** The tips of a ride cannot be read. */
+  readsDown: false,
   charged: [] as Body[],
   calls: [] as Array<{ name: string; body: Body }>,
   /** What happens to the next calls: the answer is lost after (or before) charging, or the tip is refused. */
@@ -15,6 +17,12 @@ const server = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function answer(url: string, init: RequestInit): Promise<Response> {
+  if (!url.includes('/rpc/')) {
+    if (server.readsDown) throw new TypeError('Failed to fetch');
+    const ride = new URL(url).searchParams.get('ride_id')!.slice(3);
+    return json(server.charged.flatMap((t, i) => (t.p_ride_id !== ride ? []
+      : [{ id: `tip-${i + 1}`, ride_id: ride, from_user_id: t.p_from_user_id, amount: t.p_amount, attempt_id: t.p_attempt_id ?? null }])));
+  }
   const name = url.split('/rpc/')[1]!;
   const body = JSON.parse(String(init.body)) as Body;
   server.calls.push({ name, body });
@@ -50,7 +58,7 @@ const newRide = () => `00000000-0000-4000-8000-1000000000${String(++rides).padSt
 const amounts = () => server.charged.map((t) => t.p_amount);
 
 beforeEach(() => {
-  Object.assign(server, { keyed: true, charged: [], calls: [], next: [] });
+  Object.assign(server, { keyed: true, readsDown: false, charged: [], calls: [], next: [] });
 });
 
 describe('rideService.addTip', () => {
@@ -117,5 +125,73 @@ describe('rideService.addTip', () => {
     expect(server.calls[1]!.body).toEqual({ p_ride_id: ride, p_from_user_id: ANA, p_amount: 100 });
     server.next = ['no-balance'];
     await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ message: 'Insufficient balance for tip' });
+    // The server said no: nothing to look for, and it goes at once.
+    await rideService.addTip(ride, ANA, 60);
+    expect(amounts()).toEqual([100, 60]);
+  });
+
+  // Review of #2090: 00818 can be applied, or stop being seen, between a tip and its repeat.
+  describe.each([
+    ['is applied in between', false, true],
+    ['stops being there in between', true, false],
+    ['is not there', false, false],
+  ])('when 00818 %s', (_what, first, then) => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a tip whose answer was lost is charged once, and another one on purpose is its own', async () => {
+      const ride = newRide();
+      await rideService.addTip(ride, ANA, 30);
+      Object.assign(server, { keyed: first, next: ['lost-after'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      server.keyed = then;
+      await expect(rideService.addTip(ride, ANA, 100)).resolves.toBe('tip-2');
+      expect(amounts()).toEqual([30, 100]);
+      await rideService.addTip(ride, ANA, 100);
+      expect(amounts()).toEqual([30, 100, 100]);
+    });
+
+    it('with another amount, it says what was charged', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['lost-after'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      server.keyed = then;
+      await expect(rideService.addTip(ride, ANA, 250)).rejects.toMatchObject({ code: 'TIP_ALREADY_SENT', details: { amount: 100 } });
+      expect(amounts()).toEqual([100]);
+    });
+
+    it('one that is not on the ride waits until it cannot be on its way, and then goes', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['lost-before'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      server.keyed = then;
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toMatchObject({ code: 'TIP_UNCONFIRMED' });
+      expect(amounts()).toEqual([]);
+      vi.setSystemTime(Date.now() + 16_000);
+      await rideService.addTip(ride, ANA, 100);
+      expect(amounts()).toEqual([100]);
+    });
+
+    it('sends nothing while the tips of the ride cannot be read', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['lost-after'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      vi.setSystemTime(Date.now() + 60_000);
+      Object.assign(server, { keyed: then, readsDown: true });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      expect(amounts()).toEqual([100]);
+    });
+  });
+
+  it('two taps at once are one tip also without 00818, and the second amount is not charged', async () => {
+    server.keyed = false;
+    const ride = newRide();
+    await Promise.all([rideService.addTip(ride, ANA, 100), rideService.addTip(ride, ANA, 100)]);
+    expect(amounts()).toEqual([100]);
+    const other = newRide();
+    const [one, two] = await Promise.allSettled([rideService.addTip(other, ANA, 40), rideService.addTip(other, ANA, 70)]);
+    expect(one.status).toBe('fulfilled');
+    expect(two).toMatchObject({ status: 'rejected', reason: { code: 'TIP_ALREADY_SENT', details: { amount: 40 } } });
+    expect(amounts()).toEqual([100, 40]);
   });
 });

@@ -551,6 +551,7 @@
     "tip_sent_confirmation": "Gorjeta enviada",
     "tip_already_sent": "Essa gorjeta já tinha sido enviada",
     "tip_already_sent_detail": "Foram {{amount}}. Não cobramos outra.",
+    "tip_unconfirmed": "Ainda não sabemos se sua gorjeta anterior foi enviada. Espere alguns segundos e tente de novo.",
     "receipt_sent": "Recibo enviado",
     "status_accepted": "Aceito",
     "status_driver_en_route": "A caminho",

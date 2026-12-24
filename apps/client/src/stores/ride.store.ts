@@ -396,7 +396,8 @@ interface RideState {
   swapPickupDropoff: () => void;
   setSplits: (splits: RideSplit[]) => void;
   refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<void>;
-  addConfirmedTip: (rideId: string, amount: number) => void;
+  /** `before`: the tip of the ride when this one was sent. A read that already has it does not count it twice. */
+  addConfirmedTip: (rideId: string, amount: number, before?: number) => void;
   addSplit: (split: RideSplit) => void;
   /** addSplit, only while `rideId` is still the active ride (an invite answer can land late). */
   addSplitForRide: (rideId: string, split: RideSplit) => void;
@@ -706,12 +707,12 @@ export const useRideStore = create<RideState>((set, get) => {
     }));
   },
 
-  addConfirmedTip: (rideId, amount) =>
+  addConfirmedTip: (rideId, amount, before) =>
     set((s) => ({
-      activeRide: withConfirmedTip(s.activeRide, rideId, amount),
+      activeRide: withConfirmedTip(s.activeRide, rideId, amount, before),
       ...(s.pendingReviewsById[rideId] && {
         pendingReviewsById: { ...s.pendingReviewsById,
-          [rideId]: withConfirmedTip(s.pendingReviewsById[rideId]!, rideId, amount)!,
+          [rideId]: withConfirmedTip(s.pendingReviewsById[rideId]!, rideId, amount, before)!,
         },
       }),
     })),

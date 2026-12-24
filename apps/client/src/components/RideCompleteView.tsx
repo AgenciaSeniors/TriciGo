@@ -338,6 +338,8 @@ export function RideCompleteView() {
   const tipConfirmAmount = (customTipOpen || !showTipPctChips) ? tipCustomAmount : (selectedTipAmount ?? 0);
   const tipConfirmValid = tipConfirmAmount > 0 && tipConfirmAmount <= RIDE_CONFIG.MAX_TIP_AMOUNT;
 
+  // The tip the ride had when this one was first sent: a read of the ride can bring it before its answer does.
+  const beforeTip = useRef<{ rideId: string; amount: number } | null>(null);
   const handleTip = async (amount: number) => {
     if (!userId || !activeRide) return;
     // X2.5: Validate tip amount
@@ -346,9 +348,14 @@ export function RideCompleteView() {
       return;
     }
     setSendingTip(true);
+    if (beforeTip.current?.rideId !== activeRide.id) beforeTip.current = { rideId: activeRide.id, amount: activeRide.tip_amount ?? 0 };
+    const confirm = (charged: number) => {
+      addConfirmedTip(activeRide.id, charged, beforeTip.current?.amount);
+      beforeTip.current = null;
+    };
     try {
       await rideService.addTip(activeRide.id, userId, amount);
-      addConfirmedTip(activeRide.id, amount);
+      confirm(amount);
       setTipSent(true);
       setShowTipConfetti(true);
       triggerHaptic('success');
@@ -363,9 +370,13 @@ export function RideCompleteView() {
       const sent = tipAlreadySent(err);
       if (sent) {
         // The one before went through, with another amount: this one was not charged.
-        addConfirmedTip(activeRide.id, sent);
+        confirm(sent);
         setTipSent(true);
         Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(sent) }) });
+        return;
+      }
+      if (err instanceof AppError && err.code === 'TIP_UNCONFIRMED') {
+        Toast.show({ type: 'error', text1: t('ride.tip_unconfirmed') });
         return;
       }
       Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(err) });

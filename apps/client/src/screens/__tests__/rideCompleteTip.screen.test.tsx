@@ -83,6 +83,21 @@ describe('a tip whose answer was lost', () => {
     });
   });
 
+  // Review of #2090: a read of the ride brought the tip while the second try was on its way.
+  it('counts once, on the ride and in its pending rating, when a read brings it first', async () => {
+    const id = '44444444-4444-4444-8444-000000000004';
+    await loseTheFirst(id, () => {
+      const read = { ...RIDE, id, version: 2, tip_amount: 100 } as never;
+      useRideStore.getState().queueRideReview(read);
+      return json({ code: 'P0001', message: 'Tu propina anterior ya se había enviado. No te cobramos otra.', details: 'tip_attempt_conflict', hint: '100' }, { status: 400 });
+    });
+    await press(getButton(/^20% ·/));
+    await press(tip('200'));
+    await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'info' }));
+    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
+    expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
+  });
+
   // The attempt id lives in memory. After closing the app, the finished ride comes back as the server has
   // it, with the tip that was charged.
   it('is not offered again once the ride comes back with it', async () => {
