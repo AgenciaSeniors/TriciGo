@@ -57,19 +57,26 @@ export const AccessibilityInfo = {
 };
 
 type AppStateHandler = (state: string) => void;
-const windowFocus = { focus: new Set<AppStateHandler>(), blur: new Set<AppStateHandler>() };
 
-export const AppState = {
-  get currentState() {
-    return RNW.AppState.currentState;
-  },
-  isAvailable: true,
-  addEventListener(type: 'change' | 'memoryWarning' | 'focus' | 'blur', handler: AppStateHandler) {
-    if (type !== 'focus' && type !== 'blur') return RNW.AppState.addEventListener(type, handler as never);
-    windowFocus[type].add(handler);
-    return { remove: () => void windowFocus[type].delete(handler) };
-  },
-};
+function makeAppState() {
+  const windowFocus = { focus: new Set<AppStateHandler>(), blur: new Set<AppStateHandler>() };
+  return {
+    get currentState() {
+      return RNW.AppState.currentState;
+    },
+    isAvailable: true,
+    addEventListener(type: 'change' | 'memoryWarning' | 'focus' | 'blur', handler: AppStateHandler) {
+      if (type !== 'focus' && type !== 'blur') return RNW.AppState.addEventListener(type, handler as never);
+      windowFocus[type].add(handler);
+      return { remove: () => void windowFocus[type].delete(handler) };
+    },
+  };
+}
+
+// One AppState per test worker, as RNW's own is. vi.resetModules() runs this file again but not react-native-web:
+// a test that spies on AppState and then imports a module again has to find the same object in that module.
+const workerGlobal = globalThis as typeof globalThis & { __screenTestAppState?: ReturnType<typeof makeAppState> };
+export const AppState = (workerGlobal.__screenTestAppState ??= makeAppState());
 
 // A ref to a host component is its DOM node here. Even numbers, as Fabric gives.
 const nativeTags = new WeakMap<Element, number>();
