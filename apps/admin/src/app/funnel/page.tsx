@@ -2,18 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import { TrendingUp } from 'lucide-react';
-import { panelMetricPeriod, panelMetricsService, type PanelFunnel } from '@tricigo/api';
+import { panelMetricPeriod, panelMetricsService, TEST_ACCOUNTS_UNAVAILABLE, type PanelFunnel } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { MetricPeriod, useMetricPeriod } from '@/components/panel/MetricPeriod';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 export default function FunnelPage() {
   const { t, i18n } = useTranslation('admin');
   const { period, selectPeriod } = useMetricPeriod();
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ period: typeof period; revision: number; data?: PanelFunnel; error?: string }>();
+  const [result, setResult] = useState<{ period: typeof period; revision: number; data?: PanelFunnel; error?: string; unavailable?: boolean }>();
   useEffect(() => {
     let active = true;
     void panelMetricsService.getFunnel(period).then(data => {
@@ -22,7 +23,10 @@ export default function FunnelPage() {
       if (latest.start !== period.start || latest.end !== period.end) { selectPeriod(period.selection); return; }
       setResult({ period, revision, data });
     }).catch(error => {
-      if (active) setResult({ period, revision, error: getErrorMessage(error) });
+      if (!active) return;
+      // TG-143: before 00777 the funnel cannot leave out test accounts; say so, never show zeros.
+      if ((error as { code?: string } | null)?.code === TEST_ACCOUNTS_UNAVAILABLE) setResult({ period, revision, unavailable: true });
+      else setResult({ period, revision, error: getErrorMessage(error) });
     });
     return () => { active = false; };
   }, [period, revision, selectPeriod]);
@@ -43,11 +47,14 @@ export default function FunnelPage() {
     <div className="flex flex-col gap-5">
       <div>
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">{t('funnel.page_eyebrow')}</p>
-        <h1 className="font-display text-[26px] font-semibold text-ink">{t('funnel.title')}</h1>
+        <h1 className="font-display text-page font-semibold text-ink">{t('funnel.title')}</h1>
         <p className="mt-1 text-[13px] text-ink-muted">{t('funnel.cohort_description')}</p>
+        {data && <TestAccountsNote excluded className="mt-1 text-[12px] text-ink-subtle" />}
       </div>
       <MetricPeriod value={period.selection} onChange={selectPeriod} period={period} allowLastWeek />
       {!current && <p role="status">{t('common.loading')}</p>}
+      {current?.unavailable && <p role="status" data-testid="funnel-unavailable"
+        className="rounded-xl border border-line bg-surface p-5 text-[13px] text-ink">{t('test_accounts.unavailable')}</p>}
       {current?.error && <DataEmptyState icon={TrendingUp} tone="danger" title={t('funnel.load_error_title')}
         body={current.error} action={{ label: t('funnel.retry'), onClick: () => setRevision(value => value + 1) }} />}
       {data && <>

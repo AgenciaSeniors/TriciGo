@@ -39,7 +39,8 @@ function getTodayKey(): string {
 }
 
 interface EarningsGoalCardProps {
-  currentEarnings: number;
+  /** Null when it is not known: no progress, percentage or milestone. */
+  currentEarnings: number | null;
 }
 
 export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
@@ -47,6 +48,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
   const [goal, setGoal] = useState<number>(0);
   const [editing, setEditing] = useState(false);
   const [inputValue, setInputValue] = useState('');
+  const [invalidGoal, setInvalidGoal] = useState(false);
   const shownMilestonesRef = useRef<Set<number>>(new Set());
   const prevTodayKeyRef = useRef<string>(getTodayKey());
 
@@ -75,7 +77,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
 
   // Milestone toasts
   useEffect(() => {
-    if (goal <= 0 || currentEarnings <= 0) return;
+    if (goal <= 0 || currentEarnings === null || currentEarnings <= 0) return;
     const pct = (currentEarnings / goal) * 100;
     const todayKey = getTodayKey();
 
@@ -110,20 +112,23 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
   }, [currentEarnings, goal, t]);
 
   const saveGoal = useCallback(() => {
-    const parsed = parseInt(inputValue.replace(/\D/g, ''), 10);
-    // HF-3: Validate goal bounds to prevent unreasonable values
-    if (!isNaN(parsed) && parsed > 0 && parsed <= 999999) {
-      setGoal(parsed);
-      AsyncStorage.setItem(GOAL_STORAGE_KEY, String(parsed));
-      // Reset milestones for new goal
-      const todayKey = getTodayKey();
-      shownMilestonesRef.current.clear();
-      AsyncStorage.removeItem(`${MILESTONE_STORAGE_PREFIX}${todayKey}`);
+    // Stripping non-digits would silently turn -50 into 50 or 12,5 into 125.
+    const draft = inputValue.trim();
+    const parsed = Number(draft);
+    if (!/^\d+$/.test(draft) || parsed < 1 || parsed > 999999) {
+      setInvalidGoal(true);
+      return;
     }
+    setGoal(parsed);
+    AsyncStorage.setItem(GOAL_STORAGE_KEY, String(parsed));
+    // Reset milestones for the new goal.
+    const todayKey = getTodayKey();
+    shownMilestonesRef.current.clear();
+    AsyncStorage.removeItem(`${MILESTONE_STORAGE_PREFIX}${todayKey}`);
     setEditing(false);
   }, [inputValue]);
 
-  const pct = goal > 0 ? Math.min((currentEarnings / goal) * 100, 100) : 0;
+  const pct = goal > 0 && currentEarnings !== null ? Math.min((currentEarnings / goal) * 100, 100) : 0;
 
   // PR-B: collapse the 3-hex progress rainbow onto semantic state tokens.
   const progressColor =
@@ -183,6 +188,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
   }
 
   if (editing) {
+    const error = invalidGoal ? t('earnings.goal_invalid') : undefined;
     return (
       <View style={cardStyle}>
         <Text
@@ -206,7 +212,11 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
               borderColor: midnightEmber.screen.line.default,
             }}
             value={inputValue}
-            onChangeText={setInputValue}
+            onChangeText={(value) => {
+              setInputValue(value);
+              setInvalidGoal(false);
+            }}
+            accessibilityHint={error}
             placeholder={goal > 0 ? String(goal) : '5000'}
             placeholderTextColor={midnightEmber.screen.text.tertiary}
             keyboardType="numeric"
@@ -229,13 +239,16 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
             <Text
               variant="body"
               className="font-semibold"
-              style={{ color: midnightEmber.screen.text.inverse }}
+              style={{ color: midnightEmber.screen.text.onAccent }}
             >
               {t('earnings.save_goal_short', { defaultValue: 'Guardar' })}
             </Text>
           </Pressable>
           <Pressable
-            onPress={() => setEditing(false)}
+            onPress={() => {
+              setInvalidGoal(false);
+              setEditing(false);
+            }}
             className="px-3 min-h-[48px] justify-center"
             accessibilityRole="button"
             accessibilityLabel={t('earnings.cancel', { defaultValue: 'Cancelar' })}
@@ -245,6 +258,11 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
             </Text>
           </Pressable>
         </View>
+        {error && (
+          <Text variant="caption" accessibilityRole="alert" style={{ color: midnightEmber.state.danger, marginTop: 8 }}>
+            {error}
+          </Text>
+        )}
       </View>
     );
   }
@@ -272,7 +290,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           backgroundColor: midnightEmber.screen.line.hairline,
         }}
         accessibilityRole="progressbar"
-        accessibilityValue={{ min: 0, max: goal, now: Math.min(currentEarnings, goal) }}
+        accessibilityValue={currentEarnings === null ? undefined : { min: 0, max: goal, now: Math.min(currentEarnings, goal) }}
       >
         <View
           style={{
@@ -289,7 +307,9 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           variant="bodySmall"
           style={{ color: midnightEmber.screen.text.secondary }}
         >
-          {formatCUP(currentEarnings)} / {formatCUP(goal)} — {Math.round(pct)}% {t('earnings.completed', { defaultValue: 'completado' })}
+          {currentEarnings === null
+            ? `${t('earnings.amount_unread')} / ${formatCUP(goal)}`
+            : `${formatCUP(currentEarnings)} / ${formatCUP(goal)} — ${Math.round(pct)}% ${t('earnings.completed', { defaultValue: 'completado' })}`}
         </Text>
       </View>
 

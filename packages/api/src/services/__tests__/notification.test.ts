@@ -10,9 +10,11 @@ const mockFrom = vi.fn();
 const mockChannel = vi.fn();
 const mockOn = vi.fn();
 const mockSubscribe = vi.fn();
+const mockRpc = vi.fn();
 const mockSupabase = {
   from: mockFrom,
   channel: mockChannel,
+  rpc: mockRpc,
 };
 
 vi.mock('../../client', () => ({
@@ -587,7 +589,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: { sms_notifications_enabled: true },
               error: null,
             }),
@@ -603,7 +605,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: { sms_notifications_enabled: false },
               error: null,
             }),
@@ -619,7 +621,7 @@ describe('notificationService', () => {
       mockFrom.mockReturnValue({
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
+            maybeSingle: vi.fn().mockResolvedValue({
               data: null,
               error: null,
             }),
@@ -630,45 +632,28 @@ describe('notificationService', () => {
       const result = await notificationService.getSmsPreference('user-404');
       expect(result).toBe(false);
     });
+
+    it('a failed read is not "off"', async () => {
+      const failure = { code: 'XX000', message: 'connection failed' };
+      mockFrom.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: failure }) }),
+        }),
+      });
+
+      await expect(notificationService.getSmsPreference('user-1')).rejects.toBe(failure);
+    });
   });
 
-  describe('sendSMS', () => {
-    it('returns false when user has SMS disabled', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: '+5355555555', sms_notifications_enabled: false },
-              error: null,
-            }),
-          }),
-        }),
-      });
+  describe('getPreferences', () => {
+    it('returns the row, and a failed read is not "everything on"', async () => {
+      const row = { user_id: 'user-1', ride_updates: false };
+      mockRpc.mockResolvedValueOnce({ data: row, error: null });
+      expect(await notificationService.getPreferences('user-1')).toBe(row);
 
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('returns false when user has no phone', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: null, sms_notifications_enabled: true },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
+      const failure = { code: 'XX000', message: 'connection failed' };
+      mockRpc.mockResolvedValueOnce({ data: null, error: failure });
+      await expect(notificationService.getPreferences('user-1')).rejects.toBe(failure);
     });
   });
 
@@ -684,7 +669,7 @@ describe('notificationService', () => {
       ];
 
       const mockRange = vi.fn().mockResolvedValue({ data: mockNotifs, error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqUser = vi.fn().mockReturnValue({ order: mockOrder });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
 
@@ -695,6 +680,8 @@ describe('notificationService', () => {
       expect(mockFrom).toHaveBeenCalledWith('notifications');
       expect(mockSelectFn).toHaveBeenCalledWith('*');
       expect(mockEqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      // One order for the two of the same instant too, or a page could skip one.
+      expect(mockOrder.mock.calls).toEqual([['created_at', { ascending: false }], ['id', { ascending: false }]]);
       expect(result).toHaveLength(2);
       const [firstNotif] = result;
       assert(firstNotif);
@@ -703,7 +690,7 @@ describe('notificationService', () => {
 
     it('filters by unread when unreadOnly is true', async () => {
       const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqRead = vi.fn().mockReturnValue({ order: mockOrder });
       const mockEqUser = vi.fn().mockReturnValue({ eq: mockEqRead });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
@@ -717,7 +704,7 @@ describe('notificationService', () => {
 
     it('returns empty array when no notifications', async () => {
       const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
-      const mockOrder = vi.fn().mockReturnValue({ range: mockRange });
+      const mockOrder: ReturnType<typeof vi.fn> = vi.fn(() => ({ order: mockOrder, range: mockRange }));
       const mockEqUser = vi.fn().mockReturnValue({ order: mockOrder });
       const mockSelectFn = vi.fn().mockReturnValue({ eq: mockEqUser });
 
@@ -725,6 +712,19 @@ describe('notificationService', () => {
 
       const result = await notificationService.getInboxNotifications('user-1');
       expect(result).toEqual([]);
+    });
+
+    it('continues after the last one that was read, not from a position', async () => {
+      const mockRange = vi.fn().mockResolvedValue({ data: [], error: null });
+      const chain = { or: vi.fn(() => chain), order: vi.fn(() => chain), range: mockRange };
+      mockFrom.mockReturnValueOnce({ select: () => ({ eq: () => chain }) });
+
+      await notificationService.getInboxNotifications('user-1', { limit: 21, before: { id: 'n-2', created_at: '2026-03-12T10:00:00.123456+00:00' } });
+
+      expect(chain.or.mock.calls).toEqual([[
+        'created_at.lt."2026-03-12T10:00:00.123456+00:00",and(created_at.eq."2026-03-12T10:00:00.123456+00:00",id.lt."n-2")',
+      ]]);
+      expect(mockRange).toHaveBeenCalledWith(0, 20);
     });
   });
 
@@ -847,7 +847,7 @@ describe('notificationService', () => {
 
   describe('createInboxNotification', () => {
     it('inserts notification with data', async () => {
-      const notif = { id: 'n-new', user_id: 'user-1', type: 'ride_completed', title: 'Done', body: 'Trip done', data: { ride_id: 'r-1' }, read: false, created_at: '2026-03-13T10:00:00Z' };
+      const notif = { id: 'n-new', user_id: 'user-1', type: 'ride', title: 'Done', body: 'Trip done', data: { ride_id: 'r-1' }, read: false, created_at: '2026-03-13T10:00:00Z' };
       const mockSingle = vi.fn().mockResolvedValue({ data: notif, error: null });
       const mockSelectFn = vi.fn().mockReturnValue({ single: mockSingle });
       const mockInsert = vi.fn().mockReturnValue({ select: mockSelectFn });
@@ -855,13 +855,13 @@ describe('notificationService', () => {
       mockFrom.mockReturnValueOnce({ insert: mockInsert });
 
       const result = await notificationService.createInboxNotification(
-        'user-1', 'ride_completed', 'Done', 'Trip done', { ride_id: 'r-1' },
+        'user-1', 'ride', 'Done', 'Trip done', { ride_id: 'r-1' },
       );
 
       expect(mockFrom).toHaveBeenCalledWith('notifications');
       expect(mockInsert).toHaveBeenCalledWith({
         user_id: 'user-1',
-        type: 'ride_completed',
+        type: 'ride',
         title: 'Done',
         body: 'Trip done',
         data: { ride_id: 'r-1' },

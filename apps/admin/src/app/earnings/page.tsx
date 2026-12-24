@@ -12,6 +12,7 @@ import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
 import { usePanelRole } from '@/lib/panelRole';
 import { useMetricPeriod } from '@/components/panel/MetricPeriod';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 type PlatformEarnings = Awaited<ReturnType<typeof adminService.getPlatformEarnings>>;
 type TopDriver = Awaited<ReturnType<typeof adminService.getTopDrivers>>[number];
@@ -81,7 +82,7 @@ export default function EarningsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">{t('earnings.page_eyebrow')}</p>
-          <h1 className="font-display text-[26px] font-semibold text-ink md:text-[30px]">{t('earnings.title')}</h1>
+          <h1 className="font-display text-page font-semibold text-ink md:text-page-lg">{t('earnings.title')}</h1>
           <p className="mt-1 text-[12.5px] text-ink-muted">{t('earnings.metrics_description')}</p>
         </div>
         {earnings && <span className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] text-ink">
@@ -99,11 +100,14 @@ export default function EarningsPage() {
         <KpiCard label={t('earnings.kpi_month')} value={earnings ? formatCUP(earnings.earnings_this_month) : unavailable}
           hint={t('earnings.commission_basis')} loading={authorized && earningsResult?.key !== key} icon={TrendingUp} />
       </div>
+      {/* TG-143: commissions leave out test customers' rides; the balance is the real wallet (E4). */}
+      <TestAccountsNote />
       {(earningsError || todayError) && <div role="alert" className="rounded-lg border border-danger/40 p-3 text-sm text-danger">
         <p>{earningsError || todayError}</p><button type="button" onClick={refresh}>{t('common.retry')}</button>
       </div>}
       <section>
         <h2 className="mb-2 font-display text-lg font-semibold text-ink">{t('earnings.top_drivers_title')}</h2>
+        <TestAccountsNote className="mb-2 text-[11.5px] text-ink-subtle" />
         <p className="mb-3 text-[12px] text-ink-muted">{t('earnings.lifetime_scope')}</p>
         <DataTable<TopDriver> columns={columns} rows={drivers?.rows ?? []} keyField="driver_id"
           loading={authorized && !drivers} error={drivers?.error} onRetry={refresh}

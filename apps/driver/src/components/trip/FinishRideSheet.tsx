@@ -1,3 +1,7 @@
+import { TripActionFeedback } from './TripActionFeedback';
+import { TripNotice } from './TripNotice';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideCloseState } from '@/hooks/useRideCloseState';
 import React from 'react';
 import { Linking, Modal, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +33,10 @@ interface FinishRideSheetProps {
 
 export function FinishRideSheet(p: FinishRideSheetProps) {
   const { t } = useTranslation('driver');
+  const reachable = useOnlineStatus();
+  const close = useRideCloseState();
+  const pending = p.phase === 'pending' || p.phase === 'not_saved';
+  const paymentDisabled = !reachable || !close.ready || p.busy || !!close.marker && close.marker.phase !== 'awaiting_rider';
   const insets = useSafeAreaInsets();
   const { phone } = useSupportPhone();
   const configPhones = useSupportPhones();
@@ -58,7 +66,13 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
           borderTopLeftRadius: midnightEmber.radius.sheet, borderTopRightRadius: midnightEmber.radius.sheet }}>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 14 }}>
             <Text variant="h4" accessibilityRole="header" style={{ color: midnightEmber.map.text.primary }}>{title}</Text>
-            {confirming ? (
+            {/* Pending, TripActionFeedback below says both. */}
+            {p.busy && !pending && <TripNotice tone="info" icon="sync-outline" busy text={t('trip.charging')} />}
+            {!reachable && !pending && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} />}
+            {pending ? <>
+              {p.phase === 'not_saved' && <TripNotice tone="danger" alert text={t('trip.close_not_sent')} />}
+              <TripActionFeedback onRetry={() => p.onClose()} />
+            </> : confirming ? (
               <>
                 <View style={{ padding: 14, gap: 8, borderRadius: midnightEmber.radius.card,
                   borderWidth: 1, borderColor: midnightEmber.map.line.hairline }}>
@@ -72,8 +86,8 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.' })}
                 </Text>
-                <Button title={t('trip.finish_confirm_yes', { defaultValue: 'Sí, terminar y cobrar' })}
-                  fullWidth size="lg" forceDark onPress={p.onConfirm} loading={p.busy} />
+                <Button title={p.busy ? t('trip.charging') : t('trip.finish_confirm_yes', { defaultValue: 'Sí, terminar y cobrar' })}
+                  fullWidth size="lg" forceDark onPress={p.onConfirm} loading={p.busy} disabled={paymentDisabled} />
                 <Button title={p.fromCancel
                   ? t('trip.finish_cancel_anyway', { defaultValue: 'No, cancelar igual' })
                   : t('trip.finish_confirm_no', { defaultValue: 'Todavía no' })}
@@ -82,11 +96,11 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
             ) : waiting ? (
               <>
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }} accessibilityLiveRegion="polite">
-                  {t('trip.finish_waiting_body', { defaultValue: 'Le llegó un aviso en su app. Cuando confirme, el viaje se cobra solo.' })}
+                  {t('trip.finish_waiting_body', { defaultValue: 'Le llegó un aviso en su app. Consultaremos su respuesta cuando tengas conexión.' })}
                 </Text>
                 {p.cashAllowed ? (
                   <Button title={t('trip.finish_collect_cash', { defaultValue: 'Cobrar {{amount}} en efectivo', amount: formatCUP(p.fareCup) })}
-                    fullWidth size="lg" forceDark disabled={!p.cashAvailable || p.busy} loading={p.busy}
+                    fullWidth size="lg" forceDark disabled={!p.cashAvailable || paymentDisabled} loading={p.busy}
                     onPress={p.onCollectCash} />
                 ) : (
                   <Button title={t('trip.finish_write_support', { defaultValue: 'Escribir a soporte' })}

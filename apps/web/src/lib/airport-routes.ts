@@ -1,11 +1,26 @@
 // Origin->destination landing pages for the José Martí airport (Havana) routes.
 // High transactional intent ("taxi del aeropuerto de La Habana al Vedado") +
-// the tourist-overcharge pain point. Honest framing: approximate distances,
-// orientative prices only (never a fixed fare). Server-rendered + in the sitemap.
+// the tourist-overcharge pain point. Honest framing: distances measured on the
+// road to one named place, a price for that trip, and a way to check the estimate
+// of the real one. Never a quoted fare.
 
 export interface RouteFaq {
   q: string;
   a: string;
+}
+
+/**
+ * A trip from Terminal 3, measured on the roads for cars of OpenStreetMap (OSRM) on
+ * 2026-12-23, without traffic. It starts at the street of the terminal (22.99803,
+ * -82.40797) and ends at `stop`, where a car stops next to the place. To change a
+ * place, measure it again: the texts below are checked against these numbers.
+ */
+export interface AirportTrip {
+  /** With its article: "el Hotel Habana Libre". */
+  place: string;
+  stop: readonly [latitude: number, longitude: number];
+  metres: number;
+  seconds: number;
 }
 
 export interface AirportRoute {
@@ -13,7 +28,11 @@ export interface AirportRoute {
   slug: string;
   /** Destination display name. */
   destino: string;
-  /** Short approximate-distance note (factual, kept vague on purpose). */
+  /** The trip whose distance, time and price the page gives. */
+  trip: AirportTrip;
+  /** Others that the texts name. */
+  otherTrips?: AirportTrip[];
+  /** The line under the title, from `trip`. */
   distancia: string;
   metaDescription: string;
   intro: string;
@@ -24,31 +43,44 @@ export interface AirportRoute {
 export const AIRPORT = {
   name: 'Aeropuerto Internacional José Martí',
   shortName: 'aeropuerto de La Habana',
+  bookingNote:
+    'Antes de confirmar verás un estimado en CUP. La recogida depende de que un conductor acepte tu pedido. Al terminar la espera sin costo, se cobra cada minuto completo adicional hasta un máximo por viaje.',
   hubPath: '/transporte/aeropuerto-la-habana',
 };
+
+const HABANA_LIBRE: AirportTrip = { place: 'el Hotel Habana Libre', stop: [23.13934, -82.38276], metres: 18_215, seconds: 1_416 };
+const CAPITOLIO: AirportTrip = { place: 'el Capitolio', stop: [23.13525, -82.35879], metres: 19_853, seconds: 1_570 };
+const CATEDRAL: AirportTrip = { place: 'la Plaza de la Catedral', stop: [23.1409, -82.3523], metres: 20_969, seconds: 1_676 };
+const TRADE_CENTER: AirportTrip = { place: 'el Miramar Trade Center', stop: [23.10874, -82.44152], metres: 16_534, seconds: 1_265 };
+const SANTA_MARIA: AirportTrip = { place: 'el Hotel Tropicoco, en Santa María del Mar', stop: [23.17515, -82.18928], metres: 42_669, seconds: 2_492 };
+const GUANABO: AirportTrip = { place: 'Guanabo', stop: [23.16959, -82.12585], metres: 48_536, seconds: 2_724 };
+
+const distanceLine = ({ place, metres, seconds }: AirportTrip): string =>
+  `Unos ${Math.round(metres / 1000)} km hasta ${place} (${Math.round(seconds / 60)} minutos sin tránsito)`;
 
 export const AIRPORT_ROUTES: AirportRoute[] = [
   {
     slug: 'vedado',
     destino: 'El Vedado',
-    distancia: 'unos 16-18 km (aprox. 25-40 minutos según el tránsito)',
+    trip: HABANA_LIBRE,
+    distancia: distanceLine(HABANA_LIBRE),
     metaDescription:
-      'Del aeropuerto José Martí a El Vedado en taxi: distancia, qué esperar del precio y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro al llegar.',
+      'Del aeropuerto José Martí a El Vedado en taxi. Consulta la distancia aproximada y cómo ver el estimado en CUP antes de pedir el viaje.',
     intro:
-      'El Vedado es uno de los destinos más pedidos al salir del Aeropuerto Internacional José Martí: hoteles, casas particulares, oficinas y la Rampa quedan por esta zona. Aquí te contamos qué esperar del traslado y cómo evitar que te claven con el precio.',
+      'Si vas a El Vedado desde el Aeropuerto Internacional José Martí, ten a mano la dirección de tu hotel o casa particular. La Rampa y el malecón son referencias útiles para ubicarte.',
     bodyParagraphs: [
-      'El aeropuerto está al sur de La Habana, en Boyeros, y El Vedado queda hacia el norte, junto al malecón. Son <strong>unos 16-18 km</strong> que, según el tránsito y la hora, se hacen en aproximadamente 25 a 40 minutos. Como cualquier traslado de aeropuerto, cuesta más que un viaje urbano corto, así que conviene saber a qué atenerse antes de subir a un auto.',
-      'El gran riesgo en el aeropuerto es la <strong>tarifa de turista</strong>: al recién llegado le sueltan un número inflado, a veces en divisa (MLC o dólares) en lugar de pesos. No hay una tarifa fija oficial; el precio justo es un <strong>rango orientativo</strong> que depende de la distancia, la hora y la disponibilidad. La mejor defensa es pactar el precio antes de arrancar o, mejor aún, verlo en pantalla de antemano.',
-      'Con <strong>TriciGo</strong> pides un auto desde el teléfono y <strong>ves el precio en CUP antes de confirmar</strong>: lo que ves es lo que pagas, sin negociar al bajar y sin cobros en divisa. Sigues el viaje en tiempo real, el conductor está verificado y pagas en efectivo o con créditos TriciCoin. Para equipaje, el auto es lo más cómodo.',
+      'El aeropuerto está al sur de La Habana, en Boyeros, y El Vedado queda hacia el norte, junto al malecón. Desde la Terminal 3 hasta el Hotel Habana Libre son <strong>unos 18 km</strong> y unos 24 minutos sin tránsito. En las horas de más tránsito se tarda más.',
+      'Indica tu terminal y marca la entrada del alojamiento en el mapa. Revisa el <strong>estimado en CUP</strong> para ese recorrido antes de confirmar.',
+      'Si viajas con maletas hacia El Vedado, un auto te deja espacio para el equipaje. Con <strong>TriciGo</strong> puedes seguir el recorrido en el mapa y pagar en efectivo o con créditos TriciCoin.',
     ],
     faqs: [
       {
         q: '¿Cuánto se tarda del aeropuerto de La Habana a El Vedado?',
-        a: 'Aproximadamente 25 a 40 minutos según el tránsito y la hora del día. La distancia ronda los 16-18 km entre Boyeros (donde está el aeropuerto) y El Vedado.',
+        a: 'Sin tránsito, unos 24 minutos desde la Terminal 3 hasta el Hotel Habana Libre, que está a unos 18 km. En las horas de más tránsito se tarda más.',
       },
       {
         q: '¿Cuánto cuesta el taxi del aeropuerto a El Vedado?',
-        a: 'No hay una tarifa fija: depende de la distancia, la hora y la disponibilidad, y siempre cuesta más que un viaje urbano corto. Lo importante es pactar o ver el precio antes de subir. Con TriciGo ves el estimado en CUP antes de confirmar.',
+        a: 'El estimado cambia con la distancia, la hora y el vehículo. Para consultar el de tu viaje, elige tu punto de recogida y la dirección de El Vedado en TriciGo.',
       },
       {
         q: '¿Puedo pagar en pesos cubanos?',
@@ -59,24 +91,26 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
   {
     slug: 'habana-vieja',
     destino: 'La Habana Vieja',
-    distancia: 'unos 18-20 km (aprox. 30-45 minutos según el tránsito)',
+    trip: CAPITOLIO,
+    otherTrips: [CATEDRAL],
+    distancia: distanceLine(CAPITOLIO),
     metaDescription:
-      'Del aeropuerto José Martí a La Habana Vieja en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin que te claven.',
+      'Del aeropuerto José Martí a La Habana Vieja en taxi. Consulta la distancia aproximada y cómo ver el estimado en CUP antes de pedir el viaje.',
     intro:
       'El Centro Histórico de La Habana Vieja —la Catedral, la Plaza Vieja, el Capitolio— es el corazón turístico de la ciudad y uno de los traslados más comunes desde el Aeropuerto José Martí. Esto es lo que conviene saber del viaje.',
     bodyParagraphs: [
-      'Del aeropuerto, al sur en Boyeros, hasta el casco histórico junto a la bahía hay <strong>unos 18-20 km</strong>, que se recorren en aproximadamente 30 a 45 minutos según el tránsito. Al llegar a un destino tan turístico, es justo donde más se intenta el sobrecobro al recién llegado.',
-      'Ten presente las trampas clásicas del aeropuerto: el precio inflado "de turista", el cobro en MLC o dólares en vez de <strong>CUP</strong>, y el número que cambia al bajar. No existe una tarifa fija; el precio razonable es un <strong>rango orientativo</strong>. La regla de oro: nunca arranques sin tener el precio claro de antemano.',
-      'La forma más simple de no llevarte una sorpresa es pedir con <strong>TriciGo</strong>: ingresas tu destino en La Habana Vieja, <strong>ves el precio en CUP antes de confirmar</strong> y un conductor verificado te recoge. Sigues el recorrido en el mapa, pagas en efectivo o con TriciCoin, y olvidas el regateo en plena acera con las maletas.',
+      'Del aeropuerto, al sur en Boyeros, hasta el Capitolio hay <strong>unos 20 km</strong>, unos 26 minutos sin tránsito. Hasta la Plaza de la Catedral, junto a la bahía, son unos 21 km y unos 28 minutos. En las horas de más tránsito se tarda más.',
+      'Si el alojamiento está en una calle peatonal, pregunta antes cuál es la esquina más cercana a la que puede llegar el auto. Usa esa esquina como destino.',
+      'En <strong>TriciGo</strong>, marca el punto exacto de destino en La Habana Vieja y revisa el estimado antes de pedir el auto. Cuando un conductor acepte, podrás seguir su llegada en el mapa.',
     ],
     faqs: [
       {
         q: '¿Cuánto se tarda del aeropuerto a La Habana Vieja?',
-        a: 'Alrededor de 30 a 45 minutos según el tránsito, para unos 18-20 km entre el aeropuerto (Boyeros) y el centro histórico junto a la bahía.',
+        a: 'Sin tránsito, unos 26 minutos hasta el Capitolio, a unos 20 km de la Terminal 3. En las horas de más tránsito se tarda más.',
       },
       {
         q: '¿Es seguro tomar un taxi en el aeropuerto de noche?',
-        a: 'Con TriciGo el conductor está verificado, sigues el viaje en tiempo real y cuentas con botón SOS. Además ves el precio en CUP antes de confirmar, así que no hay sorpresas al llegar.',
+        a: 'Con TriciGo el conductor está verificado, sigues el viaje en tiempo real y cuentas con botón SOS. Además ves el estimado en CUP antes de confirmar.',
       },
       {
         q: '¿Conviene auto o algo más económico con maletas?',
@@ -87,56 +121,59 @@ export const AIRPORT_ROUTES: AirportRoute[] = [
   {
     slug: 'miramar',
     destino: 'Miramar (Playa)',
-    distancia: 'unos 20-22 km (aprox. 30-45 minutos según el tránsito)',
+    trip: TRADE_CENTER,
+    distancia: distanceLine(TRADE_CENTER),
     metaDescription:
-      'Del aeropuerto José Martí a Miramar (Playa) en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir, sin sobrecobro.',
+      'Del aeropuerto José Martí a Miramar (Playa). Consulta la distancia aproximada y cómo ver el estimado en CUP antes de pedir el viaje.',
     intro:
-      'Miramar, en el municipio Playa, concentra embajadas, oficinas, hoteles y zonas residenciales del oeste de La Habana. Es un destino frecuente desde el Aeropuerto José Martí y aquí te explicamos cómo hacer el traslado sin pagar de más.',
+      'Miramar, en el municipio Playa, concentra embajadas, oficinas y hoteles en el oeste de La Habana. Para ubicar tu destino, busca la dirección completa y la calle que cruza.',
     bodyParagraphs: [
-      'Desde el aeropuerto, al sur de la ciudad, hasta Miramar, al oeste junto al litoral, hay <strong>unos 20-22 km</strong>, aproximadamente 30 a 45 minutos según el tránsito. Por ser una zona de negocios y embajadas, muchos viajeros llegan con prisa y poco margen para regatear: razón de más para tener el precio claro de antemano.',
-      'En el aeropuerto cuídate del precio "de turista", del cobro en divisa (MLC/dólares) en lugar de <strong>CUP</strong> y del número que sube al final. No hay tarifa fija; el precio justo es un <strong>rango orientativo</strong> según distancia, hora y disponibilidad. Pactar antes —o ver el precio en pantalla— es lo que evita el clavón.',
-      'Con <strong>TriciGo</strong> pides un auto a Miramar y <strong>ves el estimado en CUP antes de confirmar</strong>. Conductor verificado, seguimiento en tiempo real, pago en efectivo o con TriciCoin, sin tarjeta extranjera. Llegas a tu reunión o tu hotel sabiendo exactamente cuánto pagaste.',
+      'Desde la Terminal 3, al sur de la ciudad, hasta el Miramar Trade Center hay <strong>unos 17 km</strong>, unos 21 minutos sin tránsito. En las horas de más tránsito se tarda más.',
+      'Si vas a una oficina o embajada con varias entradas, confirma cuál recibe visitantes. Marca ese punto en el mapa para consultar el recorrido hasta la entrada correcta.',
+      'Con <strong>TriciGo</strong> pides un auto a Miramar y <strong>ves el estimado en CUP antes de confirmar</strong>. Conductor verificado, seguimiento en tiempo real, pago en efectivo o con TriciCoin, sin tarjeta extranjera.',
     ],
     faqs: [
       {
         q: '¿Cuánto se tarda del aeropuerto a Miramar?',
-        a: 'Aproximadamente 30 a 45 minutos según el tránsito, para unos 20-22 km entre el aeropuerto (Boyeros) y Miramar (Playa), al oeste de la ciudad.',
+        a: 'Sin tránsito, unos 21 minutos desde la Terminal 3 hasta el Miramar Trade Center, que está a unos 17 km. En las horas de más tránsito se tarda más.',
       },
       {
         q: '¿Cuánto cuesta el viaje del aeropuerto a Miramar?',
-        a: 'No hay una tarifa única: depende de la distancia, la hora y la disponibilidad. Siempre cuesta más que un trayecto urbano corto. Con TriciGo ves el precio en CUP antes de confirmar, sin sorpresas.',
+        a: 'La distancia, la hora y el vehículo influyen en el estimado. Al elegir la terminal y tu destino en Miramar, puedes revisar el importe en CUP antes de confirmar.',
       },
       {
         q: '¿Puedo pedir el viaje al aterrizar?',
-        a: 'Sí. Lo pides desde la app y ves el precio en CUP antes de confirmar, así no tienes que negociar con maletas en mano.',
+        a: 'Sí. Lo pides desde la app y ves el estimado en CUP antes de confirmar, así no tienes que negociar con maletas en mano.',
       },
     ],
   },
   {
     slug: 'playas-del-este',
     destino: 'Playas del Este',
-    distancia: 'unos 30-35 km (aprox. 45-60 minutos según el tránsito)',
+    trip: SANTA_MARIA,
+    otherTrips: [GUANABO],
+    distancia: distanceLine(SANTA_MARIA),
     metaDescription:
-      'Del aeropuerto José Martí a Playas del Este (Santa María, Guanabo) en taxi: distancia, precio orientativo y cómo pedir con TriciGo viendo la tarifa en CUP antes de subir.',
+      'Del aeropuerto José Martí a Playas del Este. Consulta la distancia aproximada hasta la costa y cómo ver el estimado en CUP antes de pedir el viaje.',
     intro:
       'Las Playas del Este —Santa María del Mar, Guanabo, Boca Ciega— son el destino de sol y arena más cercano a La Habana. Si llegas al Aeropuerto José Martí y vas directo a la playa, este es el traslado más largo dentro del área de la capital.',
     bodyParagraphs: [
-      'Del aeropuerto, al sur de la ciudad, hasta las Playas del Este, al noreste, hay <strong>unos 30-35 km</strong>, aproximadamente 45 a 60 minutos según el tránsito. Al ser un trayecto más largo, naturalmente cuesta más que un viaje dentro del centro, y es importante tenerlo claro de antemano para no llevarte un susto.',
-      'Como en todo traslado de aeropuerto, cuidado con el precio "de turista", el cobro en MLC o dólares en vez de <strong>CUP</strong>, y la cifra que cambia al llegar. No hay tarifa fija; el precio razonable es un <strong>rango orientativo</strong> que depende de la distancia, la hora y la disponibilidad de autos.',
-      'Con <strong>TriciGo</strong> pides un auto hasta Santa María, Guanabo o Boca Ciega y <strong>ves el precio en CUP antes de confirmar</strong>. Para un trayecto largo como este, ver la tarifa de antemano es aún más valioso: nada de negociar bajo el sol con las maletas. Conductor verificado, seguimiento en vivo y pago en efectivo o con TriciCoin.',
+      'De la Terminal 3, al sur de la ciudad, hasta el Hotel Tropicoco, en Santa María del Mar, hay <strong>unos 43 km</strong>, unos 42 minutos sin tránsito. Hasta Guanabo son unos 49 km y unos 45 minutos. En las horas de más tránsito se tarda más.',
+      'Comprueba qué playa queda junto a tu alojamiento. Si vas a Guanabo, elige tu dirección allí en vez de marcar una entrada a Santa María del Mar.',
+      'Con <strong>TriciGo</strong> pides un auto hasta Santa María, Guanabo o Boca Ciega y <strong>ves el estimado en CUP antes de confirmar</strong>. Conductor verificado, seguimiento en vivo y pago en efectivo o con TriciCoin.',
     ],
     faqs: [
       {
         q: '¿Cuánto se tarda del aeropuerto a las Playas del Este?',
-        a: 'Aproximadamente 45 a 60 minutos según el tránsito, para unos 30-35 km entre el aeropuerto (Boyeros) y las Playas del Este (Santa María, Guanabo).',
+        a: 'Sin tránsito, unos 42 minutos hasta Santa María del Mar, a unos 43 km de la Terminal 3, y unos 45 minutos hasta Guanabo, a unos 49 km. En las horas de más tránsito se tarda más.',
       },
       {
         q: '¿Cuánto cuesta el taxi del aeropuerto a Santa María o Guanabo?',
-        a: 'Al ser un trayecto largo, cuesta más que un viaje urbano corto, pero no hay una tarifa fija: depende de distancia, hora y disponibilidad. Con TriciGo ves el precio en CUP antes de confirmar.',
+        a: 'El recorrido cambia según la playa y la dirección que elijas. Marca el destino exacto y revisa el estimado en CUP para la hora y el vehículo de tu viaje antes de confirmar.',
       },
       {
         q: '¿Vale la pena pedir el viaje por app para ir a la playa?',
-        a: 'Sí, sobre todo en un trayecto largo: ves el precio de antemano, evitas el sobrecobro al recién llegado y no tienes que regatear con el equipaje. Pagas en CUP, sin tarjeta extranjera.',
+        a: 'Sí, sobre todo en un trayecto largo: puedes revisar el estimado antes de pedir el viaje y elegir dónde encontrarte con el conductor. Pagas en CUP, sin tarjeta extranjera.',
       },
     ],
   },

@@ -1,18 +1,32 @@
 'use client';
 
+import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { Wordmark } from '@/components/ui/Wordmark';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from '@/lib/storeLinks';
 
 export function WebFooter() {
   const { t } = useTranslation('web');
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
+  const pathname = usePathname();
+  // Not marked in the server HTML, like the header: a blog address with nothing to show is
+  // rendered under another path (middleware.ts).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  /** A page of the site. The one the reader is on says so (TG-14). */
+  const page = (href: string, name: ReactNode) => (
+    <a href={href} className="footer-link" aria-current={mounted && pathname === href ? 'page' : undefined}>{name}</a>
+  );
 
   return (
     <footer className="footer-enhanced">
       <div className="footer-grid">
         <div>
           <div className="footer-brand-name">
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
+            <Wordmark />
           </div>
           <p className="footer-brand-desc">
             {t('footer.location')}
@@ -33,30 +47,36 @@ export function WebFooter() {
 
         <div>
           <div className="footer-section-title">{t('footer.quick_links')}</div>
-          {rechargeOn && <a href="/recargar" className="footer-link">{t('recharge.nav')}</a>}
-          <a href="/conductores" className="footer-link">{t('footer.drivers', { defaultValue: 'Conductores' })}</a>
-          <a href="/blog" className="footer-link">{t('footer.blog')}</a>
-          <a href="/empresas" className="footer-link">{t('footer.empresas', { defaultValue: 'Empresas' })}</a>
+          <div className="footer-links">
+            {rechargeOn && page('/recargar', t('recharge.nav'))}
+            {page('/conductores', t('footer.drivers', { defaultValue: 'Conductores' }))}
+            {page('/blog', t('footer.blog'))}
+            {page('/empresas', t('footer.empresas', { defaultValue: 'Empresas' }))}
+          </div>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.services', { defaultValue: 'Servicios' })}</div>
-          <a href="/triciclo" className="footer-link">{t('home.service_triciclo', { defaultValue: 'Triciclo' })}</a>
-          <a href="/moto" className="footer-link">{t('home.service_moto', { defaultValue: 'Moto' })}</a>
-          <a href="/auto" className="footer-link">{t('home.service_auto', { defaultValue: 'Auto' })}</a>
-          <a href="/mensajeria" className="footer-link">{t('home.service_mensajeria', { defaultValue: 'Mensajería' })}</a>
+          <div className="footer-links">
+            {page('/triciclo', t('home.service_triciclo', { defaultValue: 'Triciclo' }))}
+            {page('/moto', t('home.service_moto', { defaultValue: 'Moto' }))}
+            {page('/auto', t('home.service_auto', { defaultValue: 'Auto' }))}
+            {page('/mensajeria', t('home.service_mensajeria', { defaultValue: 'Mensajería' }))}
+          </div>
         </div>
 
         <div>
           <div className="footer-section-title">{t('footer.legal', { defaultValue: 'Legal' })}</div>
-          <a href="/privacy" className="footer-link">{t('footer.privacy')}</a>
-          <a href="/terms" className="footer-link">{t('footer.terms')}</a>
-          <a href="/refunds" className="footer-link">{t('footer.refunds', { defaultValue: 'Reembolsos' })}</a>
-          <a href="/delivery-policy" className="footer-link">{t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' })}</a>
-          <a href="/account/delete" className="footer-link">{t('footer.delete_account', { defaultValue: 'Eliminar cuenta' })}</a>
-          <a href="/aml" className="footer-link">{t('footer.aml', { defaultValue: 'Política AML' })}</a>
-          <a href="/cookies" className="footer-link">{t('footer.cookies', { defaultValue: 'Cookies' })}</a>
-          <a href="/contact" className="footer-link">{t('footer.contact', { defaultValue: 'Contacto' })}</a>
+          <div className="footer-links">
+            {page('/privacy', t('footer.privacy'))}
+            {page('/terms', t('footer.terms'))}
+            {page('/refunds', t('footer.refunds', { defaultValue: 'Reembolsos' }))}
+            {page('/delivery-policy', t('footer.delivery_policy', { defaultValue: 'Prestación del servicio' }))}
+            {page('/account/delete', t('footer.delete_account', { defaultValue: 'Eliminar cuenta' }))}
+            {page('/aml', t('footer.aml', { defaultValue: 'Política AML' }))}
+            {page('/cookies', t('footer.cookies', { defaultValue: 'Cookies' }))}
+            {page('/contact', t('footer.contact', { defaultValue: 'Contacto' }))}
+          </div>
         </div>
       </div>
 
@@ -112,22 +132,22 @@ export function WebFooter() {
 
       <div className="footer-copy">
         TriciGo &copy; {new Date().getFullYear()} &middot; {t('footer.download')}:{' '}
-        {/* Both stores together and on one line: as blocks they took three
-            lines on a phone (TG-135, V40). */}
+        {/* Keep the names together. When they must stack, hide the divider
+            instead of giving it a third line (TG-135 V40, TG-314). */}
         <span className="footer-stores">
           <a
-            href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+            href={PLAY_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             className="footer-link"
           >
             Google Play
           </a>
-          {' '}&middot;{' '}
+          <span className="footer-store-separator" aria-hidden="true">{' '}&middot;{' '}</span>
           {/* iPhone users need a direct link: App Store search autocorrects
               "TriciGo" to "trivago" in many storefronts. */}
           <a
-            href="https://apps.apple.com/app/id6785157005"
+            href={APP_STORE_CLIENT}
             target="_blank"
             rel="noopener noreferrer"
             className="footer-link"

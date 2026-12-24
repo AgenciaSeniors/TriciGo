@@ -427,6 +427,11 @@ describe('/recargar', () => {
 });
 
 describe('/wallet', () => {
+  // The payment is of the account signed in: the page asks before it says anything of it (TG-454).
+  beforeEach(() => {
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: USER.id, status: 'pending' }]));
+  });
+
   it('shows the limits, and no charge for an amount that cannot be paid', async () => {
     await backend.signIn(USER);
     await renderScreen(WalletPage);
@@ -473,6 +478,7 @@ describe('/wallet', () => {
 
   it('a payment it cannot read is in process, not failed or received', async () => {
     await backend.signIn(USER);
+    backend.onPath('/rest/v1/payment_intents', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Pago en proceso'));
@@ -514,7 +520,7 @@ describe('/wallet', () => {
     await backend.signIn(USER);
     onResult(() => json('declined'));
     backend.onPath('/rest/v1/payment_intents', (req) =>
-      restRowsResponse(req, [{ id: INTENT, status: 'failed', error_message: 'Invalid CVV' }]));
+      restRowsResponse(req, [{ id: INTENT, user_id: USER.id, status: 'failed', error_message: 'Invalid CVV' }]));
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('Pago no completado'));
@@ -553,6 +559,8 @@ describe('/wallet', () => {
 describe('/profile/corporate', () => {
   it('a decline waits for the result too', async () => {
     await backend.signIn(USER);
+    // Nothing is said of a payment until the server says that it is of this account.
+    backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: USER.id, status: 'pending' }]));
     onResult(() => json('confirming'));
     openAt(`/profile/corporate?intent=${INTENT}`);
     await renderScreen(CorporatePage);

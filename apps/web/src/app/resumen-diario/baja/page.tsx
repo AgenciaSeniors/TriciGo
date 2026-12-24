@@ -35,6 +35,8 @@ interface UnsubscribeResponse {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
+const DIGEST_SCHEDULE =
+  'El envío del resumen del día anterior está previsto para las 7:05 de la mañana, hora de Cuba. Puede llegarte más tarde.';
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
 
 function errorView(reason: ErrorReason, retry: Action | null = null, retryAfterMin: number | null = null): View {
@@ -153,8 +155,7 @@ export default function TeamDigestUnsubscribePage() {
             </Badge>
             <Heading>¿Quieres dejar de recibirlo?</Heading>
             <Text>
-              Cada mañana a las 7:00, hora de Cuba, te llega por correo el resumen del día anterior. Si lo
-              dejas de recibir, puedes volver a activarlo con el enlace de este mismo correo.
+              {DIGEST_SCHEDULE} Si dejas de recibirlo, puedes volver a activarlo con el enlace de este mismo correo.
             </Text>
             <PrimaryButton busy={busy === 'out'} disabled={busy !== null} onClick={() => submit('out')}>
               Dejar de recibir este resumen
@@ -184,7 +185,7 @@ export default function TeamDigestUnsubscribePage() {
               <CheckIcon />
             </Badge>
             <Heading>Listo, lo vas a volver a recibir</Heading>
-            <Text>Te llega todos los días a las 7:00, hora de Cuba, con los números del día anterior.</Text>
+            <Text>{DIGEST_SCHEDULE}</Text>
             <button
               type="button"
               style={textButtonStyle}

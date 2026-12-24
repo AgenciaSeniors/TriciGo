@@ -6,15 +6,15 @@
 
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
+import { StoreLinks } from '@/components/ui/StoreButtons';
 import { ReferralCapture } from './ReferralCapture';
 import { DriverStoreButtons } from './DriverStoreButtons';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 const SITE = 'https://tricigo.com';
-const PLAY_DRIVER = 'https://play.google.com/store/apps/details?id=app.tricigo.driver';
-const APPSTORE_DRIVER = 'https://apps.apple.com/app/id6785157051';
 
 export const metadata: Metadata = {
   title: { absolute: 'Hazte conductor de TriciGo: genera ingresos con tu vehículo' },
@@ -35,19 +35,19 @@ export const metadata: Metadata = {
 const STEPS = [
   {
     title: 'Descarga TriciGo Conductor',
-    body: 'Disponible para Android y iOS. Crea tu cuenta con tu número de teléfono en menos de un minuto.',
+    body: 'Disponible para Android y iOS. Crea tu cuenta con tu número de teléfono.',
   },
   {
     title: 'Completa tu registro',
     body: 'Datos personales, tu vehículo (triciclo, moto o auto) y fotos de tus documentos: identidad, licencia de conducción y registro del vehículo.',
   },
   {
-    title: 'Te verificamos rápido',
-    body: 'Nuestro equipo revisa tu solicitud — el tiempo promedio es de 24 horas hábiles. Te avisamos por notificación y correo.',
+    title: 'Revisamos tus documentos',
+    body: 'Consulta el estado de tu solicitud en la app. Te avisaremos si se aprueba tu cuenta.',
   },
   {
     title: 'Conéctate y gana',
-    body: 'Ponte online cuando quieras. Ves el precio y la ruta de cada viaje antes de aceptar — tú decides cuáles te convienen.',
+    body: 'Ponte online cuando quieras. Ves el precio y la ruta de cada viaje antes de aceptar, y decides cuáles te convienen.',
   },
 ];
 
@@ -58,7 +58,7 @@ const BENEFITS = [
   },
   {
     title: 'Precio claro, sin regateo',
-    body: 'Cada viaje muestra la tarifa antes de aceptar. El pasajero ya sabe cuánto paga — tú ya sabes cuánto ganas.',
+    body: 'Cada viaje muestra la tarifa antes de aceptar. El pasajero sabe cuánto paga y tú sabes cuánto ganas.',
   },
   {
     title: 'Cobra en efectivo o saldo',
@@ -81,7 +81,7 @@ const FAQ = [
   },
   {
     q: '¿Cuánto demora la aprobación?',
-    a: 'El tiempo promedio de revisión es de 24 horas hábiles. Te avisamos apenas tu cuenta quede aprobada.',
+    a: 'No hay un plazo fijo. Si ves «Solicitud rechazada» en la app, revisa el motivo si aparece y toca «Volver a subir documentos» para corregirlos.',
   },
   {
     q: '¿Tiene costo registrarse?',
@@ -104,21 +104,17 @@ export default function ConductoresPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Conductores</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Conductores' }]} />
 
       {/* ?ref=CODE banner + sessionStorage stash (client-side only) */}
       <Suspense fallback={null}>
         <ReferralCapture />
       </Suspense>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Genera ingresos con tu vehículo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
@@ -126,31 +122,8 @@ export default function ConductoresPage() {
         sin regateo en la calle, y tú decides qué viajes aceptar. Registrarse es gratis.
       </p>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '3rem' }}>
-        <a
-          href={PLAY_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
-            textDecoration: 'none',
-          }}
-        >
-          Descargar en Google Play
-        </a>
-        <a
-          href={APPSTORE_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '0.95rem',
-            textDecoration: 'none', border: '1px solid var(--border-light)',
-          }}
-        >
-          Descargar en App Store
-        </a>
+      <div className="hero__store-buttons" style={{ justifyContent: 'flex-start', marginBottom: '3rem' }}>
+        <StoreLinks app="driver" className="btn-store" label={(store) => `Descarga TriciGo Conductor en ${store}`} />
       </div>
 
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
@@ -161,9 +134,9 @@ export default function ConductoresPage() {
           <li
             key={step.title}
             style={{
-              display: 'flex', alignItems: 'flex-start', gap: '1rem',
+              display: 'flex', alignItems: 'flex-start', gap: 'min(3vw, 1rem)',
               background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '1.1rem 1.2rem',
+              borderRadius: '0.85rem', padding: '1.1rem min(4vw, 1.2rem)',
             }}
           >
             <span
@@ -192,7 +165,7 @@ export default function ConductoresPage() {
       </h2>
       <div
         style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))',
           gap: '0.85rem', marginBottom: '3rem',
         }}
       >
@@ -201,7 +174,7 @@ export default function ConductoresPage() {
             key={b.title}
             style={{
               background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '1.1rem 1.2rem',
+              borderRadius: '0.85rem', padding: '1.1rem min(4vw, 1.2rem)',
             }}
           >
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.35rem', color: 'var(--text-primary)' }}>
@@ -217,21 +190,11 @@ export default function ConductoresPage() {
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Preguntas frecuentes
       </h2>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '3rem' }}>
+      <div className="faq-list" style={{ maxWidth: 'none', margin: '0 0 3rem' }}>
         {FAQ.map((f) => (
-          <details
-            key={f.q}
-            style={{
-              background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '0.9rem 1.1rem',
-            }}
-          >
-            <summary style={{ fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.95rem' }}>
-              {f.q}
-            </summary>
-            <p style={{ margin: '0.6rem 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              {f.a}
-            </p>
+          <details key={f.q} className="faq-item">
+            <summary>{f.q}</summary>
+            <p>{f.a}</p>
           </details>
         ))}
       </div>
@@ -239,7 +202,7 @@ export default function ConductoresPage() {
       <div
         style={{
           background: 'linear-gradient(135deg, var(--primary), #FB923C)',
-          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: 'var(--on-primary)',
+          borderRadius: '1rem', padding: '2rem min(4vw, 1.5rem)', textAlign: 'center', color: 'var(--on-primary)',
         }}
       >
         <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '0 0 0.5rem' }}>
@@ -248,7 +211,7 @@ export default function ConductoresPage() {
         <p style={{ margin: '0 0 1.25rem', fontSize: '0.95rem', opacity: 0.95 }}>
           Descarga TriciGo Conductor y completa tu registro hoy.
         </p>
-        <DriverStoreButtons playUrl={PLAY_DRIVER} appStoreUrl={APPSTORE_DRIVER} />
+        <DriverStoreButtons playUrl={PLAY_STORE_DRIVER} appStoreUrl={APP_STORE_DRIVER} />
       </div>
     </main>
   );

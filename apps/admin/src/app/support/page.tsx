@@ -19,6 +19,17 @@ import { otherLabel } from '@/lib/labels';
 
 type Filter = TicketStatus | 'all';
 
+// The conversation shown always belongs to the selected ticket (TG-205): it is reset on every
+// selection, so an unavailable history never looks like an empty one. An error still shows the
+// replies this page confirmed for that ticket, so a sent reply never disappears.
+type History =
+  | { status: 'loading' }
+  | { status: 'error'; message: string; sent: TicketMessage[] }
+  | { status: 'ready'; messages: TicketMessage[] };
+
+const withMessage = (list: TicketMessage[], msg: TicketMessage) =>
+  list.some((m) => m.id === msg.id) ? list : [...list, msg];
+
 const PRIORITY_CLASS: Record<string, string> = {
   low: 'bg-surface-sunken text-ink-muted',
   normal: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
@@ -37,10 +48,26 @@ export default function SupportPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<SupportTicket | null>(null);
-  const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [reply, setReply] = useState('');
-  const [sending, setSending] = useState(false);
+  const [history, setHistory] = useState<History>({ status: 'loading' });
+  // Unsent text per ticket id, only in memory for this mounted page (TG-204). Never in browser storage.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Only a confirmed status change on this ticket supersedes a pending reply.
+  const statusRevision = useRef(new Map<string, number>());
+  const sendingRef = useRef(new Set<string>());
+  // Which ticket is on screen, and a revision that changes on every selection, filter change,
+  // deselection and unmount. A late answer checks it before it touches the detail.
+  const selectionRef = useRef<{ id: string | null; rev: number }>({ id: null, rev: 0 });
+  // Only the newest history read may write the conversation.
+  const historyReadRef = useRef(0);
+  // Replies the server confirmed while this page is mounted, per ticket id.
+  const confirmedRef = useRef(new Map<string, TicketMessage[]>());
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const draft = selected ? drafts[selected.id] ?? '' : '';
+  const sending = selected ? sendingIds.has(selected.id) : false;
+  const messages = history.status === 'ready' ? history.messages
+    : history.status === 'error' ? history.sent : null;
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('support.filter_all', { defaultValue: 'Todos' }) },
@@ -88,17 +115,37 @@ export default function SupportPage() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [history]);
 
-  const openTicketDetail = useCallback(async (ticket: SupportTicket) => {
-    setSelected(ticket);
+  // Invalidate every pending read and late action result when the page goes away.
+  useEffect(() => () => {
+    selectionRef.current = { id: null, rev: selectionRef.current.rev + 1 };
+    historyReadRef.current += 1;
+  }, []);
+
+  const loadHistory = useCallback(async (ticketId: string) => {
+    const read = ++historyReadRef.current;
+    setHistory({ status: 'loading' });
+    const current = () => read === historyReadRef.current && selectionRef.current.id === ticketId;
+    // Read the confirmed replies when the answer arrives: a reply confirmed meanwhile is included.
+    const confirmed = () => confirmedRef.current.get(ticketId) ?? [];
     try {
-      const msgs = await supportService.getMessages(ticket.id);
-      setMessages(msgs);
+      const msgs = await supportService.getMessages(ticketId);
+      if (current()) setHistory({ status: 'ready', messages: confirmed().reduce(withMessage, msgs) });
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      if (current()) setHistory({ status: 'error', message: getErrorMessage(err), sent: confirmed() });
     }
-  }, [showToast]);
+  }, []);
+
+  const selectTicket = useCallback((ticket: SupportTicket | null) => {
+    selectionRef.current = { id: ticket?.id ?? null, rev: selectionRef.current.rev + 1 };
+    historyReadRef.current += 1;
+    setSelected(ticket);
+    setHistory({ status: 'loading' });
+    if (ticket) void loadHistory(ticket.id);
+  }, [loadHistory]);
+
+  const openTicketDetail = selectTicket;
 
   // The new-ticket push opens /support?ticket=<id> (00732): show that ticket, whatever the filter.
   // Read from window.location, as /drivers?status=, to avoid useSearchParams' Suspense requirement.
@@ -106,11 +153,13 @@ export default function SupportPage() {
     const id = new URLSearchParams(window.location.search).get('ticket');
     if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
     let cancelled = false;
+    const rev = selectionRef.current.rev;
     void (async () => {
       try {
         const ticket = await supportService.getTicket(id, { includeRequester: true });
-        if (cancelled) return;
-        if (ticket) void openTicketDetail(ticket);
+        // A ticket picked by hand while the link was loading wins.
+        if (cancelled || selectionRef.current.rev !== rev) return;
+        if (ticket) openTicketDetail(ticket);
         else showToast('error', t('support.ticket_not_found', { defaultValue: 'Ese ticket ya no existe.' }));
       } catch (err) {
         if (!cancelled) showToast('error', getErrorMessage(err));
@@ -121,24 +170,52 @@ export default function SupportPage() {
     };
   }, [openTicketDetail, showToast, t]);
 
+  const setTicketStatus = (ticketId: string, status: TicketStatus) => {
+    setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
+    setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
+  };
+
+  // One guard for Enter and the button: the ticket on screen, with its own text, once at a time.
   const handleReply = async () => {
-    if (!selected || !reply.trim()) return;
-    setSending(true);
+    if (!selected) return;
+    const ticketId = selected.id;
+    const text = drafts[ticketId] ?? '';
+    if (!text.trim() || sendingRef.current.has(ticketId)) return;
+    const rev = selectionRef.current.rev;
+    const revision = statusRevision.current.get(ticketId);
+    sendingRef.current.add(ticketId);
+    setSendingIds(new Set(sendingRef.current));
     try {
       // The server answers as support and moves an open ticket to in_progress in the same call.
-      const { message: msg, status } = await caseOpsService.replyTicket(selected.id, reply);
-      setMessages((prev) => [...prev, msg]);
-      setReply('');
-      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
-
-      if (status !== selected.status) {
-        setSelected((prev) => (prev ? { ...prev, status } : null));
-        setTickets((prev) => prev.map((x) => (x.id === selected.id ? { ...x, status } : x)));
+      const { message: msg, status } = await caseOpsService.replyTicket(ticketId, text);
+      // Clear only the text that was sent: a newer edit stays.
+      setDrafts((prev) => {
+        if (prev[ticketId] !== text) return prev;
+        const next = { ...prev };
+        delete next[ticketId];
+        return next;
+      });
+      if (statusRevision.current.get(ticketId) === revision) setTicketStatus(ticketId, status);
+      confirmedRef.current.set(ticketId, withMessage(confirmedRef.current.get(ticketId) ?? [], msg));
+      if (selectionRef.current.id === ticketId) {
+        if (selectionRef.current.rev === rev) {
+          // A read still loading picks the reply up from confirmedRef when it finishes.
+          setHistory((prev) => {
+            if (prev.status === 'ready') return { status: 'ready', messages: withMessage(prev.messages, msg) };
+            if (prev.status === 'error') return { ...prev, sent: withMessage(prev.sent, msg) };
+            return prev;
+          });
+        } else {
+          // The same ticket was reopened while sending: read it again instead of appending.
+          void loadHistory(ticketId);
+        }
       }
+      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
     } finally {
-      setSending(false);
+      sendingRef.current.delete(ticketId);
+      setSendingIds(new Set(sendingRef.current));
     }
   };
 
@@ -147,17 +224,14 @@ export default function SupportPage() {
     if (!shown) return;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
-      setTickets((prev) =>
-        prev.map((x) => (x.id === ticketId ? { ...x, status: newStatus } : x)),
-      );
-      if (selected?.id === ticketId) {
-        setSelected((prev) => (prev ? { ...prev, status: newStatus } : null));
-      }
+      statusRevision.current.set(ticketId, (statusRevision.current.get(ticketId) ?? 0) + 1);
+      setTicketStatus(ticketId, newStatus);
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
       if (isOpsStaleError(err)) {
-        setSelected(null);
+        // Only the ticket the stale answer was about leaves the detail.
+        if (selectionRef.current.id === ticketId) selectTicket(null);
         void fetchTickets();
       }
     }
@@ -212,20 +286,21 @@ export default function SupportPage() {
             <li key={ticket.id} className={active ? 'bg-primary-500/[0.08]' : undefined}>
               <button
                 type="button"
-                onClick={() => void openTicketDetail(ticket)}
+                onClick={() => openTicketDetail(ticket)}
                 aria-current={active ? 'true' : undefined}
-                className="flex w-full items-start gap-3 px-4 pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
+                className="flex w-full items-start gap-[12px] px-[16px] pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Headphones className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {ticket.subject}
                     </span>
                     <StatusBadge domain="support" status={ticket.status} />
@@ -243,7 +318,7 @@ export default function SupportPage() {
                   </span>
                 </span>
               </button>
-              <div className="px-4 pb-3 pl-16">
+              <div className="pb-3 pl-[64px] pr-[16px]">
                 <PersonCell id={ticket.user_id} person={ticket.requester} />
               </div>
             </li>
@@ -260,7 +335,7 @@ export default function SupportPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('support.page_eyebrow', { defaultValue: 'Operación · soporte' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('support.title', { defaultValue: 'Soporte' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -274,8 +349,7 @@ export default function SupportPage() {
         activeTab={statusFilter}
         onTabChange={(id) => {
           setStatusFilter(id);
-          setSelected(null);
-          setMessages([]);
+          selectTicket(null);
         }}
       />
 
@@ -285,7 +359,7 @@ export default function SupportPage() {
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('support.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
-            <h2 className="font-display text-[15px] font-semibold text-ink">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t('support.tray_title', { defaultValue: 'Tickets' })} ({tickets.length})
             </h2>
           </div>
@@ -304,11 +378,12 @@ export default function SupportPage() {
           ) : (
             <div className="flex h-[660px] flex-col">
               <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
-                <div className="min-w-0 flex-1">
+                {/* Asks for its longest word: the status goes below when they do not fit side by side. */}
+                <div className="max-w-full flex-1">
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
                     {categoryLabel(selected.category)}
                   </p>
-                  <h2 className="font-display text-[17px] font-semibold text-ink">
+                  <h2 className="break-words font-display text-title-md font-semibold text-ink">
                     {selected.subject}
                   </h2>
                   <PersonCell id={selected.user_id} person={selected.requester} />
@@ -351,7 +426,24 @@ export default function SupportPage() {
 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 <div className="flex flex-col gap-3">
-                  {messages.map((msg) => (
+                  {history.status === 'loading' && (
+                    <p className="py-6 text-center text-[12.5px] text-ink-subtle">
+                      {t('support.messages_loading', { defaultValue: 'Cargando mensajes…' })}
+                    </p>
+                  )}
+                  {history.status === 'error' && (
+                    <DataEmptyState
+                      icon={Headphones}
+                      tone="danger"
+                      title={t('support.messages_error', { defaultValue: 'No pudimos cargar los mensajes.' })}
+                      body={history.message}
+                      action={{
+                        label: t('support.retry', { defaultValue: 'Reintentar' }),
+                        onClick: () => void loadHistory(selected.id),
+                      }}
+                    />
+                  )}
+                  {messages?.map((msg) => (
                     <div
                       key={msg.id}
                       className={`flex flex-col gap-1 ${
@@ -374,7 +466,7 @@ export default function SupportPage() {
                       </div>
                     </div>
                   ))}
-                  {messages.length === 0 && (
+                  {history.status === 'ready' && history.messages.length === 0 && (
                     <p className="py-6 text-center text-[12.5px] italic text-ink-subtle">
                       {t('support.no_messages', { defaultValue: 'Sin mensajes todavía.' })}
                     </p>
@@ -386,21 +478,25 @@ export default function SupportPage() {
               {canReply && (
                 <div className="flex items-center gap-2 border-t border-line px-4 py-3">
                   <input
-                    value={reply}
-                    onChange={(e) => setReply(e.target.value)}
+                    value={draft}
+                    onChange={(e) => {
+                      const ticketId = selected.id;
+                      const value = e.target.value;
+                      setDrafts((prev) => ({ ...prev, [ticketId]: value }));
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && reply.trim()) {
+                      if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         void handleReply();
                       }
                     }}
                     placeholder={t('support.reply_placeholder', { defaultValue: 'Escribe tu respuesta y aprieta Enter…' })}
                     aria-label={t('support.reply_aria', { defaultValue: 'Respuesta' })}
-                    className="h-10 flex-1 rounded-full border border-line bg-surface px-4 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+                    className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
                   />
                   <button
                     onClick={() => void handleReply()}
-                    disabled={sending || !reply.trim()}
+                    disabled={sending || !draft.trim()}
                     className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />

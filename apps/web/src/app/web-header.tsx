@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
+import { getSupabaseClient, useFeatureFlag } from '@tricigo/api';
 import { realEmail, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
+import { useUnreadCount } from '@/lib/inbox';
 import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
 interface NavLink {
@@ -61,13 +62,39 @@ export function WebHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [pathname, setPathname] = useState('/');
-  const [unreadCount, setUnreadCount] = useState(0);
+  // False in the server HTML and the first client render, so the marker is
+  // neutral until hydration is over, as it was before TG-309.
+  const [mounted, setMounted] = useState(false);
+  const unreadCount = useUnreadCount(user?.id ?? null) ?? 0;
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    setPathname(window.location.pathname);
+    setMounted(true);
   }, []);
+
+  // A Next link, Back or Forward changes the route without remounting the
+  // header: the open menu closes (TG-309). Focus is left where it is.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [currentPath]);
+
+  /** Escape inside the header closes the open menu and returns focus to its button (TG-309). */
+  const onHeaderKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || !menuOpen || e.defaultPrevented) return;
+    e.preventDefault();
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  };
+
+  /**
+   * Tab past the last link of the open menu closes it (TG-14): it stays over the page and, with
+   * enlarged text, fills the screen. Without a new target (a tap on the text, another window)
+   * nothing else has the focus, and the menu stays.
+   */
+  const onHeaderBlur = (e: FocusEvent<HTMLElement>) => {
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false);
+  };
 
   // Follows the system theme and the other tabs while a page is open. What
   // changes with the theme here is CSS on [data-theme] (TG-125), so the logo is
@@ -88,15 +115,6 @@ export function WebHeader() {
     );
     return () => subscription.unsubscribe();
   }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    notificationService.getUnreadCount(user.id).then(setUnreadCount).catch(() => {});
-    const sub = notificationService.subscribeToNotifications(user.id, () => {
-      notificationService.getUnreadCount(user.id).then(setUnreadCount).catch(() => {});
-    });
-    return () => { sub?.unsubscribe?.(); };
-  }, [user]);
 
   const isAuthenticated = !!user;
 
@@ -150,6 +168,8 @@ export function WebHeader() {
     </button>
   );
 
+  const unreadShown = unreadCount > 9 ? '9+' : unreadCount;
+
   function NotificationBadge({ size = 'sm' }: { size?: 'sm' | 'md' }) {
     if (unreadCount <= 0) return null;
     const isSm = size === 'sm';
@@ -175,7 +195,7 @@ export function WebHeader() {
           padding: '0 4px',
         }}
       >
-        {unreadCount > 9 ? '9+' : unreadCount}
+        {unreadShown}
       </span>
     );
   }
@@ -189,7 +209,11 @@ export function WebHeader() {
     );
   }
 
-  const isActive = (l: NavLink) => l.highlight !== false && pathname.startsWith(l.href);
+  /** The current page or one inside it: /blog/x marks Blog, /motoneta does not mark Moto. */
+  const isActive = (l: NavLink) =>
+    mounted
+    && l.highlight !== false
+    && (currentPath === l.href || (currentPath?.startsWith(`${l.href}/`) ?? false));
 
   /** «Pedir viaje», first in every menu (TG-135, F08 and F09). /book sends a visitor without a session to the login. */
   const bookLink: NavLink = { href: '/book', label: t('nav.book_ride') };
@@ -225,7 +249,7 @@ export function WebHeader() {
             {links.slice(1).map((l) => (
               <a key={`${l.href}-${l.label}`} href={l.href} style={menuRowStyle(isActive(l))}>
                 {l.label}
-                {l.href === '/notifications' && <NotificationBadge size="md" />}
+                {l.href === '/notifications' && NotificationBadge({ size: 'md' })}
               </a>
             ))}
             <div style={{
@@ -299,10 +323,11 @@ export function WebHeader() {
                 fontSize: 'var(--text-base)',
                 whiteSpace: 'nowrap',
               }}
-              aria-label={l.label}
+              // The count is part of the name, as in the phone menu (TG-17).
+              aria-label={l.href === '/notifications' && unreadCount > 0 ? `${l.label} ${unreadShown}` : l.label}
             >
               {l.label}
-              {l.href === '/notifications' && <NotificationBadge />}
+              {l.href === '/notifications' && NotificationBadge({})}
             </a>
           ))}
           <a
@@ -368,6 +393,8 @@ export function WebHeader() {
       // menu up to 900 px for header-signed-in (review of #1406, R2).
       className={isAuthenticated ? 'header-glass header-signed-in' : 'header-glass'}
       style={{ position: 'sticky', top: 0, zIndex: 50 }}
+      onKeyDown={onHeaderKeyDown}
+      onBlur={onHeaderBlur}
     >
       <div className="header-bar" style={{
         display: 'flex',
@@ -399,7 +426,8 @@ export function WebHeader() {
         </a>
 
         <nav style={{ gap: '1.5rem', alignItems: 'center' }} className="nav-desktop" aria-label={t('nav.main_aria', { defaultValue: 'Navegación principal' })}>
-          <AuthNav />
+          {/* Called, not <AuthNav />: defined in here, it was a new component on every render, and a new count took the focus away (TG-17). */}
+          {AuthNav({})}
           <LoginLink />
           <DarkToggle />
         </nav>
@@ -408,6 +436,7 @@ export function WebHeader() {
           <LoginLink />
           <DarkToggle />
           <button
+            ref={menuButtonRef}
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label={menuOpen ? t('nav.close_menu') : t('nav.open_menu')}
             aria-expanded={menuOpen}
@@ -434,7 +463,7 @@ export function WebHeader() {
           }}
           className="nav-mobile-menu"
         >
-          <AuthNav mobile />
+          {AuthNav({ mobile: true })}
         </div>
       )}
     </header>

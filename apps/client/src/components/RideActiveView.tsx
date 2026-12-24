@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -19,7 +19,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
+import { incidentService, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
 import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -36,6 +36,7 @@ import { useETA } from '@/hooks/useETA';
 import { useTripProgress } from '@/hooks/useTripProgress';
 import { TripProgressBar } from '@tricigo/ui/TripProgressBar';
 import { ArrivalBanner } from '@/components/ArrivalBanner';
+import { ArrivalRequestCard } from '@/components/ArrivalRequestCard';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
@@ -659,6 +660,7 @@ export function RideActiveView() {
         location.latitude,
         location.longitude,
         existing,
+        { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
       // The single add-stop sheet swaps from search → confirm purely off
       // `pendingStop`. We intentionally keep `addStopVisible` as-is (no second
@@ -666,6 +668,11 @@ export function RideActiveView() {
       // dismissing race RN has with two overlapping modals.
       setPendingStop({ address, location, extraDistanceKm, extraFareCup });
     } catch (err) {
+      // TG-397: with this stop the ride is too long. The search stays open for a closer one.
+      if (isRideTooFarError(err)) {
+        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
+        return;
+      }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
       // Fall back to adding without a fare preview rather than blocking the
       // feature, but tell the user the preview is missing.
@@ -692,6 +699,7 @@ export function RideActiveView() {
         pendingStop.address,
         pendingStop.location.latitude,
         pendingStop.location.longitude,
+        { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
       // Merge coords we know locally (DB returns `location` as opaque
       // GEOGRAPHY WKB — ride.service.getRideWaypoints goes through an
@@ -730,6 +738,11 @@ export function RideActiveView() {
         Alert.alert('', t('ride.max_stops_active', { defaultValue: 'Máximo de paradas alcanzado' }));
         setPendingStop(null);
         setAddStopVisible(false);
+      } else if (isRideTooFarError(err)) {
+        // TG-397: with the stops the ride has now, which can be more than the preview knew, it is
+        // too long. The stop stays here: Cancelar goes back to the search for a closer one.
+        Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
+        refetchStopsRef.current();
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable
@@ -1194,73 +1207,14 @@ export function RideActiveView() {
         </View>
       )}
 
-      {/* BUG-244: rider confirmation modal. Driver tried to advance ride
-          but GPS placed them >100m from pickup/dropoff. We let the rider
-          visually confirm "yes I see them" to bypass the GPS gate. */}
-      {(activeRide as any).gps_override_requested_at && !(activeRide as any).gps_override_confirmed_at && (activeRide as any).driver_gps_status !== 'unavailable' && (
-        <View style={{
-          marginHorizontal: 16,
-          marginTop: 12,
-          marginBottom: 8,
-          padding: 16,
-          borderRadius: 16,
-          backgroundColor: isDark ? 'rgba(255,77,0,0.12)' : '#FFF5F0',
-          borderWidth: 1,
-          borderColor: '#FF4D00',
-        }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-            <Ionicons name="navigate-circle" size={20} color="#FF4D00" />
-            <Text variant="body" style={{ fontWeight: '700', marginLeft: 8 }}>
-              {t('ride.gps_check_title', { defaultValue: '¿Tu conductor está aquí?' })}
-            </Text>
-          </View>
-          <Text variant="caption" color="secondary" className="mb-3">
-            {activeRide.requester_rides_along === false ? t('guest_ride.confirm_arrival') : t('ride.gps_check_body', {
-              driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
-              distance: (activeRide as any).gps_check_distance_m ?? '?',
-            })}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button
-              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_yes') : t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
-              size="md"
-              onPress={async () => {
-                if (!activeRide.id) return;
-                try {
-                  await rideService.riderConfirmDriverArrival(activeRide.id);
-                  Toast.show({ type: 'success', text1: t('ride.gps_check_thanks', { defaultValue: 'Gracias, confirmado' }) });
-                  // BUG-287 fix A — the RPC just flips a column; without a
-                  // local refresh the modal stays open until the next 3 s
-                  // poll catches the change. Refetch immediately and write
-                  // to the store so the modal closes the instant the user
-                  // taps the button.
-                  if (userId) {
-                    try {
-                      const fresh = await rideService.getRideById(activeRide.id, userId);
-                      if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
-                    } catch { /* polling will catch up within 3 s */ }
-                  }
-                } catch (err) {
-                  Toast.show({ type: 'error', text1: t('ride.gps_check_failed', { defaultValue: 'No se pudo confirmar' }) });
-                }
-              }}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_no') : t('ride.gps_check_no', { defaultValue: 'No lo veo' })}
-              variant="outline"
-              size="md"
-              onPress={() => {
-                Toast.show({
-                  type: 'info',
-                  text1: t('ride.gps_check_dismissed', { defaultValue: 'Le pedimos que se acerque más' }),
-                });
-              }}
-              style={{ flex: 1 }}
-            />
-          </View>
-        </View>
-      )}
+      {/* BUG-244 / TG-160: the driver asks the booking customer to confirm an arrival the GPS
+          places 100 to 500 m away. The answer is bound to the request UUID (00783). */}
+      <ArrivalRequestCard
+        ride={activeRide}
+        userId={userId}
+        driverName={rideWithDriver?.driver_name}
+        isDark={isDark}
+      />
 
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
@@ -1988,6 +1942,7 @@ export function RideActiveView() {
           flicker or fail to appear. */}
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
+        avoidKeyboard
         onClose={() => { setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (

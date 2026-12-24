@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  advance,
   getButton,
   getField,
   getSelect,
@@ -15,6 +16,7 @@ import {
   press,
   queryAllButtons,
   renderScreen,
+  screenText,
   selectOption,
   typeInto,
 } from '@tricigo/screen-test/dom';
@@ -117,8 +119,19 @@ describe('switches', () => {
     expect(writes).toHaveLength(0);
     expect(dialog()!.textContent).toContain('1 USD pasa de 600 a 660 CUP (+10 %)');
     expect(dialog()!.textContent).toContain(at('exchange_rate.confirm_effect'));
-    await press(getButton(at('exchange_rate.confirm_button')));
-    expect(writes.map((w) => w.body)).toMatchObject([{ p_source: 'manual', p_usd_cup_rate: 660 }]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await press(getButton(at('exchange_rate.confirm_button')));
+      expect(writes.map((w) => w.body)).toMatchObject([{ p_source: 'manual', p_usd_cup_rate: 660 }]);
+      expect(screenText()).toContain(at('exchange_rate.rate_saved'));
+      await advance(2999);
+      expect(screenText()).toContain(at('exchange_rate.rate_saved'));
+      await advance(1);
+      expect(screenText()).not.toContain(at('exchange_rate.rate_saved'));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // The text the server sends, from the newest migration that writes it.
@@ -220,7 +233,7 @@ describe('row actions follow the state', () => {
     expect(rows.map((r) => r.querySelectorAll('button').length)).toEqual([0, 1]);
   });
 
-  it('quests: one verb per button', async () => {
+  it('quests: an active one can be turned off, and no quest can be turned on (TG-142)', async () => {
     const quest = (title: string, is_active: boolean) => ({
       id: title, title_es: title, title_en: title, description_es: '', description_en: '', quest_type: 'ride_count',
       target_value: 5, reward_cup: 100, is_active, starts_at: '2026-01-01T00:00:00Z', ends_at: '2027-12-01T00:00:00Z',
@@ -229,7 +242,7 @@ describe('row actions follow the state', () => {
     table('/rest/v1/driver_quests', [quest('encendida', true), quest('apagada', false)]);
     await open(QuestsPage);
     expect(rowButtons('encendida')).toEqual(['Desactivar']);
-    expect(rowButtons('apagada')).toEqual(['Activar']);
+    expect(rowButtons('apagada')).toEqual([]);
   });
 
   it('reviews: one verb per button', async () => {

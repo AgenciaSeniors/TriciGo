@@ -19,6 +19,8 @@ import { ReportBars } from '@/components/panel/ReportBars';
 import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
 import { Download } from 'lucide-react';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
+import { testMarkCsv } from '@/components/ui/TestChip';
 
 /** Snapshots have independent failures and do not reload when the report period changes. */
 function useSnapshot<T>(read: (signal: AbortSignal) => Promise<T>) {
@@ -101,6 +103,8 @@ export default function ReportsPage() {
       service_type: labelFor(t, SERVICE_TYPE_LABEL, row.service_type ?? ''),
       payment_method: labelFor(t, PAYMENT_LABEL, row.payment_method ?? ''),
       status: getStatusLabel('ride', row.status, t),
+      // TG-143: every ride stays in the export, marked as in the lists («sin dato» before 00777).
+      test_mark: testMarkCsv(t, row.customer_is_test, row.driver_is_test),
     })), [
       { key: 'created_at', label: t('rides.csv_col_created'), format: value => formatAdminDate(String(value)) },
       { key: 'service_type', label: t('reports.csv_type') },
@@ -110,6 +114,7 @@ export default function ReportsPage() {
       { key: 'payment_method', label: t('rides.csv_col_payment_method') },
       { key: 'pickup_address', label: t('rides.csv_col_origin') },
       { key: 'dropoff_address', label: t('rides.csv_col_destination') },
+      { key: 'test_mark', label: t('test_accounts.csv_column') },
     ], 'report-rides');
   };
 
@@ -118,7 +123,7 @@ export default function ReportsPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
-          <h1 className="font-display text-[28px] font-semibold text-ink">{t('reports.title')}</h1>
+          <h1 className="font-display text-page-md font-semibold text-ink">{t('reports.title')}</h1>
           <p className="mt-1 text-sm text-ink-muted">{t('reports.page_description')}</p>
         </div>
         <button type="button" onClick={exportCSV} disabled={!complete} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-40">
@@ -127,6 +132,8 @@ export default function ReportsPage() {
       </header>
       <MetricPeriod value={period.selection} onChange={selectPeriod} period={period} />
       <p className="text-sm text-ink-muted">{t('reports.cohort_hint')}</p>
+      {/* The charts say what the read did; the RPC cards below (utilization, top) follow the probe. */}
+      {complete && <TestAccountsNote excluded={complete.testAccountsExcluded} />}
       {current?.error && <AdminErrorBanner message={current.error} onRetry={() => setRevision(n => n + 1)} />}
       {!current && <AdminTableSkeleton rows={4} columns={3} />}
       {report?.state === 'limited' && <p role="status" className="rounded-xl border border-amber-300 p-4 text-sm text-ink">{t('reports.limited', { cap: report.cap, total: report.total })}</p>}

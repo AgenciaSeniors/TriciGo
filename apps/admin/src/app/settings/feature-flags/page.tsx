@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { BackToSettings } from '@/components/settings/BackToSettings';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { FeatureFlag } from '@tricigo/types';
@@ -10,17 +10,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
-
-// Audited across apps, packages, Edge Functions and migrations. These keys only
-// have seed INSERTs. scheduled_rides_enabled has a reader in web /book (TG-132).
-const FLAGS_WITHOUT_READERS = new Set([
-  'sos_enabled',
-  'cash_payment_enabled',
-  'tricicoin_payment_enabled',
-  'driver_registration_open',
-  'promotions_enabled',
-  'surge_pricing_enabled',
-]);
+import { announceFeatureFlagsChanged } from '@/lib/menuFlags';
 
 export default function FeatureFlagsPage() {
   const { t } = useTranslation('admin');
@@ -58,15 +48,14 @@ export default function FeatureFlagsPage() {
 
   async function handleToggle(flag: FeatureFlag) {
     if (!isSuperAdmin) {
-      showToast('error', t('feature_flags.requires_super_admin', {
-        defaultValue: 'Solo super_admin puede cambiar feature flags',
-      }));
+      showToast('error', t('feature_flags.requires_super_admin'));
       return;
     }
     const newValue = !flag.value;
     setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
       await adminService.updateFeatureFlag(flag.id, { value: newValue });
+      announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
       setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
@@ -76,9 +65,7 @@ export default function FeatureFlagsPage() {
   async function handleCreate() {
     if (!newKey.trim()) return;
     if (!isSuperAdmin) {
-      showToast('error', t('feature_flags.requires_super_admin', {
-        defaultValue: 'Solo super_admin puede crear feature flags',
-      }));
+      showToast('error', t('feature_flags.requires_super_admin'));
       return;
     }
     setCreating(true);
@@ -88,6 +75,7 @@ export default function FeatureFlagsPage() {
         value: false,
         description: newDesc.trim(),
       });
+      announceFeatureFlagsChanged();
       const data = await adminService.getFeatureFlags();
       setFlags(data);
       setNewKey('');
@@ -103,9 +91,7 @@ export default function FeatureFlagsPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <BackToSettings />
       {error && (
         <AdminErrorBanner
           message={error}
@@ -118,7 +104,7 @@ export default function FeatureFlagsPage() {
         <button
           onClick={() => setShowCreate(!showCreate)}
           disabled={!isSuperAdmin}
-          title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede modificar feature flags' }) : undefined}
+          title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
           className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('feature_flags.add_flag')}
@@ -127,10 +113,7 @@ export default function FeatureFlagsPage() {
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
-          {t('feature_flags.requires_super_admin', {
-            defaultValue:
-              'Solo super_admin puede modificar feature flags. Tu cuenta puede consultar los flags actuales pero no toggle ni crear nuevos.',
-          })}
+          {t('feature_flags.requires_super_admin')}
         </div>
       )}
 
@@ -187,23 +170,15 @@ export default function FeatureFlagsPage() {
             >
               <div>
                 <p className="font-mono text-sm font-medium text-ink">{flag.key}</p>
-                {FLAGS_WITHOUT_READERS.has(flag.key) && (
-                  <>
-                    <span className="inline-block mt-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 px-2 py-0.5 text-xs font-semibold">
-                      {t('feature_flags.no_app_effect')}
-                    </span>
-                    <p className="text-sm text-ink-muted mt-1">{t('feature_flags.no_app_effect_help')}</p>
-                  </>
-                )}
                 <p className="text-sm text-ink-muted mt-0.5">{flag.description || t('feature_flags.no_description')}</p>
               </div>
               <button
                 onClick={() => setPendingFlag(flag)}
                 role="switch"
                 aria-checked={flag.value}
-                aria-label={`Toggle ${flag.key}`}
+                aria-label={flag.key}
                 disabled={!isSuperAdmin}
-                title={!isSuperAdmin ? t('feature_flags.requires_super_admin', { defaultValue: 'Solo super_admin puede toggle' }) : undefined}
+                title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
                 className={`relative w-12 h-6 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   flag.value ? 'bg-primary-500' : 'bg-line-strong'
                 }`}
@@ -228,9 +203,7 @@ export default function FeatureFlagsPage() {
         }
         message={[
           pendingFlag?.description,
-          pendingFlag && FLAGS_WITHOUT_READERS.has(pendingFlag.key)
-            ? t('feature_flags.no_app_effect_help')
-            : pendingFlag?.value
+          pendingFlag?.value
             ? t('feature_flags.turn_off_confirm', { defaultValue: 'La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva.' })
             : t('feature_flags.turn_on_confirm', { defaultValue: 'La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.' }),
         ]

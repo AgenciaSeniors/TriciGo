@@ -60,7 +60,7 @@ beforeEach(async () => {
 afterEach(() => { (Platform as { OS: string }).OS = phone; });
 
 it('names the zone that set the price, and only then', async () => {
-  const note = tr('ride.zone_min_fare_note', { ns: 'rider', zone: 'Aeropuerto José Martí' });
+  const note = tr('fare_detail.zone', { ns: 'common', zone: 'Aeropuerto José Martí' });
   await renderScreen(HomeScreen);
   await press(await waitFor(() => getButton('elegir Origen')));
   await press(getButton('elegir Destino'));

@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { panelReadService as panel } from '../panel-read.service';
 import { adminService as admin } from '../admin.service';
 import { createMockQueryChain } from './helpers/mockSupabase';
+import { escapeLikePattern, postgrestQuote } from '../_search';
+import type { PaymentMethod } from '@tricigo/types';
 
 const from = vi.hoisted(() => vi.fn());
 vi.mock('../../client', () => ({ getSupabaseClient: () => ({ from }) }));
@@ -94,7 +96,7 @@ it('applies identical Havana dates, ride code and advanced filters before orderi
   }
   const address = response();
   await panel.getRidesTotal({ search: 'A%' });
-  expect(address.or).toHaveBeenCalledWith('pickup_address.ilike.%A\\%%,dropoff_address.ilike.%A\\%%');
+  expect(address.or.mock.calls[0]![0]).toMatch(/^pickup_address\.ilike\."%A\\\\%%",dropoff_address\.ilike\."%A\\\\%%",/);
 });
 
 contract('users', input => admin.getUsersPage(input), signal => admin.getUsersTotal({}, signal));
@@ -108,7 +110,7 @@ it('shares active, role, escaped search and date filters between user rows and t
   await admin.getUsersTotal(filters);
   for (const query of [rows, count]) {
     expect(query.eq.mock.calls).toEqual([['role', 'driver'], ['is_active', false]]);
-    expect(query.or).toHaveBeenCalledWith('full_name.ilike.%A\\_%,phone.ilike.%A\\_%');
+    expect(query.or.mock.calls[0]![0]).toMatch(/^full_name\.ilike\."%A\\\\_%",phone\.ilike\."%A\\\\_%",and\(email\.ilike/);
     expect(query.gte).toHaveBeenCalledWith('created_at', '2026-01-01T05:00:00.000Z');
     expect(query.lt).toHaveBeenCalledWith('created_at', '2026-01-03T05:00:00.000Z');
   }
@@ -195,7 +197,9 @@ it('quotes receipt search on every read, including the bounded, exact sum GET', 
   }
   expect(pdf.select).toHaveBeenCalledWith('id', head);
   expect(pdf.not).toHaveBeenCalledWith('pdf_storage_path', 'is', null);
-  expect(sum.select).toHaveBeenCalledWith('usd_charged,tc_credited', { count: 'exact' });
+  // TG-143: the sums leave out test accounts.
+  expect(sum.select).toHaveBeenCalledWith('usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)', { count: 'exact' });
+  expect(sum.eq).toHaveBeenCalledWith('user.is_test', false);
   expect(sum.range).toHaveBeenCalledWith(0, 999);
 });
 
@@ -256,4 +260,144 @@ it('does not send an invalid reference to either endpoint', async () => {
   await expect(admin.getAdminTransactionsPage({ ...options, filters })).rejects.toThrow();
   expect(await admin.getAdminTransactionsTotal(filters)).toBeNull();
   expect(from).not.toHaveBeenCalled();
+});
+
+// ---- TG-145 C: team tab, email search, ride party search and filters -------------------------
+
+const quoted = (text: string) => postgrestQuote(`%${escapeLikePattern(text)}%`);
+const GUARD = String.raw`"^[[:space:]]*phone_[0-9]+@tricigo[.]app[[:space:]]*$"`;
+
+it('maps the Team tab to the four panel roles on rows and count, never as a role value', async () => {
+  const rows = response();
+  const count = response([], 4);
+  await admin.getUsersPage({ ...options, filters: { role: 'team', isActive: false } });
+  await admin.getUsersTotal({ role: 'team', isActive: false });
+  for (const q of [rows, count]) {
+    expect(q.in.mock.calls).toEqual([['role', ['admin', 'super_admin', 'marketing', 'operator']]]);
+    expect(q.eq.mock.calls).toEqual([['is_active', false]]);
+  }
+});
+
+it('searches name, phone and real email for the users list, skipping synthetic addresses', async () => {
+  const rows = response([{ id: 'u1', email: ' PHONE_55550100@TRICIGO.APP ' }, { id: 'u2', email: 'n15+qa@example.invalid' }]);
+  const count = response([], 2);
+  const page = await admin.getUsersPage({ ...options, filters: { search: '  N15+QA@EXAMPLE.INVALID  ' } });
+  await admin.getUsersTotal({ search: '  N15+QA@EXAMPLE.INVALID  ' });
+  const v = quoted('N15+QA@EXAMPLE.INVALID');
+  for (const q of [rows, count]) {
+    expect(q.or.mock.calls).toEqual([[`full_name.ilike.${v},phone.ilike.${v},and(email.ilike.${v},email.not.imatch.${GUARD})`]]);
+  }
+  expect(page.rows.map(r => (r as { email: string | null }).email)).toEqual([null, 'n15+qa@example.invalid']);
+});
+
+it.each(['Pérez, Ana', 'el "Flaco"', 'A%_,(")', String.raw`C:\Uno`, 'Hotel (Nacional)', 'a.b'])(
+  'quotes %s as one operand on users and rides', async text => {
+    const users = response();
+    const rides = response();
+    await admin.getUsersTotal({ search: text });
+    await panel.getRidesTotal({ search: text });
+    const v = quoted(text);
+    expect(users.or.mock.calls[0]![0]).toContain(`full_name.ilike.${v}`);
+    expect(rides.or.mock.calls[0]![0]).toContain(`pickup_address.ilike.${v},dropoff_address.ilike.${v}`);
+  },
+);
+
+it('decodes the T1 operand as in the receipt search', () => {
+  expect(quoted('A%_,(")')).toBe(String.raw`"%A\\%\\_,(\")%"`);
+});
+
+it('reads a literal star as a regex substring and adds nothing for whitespace', async () => {
+  const users = response();
+  const rides = response();
+  await admin.getUsersTotal({ search: 'a*b' });
+  await panel.getRidesTotal({ search: '*' });
+  expect(users.or.mock.calls[0]![0]).toContain(String.raw`full_name.imatch."a\\*b"`);
+  expect(rides.or.mock.calls[0]![0]).toContain(String.raw`pickup_address.imatch."\\*"`);
+  const blankUsers = response();
+  const blankRides = response();
+  await admin.getUsersTotal({ search: '   ' });
+  await panel.getRidesTotal({ search: '   ' });
+  expect(blankUsers.or).not.toHaveBeenCalled();
+  expect(blankRides.or).not.toHaveBeenCalled();
+  expect(from).toHaveBeenLastCalledWith('panel_rides');
+});
+
+it('keeps the notification picker on name and phone, quoted, as an array without count', async () => {
+  const q = response([{ id: 'u' }]);
+  expect(await admin.getUsers(1, 5, { search: 'A,b' })).toEqual([{ id: 'u' }]);
+  const v = quoted('A,b');
+  expect(q.or.mock.calls).toEqual([[`full_name.ilike.${v},phone.ilike.${v}`]]);
+  expect(q.select.mock.calls).toEqual([['*']]);
+  expect(q.range).toHaveBeenCalledWith(5, 9);
+});
+
+it('searches both parties of a ride through panel_ride_search with one OR on rows and count', async () => {
+  const rows = response();
+  const count = response([], 2);
+  await panel.getRidesPage({ ...options, filters: { search: 'Luz' } });
+  await panel.getRidesTotal({ search: 'Luz' });
+  expect(from.mock.calls).toEqual([['panel_ride_search'], ['panel_ride_search']]);
+  const v = quoted('Luz');
+  const or = `pickup_address.ilike.${v},dropoff_address.ilike.${v},passenger_name.ilike.${v},driver_name.ilike.${v},passenger_phone.ilike.${v},driver_phone.ilike.${v}`;
+  for (const q of [rows, count]) expect(q.or.mock.calls).toEqual([[or]]);
+  const select = rows.select.mock.calls[0]![0] as string;
+  expect(select.split(',')).toContain('actual_duration_s');
+  for (const field of ['passenger_name', 'passenger_phone', 'driver_name', 'driver_phone', '*']) expect(select.split(',')).not.toContain(field);
+  expect(count.select).toHaveBeenCalledWith('id', head);
+});
+
+it('reads a phone by its digits and a bare code as one more arm; #code keeps the plain range', async () => {
+  const phone = response();
+  await panel.getRidesTotal({ search: '+53 5555-0200' });
+  const t = quoted('+53 5555-0200');
+  const d = quoted('5355550200');
+  expect(phone.or.mock.calls[0]![0]).toBe(
+    `pickup_address.ilike.${t},dropoff_address.ilike.${t},passenger_name.ilike.${t},driver_name.ilike.${t},passenger_phone.ilike.${d},driver_phone.ilike.${d}`);
+  const bare = response();
+  await panel.getRidesTotal({ search: '55550100' });
+  expect(bare.or.mock.calls[0]![0]).toMatch(/,and\(id\.gte\.55550100-0000-0000-0000-000000000000,id\.lte\.55550100-ffff-ffff-ffff-ffffffffffff\)$/);
+  expect(bare.gte).not.toHaveBeenCalled();
+  const code = response();
+  await panel.getRidesTotal({ search: ' #F1A2B3C4 ' });
+  expect(from).toHaveBeenLastCalledWith('panel_rides');
+  expect(code.or).not.toHaveBeenCalled();
+  expect(code.gte).toHaveBeenCalledWith('id', 'f1a2b3c4-0000-0000-0000-000000000000');
+  expect(code.lte).toHaveBeenCalledWith('id', 'f1a2b3c4-ffff-ffff-ffff-ffffffffffff');
+});
+
+it('keeps the outer filters with a search and groups Mensajería and card methods', async () => {
+  const filters = { search: 'Luz', serviceType: 'mensajeria', rideMode: 'passenger' as const,
+    paymentMethods: ['tropipay', 'stripe'] as PaymentMethod[], status: 'completed' };
+  const rows = response();
+  const count = response([], 0);
+  await panel.getRidesPage({ ...options, filters });
+  await panel.getRidesTotal(filters);
+  for (const q of [rows, count]) {
+    expect(q.or.mock.calls[0]).toEqual(['ride_mode.eq.cargo,service_type.eq.mensajeria']);
+    expect(q.or).toHaveBeenCalledTimes(2);
+    expect(q.eq.mock.calls).toEqual([['status', 'completed']]);
+    expect(q.in.mock.calls).toEqual([['payment_method', ['tropipay', 'stripe']]]);
+  }
+  const moto = response();
+  await panel.getRidesTotal({ serviceType: 'moto_standard', rideMode: 'cargo', paymentMethod: 'mixed' });
+  expect(moto.eq.mock.calls).toEqual([['service_type', 'moto_standard'], ['ride_mode', 'cargo'], ['payment_method', 'mixed']]);
+});
+
+it('falls back to address and code search, marked limited, only when the search view is missing', async () => {
+  const missing = { code: 'PGRST205', message: "Could not find the table 'public.panel_ride_search' in the schema cache" };
+  const failed = response([], null, missing);
+  const fallback = response([{ id: 'r1' }]);
+  const page = await panel.getRidesPage({ ...options, filters: { search: 'Hotel', status: 'completed' } });
+  expect(from.mock.calls).toEqual([['panel_ride_search'], ['panel_rides']]);
+  expect(failed.or).toHaveBeenCalled();
+  expect(fallback.or.mock.calls).toEqual([[`pickup_address.ilike.${quoted('Hotel')},dropoff_address.ilike.${quoted('Hotel')}`]]);
+  expect(fallback.eq).toHaveBeenCalledWith('status', 'completed');
+  expect(fallback.range).toHaveBeenCalledWith(20, 40);
+  expect(page).toEqual({ rows: [{ id: 'r1' }], hasMore: false, total: null, limitedSearch: true });
+  const empty = [response([], null, { code: '42P01', message: 'relation "public.panel_ride_search" does not exist' }), response()];
+  expect((await panel.getRidesPage({ ...options, filters: { search: 'x' } })).limitedSearch).toBe(true);
+  expect(empty[1]!.range).toHaveBeenCalled();
+  response([], null, { code: '42501', message: 'permission denied' });
+  await expect(panel.getRidesPage({ ...options, filters: { search: 'x' } })).rejects.toMatchObject({ code: '42501' });
+  expect(from).toHaveBeenCalledTimes(5);
 });

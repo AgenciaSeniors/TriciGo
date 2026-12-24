@@ -7,10 +7,11 @@
 // stub that records what the page gives it.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { fareLinesOnScreen } from '@tricigo/screen-test/fare-backend';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const h = vi.hoisted(() => ({
@@ -50,6 +51,7 @@ vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import BookPage from '@/app/book/page';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -125,8 +127,8 @@ describe('web /book, the fare summary', () => {
     await pricedPage();
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
     expect(card).toContain('2,000 CUP');
-    expect(card).toContain('~$4.00 USD');
-    expect(card).toMatch(/Viaje de ~\d+ min/);
+    // One row right under the price: how far, how long and its dollars.
+    expect(document.querySelector('.booking-fare-details')!.textContent).toMatch(/^3\.4 km · ~\d+ min · ~\$4\.00$/);
     expect(card).not.toContain('≈');
     expect(card).not.toContain('/km');
     // The only minutes of the route box were a car's, different from these.
@@ -141,14 +143,85 @@ describe('web /book, the fare summary', () => {
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
 
     await press(getButton('Aplicar'));
-    await waitFor(() => expect(screenText()).toContain(web('book.discount_row')));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
-    expect(card).toContain(`${web('book.fare_row')}2,000 CUP`);
-    expect(card).toContain(`${web('book.discount_row')}-500 CUP`);
+    expect(fareLinesOnScreen()).toEqual([
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (BIENVENIDA)`, '-500 CUP'],
+    ]);
     expect(card).toContain('1,500 CUP');
-    expect(card).toContain('~$3.00 USD');
+    expect(card).toContain(' · ~$3.00');
     expect(screenText()).not.toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
   });
+});
+
+describe('web /book, the promo code field', () => {
+  it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
+    await renderScreen(BookPage);
+    const field = getField(tr('book.promo_question', { ns: 'web' }));
+    // jsdom has no layout; the widths were measured in Chrome (see the PR).
+    expect(field.style.minWidth).toBe('0px');
+    expect(field.parentElement!.style.flexWrap).toBe('wrap');
+  });
+});
+
+// 00559: the server takes the discount off by itself; the quote was higher than the charge (TG-36).
+describe('web /book, a partner place at the destination', () => {
+  const partner = (body: unknown) => backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json(body));
+
+  it('takes its discount off and names it, and the larger one wins over a code', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+    window.history.replaceState({}, '', '/book?promo=CIEN');
+    await pricedPage();
+    const lines = [
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (Paladar La Prueba)`, '-300 CUP'],
+    ];
+    await waitFor(() => expect(fareLinesOnScreen()).toEqual(lines));
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Quitar'));
+    expect(fareLinesOnScreen()).toEqual(lines);
+    expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
+  });
+
+  // A button with the price, that renews the quote at the same fare.
+  const Quoted = () => {
+    const [quote, setQuote] = useState({ fare: 1000 });
+    const place = usePartnerDiscount(DRAFT.dropoff, quote.fare, 'passenger', quote);
+    return <button type="button" onClick={() => setQuote({ fare: 1000 })}>{`Pagas ${quote.fare - (place?.discount_cup ?? 0)}`}</button>;
+  };
+
+  // Codex R1-01: with the first quote's answer still up, a button said 800 for a ride charged 1,000.
+  it('counts only for the quote it was asked for: a new one at the same price says the whole fare until its answer', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+
+    let answer!: (response: Response) => void;
+    const asked = vi.fn();
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => {
+      asked();
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    });
+    await press(button);
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(screenText()).toBe('Pagas 1000');
+
+    // The place is no longer a partner.
+    await act(async () => { answer(json({ found: false })); });
+    expect(screenText()).toBe('Pagas 1000');
+  });
+
+  it('comes back with the answer for the new quote', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 150 });
+    await press(button);
+    await waitFor(() => expect(screenText()).toBe('Pagas 850'));
+ });
 });
 
 describe('web /book, the minutes of each vehicle', () => {
@@ -197,5 +270,30 @@ describe('web /book, the news', () => {
     await press(getByText(/Enviar paquete/));
     expect(document.getElementById('delivery-description')).not.toBeNull();
     expect(h.router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('TG-129 explicit service and restored route', () => {
+  it.each([
+    ['mensajeria', false, 'mensajeria'],
+    ['moto_standard', true, 'moto_standard'],
+    ['', true, 'moto_standard'],
+    ['unknown', true, 'moto_standard'],
+    ['mensajeria', true, 'mensajeria'],
+    ['auto_standard', true, 'auto_standard'],
+    ['triciclo_basico', true, 'triciclo_basico'],
+  ] as const)('service=%s, saved moto=%s, expect %s', async (service, moto, expected) => {
+    window.history.replaceState({}, '', service ? '/book?service=' + service : '/book');
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      ...DRAFT, serviceType: moto ? 'moto_standard' : undefined,
+    }));
+    await renderScreen(BookPage);
+    await waitFor(() => {
+      expect(h.map.props?.pickup).toMatchObject({ latitude: DRAFT.pickup.latitude });
+      expect(h.map.props?.dropoff).toMatchObject({ latitude: DRAFT.dropoff.latitude });
+    });
+    expect(sessionStorage.getItem('tricigo_book_draft')).toBeNull();
+    if (expected === 'mensajeria') expect.soft(() => getField('¿Qué envías?')).not.toThrow();
+    expect(h.map.props?.selectedServiceType).toBe(expected);
   });
 });

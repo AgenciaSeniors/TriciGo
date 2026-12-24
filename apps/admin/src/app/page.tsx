@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Ban, Car, CheckCircle2, Flame, MapPin, Route, UserCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { adminService, type DashboardMetrics } from '@tricigo/api/services/admin';
+import { panelReadService, type PanelRide } from '@tricigo/api';
 import { formatCUP } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
-import type { Ride, DriverProfileWithUser } from '@tricigo/types';
+import type { DriverProfileWithUser } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelRole } from '@/lib/panelRole';
@@ -18,6 +19,8 @@ import { SosAlertBanner } from '@/components/dashboard/SosAlertBanner';
 import { StuckRideBanner } from '@/components/dashboard/StuckRideBanner';
 import { waitingQueues } from '@/components/dashboard/waitingQueues';
 import { getStatusMeta } from '@/lib/status-registry';
+import { TestChip } from '@/components/ui/TestChip';
+import { TestAccountsNote } from '@/components/ui/TestAccountsNote';
 
 /** A count nobody could read is a dash, never a zero. */
 function shown(n: number | null | undefined): string {
@@ -44,7 +47,7 @@ export default function DashboardPage() {
   const { email } = useAdminUser();
   const { role } = usePanelRole();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [recentRides, setRecentRides] = useState<Ride[]>([]);
+  const [recentRides, setRecentRides] = useState<PanelRide[]>([]);
   // null: the read failed, which is not an empty queue.
   const [toReview, setToReview] = useState<DriverProfileWithUser[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,7 +59,8 @@ export default function DashboardPage() {
       // Each read on its own: one that fails keeps what it showed and does not blank the others.
       const [metricsData, rides, drivers] = await Promise.allSettled([
         getDashboardMetricsShared(),
-        adminService.getRides({}, 0, 6),
+        // panel_rides (TG-143): the same rows, with the test-account marks.
+        panelReadService.getRides({}, 0, 6),
         adminService.getDriversByStatus('under_review', 0, 5),
       ]);
       if (cancelled) return;
@@ -84,7 +88,8 @@ export default function DashboardPage() {
       <StuckRideBanner />
       <DashboardHero name={email} />
 
-      {/* Each number links to the list that explains it, with the same filter. */}
+      {/* Each number links to the list that explains it, with the same filter. Business numbers leave
+          out test accounts (TG-143) and their links hide them too; work queues keep them. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <KpiCard
           variant="hero"
@@ -97,13 +102,14 @@ export default function DashboardPage() {
           loading={loading}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-2">
+          <TestAccountsNote className="text-[11.5px] text-ink-subtle sm:col-span-2" />
           <KpiCard
             tone="success"
             icon={Car}
             label={t('home.online')}
             value={shown(metrics?.online_with_signal)}
             hint={t('home.online_hint')}
-            href="/drivers?connection=online"
+            href="/drivers?connection=online&tests=hide"
             loading={loading}
           />
           <KpiCard
@@ -111,7 +117,7 @@ export default function DashboardPage() {
             label={t('home.requested_today')}
             value={shown(metrics?.total_rides_today)}
             hint={t('home.requested_today_hint')}
-            href="/rides?day=today"
+            href="/rides?day=today&tests=hide"
             loading={loading}
           />
           <KpiCard
@@ -120,7 +126,7 @@ export default function DashboardPage() {
             label={t('home.completed_today')}
             value={shown(metrics?.completed_today)}
             hint={t('home.of_requested_today')}
-            href="/rides?day=today&status=completed"
+            href="/rides?day=today&status=completed&tests=hide"
             loading={loading}
           />
           <KpiCard
@@ -128,7 +134,7 @@ export default function DashboardPage() {
             label={t('home.canceled_today')}
             value={shown(metrics?.canceled_today)}
             hint={t('home.of_requested_today')}
-            href="/rides?day=today&status=canceled"
+            href="/rides?day=today&status=canceled&tests=hide"
             loading={loading}
           />
           {canSeeCommission && (
@@ -258,6 +264,7 @@ export default function DashboardPage() {
                       <span className="truncate">{truncate(ride.pickup_address, 28)}</span>
                       <ArrowRight className="h-3 w-3 flex-shrink-0 text-ink-subtle" />
                       <span className="truncate text-ink-muted">{truncate(ride.dropoff_address, 28)}</span>
+                      {(ride.customer_is_test === true || ride.driver_is_test === true) && <TestChip />}
                     </span>
                   }
                   secondary={
@@ -329,7 +336,7 @@ function EmptyState({
         <Icon className="h-5 w-5" strokeWidth={1.8} />
       </span>
       <div>
-        <p className="font-display text-[14px] font-semibold text-ink">{title}</p>
+        <p className="font-display text-title-sm font-semibold text-ink">{title}</p>
         <p className="mt-1 max-w-[28ch] text-[12px] text-ink-muted">{body}</p>
       </div>
     </div>

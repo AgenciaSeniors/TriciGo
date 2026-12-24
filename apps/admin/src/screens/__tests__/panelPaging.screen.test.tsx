@@ -45,14 +45,16 @@ it('sorts globally by estimate with id ties even when final fare differs', async
   summary('1 a 20 de 41');
   expect(api.heads()[0]?.headers.prefer).toContain('count=exact');
   expect(api.lastPage().get('limit')).toBe('21');
-  await press(getButton('Ordenar por tarifa estimada'));
+  // The column keeps its name; the hint says what it is sorted by (TG-429).
+  expect(getButton('Tarifa').title).toBe('Ordenar por tarifa estimada');
+  await press(getButton('Tarifa'));
   expect(api.lastPage().get('order')).toBe('estimated_fare_cup.asc.nullslast,id.asc');
   expect(rows()[0]?.textContent).toContain('Origin 0039');
   expect(rows()[1]?.textContent).toContain('Origin 0040');
   await press(next());
   expect(rows()[0]?.textContent).toContain('Origin 0019');
   summary('21 a 40 de 41');
-  await press(getButton('Ordenar por tarifa estimada'));
+  await press(getButton('Tarifa'));
   expect(api.lastPage().get('offset')).toBe('0');
   expect(rows()[0]?.textContent).toContain('Origin 0030');
 });
@@ -113,7 +115,7 @@ const people = Array.from({ length: 51 }, (_, i) => ({
 
 it.each([
   [UsersPage, 'users', 'Nombre', 'full_name'],
-  [DriversPage, 'panel_driver_profiles', /^Rating/, 'rating_avg'],
+  [DriversPage, 'panel_driver_profiles', /^Calificación/, 'rating_avg'],
 ] as const)('sorts and resizes %s using global results', async (Page, table, label, key) => {
   const api = serve(backend, table, people);
   await render(Page);
@@ -163,7 +165,7 @@ it('filters pricing before paging, resetting the offset and retaining the size',
   expect(api.lastPage().get('limit')).toBe('51');
   await press(next());
   summary('51 a 51 de 51');
-  await press(getButton('Triciclo Básico'));
+  await press(getButton('Triciclo'));
   const requests = api.calls.filter(r => params(r).get('service_type') === 'eq.triciclo_basico');
   expect(requests.map(r => r.method).sort()).toEqual(['GET', 'HEAD']);
   expect(params(requests.find(r => r.method === 'GET')!).get('offset')).toBe('0');

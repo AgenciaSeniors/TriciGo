@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Users, UserX } from 'lucide-react';
 import { adminService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import type { User, UserRole } from '@tricigo/types';
+import type { User } from '@tricigo/types';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -12,8 +12,10 @@ import { exportToCsv } from '@/lib/exportCsv';
 import { usePanelList, PANEL_PAGE_SIZES } from '@/hooks/usePanelList';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { USER_ROLE_LABEL, labelFor } from '@/lib/labels';
+import { personLabel } from '@/components/data/PersonCell';
 
-type RoleFilter = UserRole | 'all';
+// 'team' = the four panel roles (admin, super_admin, marketing, operator), read on the server.
+type RoleFilter = 'all' | 'customer' | 'driver' | 'team';
 
 const ROLE_CLASS: Record<string, string> = {
   customer: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
@@ -33,6 +35,15 @@ const EMPTY_FILTERS = {
 
 type AdvancedFilters = typeof EMPTY_FILTERS;
 
+/**
+ * The name cell: the same label as a person link (name, phone, real email or the id), then the
+ * email when it is not already the label. The service already turned a placeholder address into null.
+ */
+function userNameLines(u: User): string[] {
+  const label = personLabel(u.id, u);
+  return u.email && u.email !== label ? [label, u.email] : [label];
+}
+
 export default function UsersPage() {
   const { t } = useTranslation('admin');
   const [search, setSearch] = useState('');
@@ -47,7 +58,7 @@ export default function UsersPage() {
     { id: 'all', label: t('users.filter_all', { defaultValue: 'Todos' }) },
     { id: 'customer', label: t('users.filter_customer', { defaultValue: 'Pasajeros' }), tone: 'info' },
     { id: 'driver', label: t('users.filter_driver', { defaultValue: 'Conductores' }), tone: 'warning' },
-    { id: 'admin', label: t('users.filter_admin', { defaultValue: 'Administradores' }), tone: 'primary' },
+    { id: 'team', label: t('users.filter_team'), tone: 'primary' },
   ], [t]);
 
   useEffect(() => {
@@ -96,16 +107,17 @@ export default function UsersPage() {
     () => [
       {
         id: 'full_name',
-        truncate: { maxWidth: '14rem', text: (u) => [u.full_name, u.email].filter(Boolean).join(' · ') },
+        truncate: { maxWidth: '14rem', text: (u) => userNameLines(u).join(' · ') },
         header: t('users.col_name', { defaultValue: 'Nombre' }),
-        cell: (u) => (
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-ink">{u.full_name || '—'}</span>
-            {u.email && (
-              <span className="truncate text-[11.5px] text-ink-muted">{u.email}</span>
-            )}
-          </span>
-        ),
+        cell: (u) => {
+          const [label, email] = userNameLines(u);
+          return (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium text-ink">{label}</span>
+              {email && <span className="truncate text-[11.5px] text-ink-muted">{email}</span>}
+            </span>
+          );
+        },
         sortKey: 'full_name',
         primary: true,
       },
@@ -165,11 +177,11 @@ export default function UsersPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('users.page_eyebrow', { defaultValue: 'Gente · pasajeros' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('users.title', { defaultValue: 'Usuarios' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
-            {t('users.page_description', { defaultValue: 'Todas las personas registradas en TriciGo — pasajeros, conductores y equipo.' })}
+            {t('users.page_description')}
           </p>
         </div>
         <button
@@ -192,7 +204,7 @@ export default function UsersPage() {
         search={{
           value: filters.search,
           onChange: (v) => updateFilter('search', v),
-          placeholder: t('users.search_placeholder', { defaultValue: 'Buscar por nombre, teléfono o email…' }),
+          placeholder: t('users.search_placeholder'),
         }}
         activeFilterCount={activeFilterCount - (filters.search ? 1 : 0)}
       >

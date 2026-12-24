@@ -35,7 +35,8 @@ async function metadata<T>(load: Metadata<T>, parent: AbortSignal): Promise<T | 
 }
 
 /** Give each independent card its own deadline and query identity. */
-export function usePanelMetadata<T>(load: Metadata<T>, revision = 0, enabled = true) {
+/** undefined: still asking; null: it could not be read. They are not the same thing to say (TG-15). */
+export function usePanelAnswer<T>(load: Metadata<T>, revision = 0, enabled = true) {
   const { role } = usePanelRole();
   const key = useMemo(() => ({ load, revision, role, enabled }), [load, revision, role, enabled]);
   const [result, setResult] = useState<{ key: typeof key; value: T | null }>();
@@ -47,7 +48,12 @@ export function usePanelMetadata<T>(load: Metadata<T>, revision = 0, enabled = t
     });
     return () => controller.abort();
   }, [key]);
-  return result?.key === key ? result.value : null;
+  return result?.key === key ? result.value : undefined;
+}
+
+/** The answer, or null while there is none, whatever the reason. */
+export function usePanelMetadata<T>(load: Metadata<T>, revision = 0, enabled = true): T | null {
+  return usePanelAnswer(load, revision, enabled) ?? null;
 }
 
 export function usePanelList<Filters, Row>(
@@ -62,7 +68,8 @@ export function usePanelList<Filters, Row>(
     filters: initial, page: 0, pageSize, sort: initialSort, revision: 0, recover: false,
   });
   const query = useMemo(() => ({ ...state, now: Date.now(), role, enabled }), [state, role, enabled]);
-  const [result, setResult] = useState<PanelPageResult<Row> & { query: typeof query; error?: string }>();
+  // `failed` survives dismissing the alert: only the next successful read clears it (TG-216).
+  const [result, setResult] = useState<PanelPageResult<Row> & { query: typeof query; error?: string; failed?: boolean }>();
   const current = result?.query === query ? result : undefined;
 
   useEffect(() => {
@@ -76,6 +83,8 @@ export function usePanelList<Filters, Row>(
 
     function publish() {
       if (signal.aborted || !page) return;
+      // A limited search (rides list without 00776) never shows a count: it is not for these rows.
+      if (page.limitedSearch) total = null;
       const end = offset + page.rows.length;
       if (total !== null && (page.hasMore ? end >= total : end < total || (page.rows.length > 0 && end > total))) {
         total = null;
@@ -102,7 +111,7 @@ export function usePanelList<Filters, Row>(
         page = await getPage(query);
         publish();
       } catch (error) {
-        if (!signal.aborted) setResult({ query, rows: [], total: null, hasMore: false, error: getErrorMessage(error) });
+        if (!signal.aborted) setResult({ query, rows: [], total: null, hasMore: false, error: getErrorMessage(error), failed: true });
       }
     }
 
@@ -130,7 +139,10 @@ export function usePanelList<Filters, Row>(
   return {
     filters: state.filters, filter, sort: state.sort ?? null, setSort, refresh, dismissError, revision: state.revision,
     now: query.now, rows: current?.rows ?? [], error: current?.error ?? null, loading: enabled && !current,
+    /** The last row read failed: rows are unknown, not empty. */
+    failed: current?.failed ?? false,
     total: current?.total ?? null,
+    limitedSearch: current?.limitedSearch ?? false,
     pagination: {
       page: state.page, pageSize: state.pageSize, total: current?.total ?? undefined,
       hasMore: current?.hasMore ?? false, rowCount: current?.rows.length ?? 0,

@@ -26,11 +26,9 @@ describe('finishRideFailure', () => {
     expect(finishRideFailure({ code: 'FINISH_TOO_SOON', details: { retry_after_s: -1 } })).toEqual({ action: 'wait', retryAfterS: 0 });
     expect(finishRideFailure({ code: 'FINISH_TOO_SOON', details: { retry_after_s: Number.NaN } })).toEqual({ action: 'wait', retryAfterS: 60 });
   });
-  it('retries every active server status only once', () => {
+  it('requests reconciliation on changed status and never retries', () => {
     for (const status of ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination']) {
-      const error = { code: 'FINISH_RIDE_CHANGED', details: { status } };
-      expect(finishRideFailure(error)).toEqual({ action: 'retry', status });
-      expect(finishRideFailure(error, true)).toEqual({ action: 'notice', key: 'trip.finish_retry' });
+      expect(finishRideFailure({ code: 'FINISH_RIDE_CHANGED', details: { status } })).toEqual({ action: 'reconcile' });
     }
   });
   it('closes for terminal or missing server state', () => {

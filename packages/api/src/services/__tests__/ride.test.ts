@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -72,10 +72,11 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 
 // Import after mock is set up
 import { rideService } from '../ride.service';
+import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError } from '../../errors';
-import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../../serverClock';
+import { AppError, isRideTooFarError } from '../../errors';
+import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
   id: 'config-1',
@@ -129,6 +130,32 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_duration_s).toBeGreaterThan(0);
     expect(estimate.surge_multiplier).toBe(1.0);
     expect(estimate.pricing_rule_id).toBe('config-1');
+  });
+
+  // TG-357: a typed code the screens translate, not an English sentence.
+  it('refuses a trip over 50 km with RIDE_TOO_FAR', async () => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'triciclo_basico',
+      pickup_lat: 23.1352, // Capitolio
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1557, // Varadero
+      dropoff_lng: -81.2442,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
+    expect(isRideTooFarError(err)).toBe(true);
+  });
+
+  // TG-397: Capitolio to Hotel Nacional is 4 km, but not through Varadero. Before, it was priced.
+  it.each(['triciclo_basico', 'moto_deportiva'] as const)('refuses a trip whose stops make it longer than 50 km (%s)', async (service_type) => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type,
+      pickup_lat: 23.1352,
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1375,
+      dropoff_lng: -82.3964,
+      waypoints: [{ lat: 23.1267, lng: -82.3497 }, { lat: 23.1557, lng: -81.2442 }],
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
   });
 
   it('respects min_fare_cup for very short distances', async () => {
@@ -367,6 +394,35 @@ describe('rideService.getLocalFareEstimate', () => {
         time_zone: 'America/Havana',
       });
       expect(estimate.pricing_rule_id).toBe('rule-evening');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the band the server uses when bands overlap, whatever order the rows arrive in (00780)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 15:00 UTC on Tuesday 2026-10-06 is 11:00 in Havana. An all-day band arrives first; the
+    // server tries bands for certain days first, then windows (orderPricingRules).
+    vi.setSystemTime(new Date('2026-10-06T15:00:00Z'));
+    const rules = [
+      { id: 'rule-all-day', derived_from: null, service_type: 'triciclo_basico', base_fare_cup: 9000, per_km_rate_cup: 1000,
+        per_minute_rate_cup: 500, min_fare_cup: 3000, time_window_start: null, time_window_end: null,
+        day_of_week: null, is_active: true },
+      { id: 'rule-tuesday-morning', derived_from: null, service_type: 'triciclo_basico', base_fare_cup: 5000, per_km_rate_cup: 1000,
+        per_minute_rate_cup: 500, min_fare_cup: 3000, time_window_start: '06:00', time_window_end: '12:00',
+        day_of_week: [2], is_active: true },
+    ];
+    const chain = createMockQueryChain({ data: rules, error: null });
+    chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    try {
+      const estimate = await rideService.getLocalFareEstimate({
+        service_type: 'triciclo_basico',
+        pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+        time_zone: 'America/Havana',
+      });
+      expect(estimate.pricing_rule_id).toBe('rule-tuesday-morning');
     } finally {
       vi.useRealTimers();
     }
@@ -639,53 +695,120 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
 });
 
 describe('rideService.addWaypointToActiveRide', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  const stop = (sort_order: number, latitude: number, longitude: number) =>
+    ({ id: `wp-${sort_order}`, ride_id: 'r-1', address: `Stop ${sort_order}`, sort_order, latitude, longitude, arrived_at: null, departed_at: null });
+  const mockInsert = vi.fn();
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({ single: () => Promise.resolve({ data: { id: 'wp-new', ...row }, error: null }) }),
+    }));
+    mockFrom.mockReturnValue({ insert: mockInsert });
   });
 
-  it('inserts a waypoint with correct sort_order', async () => {
-    const mockInsert = vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        single: vi.fn().mockResolvedValue({
-          data: { id: 'wp-1', ride_id: 'r-1', sort_order: 1, address: 'Stop A', latitude: 23.13, longitude: -82.36 },
-          error: null,
-        }),
-      }),
-    });
-
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-          }),
-        }),
-      }),
-      insert: mockInsert,
-    });
-
-    const result = await rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36);
-    expect(result).toBeDefined();
-    expect(result.sort_order).toBe(1);
+  it('inserts a waypoint after the ones the ride has', async () => {
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 1 });
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop C', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 3 });
+    expect(mockRpc).toHaveBeenCalledWith('get_ride_waypoints_with_coords', { p_ride_id: 'r-1' });
   });
 
   it('throws MAX_WAYPOINTS_REACHED when 3 waypoints exist', async () => {
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{ sort_order: 3 }],
-              error: null,
-            }),
-          }),
-        }),
-      }),
-    });
+    mockRpc.mockResolvedValue({ data: [1, 2, 3].map((n) => stop(n, 23.13, -82.37)), error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
 
-    await expect(
-      rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37),
-    ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+  // Review of #2038, B1: 18 km with Cojímar alone, 52 km after the Guanabo stop the ride already had.
+  it('refuses a stop that does not fit with the ones the ride has at that moment (TG-397)', async () => {
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.1716, -82.1287)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops', max_km: 50 } });
+    expect(mockInsert).not.toHaveBeenCalled();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends)).resolves.toBeDefined();
+  });
+
+  // Review of #2038: one stop to the east and one to the west fit alone, 47 and 37 km; together they are 81.
+  it('adds two stops confirmed together one after the other, so the second counts the first', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    mockRpc.mockImplementation(async () => ({ data: [...saved], error: null }));
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({
+        single: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          const [longitude, latitude] = String(row.location).match(/-?[\d.]+/g)!.map(Number);
+          saved.push({ ...row, id: `wp-${saved.length + 1}`, latitude, longitude });
+          return { data: row, error: null };
+        },
+      }),
+    }));
+    const [first, second] = await Promise.allSettled([
+      rideService.addWaypointToActiveRide('r-1', 'East', 23.17, -82.15, ends),
+      rideService.addWaypointToActiveRide('r-1', 'West', 23.08, -82.55, ends),
+    ]);
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({ status: 'rejected', reason: { code: 'RIDE_TOO_FAR' } });
+    expect(saved.map((row) => row.address)).toEqual(['East']);
+    // A refused stop does not block the next one.
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Near East', 23.17, -82.16, ends)).resolves.toMatchObject({ sort_order: 2 });
+  });
+
+  it('measures with the coordinates of the server when the screen has none, and saves nothing without any', async () => {
+    const blind = { pickup: { latitude: 0, longitude: 0 }, dropoff: ends.dropoff };
+    const ride = vi.fn();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    mockFrom.mockImplementation((table?: string) => (table === 'rides'
+      ? { select: () => ({ eq: () => ({ maybeSingle: ride }) }) }
+      : { insert: mockInsert }) as never);
+
+    ride.mockResolvedValue({ data: { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Matanzas', 23.13, -81.24, blind)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).resolves.toMatchObject({ sort_order: 1 });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+
+    ride.mockResolvedValue({ data: { pickup_lat: null, pickup_lng: null, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: 'RIDE_WITHOUT_COORDINATES' });
+    ride.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: '' });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when the stops of the ride cannot be read', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('rideService.estimateWaypointAddition, a stop too far (TG-397)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockResolvedValue({ data: { extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1500 }, error: null });
+  });
+
+  it('refuses it before asking the server what it costs', async () => {
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1557, -81.2442, [], ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops' } });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse a stop of a ride read without its coordinates (0,0)', async () => {
+    const zero = { latitude: 0, longitude: 0 };
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1597, -82.2960, [], { pickup: zero, dropoff: ends.dropoff }))
+      .resolves.toMatchObject({ extraFareCup: 300 });
+  });
+
+  it('counts the stops the ride already has', async () => {
+    // Cojímar on the way is fine; after going to Guanabo first, the same stop is not.
+    const cojimar = [23.1597, -82.2960] as const;
+    const guanabo = { latitude: 23.1716, longitude: -82.1287 };
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [], ends)).resolves.toMatchObject({ extraFareCup: 300 });
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [guanabo], ends)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
   });
 });
 
@@ -3538,6 +3661,57 @@ describe('createRide — a fare above the tariff ceiling (00631)', () => {
   });
 });
 
+describe('createRide — a city that is not active (00238, TG-247)', () => {
+  const PARAMS = {
+    service_type: 'triciclo_basico' as const,
+    payment_method: 'cash' as const,
+    pickup_latitude: 20.0247,
+    pickup_longitude: -75.8219,
+    pickup_address: 'Parque Céspedes, Santiago de Cuba',
+    dropoff_latitude: 20.0300,
+    dropoff_longitude: -75.8150,
+    dropoff_address: 'Plaza de Marte, Santiago de Cuba',
+    estimated_fare_cup: 1500,
+  };
+  const refuse = (error: Record<string, unknown>) => mockFrom.mockReturnValue({
+    insert: vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        single: vi.fn().mockResolvedValue({ data: null, error }),
+      }),
+    }),
+  });
+  const rejection = () => rideService.createRide(PARAMS).then(
+    () => { throw new Error('createRide did not reject'); },
+    (e: unknown) => e,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+
+  it('is a typed error with a stable code, not the raw server text', async () => {
+    refuse({
+      code: 'P0001',
+      message: 'city_not_active',
+      details: null,
+      hint: 'The requested ride city is currently disabled by the operator.',
+    });
+    const err = await rejection();
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('CITY_NOT_ACTIVE');
+    expect((err as AppError).statusCode).toBe(400);
+    expect((err as AppError).message).not.toContain('createRide failed');
+  });
+
+  it('a request that never reached the server is still a network error', async () => {
+    refuse({ code: '', message: 'TypeError: Network request failed', details: '', hint: '' });
+    const err = await rejection();
+    expect((err as AppError).code).not.toBe('CITY_NOT_ACTIVE');
+    expect((err as Error).name).toBe('NetworkError');
+  });
+});
+
 describe('createRide — a fare under the zone minimum (00725)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -3592,6 +3766,12 @@ describe('createRide — other rides the server refuses (00655)', () => {
   it.each([
     ['fare_required', 'FARE_REQUIRED', 'No pudimos calcular el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.'],
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
+    ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
+    ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
+    // The service was turned off between the quote and the request (00816).
+    ['service_type_inactive', 'SERVICE_TYPE_INACTIVE', 'Este servicio no está disponible en este momento. Elige otro.'],
+    // The two booking functions, when the ride cannot be read back (00805).
+    ['ride_not_readable', 'RIDE_NOT_READABLE', 'No pudimos crear tu viaje. Inténtalo de nuevo y, si vuelve a pasar, escribe a Soporte.'],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
     mockFrom.mockReturnValue({
       insert: vi.fn().mockReturnValue({
@@ -3611,20 +3791,48 @@ describe('createRide — other rides the server refuses (00655)', () => {
   });
 });
 
+describe('estimateWaypointAddition — the local estimate, when the server preview fails', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('prices the detour of a ride whose service was turned off (00816)', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+    const ride = { service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1415, dropoff_lng: -82.383 };
+    // The row is there with is_active = false: a read that asks for active services gets nothing.
+    const rows: Record<string, Record<string, unknown>> = {
+      rides: ride,
+      service_type_configs: { slug: 'moto_standard', is_active: false, per_km_rate_cup: 120 },
+    };
+    mockFrom.mockImplementation((table?: string) => {
+      let row: Record<string, unknown> | null = rows[table ?? ''] ?? null;
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => {
+          if (row && column in row && row[column] !== value) row = null;
+          return chain;
+        },
+        maybeSingle: async () => ({ data: row, error: null }),
+      };
+      return chain;
+    });
+
+    const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition('ride-1', 23.12, -82.41);
+
+    expect(extraDistanceKm).toBeGreaterThan(1);
+    expect(Math.abs(extraFareCup - extraDistanceKm * 120)).toBeLessThan(2);
+  });
+});
+
 describe('addWaypointToActiveRide — the server decides about stops (00655)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   function rejectInsertWith(error: Record<string, unknown>) {
+    mockRpc.mockResolvedValue({ data: [{ id: 'wp-1', sort_order: 1, latitude: 23.13, longitude: -82.37 }], error: null });
     mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [{ sort_order: 1 }], error: null }),
-          }),
-        }),
-      }),
       insert: vi.fn().mockReturnValue({
         select: vi.fn().mockReturnValue({
           single: vi.fn().mockResolvedValue({ data: null, error }),
@@ -3635,12 +3843,12 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
 
   it('a fourth stop the app did not see reads as the stops limit', async () => {
     rejectInsertWith({ code: 'P0001', message: 'Un viaje puede tener como máximo 3 paradas.', details: 'waypoint_limit' });
-    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
   });
 
   it("a ride whose stops are closed is shown with the server's message", async () => {
     rejectInsertWith({ code: 'P0001', message: 'Ya no puedes cambiar las paradas de este viaje.', details: 'waypoint_locked' });
-    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37).then(
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).then(
       () => { throw new Error('did not reject'); },
       (e: unknown) => e,
     );
@@ -3707,6 +3915,31 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
       p_stops: [{ lat: PLAZA.lat, lng: PLAZA.lng }],
       p_surge: 1,
     });
+  });
+
+  // TG-353 (cross-review B2): without a router the distance left the stop out,
+  // and since 00795 the server keeps the booked distance: a far stop stayed a
+  // short ride for the search, the trip and the long-trip dispatch filter.
+  it('without a router, the distance of a ride with stops goes through them; the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    mockFetchRoute.mockImplementation(() => Promise.resolve(null));
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve(null));
+    // Its own points: routes are deduped by their points for 20 s.
+    const pickup = { lat: 23.1, lng: -82.38 };
+    const dropoff = { lat: 23.11, lng: -82.38 };
+    const far = { lat: 23.16, lng: -82.38, address: 'Lejos' };
+    const trip = { ...base, pickup_lat: pickup.lat, pickup_lng: pickup.lng, dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng };
+    const direct = await rideService.getLocalFareEstimate(trip);
+    const withStop = await rideService.getLocalFareEstimate({ ...trip, waypoints: [far] });
+
+    const legs = haversineDistance({ latitude: pickup.lat, longitude: pickup.lng }, { latitude: far.lat, longitude: far.lng })
+      + haversineDistance({ latitude: far.lat, longitude: far.lng }, { latitude: dropoff.lat, longitude: dropoff.lng });
+    expect(withStop.estimated_distance_m).toBe(Math.round(estimateRoadDistance(legs)));
+    expect(withStop.estimated_distance_m).toBeGreaterThan(10_000);
+    expect(withStop.estimated_duration_s).toBe(calculateTripDuration(estimateRoadDistance(legs), 'triciclo_basico'));
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
 
   // Cross-review TG106-03: a route through the stop shorter than its straight
@@ -4061,7 +4294,7 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     dropoff_lat: 23.143,
     dropoff_lng: -82.383,
   };
-  type RpcAnswer = { data: unknown; error: unknown } | 'throw';
+  type RpcAnswer = { data: unknown; error: unknown; status?: number } | 'throw';
 
   // get_assigned_driver_info answers [] (the ride is older than its 24-hour window) unless told
   // otherwise; get_finished_ride_driver answers `finished`.
@@ -4177,6 +4410,41 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     expect(result?.driver_user_id).toBeNull();
     expect(result?.driver_name).toBeNull();
   });
+
+  // TG-170 B2 v6: after 24 hours get_assigned_driver_info legitimately answers [] (00180), so a
+  // transient failure of this fallback must leave the identity pending, never a final "no driver".
+  it.each<[string, RpcAnswer]>([
+    ['the call throws (no network)', 'throw'],
+    ['a transport error', { data: null, error: { code: '', message: 'TypeError: Network request failed' } }],
+    ['a statement timeout', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['a 503', { data: null, error: { code: 'PGRST001', message: 'Database client error' }, status: 503 }],
+  ])('marks the identity pending when the fallback fails transiently: %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toEqual(expect.arrayContaining(['driver', 'profile']));
+  });
+
+  it.each<[string, RpcAnswer]>([
+    ['a legitimate empty answer', { data: [], error: null }],
+    ['permission denied', { data: null, error: { code: '42501', message: 'permission denied for function get_finished_ride_driver' } }],
+    ['a missing function (PGRST202)', { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_finished_ride_driver(p_ride_id) in the schema cache' } }],
+  ])('keeps the answer final for %s', async (_label, answer) => {
+    wire(baseRide, answer);
+    const result = await rideService.getRideWithDriver(RIDE_ID);
+    expect(result?.driver_user_id).toBeNull();
+    expect(result?.detail_unresolved).toBeUndefined();
+  });
+
+  it('a pending identity resolves on the next read once the fallback answers', async () => {
+    wire(baseRide, 'throw');
+    const first = await rideService.getRideWithDriver(RIDE_ID);
+    expect(first?.detail_unresolved).toContain('driver');
+    wire(baseRide, { data: [DRIVER_ROW], error: null });
+    const second = await rideService.getRideWithDriver(RIDE_ID);
+    expect(second?.driver_user_id).toBe(UUID.USER_2);
+    expect(second?.detail_unresolved).toBeUndefined();
+  });
 });
 
 describe('rideService.getReceiptData: only a charged ride has a receipt (TG-123)', () => {
@@ -4258,35 +4526,28 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () 
 // QA R9-04: since 2026-11-01 many phones in Cuba have their clock set an hour ahead by hand.
 // Which scheduled rides are still due is decided by the database's own clock, never the phone's:
 // with the phone's time as the limit, a ride due in 30 minutes left VIAJES PROGRAMADOS.
-describe('rideService.getScheduledRides (R9-04: the database clock decides, not the phone)', () => {
-  const SERVER_NOW = Date.parse('2026-12-04T05:27:00Z');
-  const PHONE_NOW = SERVER_NOW + 60 * 60 * 1000; // the phone's UTC is an hour ahead
-  const soon = { id: 'next-ride', scheduled_at: '2026-12-04T05:57:00Z' };
-  const past = { id: 'past-ride', scheduled_at: '2026-12-04T05:10:00Z' };
-
-  // A Supabase answer: it applies the scheduled_at limit it was sent, reading 'now' with the
-  // database clock as Postgres does. The shared fetch learns the server's time from the answer
-  // only when its Date header can be read (a browser hides it).
-  function scheduledChain(rows: Array<{ id: string; scheduled_at: string }>, readableDate: boolean) {
+describe('rideService.getScheduledRides (R9-04 and 00739: the server says whether the search opened)', () => {
+  // The list holds the rides whose search the server has not opened (scheduled_notified false). It
+  // sends no time worked out on the phone: a phone an hour ahead hid the next hour's rides (R9-04).
+  function scheduledChain(rows: Array<{ id: string; status: string; scheduled_notified: boolean }>) {
     const chain = createMockQueryChain();
-    let limit: string | null = null;
-    chain.gt.mockImplementation((column: string, value: string) => {
-      if (column === 'scheduled_at') limit = value;
+    const filters: Array<[string, unknown]> = [];
+    chain.eq.mockImplementation((column: string, value: unknown) => {
+      filters.push([column, value]);
       return chain;
     });
-    chain.then.mockImplementation((resolve: (v: unknown) => unknown) => {
-      noteServerDate(readableDate ? new Date(SERVER_NOW).toUTCString() : null, Date.now());
-      const limitMs = limit === 'now' ? SERVER_NOW : limit === null ? -Infinity : Date.parse(limit);
-      return resolve({ data: rows.filter((r) => Date.parse(r.scheduled_at) > limitMs), error: null });
-    });
-    return chain;
+    chain.then.mockImplementation((resolve: (v: unknown) => unknown) =>
+      resolve({
+        data: rows.filter((r) => filters.every(([c, v]) => !(c in r) || (r as Record<string, unknown>)[c] === v)),
+        error: null,
+      }));
+    return { chain, filters };
   }
 
   beforeEach(() => {
     vi.clearAllMocks();
     resetServerClock();
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(PHONE_NOW);
   });
   afterEach(() => {
     resetServerClock();
@@ -4294,43 +4555,33 @@ describe('rideService.getScheduledRides (R9-04: the database clock decides, not 
   });
 
   it.each([
-    ['without a readable Date header, as in a browser', false],
-    ['with a readable Date header', true],
-  ])('lists a ride due in 30 minutes and not a past one, on the first load, %s', async (_case, readableDate) => {
-    expect(serverClockOffsetMs()).toBe(0);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], readableDate));
+    ['an hour ahead', 60 * 60 * 1000],
+    ['an hour behind', -60 * 60 * 1000],
+  ])('lists the rides still waiting for their search, with the phone %s', async (_case, skewMs) => {
+    vi.setSystemTime(Date.parse('2026-12-04T05:27:00Z') + skewMs);
+    const { chain } = scheduledChain([
+      { id: 'next-ride', status: 'searching', scheduled_notified: false },
+      { id: 'opened', status: 'searching', scheduled_notified: true },
+      { id: 'taken', status: 'accepted', scheduled_notified: false },
+    ]);
+    mockFrom.mockImplementation(() => chain);
 
     const rides = await rideService.getScheduledRides('user-1');
 
     expect(rides.map((r) => r.id)).toEqual(['next-ride']);
   });
 
-  it('lists it the same once an answer has said the server time', async () => {
-    noteServerDate(new Date(SERVER_NOW).toUTCString(), PHONE_NOW);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], true));
-
-    const rides = await rideService.getScheduledRides('user-1');
-
-    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
-  });
-
-  it('does not depend on a phone that runs late either', async () => {
-    vi.setSystemTime(SERVER_NOW - 60 * 60 * 1000);
-    mockFrom.mockImplementation(() => scheduledChain([soon, past], false));
-
-    const rides = await rideService.getScheduledRides('user-1');
-
-    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
-  });
-
-  it("sends Postgres's own 'now' as the limit, not a time worked out on the phone", async () => {
-    const chain = scheduledChain([], false);
+  it('sends no time limit at all', async () => {
+    const { chain, filters } = scheduledChain([]);
     mockFrom.mockImplementation(() => chain);
 
     await rideService.getScheduledRides('user-1');
 
-    expect(chain.gt).toHaveBeenCalledTimes(1);
-    expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
+    expect(filters).toContainEqual(['scheduled_notified', false]);
+    expect(chain.gt).not.toHaveBeenCalled();
+    expect(chain.gte).not.toHaveBeenCalled();
+    expect(chain.lt).not.toHaveBeenCalled();
+    expect(chain.lte).not.toHaveBeenCalled();
   });
 });
 
@@ -4532,5 +4783,226 @@ describe('TG-167 optional quote FX', () => {
     // An unavailable answer is not retained in the 20 second dedupe cache.
     expect((await service.getLocalFareEstimate(params)).exchange_rate_usd_cup).toBe(970);
     expect(read).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', () => {
+  const RIDE_ID = UUID.RIDE_1;
+  const DRIVER_ID = UUID.DRIVER_1;
+  const VEHICLE_ID = 'c0000000-0000-4000-8000-000000000003';
+  const baseRide = {
+    id: RIDE_ID, customer_id: UUID.USER_1, driver_id: DRIVER_ID, status: 'accepted', vehicle_id: VEHICLE_ID,
+    pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.143, dropoff_lng: -82.383,
+  };
+  const vehicleRow = { make: 'Lada', model: '2107', color: 'Blanco', plate_number: 'A222222', photo_url: null, year: 1990 };
+  const NET = { data: null, error: { code: '', message: 'TypeError: Network request failed' }, status: 0 };
+  const DOWN = { data: null, error: { code: 'PGRST003', message: 'Timed out acquiring connection' }, status: 504 };
+  const DENIED = { data: null, error: { code: '42501', message: 'permission denied' }, status: 403 };
+  type Answer = { data: unknown; error: unknown; status?: number };
+
+  function wire(o: { assigned?: Answer; parties?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
+    const rideChain = createMockQueryChain({ data: o.ride ?? baseRide, error: null });
+    const vehicleChain = createMockQueryChain((o.vehicle ?? { data: vehicleRow, error: null }) as never);
+    // The direct users read is denied to a rider by RLS (PGRST116 from .single()).
+    const usersChain = createMockQueryChain({ data: null, error: { code: 'PGRST116', message: 'no rows' } });
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) =>
+      table === 'rides' ? rideChain : table === 'vehicles' ? vehicleChain : table === 'users' ? usersChain : emptyChain) as never);
+    mockRpc.mockImplementation(((fn: string) => {
+      if (fn === 'get_assigned_driver_info') {
+        return createMockQueryChain((o.assigned ?? { data: [{ user_id: UUID.USER_2, rating_avg: 4.8, total_rides_completed: 10 }], error: null }) as never);
+      }
+      if (fn === 'get_ride_party_profiles') {
+        return createMockQueryChain((o.parties ?? { data: { driver_name: 'Carlos H.', driver_avatar_url: null, driver_rating: 4.8 }, error: null }) as never);
+      }
+      if (fn === 'get_finished_ride_driver') return createMockQueryChain((o.finished ?? { data: [], error: null }) as never);
+      return createMockQueryChain({ data: null, error: null });
+    }) as never);
+    return { vehicleChain };
+  }
+  const unresolved = (r: unknown) => (r as { detail_unresolved?: string[] } | null)?.detail_unresolved;
+
+  afterEach(() => {
+    mockRpc.mockReset();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it('a complete read marks nothing unresolved', async () => {
+    wire();
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toBeUndefined();
+  });
+
+  it('marks the vehicle unresolved when its read fails on the network', async () => {
+    wire({ vehicle: NET });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(r?.vehicle_plate).toBeNull();
+    expect(unresolved(r)).toEqual(['vehicle']);
+  });
+
+  it('marks the public profile unresolved on a 5xx from the profile RPC', async () => {
+    wire({ parties: DOWN });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBeNull();
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toEqual(['profile']);
+  });
+
+  it('treats a 429 as retryable', async () => {
+    wire({ vehicle: { data: null, error: { code: '', message: 'Too Many Requests' }, status: 429 } });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['vehicle']);
+  });
+
+  it('a thrown secondary read does not fail the call and is unresolved', async () => {
+    wire();
+    const vehicleChain = createMockQueryChain();
+    vehicleChain.maybeSingle = vi.fn(() => Promise.reject(new TypeError('Network request failed')));
+    const base = mockFrom.getMockImplementation()!;
+    mockFrom.mockImplementation(((t: string) => (t === 'vehicles' ? vehicleChain : base(t))) as never);
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.id).toBe(RIDE_ID);
+    expect(unresolved(r)).toEqual(['vehicle']);
+  });
+
+  it('a failed driver lookup marks driver, profile and vehicle unresolved even with a history name', async () => {
+    wire({ assigned: NET, finished: { data: [{ driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' }], error: null } });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(r?.driver_name).toBe('Carlos H.');
+    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle']);
+  });
+
+  it.each([
+    ['a denied vehicle read', { vehicle: DENIED }],
+    ['an empty profile', { parties: { data: null, error: null } }],
+    ['a missing profile RPC', { parties: { data: null, error: { code: 'PGRST202', message: 'Could not find the function' }, status: 404 } }],
+    ['no vehicle on the ride', { ride: { ...baseRide, vehicle_id: null } }],
+    ['no driver assigned yet', { assigned: { data: [], error: null } }],
+  ])('%s is final: nothing unresolved', async (_label, o) => {
+    wire(o as never);
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toBeUndefined();
+  });
+
+  it('a legacy row without vehicle_id still reads the active vehicle', async () => {
+    const legacy: Record<string, unknown> = { ...baseRide };
+    delete legacy.vehicle_id;
+    const { vehicleChain } = wire({ ride: legacy });
+    const r = await rideService.getRideWithDriver(RIDE_ID);
+    expect(vehicleChain.eq).toHaveBeenCalledWith('is_active', true);
+    expect(r?.vehicle_plate).toBe('A222222');
+    expect(unresolved(r)).toBeUndefined();
+  });
+});
+
+describe('rideService.respondDriverArrival (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const REF = 'c0ffee00-1234-4abc-9def-0123456789ab';
+  beforeEach(() => { mockRpc.mockReset(); });
+
+  it('passes both UUIDs unchanged to rider_respond_driver_arrival and back', async () => {
+    mockRpc.mockResolvedValue({ data: {
+      request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: REF,
+      confirmed_at: '2026-12-18T05:43:25.123456+00:00', rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 12,
+    }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true, reversesRejectionId: REF });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', {
+      p_ride_id: 'ride-1', p_request_id: REQ, p_confirm: true, p_reverses_rejection_id: REF,
+    });
+    // JSON round-trip: identities stay the same strings, never dates or numbers.
+    const roundTripped = JSON.parse(JSON.stringify(result));
+    expect(roundTripped).toEqual({ legacy: false, requestId: REQ, target: 'destination', answer: 'confirmed',
+      rejectionId: REF, confirmedAt: '2026-12-18T05:43:25.123456+00:00', rejectedAt: '2026-12-18T05:43:10+00:00', rideVersion: 12 });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+  });
+
+  it('saves a no with a null reversal id and returns the refusal UUID', async () => {
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'pickup', answer: 'rejected', rejection_id: REF,
+      confirmed_at: null, rejected_at: '2026-12-18T05:43:10+00:00', ride_version: 7 }, error: null });
+    const result = await rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_confirm: false, p_reverses_rejection_id: null });
+    expect(result).toMatchObject({ legacy: false, answer: 'rejected', rejectionId: REF });
+  });
+
+  it('turns a server refusal into an ARRIVAL_ code', async () => {
+    mockRpc.mockResolvedValue({ data: { error: 'refusal_changed' }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_REFUSAL_CHANGED' });
+  });
+
+  it('never reports a no as saved when the RPC is missing, and keeps the legacy yes', async () => {
+    const missing = { code: 'PGRST202', message: 'Could not find the function public.rider_respond_driver_arrival' };
+    mockRpc.mockResolvedValue({ data: null, error: missing });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockRpc.mockReset();
+    mockRpc.mockImplementation((fn: string) => Promise.resolve(fn === 'rider_confirm_driver_arrival'
+      ? { data: null, error: null } : { data: null, error: missing }));
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+  });
+
+  it('without a request UUID (server without 00783) uses only the legacy yes', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: true })).resolves.toEqual({ legacy: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_confirm_driver_arrival', { p_ride_id: 'ride-1' });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: null, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_UNAVAILABLE' });
+  });
+
+  it('a failed write or a reply for another request is not a saved answer', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false })).rejects.toBeTruthy();
+    mockRpc.mockResolvedValue({ data: { request_id: 'other', answer: 'rejected', rejection_id: REF }, error: null });
+    await expect(rideService.respondDriverArrival('ride-1', { requestId: REQ, confirm: false }))
+      .rejects.toMatchObject({ code: 'ARRIVAL_RESPONSE_FAILED' });
+  });
+});
+
+// Review B2: a session that started before 00783 learns the arrival columns are missing. Once
+// 00783 is applied, the same session (no restart) must read the request UUID again and answer
+// through rider_respond_driver_arrival, never through the legacy adapter.
+describe('the arrival columns come back in the same session once 00783 is applied (TG-160)', () => {
+  const REQ = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  afterEach(() => { vi.useRealTimers(); resetRideProjectionSchemaCache(); });
+
+  it('reads the request UUID after the retry window and answers it with the new RPC', async () => {
+    resetRideProjectionSchemaCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T05:40:00Z'));
+    let migrated = false;
+    const asked: string[] = [];
+    mockFrom.mockImplementation(() => {
+      let columns = '';
+      const chain = {
+        select: (c: string) => { columns = c; asked.push(c); return chain; },
+        eq: () => chain,
+        maybeSingle: () => Promise.resolve(!migrated && columns.includes('gps_override_request_id')
+          ? { data: null, error: { code: '42703', message: 'column rides.gps_override_request_id does not exist' } }
+          : { data: { id: 'ride-1', status: 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00Z',
+            gps_override_confirmed_at: null, driver_gps_status: null,
+            ...(columns.includes('gps_override_request_id') ? { gps_override_request_id: REQ, gps_override_target: 'destination',
+              gps_override_rejection_id: null, gps_override_rejected_at: null } : {}) }, error: null }),
+      };
+      return chain as never;
+    });
+    const before = await rideService.getRideById('ride-1');
+    expect(riderArrivalPrompt(before as never)).toEqual({ kind: 'legacy' });
+    // 00783 is applied while the app stays open.
+    migrated = true;
+    vi.setSystemTime(new Date(Date.now() + MISSING_COLUMN_RETRY_MS + 1));
+    const after = await rideService.getRideById('ride-1');
+    expect(asked.at(-1)).toContain('gps_override_request_id');
+    const prompt = riderArrivalPrompt(after as never);
+    expect(prompt).toEqual({ kind: 'pending', requestId: REQ, target: 'destination' });
+    mockRpc.mockReset();
+    mockRpc.mockResolvedValue({ data: { request_id: REQ, target: 'destination', answer: 'confirmed', rejection_id: null,
+      confirmed_at: '2026-12-18T05:44:00Z', rejected_at: null, ride_version: 12 }, error: null });
+    await rideService.respondDriverArrival('ride-1', { requestId: prompt.kind === 'pending' ? prompt.requestId : null, confirm: true });
+    expect(mockRpc).toHaveBeenCalledWith('rider_respond_driver_arrival', expect.objectContaining({ p_request_id: REQ }));
+    expect(mockRpc).not.toHaveBeenCalledWith('rider_confirm_driver_arrival', expect.anything());
+    mockFrom.mockImplementation((_table?: string) => createMockQueryChain());
   });
 });

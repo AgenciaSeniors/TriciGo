@@ -184,7 +184,7 @@ export default function CancellationReviewsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.title', { defaultValue: 'Revisión de cancelaciones' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -225,10 +225,15 @@ export default function CancellationReviewsPage() {
           setError(null);
           void fetchReviews();
         }}
-        empty={{
-          icon: ShieldAlert,
-          title: t('cancellations.empty_title', { defaultValue: 'Sin casos para revisar' }),
-          body: t('cancellations.empty_body', { defaultValue: 'No se detectaron pares sospechosos. Buena señal.' }),
+        // Only «Todos» can say that no pair was detected. The page opens on «Pendientes», which is
+        // a filter that nobody chose: it says what it knows, without «Limpiar filtros».
+        empty={statusFilter === 'pending'
+          ? { icon: ShieldAlert, title: t('cancellations.empty_pending_title'), body: t('cancellations.empty_pending_body') }
+          : { icon: ShieldAlert, title: t('cancellations.empty_title'), body: t('cancellations.empty_body') }}
+        filtered={statusFilter === 'sanctioned' || statusFilter === 'dismissed'}
+        onClearFilters={() => {
+          setStatusFilter('all');
+          setPage(0);
         }}
         rowActions={[
           {

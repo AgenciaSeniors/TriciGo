@@ -6,6 +6,8 @@
 // without database dependencies.
 // ============================================================
 
+import { cubaTimeZone } from './date';
+
 export interface FareParams {
   distanceKm: number;
   durationMin: number;
@@ -26,6 +28,8 @@ export interface FareResult {
 
 export interface PricingRuleMatch {
   id: string;
+  /** The band this one is a copy of (bicycle bands copy the moto's, 00780). */
+  derived_from?: string | null;
   time_window_start?: string | null;
   time_window_end?: string | null;
   day_of_week?: number[] | null;
@@ -33,6 +37,8 @@ export interface PricingRuleMatch {
   per_km_rate_cup: number;
   per_minute_rate_cup: number;
   min_fare_cup: number;
+  /** Waiting at the pickup. Null: the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
 }
 
 export interface DiscountParams {
@@ -176,29 +182,60 @@ export function calculateDiscount(fare: number, discount: DiscountParams): numbe
 }
 
 /**
+ * The order in which overlapping bands are tried: bands for certain days first,
+ * then bands with a time window, then the rest; ties by COALESCE(derived_from, id).
+ * The SQL readers use the same order (00780).
+ *
+ * The database returns the rows in no fixed order, so without this two services
+ * could use different bands at the same hour. A band and its copy (the bicycle's
+ * bands copy the moto's) have the same days, window and key, so both services
+ * always use the same pair.
+ */
+export function orderPricingRules<
+  T extends Pick<PricingRuleMatch, 'id' | 'derived_from' | 'time_window_start' | 'time_window_end' | 'day_of_week'>,
+>(rules: readonly T[]): T[] {
+  const rank = (rule: T) =>
+    (rule.day_of_week && rule.day_of_week.length > 0 ? 0 : 2) + (rule.time_window_start && rule.time_window_end ? 0 : 1);
+  const key = (rule: T) => rule.derived_from ?? rule.id;
+  return [...rules].sort((a, b) => rank(a) - rank(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
+/**
  * Find the first matching pricing rule based on current time and day.
+ * Rows from the database go through orderPricingRules first.
  *
  * @param rules - Active pricing rules
  * @param currentHour - Current time as "HH:MM" (24h format)
  * @param currentDay - Day of week (0=Sunday, 6=Saturday)
  * @returns The first matching rule, or null if none match
  */
+/** "HH:MM" or "HH:MM:SS" as "HH:MM:SS", so the two forms compare as times and not as text. */
+function asClock(t: string): string {
+  return t.length === 5 ? `${t}:00` : t;
+}
+
 export function matchPricingRule(
   rules: PricingRuleMatch[],
   currentHour: string,
   currentDay: number,
 ): PricingRuleMatch | null {
+  // The database returns the windows as "HH:MM:SS" and the caller gives "HH:MM": as text "12:00" is
+  // before "12:00:00", and the band that starts at 12:00 was missed for its first minute (TG-4,
+  // Codex review of #1551).
+  const now = asClock(currentHour);
   for (const rule of rules) {
     // Check time window (supports overnight windows like "22:00"-"06:00")
     if (rule.time_window_start && rule.time_window_end) {
-      if (rule.time_window_start <= rule.time_window_end) {
+      const start = asClock(rule.time_window_start);
+      const end = asClock(rule.time_window_end);
+      if (start <= end) {
         // Normal window (e.g., "08:00"-"20:00")
-        if (currentHour < rule.time_window_start || currentHour >= rule.time_window_end) {
+        if (now < start || now >= end) {
           continue;
         }
       } else {
         // Overnight window (e.g., "22:00"-"06:00")
-        if (currentHour < rule.time_window_start && currentHour >= rule.time_window_end) {
+        if (now < start && now >= end) {
           continue;
         }
       }
@@ -276,6 +313,11 @@ export function pricingClock(date: Date, timeZone?: string): { hhmm: string; day
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
   return { hhmm: `${part('hour')}:${part('minute')}`, day: WEEKDAYS.indexOf(part('weekday')) };
+}
+
+/** Whether this device's clock reads Cuba's hour: then "(Cuba time)" next to an hour adds nothing. */
+export function deviceOnCubaTime(now: Date = new Date()): boolean {
+  return pricingClock(now).hhmm === pricingClock(now, cubaTimeZone(now)).hhmm;
 }
 
 /**

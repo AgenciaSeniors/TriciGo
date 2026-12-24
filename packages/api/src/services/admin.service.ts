@@ -75,7 +75,8 @@ import type {
 } from '@tricigo/types';
 import type { DriverStatus } from '@tricigo/types';
 import type { UserLevel } from '@tricigo/types';
-import { havanaDayRangeUtc, havanaLocalToUtcIso, logger } from '@tricigo/utils';
+import { havanaDayRangeUtc, havanaLocalToUtcIso, logger, realEmail } from '@tricigo/utils';
+import { PANEL_ROLES } from '@tricigo/utils/adminPanelAccess';
 import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { parsePostgisPoint } from './_postgis-point';
@@ -95,8 +96,12 @@ import { exchangeRateService } from './exchange-rate.service';
 import { onboardingService } from './onboarding.service';
 import { buildRejectionMessage } from './_driverDocRejectionPresets';
 import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
-import { applyRideListFilters, escapeLikePattern, postgrestQuote, type RideListFilters } from './_search';
-import { AppError } from '../errors';
+import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, type RideListFilters } from './_search';
+import { rideAssistService } from './ride-assist.service';
+import { AppError, NetworkError, isPostgrestTransportError } from '../errors';
+
+/** getDriverContract could not read the contract (TG-271). */
+export const CONTRACT_READ_FAILED = 'CONTRACT_READ_FAILED';
 
 /**
  * The admin RPCs raise a Spanish MESSAGE meant for the panel and put a
@@ -470,22 +475,27 @@ async function getAuditMovements(rows: AuditEvent[], signal?: AbortSignal): Prom
 
 interface UserListFilters {
   search?: string;
+  /** A user role, 'all', or (panel list only) 'team' = the four panel roles. */
   role?: string;
   dateFrom?: string;
   dateTo?: string;
   isActive?: boolean;
 }
 
-function usersQuery(filters: UserListFilters, head = false) {
+/**
+ * The users query. 'panel' is the paged users list: Team tab and real-email search.
+ * 'legacy' is the notification picker's lookup: one role and name or phone only.
+ */
+function usersQuery(filters: UserListFilters, head = false, scope: 'panel' | 'legacy' = 'panel') {
   const table = getSupabaseClient().from('users');
   let query = head ? table.select('id', exactHead) : table.select('*');
-  if (filters.role && filters.role !== 'all') {
+  if (scope === 'panel' && filters.role === 'team') {
+    query = query.in('role', [...PANEL_ROLES]);
+  } else if (filters.role && filters.role !== 'all' && filters.role !== 'team') {
     query = query.eq('role', filters.role);
   }
-  if (filters.search) {
-    const escaped = escapeLikePattern(filters.search);
-    query = query.or(`full_name.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
-  }
+  const search = userSearchOr(filters.search ?? '', scope === 'panel');
+  if (search) query = query.or(search);
   // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
   // be read as UTC midnight (4-5h off Cuba's day).
   if (filters.dateFrom) {
@@ -498,6 +508,11 @@ function usersQuery(filters: UserListFilters, head = false) {
     query = query.eq('is_active', filters.isActive);
   }
   return query;
+}
+
+/** A users-list row with a placeholder address (phone_<n>@tricigo.app) shown as no email. */
+function panelUserRow(row: Record<string, unknown>): User {
+  return { ...row, email: realEmail(row.email as string | null | undefined) } as unknown as User;
 }
 
 function pricingQuery(serviceType?: string, head = false) {
@@ -526,7 +541,7 @@ type ReceiptRow = {
   email_sent_at_user: string | null;
   email_sent_at_admin: string | null;
   created_at: string;
-  user: { full_name: string | null; email: string | null; phone: string | null } | null;
+  user: { full_name: string | null; email: string | null; phone: string | null; is_test?: boolean } | null;
 };
 
 const GIFT_COLUMNS = 'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
@@ -537,7 +552,7 @@ const RECEIPT_COLUMNS = 'id, receipt_no, payment_intent_id, user_id, usd_charged
   'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
   'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
   'created_at, ' +
-  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone)';
+  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone, is_test)';
 
 function giftsQuery(tab: GiftTab = 'all', head = false) {
   const table = getSupabaseClient().from('wallet_transfers');
@@ -551,7 +566,9 @@ function receiptsQuery(filters: ReceiptFilters, mode: 'rows' | 'head' | 'money')
   const table = getSupabaseClient().from('wallet_receipts');
   const query = mode === 'rows' ? table.select(RECEIPT_COLUMNS)
     : mode === 'head' ? table.select('id', exactHead)
-    : table.select('usd_charged,tc_credited', { count: 'exact' });
+    // TG-143 (decision E3, default): the sums leave out test accounts; the list shows them marked.
+    : table.select('usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)', { count: 'exact' })
+      .eq('user.is_test', false);
   const term = filters.search?.trim();
   if (!term) return query;
   const value = postgrestQuote('%' + escapeLikePattern(term) + '%');
@@ -640,6 +657,16 @@ export interface RecordWalletEntry {
   transaction: { id: string; type: string; status: string; reference_type: string | null; reference_id: string | null; description: string | null; created_at: string } | null;
 }
 
+/**
+ * RLS answers an update of somebody without permission with no row and no error: a role that changed
+ * with the page open, or a session closed in another tab. Without this, the panel says it was saved.
+ * The panel has the words for the code (`ops_errors.NOTHING_WRITTEN`).
+ */
+function requireWrittenRow(rows: unknown[] | null): void {
+  if (rows?.length) return;
+  throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
+}
+
 export const adminService = {
   async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
     return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
@@ -704,7 +731,7 @@ export const adminService = {
   },
 
   getUsersPage(options: PanelPageOptions<UserListFilters>) {
-    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name']);
+    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name'], panelUserRow);
   },
 
   getUsersTotal(filters: UserListFilters = {}, signal?: AbortSignal) {
@@ -989,23 +1016,36 @@ export const adminService = {
   },
 
   /**
-   * Driver T&C-acceptance contract (migration 00405). Returns null when
-   * the driver has none yet — or when the migration hasn't been applied
-   * (table missing), so the admin UI degrades silently.
+   * Driver T&C-acceptance contract (migration 00405). Resolves null only when
+   * the read succeeded and the driver has no contract. Any failure (refused
+   * read, missing table, no connection) throws, so the panel never presents a
+   * failed read as a driver without a contract (TG-271).
    */
   async getDriverContract(driverId: string): Promise<DriverContract | null> {
+    let result: { data: unknown; error: { code?: string; message?: string } | null };
     try {
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
+      result = await supabase
         .from('driver_contracts')
         .select('*')
         .eq('driver_id', driverId)
         .maybeSingle();
-      if (error) return null;
-      return (data as DriverContract) ?? null;
-    } catch {
-      return null;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError(
+        err instanceof Error ? err.message : 'Contract read failed',
+        CONTRACT_READ_FAILED,
+        500,
+      );
     }
+    const { data, error } = result;
+    if (error) {
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw new AppError(error.message ?? 'Contract read failed', CONTRACT_READ_FAILED, 500, {
+        code: error.code,
+      });
+    }
+    return (data as DriverContract) ?? null;
   },
 
   /**
@@ -1025,7 +1065,8 @@ export const adminService = {
    * Generate (or force-regenerate) a driver's contract through the
    * generate-driver-contract EF. The EF authorizes the caller as
    * admin/super_admin from the session JWT, builds the ES/RO PDFs,
-   * stores them and sends the emails. Returns the fresh contract row.
+   * stores them and sends the emails. Returns the fresh contract row, or null
+   * when the contract was generated but could not be read back.
    */
   async generateDriverContract(driverId: string, force = false): Promise<DriverContract | null> {
     const supabase = getSupabaseClient();
@@ -1035,7 +1076,8 @@ export const adminService = {
     if (error) throw error;
     const payload = data as { ok?: boolean; error?: string } | null;
     if (payload?.error) throw new Error(payload.error);
-    return this.getDriverContract(driverId);
+    // The contract exists now; null only means it could not be read back.
+    return this.getDriverContract(driverId).catch(() => null);
   },
 
   /**
@@ -1047,7 +1089,7 @@ export const adminService = {
     filters: UserListFilters = {},
   ): Promise<User[]> {
     const from = page * pageSize;
-    const query = usersQuery(filters)
+    const query = usersQuery(filters, false, 'legacy')
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
 
@@ -1237,11 +1279,13 @@ export const adminService = {
     const supabase = getSupabaseClient();
     // 00441: keep USD anchors in sync so the FX recompute doesn't revert edits.
     const anchored = await withUsdAnchors(updates as Record<string, unknown>);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('service_type_configs')
       .update({ ...anchored, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) throw error;
+    requireWrittenRow(data);
   },
 
   // ==================== PRICING RULES ====================
@@ -1526,11 +1570,13 @@ export const adminService = {
     updates: Partial<Pick<Zone, 'name' | 'is_active'>>,
   ): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('zones')
       .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) throw error;
+    requireWrittenRow(data);
   },
 
   // ==================== PROMOTIONS ====================
@@ -1587,28 +1633,10 @@ export const adminService = {
 
   // ==================== INCIDENTS ====================
 
-  async getIncidents(
-    status?: string,
-    page = 0,
-    pageSize = 20,
-  ) {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('incident_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (status && status !== 'all') {
-      query = query.eq('status', status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data as Record<string, unknown>[];
+  async getIncidentPage(status: string | undefined, page: number, pageSize: number) {
+    let query = getSupabaseClient().from('incident_reports').select('*');
+    if (status && status !== 'all') query = query.eq('status', status);
+    return readPage<Record<string, unknown>>(query, { page, pageSize }, ['created_at']);
   },
 
   /**
@@ -2512,9 +2540,11 @@ export const adminService = {
         // Enrichment is cosmetic — never break the fleet layer over it.
       }
     }
+    const cargoOnly = await rideAssistService.getCargoOnlyFlags(fleet.map((d) => d.driver_id));
     return fleet.map((d) => {
       const v = onlineFleetVehicleCache.get(d.driver_id);
-      return v ? { ...d, vehicle_type: v.type, vehicle_plate: v.plate } : d;
+      const row = { ...d, cargo_only: cargoOnly[d.driver_id] };
+      return v ? { ...row, vehicle_type: v.type, vehicle_plate: v.plate } : row;
     });
   },
 

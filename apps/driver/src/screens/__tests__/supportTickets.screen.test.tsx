@@ -24,6 +24,13 @@ vi.mock('react-native', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useColorScheme: () => scheme.current,
 }));
+// The ticket detail paints its page and bubbles with NativeWind's scheme (usePageScheme, TG-358).
+vi.mock('nativewind', () => ({
+  useColorScheme: () => ({ colorScheme: scheme.current, setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
+  cssInterop: <T,>(component: T) => component,
+  remapProps: <T,>(component: T) => component,
+  vars: (v: Record<string, string>) => v,
+}));
 
 const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -134,7 +141,12 @@ describe('support tickets follow the panel', () => {
     await press(getButton('Crear ticket de soporte'));
 
     await waitFor(() => getByText('¿Qué viaje? (opcional)'));
-    await press(queryAllButtons(/Hotel Nacional/)[0]!);
+    const ride = () => queryAllButtons(/Hotel Nacional/)[0]!;
+    // Both groups of options are big enough for a thumb, and the chosen trip is dark on the orange.
+    expect(getComputedStyle(getButton('Otro')).minHeight).toBe('44px');
+    expect(getComputedStyle(ride()).minHeight).toBe('44px');
+    await press(ride());
+    expect(getComputedStyle(getByText(/Hotel Nacional/)).color).toBe('rgb(17, 17, 17)');
     await typeInto(getField('Describe brevemente tu problema'), 'El pasajero no pagó');
     await press(getButton('Enviar ticket'));
 
@@ -156,6 +168,8 @@ describe('support tickets follow the panel', () => {
     await press(queryAllButtons(/Hotel Nacional/)[0]!);
 
     await press(getByText('Otro'));
+    // Dark on the orange, 5.7:1; white gave 3.3:1.
+    expect(getComputedStyle(getByText('Otro')).color).toBe('rgb(17, 17, 17)');
     expect(screenText()).not.toContain('¿Qué viaje? (opcional)');
     await typeInto(getField('Describe brevemente tu problema'), 'Una sugerencia');
     await press(getButton('Enviar ticket'));

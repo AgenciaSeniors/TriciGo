@@ -24,6 +24,7 @@ import {
 import type { DriverStatus, VehicleReviewStatus } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
@@ -222,8 +223,13 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   // An approved vehicle whose real plate is not confirmed: approving it again confirms the plate.
   const confirming = card.review_status === 'approved' && card.plate_to_confirm;
   const reviewable = !removed && driverReviewable && (card.review_status === 'pending' || confirming);
-  // The server approves a vehicle only with its photo and its circulación (vehicle_documents_missing).
-  const missingDocs = card.review_status === 'pending' && (!photo || !registration);
+  // The server approves a vehicle only with its photo and its circulación (vehicle_documents_missing);
+  // a bicycle, only with its photo (TG-4, 00782).
+  const isBicycle = card.type === 'bicicleta';
+  const missingDocs = card.review_status === 'pending' && (!photo || (!isBicycle && !registration));
+  // A motor vehicle needs the driver's newest license, verified: a cyclist was approved without one,
+  // and an older license does not stand in for a newer one (00782, driver_license_missing).
+  const missingLicense = card.review_status === 'pending' && !isBicycle && !card.license?.is_verified;
 
   const typeLabel = labelFor(t, VEHICLE_TYPE_LABEL, card.type);
   const plateText = card.has_plate ? card.plate_number : t('vehicle_review.no_plate');
@@ -306,11 +312,15 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink">
-              {typeLabel} · {card.make} {card.model}
+              {[typeLabel, `${card.make} ${card.model}`.trim()].filter(Boolean).join(' · ')}
             </p>
             <p className="text-xs text-ink-muted">
-              {[String(card.year), card.color, t('vehicle_review.capacity', { n: card.capacity })]
+              {/* A bicycle has no year and no seats (00782 keeps both at 0): neither is shown. */}
+              {(isBicycle
+                ? [card.color]
+                : [String(card.year), card.color, t('vehicle_review.capacity', { n: card.capacity })])
                 .concat(card.accepts_cargo ? [t('vehicle_review.accepts_cargo')] : [])
+                .filter(Boolean)
                 .join(' · ')}
             </p>
           </div>
@@ -407,12 +417,14 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required />
-        <DocumentTile
-          label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}
-          doc={registration}
-          url={urlOf(registration)}
-          required
-        />
+        {!isBicycle && (
+          <DocumentTile
+            label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}
+            doc={registration}
+            url={urlOf(registration)}
+            required
+          />
+        )}
         {operatingLicense && (
           <DocumentTile
             label={t('vehicle_review.doc_operating_license')}
@@ -421,12 +433,13 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
             required={false}
           />
         )}
-        {showDriver && (
+        {/* A bicycle needs no driver's license (TG-4): its tile shows only when one is on file, never as missing. */}
+        {showDriver && (!isBicycle || card.license) && (
           <DocumentTile
             label={t('vehicle_review.doc_drivers_license')}
             doc={card.license ?? undefined}
             url={urlOf(card.license)}
-            required
+            required={!isBicycle}
           />
         )}
       </div>
@@ -454,6 +467,9 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
               {card.has_plate ? t('vehicle_review.docs_missing_hint') : t('vehicle_review.docs_missing_hint_no_plate')}
             </p>
           )}
+          {missingLicense && (
+            <p className="mb-2 text-[12px] text-red-700 dark:text-red-400">{t('vehicle_review.license_missing_hint')}</p>
+          )}
           {!rejecting ? (
             <div className="flex flex-wrap justify-end gap-2">
               {!confirming && (
@@ -470,7 +486,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
               <button
                 type="button"
                 onClick={() => void approve()}
-                disabled={busy || missingDocs}
+                disabled={busy || missingDocs || missingLicense}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -505,7 +521,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 <button
                   type="button"
                   onClick={() => void reject()}
-                  disabled={busy || reason.trim().length < 3}
+                  disabled={busy || !isReasonValid(reason)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />

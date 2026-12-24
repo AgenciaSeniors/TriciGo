@@ -7,13 +7,17 @@
     "test": "vitest run"
   },
   "exports": {
+    "./corporateRequest": "./src/corporateRequest.ts",
     "./dom": "./src/dom.ts",
+    "./fare-backend": "./src/fareBackend.ts",
+    "./fare-rides": "./src/fareRides.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
     "./layout": "./src/layout.ts",
     "./untranslated-text": "./src/untranslatedText.ts",
     "./network": "./src/noNetwork.ts",
+    "./web-locks": "./src/webLocks.ts",
     "./timeZone": {
       "types": "./src/timeZone.d.mts",
       "default": "./src/timeZone.mjs"
@@ -23,6 +27,8 @@
       "default": "./src/config.mjs"
     },
     "./expo-router": "./src/stubs/expo-router.ts",
+    "./datetimepicker": "./src/stubs/datetimepicker.tsx",
+    "./safetyHistory": "./src/safetyHistory.ts",
     "./safe-area": "./src/safeAreaInsets.ts",
     "./web": {
       "types": "./src/web.d.mts",

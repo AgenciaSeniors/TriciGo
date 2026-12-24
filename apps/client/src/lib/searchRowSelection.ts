@@ -1,4 +1,4 @@
-import { haversineDistance, tokenOverlapRatio } from '@tricigo/utils';
+import { haversineDistance, searchResultCap, tokenOverlapRatio } from '@tricigo/utils';
 
 /**
  * The rows the address search dropdown shows, from the history (predictions,
@@ -15,6 +15,8 @@ export interface SearchRow {
   address: string;
   /** Set on POI search results; history rows carry none. */
   displayName?: string;
+  /** A cross-street completion still needs a point before selection. */
+  needsResolution?: boolean;
   latitude: number;
   longitude: number;
   /** 1 prediction, 2 saved, 3 recent, 4 search result. */
@@ -36,6 +38,42 @@ export const HISTORY_SLOTS = 2;
 
 const isHistory = (row: SearchRow) => row.priority < 4;
 
+/**
+ * How many rows the dropdown shows (the `cap` of selectSearchRows).
+ *
+ * TG-408: without an origin in Cuba the search keeps its last slot for our
+ * best local row (capSearchResults, QA R6-01), so the history gets slots of
+ * its own there. Counted inside the same cap it pushed that row out again and
+ * left only a namesake in another province. With an origin the best rows come
+ * first and the list keeps its length; history alone keeps 6.
+ */
+export function visibleRowCap(rows: readonly SearchRow[], query: string, national: boolean): number {
+  const history = rows.filter(isHistory).length;
+  if (history === rows.length) return 6;
+  return searchResultCap(query) + (national ? Math.min(HISTORY_SLOTS, history) : 0);
+}
+
+/**
+ * A React key per visible row. A place is its source and its point; a street
+ * completion has no point, so it is its text. Two rows can still be the same
+ * by that (two businesses at one door), so a repeat gets its number.
+ */
+export function searchRowKeys(rows: readonly SearchRow[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const key = `${row.source}-${isTextChoice(row) ? row.address : `${row.latitude}-${row.longitude}`}`;
+    const repeats = seen.get(key) ?? 0;
+    seen.set(key, repeats + 1);
+    return repeats ? `${key}-${repeats}` : key;
+  });
+}
+
+// Match AddressSearchInput.handleSelectMerged. A missing point would otherwise
+// count as zero metres from every place.
+function isTextChoice(row: SearchRow): boolean {
+  return !!row.needsResolution || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude);
+}
+
 function distanceM(a: SearchRow, b: SearchRow): number {
   return haversineDistance({ latitude: a.latitude, longitude: a.longitude }, { latitude: b.latitude, longitude: b.longitude });
 }
@@ -47,6 +85,10 @@ function distanceM(a: SearchRow, b: SearchRow): number {
  * spot (the entrance of "Hotel Bruzón" is on "Calle 25").
  */
 function sameGroupDuplicate(rowA: SearchRow, rowB: SearchRow): boolean {
+  const textA = isTextChoice(rowA);
+  const textB = isTextChoice(rowB);
+  if (textA || textB) return textA && textB && rowA.address === rowB.address;
+
   const a = asReceived(rowA);
   const b = asReceived(rowB);
   if ((a.source === 'poi') !== (b.source === 'poi')) return false;
@@ -71,6 +113,7 @@ function placeName(row: SearchRow): string {
  * same name. The history may hold the text of before TG-105 or of after it.
  */
 export function sameHistoryAndSearchPlace(history: SearchRow, search: SearchRow): boolean {
+  if (isTextChoice(history) || isTextChoice(search)) return false;
   const name = placeName(history);
   return name !== '' && [search, asReceived(search)].some((x) => name === placeName(x)) && distanceM(history, search) < 100;
 }

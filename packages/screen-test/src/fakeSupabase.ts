@@ -29,6 +29,8 @@ export interface FakeRequest {
   body: unknown;
   /** Request headers, lower-cased names. */
   headers: Record<string, string>;
+  /** The caller's AbortSignal, with `honorAborts`. An abort then settles the request, as with a real fetch. */
+  signal?: AbortSignal;
 }
 
 type Handler = (req: FakeRequest) => Response | Promise<Response>;
@@ -43,6 +45,13 @@ export interface FakeSupabase {
   calls(functionName: string): FakeRequest[];
   /** Every request, in order. */
   requests: FakeRequest[];
+  /**
+   * The most requests to a path starting with `prefix` that were open at the same time. A request
+   * is open from the call to fetch until its answer arrives or, with `honorAborts`, the caller aborts it.
+   */
+  maxInFlight(prefix: string): number;
+  /** Requests to a path starting with `prefix` open right now. */
+  inFlight(prefix: string): number;
   /**
    * Starts a session for this user, as after a login: supabase-js gets an
    * unsigned access token for `userId` (valid for an hour) and /auth/v1/user
@@ -106,6 +115,16 @@ export function restRowsResponse(req: FakeRequest, rows: unknown[]): Response {
   return json(rows);
 }
 
+/**
+ * The same, and how many there are in all, as PostgREST says it to a read that
+ * asks for `count: 'exact'`: for code that compares what it read with that count.
+ */
+export function countedRowsResponse(req: FakeRequest, rows: unknown[]): Response {
+  const response = restRowsResponse(req, rows);
+  response.headers.set('content-range', `${rows.length === 0 ? '*' : `0-${rows.length - 1}`}/${rows.length}`);
+  return response;
+}
+
 /** send-sms-otp after a send D7 accepted. */
 export function smsSentResponse(): Response {
   return json({ success: true, message: 'Verification sent via SMS', provider: 'd7' });
@@ -121,12 +140,68 @@ async function readBody(init?: RequestInit): Promise<unknown> {
   }
 }
 
-export function installFakeSupabase(): FakeSupabase {
+export interface FakeSupabaseOptions {
+  /**
+   * Settle a request when the caller aborts it, as a real fetch does (TG-356). Off by default:
+   * some tests rely on a request that keeps going after its caller gave up.
+   */
+  honorAborts?: boolean;
+}
+
+export function installFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupabase {
   const functions = new Map<string, Handler>();
   const paths: [string, Handler][] = [];
   const requests: FakeRequest[] = [];
+  // Open and close of each request, in order: maxInFlight replays them for a prefix.
+  const openClose: { req: FakeRequest; open: boolean }[] = [];
+  const openFor = (prefix: string) => {
+    let n = 0;
+    for (const e of openClose) if (e.req.path.startsWith(prefix)) n += e.open ? 1 : -1;
+    return n;
+  };
+  const maxOpenFor = (prefix: string) => {
+    let n = 0;
+    let max = 0;
+    for (const e of openClose) {
+      if (!e.req.path.startsWith(prefix)) continue;
+      n += e.open ? 1 : -1;
+      max = Math.max(max, n);
+    }
+    return max;
+  };
 
-  const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const fakeFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const signal = options.honorAborts ? (init?.signal ?? undefined) : undefined;
+    if (signal?.aborted) return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+    let req: FakeRequest | undefined;
+    let closed = false;
+    const answer = answerRequest(input, init, signal, (r) => {
+      req = r;
+      openClose.push({ req: r, open: true });
+      // Aborted while its body was read: it opens and closes at once.
+      if (closed) openClose.push({ req: r, open: false });
+    });
+    const settled = signal
+      ? Promise.race([
+          answer,
+          new Promise<Response>((_, reject) => {
+            signal.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true });
+          }),
+        ])
+      : answer;
+    const close = () => {
+      if (req && !closed) openClose.push({ req, open: false });
+      closed = true;
+    };
+    return settled.then((res) => { close(); return res; }, (err: unknown) => { close(); throw err; });
+  };
+
+  const answerRequest = async (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    signal: AbortSignal | undefined,
+    onOpen: (req: FakeRequest) => void,
+  ): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     const headers: Record<string, string> = {};
     new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).forEach((value, key) => {
@@ -137,8 +212,10 @@ export function installFakeSupabase(): FakeSupabase {
       path: url.pathname + url.search,
       body: await readBody(init),
       headers,
+      signal,
     };
     requests.push(req);
+    onOpen(req);
     const fn = url.pathname.match(/^\/functions\/v1\/([^/]+)/)?.[1];
     if (fn) {
       const handler = functions.get(fn);
@@ -170,6 +247,8 @@ export function installFakeSupabase(): FakeSupabase {
       return requests.filter((r) => r.path.startsWith(`/functions/v1/${functionName}`));
     },
     requests,
+    maxInFlight: maxOpenFor,
+    inFlight: openFor,
     async signIn(user) {
       const now = Math.floor(Date.now() / 1000);
       const authUser = {

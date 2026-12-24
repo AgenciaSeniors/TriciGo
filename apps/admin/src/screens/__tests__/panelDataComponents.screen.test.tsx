@@ -1,10 +1,34 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { getButton, getSelect, press, renderScreen, screenText, selectOption } from '@tricigo/screen-test/dom';
-import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { getButton, getSelect, isDisabled, press, renderScreen, screenText, selectOption } from '@tricigo/screen-test/dom';
+import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { FilterBar } from '@/components/data/FilterBar';
 
 describe('panel data components', () => {
+  it('exposes the controlled sort on just the active column, including aliased keys', async () => {
+    const rows = [{ id: 'one', full_name: 'Registro 1', created_at: '2026-12-18' }];
+    const columns: DataColumn<(typeof rows)[number]>[] = [
+      { id: 'name', header: 'Nombre', sortKey: 'full_name', cell: (row) => row.full_name },
+      { id: 'created_at', header: 'Registrado', sortKey: 'created_at', cell: (row) => row.created_at },
+      { id: 'id', header: 'ID', cell: (row) => row.id },
+    ];
+    function Directory() {
+      const [sort, setSort] = useState<SortState | null>(null);
+      return <DataTable columns={columns} rows={rows} keyField="id" sort={sort} onSortChange={setSort} />;
+    }
+
+    const { container } = await renderScreen(Directory);
+    const directions = () => Array.from(container.querySelectorAll('th'), (th) => th.getAttribute('aria-sort'));
+    expect(directions()).toEqual([null, null, null]);
+    await press(getButton('Nombre'));
+    expect(directions()).toEqual(['ascending', null, null]);
+    await press(getButton('Nombre'));
+    expect(directions()).toEqual(['descending', null, null]);
+    await press(getButton('Registrado'));
+    expect(directions()).toEqual([null, 'ascending', null]);
+  });
+
   it('keeps both generated and custom action columns at the right edge', async () => {
     const rows = [{ id: 'one' }];
     const columns: DataColumn<(typeof rows)[number]>[] = [
@@ -65,7 +89,7 @@ describe('panel data components', () => {
       pageSizes: [10, 20, 50],
     });
 
-    expect(getButton(/^(Página )?anterior$/i).hasAttribute('disabled')).toBe(true);
+    expect(isDisabled(getButton(/^(Página )?anterior$/i))).toBe(true);
     expect(screenText()).toContain('1 a 20 de 21');
     expect(getSelect('Por página').value).toBe('20');
 
@@ -75,8 +99,8 @@ describe('panel data components', () => {
       onChange,
       pageSizes: [10, 20, 50],
     });
-    expect(getButton(/^(Página )?anterior$/i).hasAttribute('disabled')).toBe(false);
-    expect(getButton(/^(Página )?siguiente$/i).hasAttribute('disabled')).toBe(true);
+    expect(isDisabled(getButton(/^(Página )?anterior$/i))).toBe(false);
+    expect(isDisabled(getButton(/^(Página )?siguiente$/i))).toBe(true);
     expect(screenText()).toContain('21 a 21 de 21');
     await selectOption(getSelect('Por página'), '10');
     expect(onChange).toHaveBeenCalledWith({ page: 0, pageSize: 10, total: 21 });
@@ -102,6 +126,6 @@ describe('panel data components', () => {
       <DataTable<{ id: string }> columns={[{ id: 'id', header: 'ID', cell: (row) => row.id }]}
         rows={[]} keyField="id" pagination={{ page: 1, pageSize: 20 }} onPaginationChange={vi.fn()} />
     ));
-    expect(getButton(/^(Página )?anterior$/i).hasAttribute('disabled')).toBe(false);
+    expect(isDisabled(getButton(/^(Página )?anterior$/i))).toBe(false);
   });
 });

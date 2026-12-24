@@ -30,6 +30,8 @@ export interface Zone {
 
 export interface PricingRule {
   id: string;
+  /** The moto band a bicycle band is copied from (00780). Null for every other band. */
+  derived_from?: string | null;
   zone_id: string | null;
   service_type: ServiceTypeSlug;
   /** Base fare in CUP/TRC whole units */
@@ -40,6 +42,8 @@ export interface PricingRule {
   per_minute_rate_cup: number;
   /** Minimum fare in CUP/TRC whole units */
   min_fare_cup: number;
+  /** Waiting at the pickup, CUP per minute. Null: the band uses the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
   /**
    * USD anchors (source of truth, migration 00441). The *_cup columns above
    * are derived = ROUND(usd * current_rate) and auto-refresh on every FX rate
@@ -157,9 +161,23 @@ export interface FareEstimate {
   zone_min_fare_cup?: number;
   /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
   pricing_zone_name?: string;
+  /** The time band this fare was priced with, "HH:MM" on Cuba's clock. Only to say it. */
+  pricing_band?: { from: string; to: string };
+  /** What waiting at the pickup costs in this band. Only to say it: the server charges it at the
+   *  end. Absent when waiting is not charged. */
+  wait_terms?: FareWaitTerms;
   /** The same quote for a delivery, which keeps its vehicle's price (00725). Present only
    *  when a zone minimum lifted this passenger quote; read it with estimateForRideMode. */
   delivery_estimate?: FareEstimate;
+}
+
+/** The wait rules of a service in a time band (_wait_charge_for, 00660). */
+export interface FareWaitTerms {
+  free_minutes: number;
+  /** CUP per whole minute after the free ones. */
+  per_minute_cup: number;
+  /** Most minutes charged. Null when the limit could not be read. */
+  max_minutes: number | null;
 }
 
 /** A row of get_zone_fare_minimums (00725): the zone minimum of one service for a route. */

@@ -128,8 +128,11 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
 
   it('a finished TriciCoin trip: the commission in TriciCoin', async () => {
     useDriverRideStore.setState({ activeTrip: RIDE as never });
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
+    );
     await renderScreen(TripCompleteView);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
+    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
@@ -138,7 +141,7 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     setSearchParams({ id: RIDE_ID });
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
     backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
-      restRowsResponse(req, [{ ride_id: RIDE_ID, commission_rate: 0.15, commission_amount: 300 }]),
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
     await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));

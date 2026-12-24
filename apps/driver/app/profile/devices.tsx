@@ -21,8 +21,9 @@
  * row's device_id) is tagged "Este dispositivo" and cannot be removed —
  * use the all-sessions sign-out for that instead.
  */
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { View, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -38,6 +39,7 @@ import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -45,7 +47,7 @@ import { useNotificationStore } from '@/stores/notification.store';
 export default function DriverDevicesScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -59,25 +61,35 @@ export default function DriverDevicesScreen() {
   const [error, setError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
+  // Each read gets a number; only the newest one may change the screen, so a
+  // late answer of an older read never replaces a newer list (TG-241).
+  const lastRead = useRef(0);
+
   const load = useCallback(async () => {
-    setError(false);
+    const read = ++lastRead.current;
     try {
       const [rows, deviceId] = await Promise.all([
         deviceService.listMyDevices(),
         getOrCreateDeviceId(),
       ]);
+      if (read !== lastRead.current) return;
       setDevices(rows);
       setCurrentDeviceId(deviceId);
+      setError(false);
     } catch {
+      // Keep the rows already on screen: the error shows above them.
+      if (read !== lastRead.current) return;
       setError(true);
     } finally {
-      setLoading(false);
+      if (read === lastRead.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // The stack keeps this screen mounted: read again on focus (this also runs on
+  // mount) and when the app returns to the foreground (TG-241).
+  useRefreshOnFocus(load);
+
+  const showList = !loading && devices.length > 0;
 
   const formatLastSeen = (iso: string): string => {
     const d = new Date(iso);
@@ -114,6 +126,10 @@ export default function DriverDevicesScreen() {
           onPress: async () => {
             try {
               await deviceService.revokeDevice(device.id);
+              // A failed reload keeps the rows on screen, so the removed device
+              // leaves the list here. load() bumps lastRead before its first
+              // await, so a read that started earlier cannot bring it back.
+              setDevices((prev) => prev.filter((d) => d.id !== device.id));
               await load();
             } catch {
               Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
@@ -162,7 +178,7 @@ export default function DriverDevicesScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-12">
           <ProfileScreenHeader
@@ -183,7 +199,7 @@ export default function DriverDevicesScreen() {
             </View>
           )}
 
-          {!loading && error && (
+          {!loading && error && devices.length === 0 && (
             <EmptyState
               icon="cloud-offline-outline"
               title={t('devices.error_title', { defaultValue: 'No se pudieron cargar' })}
@@ -199,7 +215,18 @@ export default function DriverDevicesScreen() {
             />
           )}
 
-          {!loading && !error && devices.length > 0 && (
+          {showList && error && (
+            <View className="mb-3">
+              <Text variant="body" color="primary" className="font-semibold">
+                {t('devices.error_title', { defaultValue: 'No se pudieron cargar' })}
+              </Text>
+              <Text variant="caption" color="secondary">
+                {t('devices.error_desc', { defaultValue: 'Revisa tu conexión e inténtalo de nuevo.' })}
+              </Text>
+            </View>
+          )}
+
+          {showList && (
             <View className="gap-3">
               {devices.map((device) => {
                 const isCurrent = currentDeviceId != null && device.device_id === currentDeviceId;
@@ -256,22 +283,24 @@ export default function DriverDevicesScreen() {
                         <Pressable
                           onPress={() => handleRemove(device)}
                           hitSlop={8}
-                          style={({ pressed }) => ({
+                          // TG-360: plain style object; a style function can lose its layout on device.
+                          style={{
                             flexDirection: 'row',
                             alignItems: 'center',
                             paddingVertical: 8,
                             paddingHorizontal: 12,
-                            opacity: pressed ? 0.7 : 1,
-                          })}
+                          }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Text
-                            variant="caption"
-                            style={{ color: colors.neutral[600], fontWeight: '600' }}
-                          >
-                            {t('devices.revoke', { defaultValue: 'Quitar' })}
-                          </Text>
+                          {({ pressed }) => (
+                            <Text
+                              variant="caption"
+                              style={{ color: colors.neutral[600], fontWeight: '600', opacity: pressed ? 0.7 : 1 }}
+                            >
+                              {t('devices.revoke', { defaultValue: 'Quitar' })}
+                            </Text>
+                          )}
                         </Pressable>
                       )}
                     </View>
@@ -282,12 +311,15 @@ export default function DriverDevicesScreen() {
           )}
 
           {/* ── Sign out everywhere ── */}
-          {!loading && !error && (
+          {!loading && (!error || devices.length > 0) && (
             <View className="mt-8">
               <Pressable
                 onPress={handleSignOutAll}
                 disabled={signingOut}
-                style={({ pressed }) => ({
+                // TG-360: the box lives in a plain style object. Given from a style
+                // function, Android/iOS dropped it in some places (icon above the
+                // text, no border); only the press feedback stays dynamic.
+                style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -297,23 +329,27 @@ export default function DriverDevicesScreen() {
                   borderWidth: 1,
                   borderColor: `${midnightEmber.state.danger}4D`,
                   minHeight: 48,
-                  opacity: signingOut ? 0.6 : pressed ? 0.7 : 1,
-                })}
+                  opacity: signingOut ? 0.6 : 1,
+                }}
                 android_ripple={{ color: `${midnightEmber.state.danger}26` }}
                 accessibilityRole="button"
                 accessibilityLabel={t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
               >
-                {signingOut ? (
-                  <ActivityIndicator size="small" color={midnightEmber.state.danger} />
-                ) : (
-                  <Ionicons name="log-out-outline" size={18} color={midnightEmber.state.danger} />
+                {({ pressed }) => (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.7 : 1 }}>
+                    {signingOut ? (
+                      <ActivityIndicator size="small" color={midnightEmber.state.danger} />
+                    ) : (
+                      <Ionicons name="log-out-outline" size={18} color={midnightEmber.state.danger} />
+                    )}
+                    <Text
+                      variant="body"
+                      style={{ color: midnightEmber.state.danger, marginLeft: 8, fontWeight: '600' }}
+                    >
+                      {t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
+                    </Text>
+                  </View>
                 )}
-                <Text
-                  variant="body"
-                  style={{ color: midnightEmber.state.danger, marginLeft: 8, fontWeight: '600' }}
-                >
-                  {t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
-                </Text>
               </Pressable>
             </View>
           )}

@@ -6,7 +6,10 @@ import { colors, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
+  /** The chip's label, in the driver's language. */
   text: string;
+  /** What the reply sends, when it differs from the label (Spanish, TG-158). */
+  message?: string;
 }
 
 interface ChatInputProps {
@@ -38,10 +41,11 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
   };
 
   const handleQuickReply = (reply: QuickReply) => {
+    const body = reply.message ?? reply.text;
     if (onQuickReply) {
-      onQuickReply(reply.text);
+      onQuickReply(body);
     } else {
-      onSend(reply.text);
+      onSend(body);
     }
   };
 
@@ -50,6 +54,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
       {/* Quick reply pills */}
       {quickReplies.length > 0 && (
         <ScrollView
+          keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.quickRepliesContainer}
@@ -59,6 +64,8 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             <Pressable
               key={reply.id}
               onPress={() => handleQuickReply(reply)}
+              accessibilityRole="button"
+              accessibilityLabel={reply.text}
               style={[styles.quickReplyPill, isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight]}
             >
               {({ pressed }) => (
@@ -112,7 +119,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             accessibilityRole="button"
             accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
-            <Ionicons name="send" size={18} color={text.trim() ? '#fff' : '#6B7280'} />
+            <Ionicons name="send" size={18} color={text.trim() ? midnightEmberScreen.text.onAccent : '#6B7280'} />
           </Pressable>
         </Animated.View>
       </View>
@@ -209,7 +216,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnActive: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
   },
   sendBtnInactive: {
     backgroundColor: 'transparent',

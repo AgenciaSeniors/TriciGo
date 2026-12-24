@@ -4,13 +4,6 @@ import { getButton, getByText, getField, isDisabled, press, queryAllButtons, ren
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-const gl = vi.hoisted(() => ({
-  supported: vi.fn(),
-  initialize: vi.fn(),
-  addControl: vi.fn(),
-  remove: vi.fn(),
-  handlers: new Map<string, (event: { error: Error }) => void>(),
-}));
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
 }));
@@ -29,17 +22,7 @@ vi.mock('next/dynamic', async () => {
 });
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
-vi.mock('mapbox-gl', () => {
-  class FakeMap {
-    constructor(options: unknown) { gl.initialize(options); }
-    addControl = gl.addControl;
-    remove = gl.remove;
-    on(event: string, handler: (event: { error: Error }) => void) { gl.handlers.set(event, handler); }
-    off(event: string) { gl.handlers.delete(event); }
-  }
-  class Control {}
-  return { default: { Map: FakeMap, supported: gl.supported, NavigationControl: Control, AttributionControl: Control } };
-});
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
 vi.mock('@/app/providers', () => ({
@@ -51,6 +34,7 @@ import BookError from '@/app/book/error';
 import SavedLocationsMap from '@/app/profile/saved-locations/SavedLocationsMap';
 import TrackingMap from '@/app/track/TrackingMap';
 import { StopPickerMap } from '@/app/track/[id]/StopPickerMap';
+import { finishStyle, gl, onMap, resetMapbox, theMap } from './support/fakeMapbox';
 
 class BookRoute extends Component<Record<string, never>, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
@@ -79,9 +63,7 @@ let backend: FakeSupabase;
 beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
-  gl.supported.mockReset().mockReturnValue(true);
-  gl.initialize.mockReset();
-  gl.handlers.clear();
+  resetMapbox();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -127,7 +109,7 @@ async function pickAddress(field: string, query: string, result: typeof PICKUP) 
 
 describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
   it('keeps the typed pickup and destination notice in /book without WebGL', async () => {
-    gl.supported.mockReturnValue(false);
+    gl.supported = false;
     await renderScreen(BookRoute);
     expect(getByText('No pudimos mostrar el mapa en este navegador. Puedes escribir el origen y el destino igual.')).toBeTruthy();
     expect(getField(bookText('pickup_placeholder'))).toBeTruthy();
@@ -135,10 +117,10 @@ describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
   });
 
   it('can request a ride from typed addresses when WebGL is unsupported', async () => {
-    gl.supported.mockReturnValue(false);
+    gl.supported = false;
     await renderScreen(BookRoute);
     expectBookingFallback();
-    expect(gl.initialize).not.toHaveBeenCalled();
+    expect(gl.maps).toEqual([]);
 
     await pickAddress('pickup_placeholder', 'capit', PICKUP);
     await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
@@ -161,28 +143,28 @@ describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
   });
 
   it('keeps the form when the map constructor throws', async () => {
-    gl.initialize.mockImplementation(() => { throw new Error('Failed to initialize WebGL'); });
+    gl.constructorError = new Error('Failed to initialize WebGL');
     await renderScreen(BookRoute);
-    expect(gl.initialize).toHaveBeenCalledTimes(1);
     expectBookingFallback();
   });
 
   it('keeps the form and removes the map when its context reports a startup error', async () => {
     await renderScreen(BookRoute);
-    await act(async () => {
-      gl.handlers.get('error')?.({ error: new Error('Error creating WebGL context') });
-    });
+    const map = theMap();
+    await onMap('error', { error: new Error('Error creating WebGL context') });
     expectBookingFallback();
-    expect(gl.remove).toHaveBeenCalledTimes(1);
-    expect(gl.handlers.has('error')).toBe(false);
+    expect(map.removed).toBe(true);
+    expect(map.listeners()).toBe(0);
   });
 
   it('creates the map and keeps its controls when WebGL is supported', async () => {
     await renderScreen(BookRoute);
-    const container = document.querySelector('.booking-map-canvas');
+    const container = document.querySelector('.booking-map-canvas .map-canvas');
     expect(container).toBeTruthy();
-    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ container, attributionControl: false }));
-    expect(gl.addControl).toHaveBeenCalledTimes(2);
+    expect(gl.maps).toHaveLength(1);
+    expect(theMap().container).toBe(container);
+    expect(theMap().options.attributionControl).toBe(false);
+    expect(theMap().controls).toHaveLength(2);
     expect(getButton(bookText('confirm_pickup'))).toBeTruthy();
     expect(getButton(bookText('map_reset_aria'))).toBeTruthy();
     expect(screenText()).not.toContain(notice());
@@ -195,12 +177,90 @@ describe('other web map slots (TG-153)', () => {
     ['stop picker', () => <StopPickerMap center={PICKUP} onConfirm={vi.fn()} onClose={vi.fn()} />, 'No pudimos mostrar el mapa en este navegador, así que aquí no puedes elegir la parada. Prueba con otro navegador o con la app.'],
     ['saved locations', () => <SavedLocationsMap locations={[]} />, 'No pudimos mostrar el mapa en este navegador. Prueba con otro navegador o actualiza el que usas.'],
   ] as const)('shows the appropriate notice in %s without WebGL', async (_, MapSlot, expectedNotice) => {
-    gl.supported.mockReturnValue(false);
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    gl.supported = false;
     await renderScreen(MapSlot);
     expect(getByText(expectedNotice)).toBeTruthy();
     expect(screenText()).not.toContain(notice());
-    expect(gl.initialize).not.toHaveBeenCalled();
+    expect(gl.maps).toEqual([]);
+  });
+});
+
+// TG-126 (F25): the point the rider confirms on an untouched map is the point
+// the page describes. The map used to start in the middle of Cuba (21.5,
+// -79.5) while the page looked up La Habana, and "Confirmar recogida" sent the
+// middle of Cuba with La Habana's text.
+describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
+  const byHand = (center: [number, number]) => act(async () => theMap().moveByHand({ center }));
+  const confirm = () => getButton(bookText('confirm_pickup'));
+
+  it('an untouched map confirms the point it shows and describes', async () => {
+    const asked: Array<{ p_lat?: number; p_lng?: number }> = [];
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', (req) => {
+      asked.push(req.body as { p_lat?: number; p_lng?: number });
+      return json([{ main_street: 'Prado', cross_streets: ['Neptuno', 'Virtudes'], municipality: 'Centro Habana' }]);
+    });
+    await renderScreen(BookRoute);
+    expect(theMap().options.center).toEqual([-82.3666, 23.1136]);
+    expect(isDisabled(confirm())).toBe(true);
+    await finishStyle();
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    // The page looked up the point the map shows (a late lookup of the previous test may also land here).
+    expect(asked.some((b) => b.p_lat === 23.1136 && b.p_lng === -82.3666)).toBe(true);
+
+    await press(confirm());
+    await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
+    await press(getButton(/^Triciclo/));
+    const request = await waitFor(() => {
+      const button = getButton(bookText('request_now_aria'));
+      expect(isDisabled(button)).toBe(false);
+      return button;
+    }, 8000);
+    await press(request);
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`), 8000);
+    const rides = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+    expect(rides).toHaveLength(1);
+    expect(rides[0]?.body).toMatchObject({ pickup_location: 'POINT(-82.3666 23.1136)' });
+    expect(JSON.stringify(rides[0]?.body)).not.toContain('-79.5');
+  });
+
+  it('after a pan the old text cannot confirm the new point, and a moving camera cannot confirm', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(BookRoute);
+    await finishStyle();
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+
+    gl.holdMoves = true;
+    await byHand([-82.3816, 23.1437]);
+    expect(isDisabled(confirm())).toBe(true);
+    await act(async () => theMap().finishMove());
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    // The camera drifts with no move end: a click describes the new point first.
+    theMap().drift([-82.36, 23.13]);
+    await press(confirm());
+    // Not confirmed: still choosing the pickup, and the new point is looked up.
+    expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(0);
+    expect(isDisabled(confirm())).toBe(true);
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    await press(confirm());
+    await waitFor(() => expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(1), 8000);
+  });
+
+  // Review round 1 (B06): a camera that starts moving before the map loads.
+  it('a camera moving since before load cannot confirm until it stops and its point is described', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(BookRoute);
+    gl.holdMoves = true;
+    await byHand([-82.3816, 23.1437]);
+    await finishStyle();
+    await new Promise((r) => setTimeout(r, 900));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(isDisabled(confirm())).toBe(true);
+    await press(confirm());
+    expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(0);
+
+    await act(async () => theMap().finishMove());
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    await press(confirm());
+    await waitFor(() => expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(1), 8000);
   });
 });

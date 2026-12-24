@@ -4,7 +4,7 @@ import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
-import { colors } from '@tricigo/theme'; // eslint-disable-line @typescript-eslint/no-unused-vars -- used in style
+import { colors, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 
 export interface ErrorStateProps {
@@ -13,6 +13,8 @@ export interface ErrorStateProps {
   icon?: ComponentProps<typeof Ionicons>['name'];
   onRetry?: () => void;
   retryLabel?: string;
+  /** A retry is pending: the button shows a spinner and ignores taps. */
+  retrying?: boolean;
   className?: string;
   /** Force dark background mode (light text on dark bg) */
   forceDark?: boolean;
@@ -24,6 +26,7 @@ export function ErrorState({
   icon = 'alert-circle-outline',
   onRetry,
   retryLabel: retryLabelProp,
+  retrying = false,
   className,
   forceDark = false,
 }: ErrorStateProps) {
@@ -61,13 +64,18 @@ export function ErrorState({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={icon} size={30} color={colors.error.DEFAULT} />
+          <Ionicons name={icon} size={30} color={isDark ? colors.error.DEFAULT : colors.error.dark} />
         </View>
       </View>
-      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: '#f5f5f5' } : undefined}>
+      <Text variant="h4" className="text-center mb-2" style={forceDark ? { color: cubanDark.ink.primary } : undefined}>
         {title}
       </Text>
-      <Text variant="bodySmall" color="secondary" className="text-center mb-6 px-8 leading-relaxed">
+      <Text
+        variant="bodySmall"
+        color="secondary"
+        className="text-center mb-6 px-8 leading-relaxed"
+        style={forceDark ? { color: cubanDark.ink.secondary } : undefined}
+      >
         {description}
       </Text>
       {onRetry && (
@@ -76,6 +84,7 @@ export function ErrorState({
           variant="outline"
           size="md"
           forceDark={forceDark}
+          loading={retrying}
           onPress={onRetry}
         />
       )}

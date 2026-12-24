@@ -47,7 +47,7 @@ export function ctaButton(label: string, href: string): string {
       <tr>
         <td align="center" bgcolor="${COLORS.primary}" style="border-radius: 8px;">
           <a href="${esc(href)}" target="_blank" rel="noopener"
-             style="display: inline-block; padding: 14px 32px; font-family: ${FONT_STACK}; font-size: 15px; font-weight: 600; color: #FFFFFF; text-decoration: none; border-radius: 8px;">
+             style="display: inline-block; padding: 14px 32px; font-family: ${FONT_STACK}; font-size: 15px; font-weight: 600; color: ${COLORS.onPrimary}; text-decoration: none; border-radius: 8px;">
             ${esc(label)}
           </a>
         </td>
@@ -87,7 +87,7 @@ export function totalRow(label: string, value: string): string {
       <td style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 16px; font-weight: 600; color: ${COLORS.ink};">
         ${escapeHtml(label)}
       </td>
-      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums;">
+      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums; white-space: nowrap;">
         ${escapeHtml(value)}
       </td>
     </tr>`;
@@ -108,6 +108,8 @@ export interface LayoutOptions {
   footerBrand?: string;
   /** Optional small print under the footer brand (legal, support). */
   footerNote?: string;
+  /** The language of the text, for screen readers and translators. Spanish by default. */
+  lang?: string;
 }
 
 export function wrapHtml(opts: LayoutOptions): string {
@@ -118,6 +120,7 @@ export function wrapHtml(opts: LayoutOptions): string {
     cta,
     footerBrand = 'TriciGo',
     footerNote,
+    lang = 'es',
   } = opts;
 
   const heroBlock = hero
@@ -156,7 +159,7 @@ export function wrapHtml(opts: LayoutOptions): string {
     : '';
 
   const rawHtml = `<!DOCTYPE html>
-<html lang="es">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

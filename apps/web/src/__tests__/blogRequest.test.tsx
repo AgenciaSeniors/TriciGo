@@ -122,7 +122,9 @@ async function visit(path: string, headers: Record<string, string> = {}): Promis
       const { default: Page } = await import('../app/blog/page');
       const pages = searchParams.getAll('page');
       const page = pages.length > 1 ? pages : pages[0];
-      html = renderToString(await Page({ searchParams: Promise.resolve({ q: searchParams.get('q') ?? undefined, page }) }));
+      const queries = searchParams.getAll('q');
+      const q = queries.length > 1 ? queries : queries[0];
+      html = renderToString(await Page({ searchParams: Promise.resolve({ q, page }) }));
     }
     return { is: 'page', html, cacheControl };
   } catch (error) {
@@ -155,6 +157,25 @@ describe('/blog/<slug>', () => {
     expect([...html.matchAll(/<h3[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(
       ['post-1', 'post-3', 'post-4'].map((slug) => `Título de ${slug}`),
     );
+  });
+
+  it('identifies the article and related links even with blank Spanish titles', async () => {
+    backend.posts = [post('viaje-al-centro', '   '), post('pedir-un-auto', ''), post('otra-guia', '  ')];
+    const { html } = await visit('/blog/viaje-al-centro');
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    const { generateMetadata } = await import('../app/blog/[slug]/page');
+    const metadata = await generateMetadata();
+    expect(root.querySelector('h1')?.textContent).toBe('Viaje al centro');
+    expect(root.querySelector('nav span:last-child')?.textContent).toBe('Viaje al centro');
+    expect(html).toContain('"headline":"Viaje al centro"');
+    expect(metadata.title).toBe('Viaje al centro');
+    expect(metadata.openGraph?.title).toBe('Viaje al centro');
+    expect(metadata.twitter?.title).toBe('Viaje al centro');
+    expect(metadata.alternates?.canonical).toBe('https://tricigo.com/blog/viaje-al-centro');
+    expect(Array.from(root.querySelectorAll('h3'), (heading) => [
+      heading.textContent, heading.closest('a')?.getAttribute('href'),
+    ])).toEqual([['Pedir un auto', '/blog/pedir-un-auto'], ['Otra guia', '/blog/otra-guia']]);
   });
 
   it('answers the complete 404 for a post that does not exist', async () => {
@@ -271,6 +292,11 @@ describe('the share image of a post', () => {
     return renderToString(image.element);
   }
 
+  it('names a published article with a whitespace-only title on the share card', async () => {
+    backend.posts = [post('viajar-en-moto', '  ')];
+    expect(await card('viajar-en-moto')).toContain('Viajar en moto');
+  });
+
   it('has the title of the post, or the generic one when the read fails', async () => {
     backend.posts = [post('un-post')];
     expect(await card('un-post')).toContain('Título de un-post');
@@ -310,8 +336,80 @@ describe('/blog?page=', () => {
     expect((await visit('/blog?page=2')).is).toBe('page');
   });
 
-  it('keeps the first page up when the read fails', async () => {
+  it.each([
+    ['/blog', unavailable],
+    ['/blog?q=viaje', offline],
+  ] as const)('keeps %s usable without reporting a failed read as empty', async (path, failure) => {
+    backend.failure = failure;
+    const { is, html } = await visit(path);
+    expect(is).toBe('page');
+    expect(html).toContain('No se pudo cargar la información');
+    expect(html).toContain('Reintentar');
+    expect(html).not.toMatch(/Sin publicaciones|No encontramos publicaciones/);
+    expect(html).not.toContain('upstream connect error');
+    if (path.includes('?')) expect(html).toContain('value="viaje"');
+
+    backend.posts = [post('viaje')];
+    backend.failure = null;
+    const recovered = await visit(path);
+    expect(recovered.html).toContain('Título de viaje');
+    expect(recovered.html).not.toContain('Reintentar');
+  });
+
+  it('still distinguishes an empty feed from a search without matches', async () => {
+    const feed = await visit('/blog');
+    expect(feed.html).toContain('Sin publicaciones aún');
+    expect(feed.html).not.toContain('Reintentar');
+    backend.posts = [post('viaje')];
+    const search = await visit('/blog?q=avion');
+    expect(search.html).toContain('No encontramos publicaciones');
+    expect(search.html).not.toContain('Reintentar');
+  });
+
+  it('uses the first query throughout the index, as the middleware does', async () => {
+    backend.posts = [...manyPosts(BLOG_PAGE_SIZE + 1), post('otra')];
+    const first = await visit('/blog?q=%20post%20&q=otra');
+    expect(first.html).toContain('value="post"');
+    expect(first.html).toContain('href="/blog?q=post&amp;page=2"');
+    const second = await visit('/blog?q=post&q=otra&page=2');
+    expect(second.html).toContain(`Título de post-${BLOG_PAGE_SIZE + 1}`);
+    expect(second.html).not.toContain('Título de otra');
+    expect(second.html).toContain('href="/blog?q=post"');
+  });
+
+  it('treats a repeated search with a blank first value as an unfiltered visit', async () => {
+    backend.posts = [post('viaje')];
+    const { html } = await visit('/blog?q=&q=otra');
+    expect(html).toContain('Título de viaje');
+    expect(html).toContain('value=""');
+  });
+
+  // The page shows with a 200 when its list could not be read, and the /blog
+  // header of next.config.ts would let the browser keep it for an hour (TG-361).
+  it('has the browser keep neither a failed first page nor a failed search', async () => {
     backend.failure = unavailable;
-    expect((await visit('/blog')).html).toContain('Sin publicaciones aún');
+    for (const path of ['/blog', '/blog?q=moto']) {
+      const answer = await visit(path);
+      expect(answer, path).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+      expect(answer.html, path).toContain('Reintentar');
+    }
+    backend.failure = offline;
+    const offlineAnswer = await visit('/blog');
+    expect(offlineAnswer).toMatchObject({ is: 'page', cacheControl: 'no-store' });
+    expect(offlineAnswer.html).toContain('Reintentar');
+  });
+
+  it('reads the list of a good first page once, and leaves its caching to next.config.ts', async () => {
+    backend.posts = manyPosts(3);
+    const reads = vi.fn(answerQuery);
+    vi.stubGlobal('fetch', reads);
+    for (const path of ['/blog', '/blog?q=post']) {
+      const answer = await visit(path);
+      expect(answer, path).toMatchObject({ is: 'page', cacheControl: null });
+      expect(answer.html, path).toContain('Título de post-1');
+    }
+    // The list of each visit, plus the copy of every post after the first one.
+    const lists = reads.mock.calls.filter(([url]) => new URL(String(url)).searchParams.get('select') !== '*');
+    expect(lists).toHaveLength(2);
   });
 });

@@ -11,6 +11,19 @@ function clip(message: string, max: number): string {
   return message.length <= max ? message : `${message.slice(0, max - 1)}…`;
 }
 
+/** PostgREST's own errors, and the SQLSTATE classes of a database that is down, full or out of time. */
+const SERVER_CODE = /^(?:PGRST\d+|(?:08|53|57|58)[0-9A-Z]{3})$/;
+/** The same in words, for a service that rethrows only the message, and Postgres refusing a query. */
+const SERVER_WORDS = /schema cache|JSON object requested|canceling statement|permission denied for |violates (?:row-level security|check constraint|foreign key|not-null|exclusion)/;
+
+/**
+ * TG-390: technical English a person cannot use ("Could not query the database for the schema
+ * cache"). What our own functions RAISE is Spanish and says what to fix: that one is shown.
+ */
+function isServerText(code: unknown, message: string): boolean {
+  return (typeof code === 'string' && SERVER_CODE.test(code)) || SERVER_WORDS.test(message);
+}
+
 /**
  * Extract a user-friendly error message from any error object.
  * Distinguishes network errors, auth errors, validation errors, and server errors.
@@ -19,47 +32,70 @@ function clip(message: string, max: number): string {
  *
  * @param err - The error to extract a message from
  * @param t - Optional i18n translation function. When provided, returns localized
- *            error messages using translation keys. Falls back to Spanish when not provided.
+ *            error messages. Its keys name the `common` namespace, so any screen's t works.
+ *            Falls back to Spanish when not provided.
  */
 export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<string, unknown>) => string): string {
   // Null / undefined / falsy
-  if (!err) return t ? t('errors.unexpected') : 'Error inesperado. Intenta de nuevo.';
+  if (!err) return t ? t('common:errors.generic') : 'Error inesperado. Intenta de nuevo.';
 
   // Plain string errors
   if (typeof err === 'string') {
     return err.length > 0
       ? clip(err, 300)
-      : t ? t('errors.unexpected') : 'Error inesperado. Intenta de nuevo.';
+      : t ? t('common:errors.generic') : 'Error inesperado. Intenta de nuevo.';
   }
 
   // Network errors (no internet)
   if (err instanceof TypeError && err.message === 'Failed to fetch') {
-    return t ? t('errors.network_error') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
+    return t ? t('common:errors.network') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
   }
   if (err instanceof TypeError && err.message?.includes('Network request failed')) {
-    return t ? t('errors.network_error') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
+    return t ? t('common:errors.network') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
   }
 
   // Supabase/API errors with status codes
   if (typeof err === 'object' && err !== null) {
     const e = err as Record<string, unknown>;
 
+    // TG-247: createRide's CITY_NOT_ACTIVE (00238) is a sentence for the
+    // rider, never the raw server reason.
+    if (e.code === 'CITY_NOT_ACTIVE') {
+      return t ? t('common:errors.city_not_active') : 'Todavía no hay viajes en esta ciudad.';
+    }
+
+    // TG-357: getLocalFareEstimate's RIDE_TOO_FAR, a trip longer than the
+    // longest ride TriciGo prices. Never the server's own wording.
+    if (e.code === 'RIDE_TOO_FAR') {
+      const details = e.details as { max_km?: unknown; cause?: unknown } | undefined;
+      const km = typeof details?.max_km === 'number' ? details.max_km : 50;
+      // TG-397: its ends are close enough, the stops make it too long.
+      if (details?.cause === 'stops') {
+        return t
+          ? t('common:errors.ride_too_far_stops', { km })
+          : `Con las paradas, el viaje mide más de ${km} km, el máximo que hacemos. Quita una parada o elige otra más cercana.`;
+      }
+      return t
+        ? t('common:errors.ride_too_far', { km })
+        : `El viaje mide más de ${km} km, el máximo que hacemos. Cambia la recogida o el destino.`;
+    }
+
     // HTTP status-based errors
     const status = e.status ?? e.statusCode ?? (e.code === 'PGRST301' ? 401 : undefined);
     if (status === 401 || status === 403) {
-      return t ? t('errors.session_expired') : 'Sesión expirada. Inicia sesión de nuevo.';
+      return t ? t('common:errors.unauthorized') : 'Sesión expirada. Inicia sesión de nuevo.';
     }
     if (status === 429) {
-      return t ? t('errors.rate_limited') : 'Demasiados intentos. Espera un momento e intenta de nuevo.';
+      return t ? t('common:ui.error_state.rate_limited') : 'Demasiados intentos. Espera un momento e intenta de nuevo.';
     }
     if (status === 400) {
       // Try to extract server message
       const msg = e.message ?? e.error_description ?? e.msg;
       if (typeof msg === 'string' && msg.length > 0) return clip(msg, 200);
-      return t ? t('errors.invalid_data') : 'Datos inválidos. Revisa la información e intenta de nuevo.';
+      return t ? t('common:errors.generic') : 'Datos inválidos. Revisa la información e intenta de nuevo.';
     }
     if (typeof status === 'number' && status >= 500) {
-      return t ? t('errors.server_error') : 'Error del servidor. Intenta más tarde.';
+      return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
     }
 
     // Transport failure. supabase-js/postgrest-js do NOT reject with a
@@ -75,7 +111,7 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
         typeof e.message === 'string' &&
         /Network request failed|Failed to fetch|FetchError/.test(e.message))
     ) {
-      return t ? t('errors.network_error') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
+      return t ? t('common:errors.network') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
     }
 
     // Supabase error format
@@ -84,13 +120,16 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
       // driverService.setOnlineStatus). Mapped here so the raw sentinel never
       // reaches the UI.
       if (e.message === 'session_expired') {
-        return t ? t('errors.session_expired') : 'Sesión expirada. Inicia sesión de nuevo.';
+        return t ? t('common:errors.unauthorized') : 'Sesión expirada. Inicia sesión de nuevo.';
       }
       if (e.message.includes('JWT expired') || e.message.includes('token is expired')) {
-        return t ? t('errors.session_expired') : 'Sesión expirada. Inicia sesión de nuevo.';
+        return t ? t('common:errors.unauthorized') : 'Sesión expirada. Inicia sesión de nuevo.';
       }
       if (e.message.includes('duplicate key') || e.message.includes('already exists')) {
-        return t ? t('errors.duplicate_record') : 'Este registro ya existe.';
+        return t ? t('common:errors.duplicate_record') : 'Este registro ya existe.';
+      }
+      if (isServerText(e.code, e.message)) {
+        return t ? t('common:errors.server') : 'Error del servidor. Intenta más tarde.';
       }
       if (e.message.length > 0) return clip(e.message, 200);
     }
@@ -108,10 +147,10 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
 
   if (err instanceof Error) {
     if (err.message.includes('fetch') || err.message.includes('network')) {
-      return t ? t('errors.network_error') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
+      return t ? t('common:errors.network') : 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
     }
     if (err.message.length > 0) return clip(err.message, 200);
   }
 
-  return t ? t('errors.unexpected') : 'Error inesperado. Intenta de nuevo.';
+  return t ? t('common:errors.generic') : 'Error inesperado. Intenta de nuevo.';
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { BackToSettings } from '@/components/settings/BackToSettings';
 import { useTranslation } from '@tricigo/i18n';
 import { getSupabaseClient } from '@tricigo/api';
 import { EXPERIMENT_STATUS_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
@@ -53,9 +53,7 @@ export default function ExperimentsPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <BackToSettings />
       <h1 className="text-3xl font-bold mb-2">
         {t('experiments.title', { defaultValue: 'Experimentos de Precios' })}
       </h1>

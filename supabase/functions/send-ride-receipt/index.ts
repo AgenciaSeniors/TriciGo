@@ -5,7 +5,7 @@
 // send-email with the user's session; send-email takes only the service key, so every press
 // got a 401, the client swallowed it and the screen said "sent".
 //
-// Contract: POST { ride_id, role?: 'rider' | 'driver' } with the user's session (verify_jwt = true).
+// Contract: POST { ride_id, role?: 'rider' | 'driver', locale? } with the user's session (verify_jwt = true).
 //   - Only the rider (rides.customer_id) or the driver (driver_profiles.user_id of
 //     rides.driver_id) of the ride may ask, and only for a ride that was charged: completed, or
 //     disputed, with completed_at and final_fare_cup present as evidence of the charge. A dispute
@@ -16,6 +16,10 @@
 //   - Without role, prefer rider if the caller is customer_id; otherwise use driver. An explicit
 //     role must belong to the caller on this ride (404 ride_not_found otherwise). The driver
 //     gets ride_driver_receipt with the final snapshot commission, tip and net, matching the PDF.
+//   - TG-36: the price is read here from the ride, its snapshots, its stops and the promotion
+//     subsidy, and goes to the template as lines that add up (_shared/fare-breakdown.ts, the same
+//     as the app, the web and the PDF). If one of them cannot be read nothing is sent: a receipt
+//     never says less than what was charged. `locale` only picks the language: es, en or pt.
 //   - Limits, counted after the session check and before any work: 5 an hour per user and 10 an
 //     hour per client IP. send-email does not count calls that carry the service key (#1097),
 //     so a relay like this one has to put its own brake.
@@ -29,10 +33,21 @@
 //
 // Logs never carry the address.
 // ============================================================
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { checkMailableEmail } from '../_shared/mailable-emails.ts';
+import { cubaTimeZone } from '../_shared/cuba-time.ts';
+import {
+  driverFare,
+  fareLanguage,
+  paidMixed,
+  rideFareLines,
+  rideFareReasons,
+  rideFareRecord,
+  type FareLinesRide,
+  type FareSnapshotRow,
+} from '../_shared/fare-breakdown.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 
@@ -44,6 +59,90 @@ const RECEIPT_STATUSES = new Set(['completed', 'disputed']);
 const HOUR_MS = 60 * 60 * 1000;
 export const USER_LIMIT = 5;
 export const IP_LIMIT = 10;
+
+interface ReceiptRide extends FareLinesRide {
+  id: string;
+  status: string;
+  customer_id: string;
+  driver_id: string | null;
+  completed_at: string | null;
+  created_at: string;
+  is_scheduled: boolean | null;
+  scheduled_at: string | null;
+  surge_multiplier: number | string | null;
+  payment_method: string;
+  wallet_amount_cup: number | null;
+  cash_amount_cup: number | null;
+}
+
+const RIDE_COLUMNS = 'id, status, customer_id, driver_id, completed_at, final_fare_cup, estimated_fare_cup, '
+  + 'discount_amount_cup, shared_ride_discount_cup, fare_raise_cup, fare_raise_pct, wait_time_charge_cup, '
+  + 'wait_time_minutes, tip_amount, surge_multiplier, payment_method, wallet_amount_cup, cash_amount_cup, '
+  + 'created_at, is_scheduled, scheduled_at';
+
+type Snapshot = FareSnapshotRow & { commission_amount?: number | null; commission_rate?: number | string | null };
+
+async function readSnapshots(admin: SupabaseClient, rideId: string): Promise<Snapshot[]> {
+  const columns = 'snapshot_type, total, surge_multiplier, pre_waypoints_total, commission_amount, commission_rate, '
+    + 'corporate_commission_rate, default_commission_rate_snapshot, rule:pricing_rules(time_window_start, time_window_end)';
+  const read = (selected: string) => admin.from('ride_pricing_snapshots').select(selected).eq('ride_id', rideId);
+  let { data, error } = await read(`${columns}, zone_min_fare, zone:zones(name)`);
+  // Before 00725 the zone columns do not exist; the stops and the band are known all the same.
+  if (error && (error.code === '42703' || error.code === 'PGRST200')) ({ data, error } = await read(columns));
+  if (error) throw error;
+  return (data ?? []) as unknown as Snapshot[];
+}
+
+/** Cuba's clock when a ride for now was booked, "HH:MM". Null for a ride booked for later. */
+function bookedAt(ride: ReceiptRide): string | null {
+  const at = new Date(ride.created_at);
+  if (ride.is_scheduled || ride.scheduled_at || Number.isNaN(at.getTime())) return null;
+  return at.toLocaleTimeString('en-GB', { timeZone: cubaTimeZone(at), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+/** What the rider's receipt says about the price. The amounts come from one row, so they add up. */
+async function riderFare(admin: SupabaseClient, ride: ReceiptRide): Promise<Record<string, unknown>> {
+  const [snapshots, stops] = await Promise.all([
+    readSnapshots(admin, ride.id),
+    admin.from('ride_waypoints').select('address').eq('ride_id', ride.id).order('sort_order', { ascending: true }),
+  ]);
+  if (stops.error) throw stops.error;
+  const stopRows = (stops.data ?? []) as { address: string | null }[];
+  const record = rideFareRecord({
+    snapshots,
+    raiseCup: ride.fare_raise_cup,
+    hasStops: stopRows.length > 0,
+    bookedAt: bookedAt(ride),
+  });
+  return {
+    final_fare: ride.final_fare_cup,
+    tip_amount: ride.tip_amount ?? 0,
+    fare: { lines: rideFareLines(ride, true, record), reasons: rideFareReasons(ride, record) },
+    paid: paidMixed(ride),
+    stops: stopRows.map((stop) => stop.address).filter((address) => typeof address === 'string' && address.trim() !== ''),
+  };
+}
+
+/** What the driver charged and what is left, with the promotion subsidy the platform paid (00481). */
+async function driverIncome(admin: SupabaseClient, ride: ReceiptRide): Promise<Record<string, unknown>> {
+  const [snapshots, subsidy] = await Promise.all([
+    readSnapshots(admin, ride.id),
+    admin.from('ledger_transactions').select('id, ledger_entries(amount)')
+      .eq('idempotency_key', `promo_subsidy:${ride.id}`).eq('status', 'posted').limit(1),
+  ]);
+  if (subsidy.error) throw subsidy.error;
+  const entries = ((subsidy.data ?? [])[0] as { ledger_entries?: { amount: number }[] } | undefined)?.ledger_entries ?? [];
+  const final = snapshots.find((snapshot) => snapshot.snapshot_type === 'final');
+  return {
+    fare: driverFare(ride, {
+      commissionCup: final?.commission_amount ?? null,
+      commissionRate: final?.commission_rate ?? null,
+      // The platform's side of the transaction is negative.
+      subsidyCup: entries.reduce((sum, entry) => sum + Math.max(0, Number(entry.amount) || 0), 0),
+    }),
+    paid: paidMixed(ride),
+  };
+}
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
@@ -93,10 +192,12 @@ Deno.serve(async (req) => {
 
     let rideId: unknown;
     let requestedRole: unknown;
+    let locale: unknown;
     try {
-      const body = (await req.json()) as { ride_id?: unknown; role?: unknown } | null;
+      const body = (await req.json()) as { ride_id?: unknown; role?: unknown; locale?: unknown } | null;
       rideId = body?.ride_id;
       requestedRole = body?.role;
+      locale = body?.locale;
     } catch {
       rideId = undefined;
     }
@@ -108,15 +209,16 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceKey);
 
-    const { data: ride, error: rideErr } = await admin
+    const { data: rideRow, error: rideErr } = await admin
       .from('rides')
-      .select('id, status, customer_id, driver_id, completed_at, final_fare_cup')
+      .select(RIDE_COLUMNS)
       .eq('id', rideId)
       .maybeSingle();
     if (rideErr) {
       console.error('[send-ride-receipt] ride lookup failed:', rideErr.message);
       return fail(req, 'internal', 500);
     }
+    const ride = rideRow as unknown as ReceiptRide | null;
     if (!ride) return fail(req, 'ride_not_found', 404);
 
     const isRider = ride.customer_id === user.id;
@@ -159,6 +261,15 @@ Deno.serve(async (req) => {
       return fail(req, 'internal', 500);
     }
 
+    const language = fareLanguage(typeof locale === 'string' ? locale : null);
+    let price: Record<string, unknown>;
+    try {
+      price = role === 'driver' ? await driverIncome(admin, ride) : await riderFare(admin, ride);
+    } catch (err) {
+      console.error('[send-ride-receipt] price lookup failed for ride', rideId, (err as { message?: string })?.message ?? String(err));
+      return fail(req, 'internal', 500);
+    }
+
     let sendRes: Response;
     try {
       sendRes = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
@@ -171,9 +282,9 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           template: role === 'driver' ? 'ride_driver_receipt' : 'ride_receipt',
           recipient_email: email,
-          subject: role === 'driver' ? 'Tu comprobante de ingreso TriciGo' : 'Tu recibo de viaje TriciGo',
-          locale: 'es',
-          data: receipt,
+          // The template picks the subject with data.locale.
+          locale: language,
+          data: { ...receipt, ...price, locale: language },
         }),
       });
     } catch (err) {

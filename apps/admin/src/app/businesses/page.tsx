@@ -5,7 +5,7 @@ import { Building2 } from 'lucide-react';
 import { corporateService, fleetService } from '@tricigo/api';
 import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import type { CorporateAccount, CorporateAccountStatus } from '@tricigo/types';
+import type { CorporateAccountStatus } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
@@ -13,6 +13,7 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
 
+type DirectoryAccount = Awaited<ReturnType<typeof corporateService.listDirectoryPage>>['rows'][number];
 const PAGE_SIZE = 20;
 
 const STATUS_IDS: readonly CorporateAccountStatus[] = ['pending', 'approved', 'suspended', 'rejected'];
@@ -21,11 +22,12 @@ type Filter = 'all' | CorporateAccountStatus;
 export default function BusinessesPage() {
   const { t } = useTranslation('admin');
   const [tab, setTab] = useState<Filter>('all');
-  const [accounts, setAccounts] = useState<CorporateAccount[]>([]);
+  const [accounts, setAccounts] = useState<DirectoryAccount[]>([]);
   const [fleetAccountIds, setFleetAccountIds] = useState<Set<string>>(new Set());
   const [pendingDrivers, setPendingDrivers] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(0);
   useUrlFilter('status', STATUS_IDS, setTab);
   const beginRequest = useRequestGuard();
@@ -43,11 +45,10 @@ export default function BusinessesPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await corporateService.listAccounts(
-        tab === 'all' ? undefined : tab,
-        page,
-        PAGE_SIZE,
+      const { rows: data, hasMore: more } = await corporateService.listDirectoryPage(
+        tab === 'all' ? undefined : tab, page,
       );
+      if (!isLatest()) return;
       // A fleet request sent from the app is only flagged is_fleet_owner once
       // approved; until then its driver_fleets row is what marks it.
       const [withFleet, pending] = await Promise.all([
@@ -56,11 +57,13 @@ export default function BusinessesPage() {
       ]);
       if (!isLatest()) return;
       setAccounts(data);
+      setHasMore(more);
       setFleetAccountIds(withFleet);
       setPendingDrivers(pending);
     } catch (err) {
       if (!isLatest()) return;
       setAccounts([]);
+      setHasMore(false);
       setFleetAccountIds(new Set());
       setPendingDrivers(new Map());
       setError(getErrorMessage(err));
@@ -73,7 +76,7 @@ export default function BusinessesPage() {
     void fetchAccounts();
   }, [fetchAccounts]);
 
-  const columns: DataColumn<CorporateAccount>[] = [
+  const columns: DataColumn<DirectoryAccount>[] = [
     {
       id: 'name',
       header: t('businesses.col_company', { defaultValue: 'Empresa' }),
@@ -140,7 +143,7 @@ export default function BusinessesPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('businesses.page_eyebrow', { defaultValue: 'Crecimiento · aliados' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('businesses.title', { defaultValue: 'Empresas aliadas' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -158,7 +161,7 @@ export default function BusinessesPage() {
         }}
       />
 
-      <DataTable<CorporateAccount>
+      <DataTable<DirectoryAccount>
         columns={columns}
         rows={accounts}
         keyField="id"
@@ -170,8 +173,14 @@ export default function BusinessesPage() {
           title: t('businesses.empty_title', { defaultValue: 'Sin empresas aliadas' }),
           body: t('businesses.empty_body', { defaultValue: 'Cuando se sume una cuenta corporativa, va a aparecer aquí.' }),
         }}
+        // Each state is a filter: «Sin empresas aliadas» under «Suspendidas» would be false.
+        filtered={tab !== 'all'}
+        onClearFilters={() => {
+          setTab('all');
+          setPage(0);
+        }}
         rowHref={(a) => `/businesses/${a.id}`}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: accounts.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         onPaginationChange={(next) => setPage(next.page)}
       />
     </div>

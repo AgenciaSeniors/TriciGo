@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
+import { BackToSettings } from '@/components/settings/BackToSettings';
 import { adminService } from '@tricigo/api/services/admin';
 import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
@@ -27,8 +27,10 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'pricing.filter_moto', value: 'moto_standard' },
   { labelKey: 'pricing.filter_auto', value: 'auto_standard' },
   { labelKey: 'pricing.filter_confort', value: 'auto_confort' },
+  { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
 ] as const;
 
+// Without bicicleta_envio: its rules are written by the server from the moto's (00780).
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
@@ -311,9 +313,7 @@ export default function PricingPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <BackToSettings />
       {error && (
         <AdminErrorBanner
           message={error}
@@ -441,7 +441,6 @@ export default function PricingPage() {
                     <button
                       key={idx}
                       type="button"
-                      aria-label={`${label} ${selected ? '(selected)' : ''}`}
                       aria-pressed={selected}
                       className={`px-2 py-1 rounded text-xs font-medium ${
                         selected ? 'bg-primary-500 text-white' : 'bg-surface-sunken text-ink-muted'
@@ -567,7 +566,6 @@ export default function PricingPage() {
                               <button
                                 key={idx}
                                 type="button"
-                                aria-label={`${label} ${selected ? '(selected)' : ''}`}
                                 aria-pressed={selected}
                                 className={`px-1 py-0.5 rounded text-[10px] ${
                                   selected ? 'bg-primary-500 text-white' : 'bg-surface-sunken text-ink-muted'
@@ -598,7 +596,7 @@ export default function PricingPage() {
                   <td className="px-4 py-3">
                     <button
                       onClick={() => toggleActive(r)}
-                      disabled={!isSuperAdmin}
+                      disabled={!isSuperAdmin || !!r.derived_from}
                       aria-label={r.is_active ? t('pricing.deactivate_rule', { defaultValue: 'Deactivate rule' }) : t('pricing.activate_rule', { defaultValue: 'Activate rule' })}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
                         r.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
@@ -608,7 +606,9 @@ export default function PricingPage() {
                     </button>
                   </td>
                   <td className={`${STICKY_ACTION_CELL} px-4 py-3`}>
-                    {editingId === r.id ? (
+                    {r.derived_from ? (
+                      <span className="text-xs text-ink-muted">{t('pricing.follows_moto')}</span>
+                    ) : editingId === r.id ? (
                       <div className="flex gap-2">
                         <button
                           onClick={handleSave}
@@ -619,7 +619,8 @@ export default function PricingPage() {
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+                          disabled={saving}
+                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200 disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
@@ -628,7 +629,8 @@ export default function PricingPage() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => startEdit(r)}
-                          disabled={!isSuperAdmin}
+                          // The answer of the row being saved closes the editor: it must be that row's.
+                          disabled={saving || !isSuperAdmin}
                           title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
                           className="text-sm text-primary-500 hover:underline disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
                         >
