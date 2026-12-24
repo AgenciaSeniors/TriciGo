@@ -660,10 +660,11 @@ export interface RecordWalletEntry {
 /**
  * RLS answers an update of somebody without permission with no row and no error: a role that changed
  * with the page open, or a session closed in another tab. Without this, the panel says it was saved.
+ * The panel has the words for the code (`ops_errors.NOTHING_WRITTEN`).
  */
 function requireWrittenRow(rows: unknown[] | null): void {
   if (rows?.length) return;
-  throw new AppError('No se guardó: tu cuenta ya no puede cambiarlo o la fila ya no existe. Recarga la página.', 'NOTHING_WRITTEN', 400);
+  throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
 }
 
 export const adminService = {

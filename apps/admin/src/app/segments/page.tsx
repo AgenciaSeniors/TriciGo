@@ -71,30 +71,8 @@ export default function SegmentsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
 
-  const segmentLabel = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Nunca pidieron',
-      missed_ride: 'Sin chofer',
-      lapsed: 'Viajaron, +30 días sin pedir',
-      new_users: 'Recién llegados',
-      power_users: 'Los que más piden',
-      inactive: 'Inactivos',
-      by_province: 'Por provincia de recogida',
-    };
-    return t(`segments.type_${type}`, { defaultValue: fallbacks[type] });
-  };
-  const segmentDescription = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Se registraron y nunca pidieron un viaje.',
-      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
-      lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
-      new_users: 'Se registraron en los últimos 7 días.',
-      power_users: 'Pidieron más de 10 viajes.',
-      inactive: 'No pidieron nada en 30 días. Incluye a quien nunca pidió.',
-      by_province: 'Pasajeros cuyo viaje más reciente se pidió en esa provincia. No es donde viven.',
-    };
-    return t(`segments.desc_${type}`, { defaultValue: fallbacks[type] });
-  };
+  const segmentLabel = (type: SegmentType): string => t(`segments.type_${type}`);
+  const segmentDescription = (type: SegmentType): string => t(`segments.desc_${type}`);
 
   const [error, setError] = useState<string | null>(null);
   const [counts, setCounts] = useState<Record<SegmentType, number | null>>(EMPTY_COUNTS);

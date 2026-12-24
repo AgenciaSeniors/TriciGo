@@ -4057,7 +4057,8 @@
     "driver_license_missing": "La licencia de conducción más reciente del conductor falta o no está verificada.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
-    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."
+    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico.",
+    "NOTHING_WRITTEN": "No se guardó: tu cuenta ya no puede cambiarlo o la fila ya no existe. Recarga la página."
   },
   "labels": {
     "other": "Otro",
@@ -4367,5 +4368,15 @@
     "csv_yes": "Sí",
     "csv_no": "No",
     "csv_unknown": "sin dato"
+  },
+  "photo_crop": {
+    "title": "Encuadra la foto",
+    "description": "Arrastra la foto o muévela con las flechas del teclado, y usa el control para acercar. Lo que quede dentro del marco es exactamente lo que verá el pasajero.",
+    "frame": "Encuadre de la foto: muévela con las flechas",
+    "zoom": "Acercar",
+    "use": "Usar esta foto",
+    "error_read": "No se pudo leer la imagen.",
+    "error_browser": "El navegador no permitió procesar la imagen.",
+    "error_crop": "No se pudo recortar la imagen."
   }
 }

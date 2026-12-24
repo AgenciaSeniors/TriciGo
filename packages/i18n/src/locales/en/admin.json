@@ -4057,7 +4057,8 @@
     "driver_license_missing": "The driver's newest driver's license is missing or not verified.",
     "plate_in_use_elsewhere": "Another account is online with that plate right now. Confirm it once they go offline.",
     "invalid_decision": "That decision doesn't exist.",
-    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team."
+    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team.",
+    "NOTHING_WRITTEN": "It was not saved: your account can no longer change it, or the row no longer exists. Reload the page."
   },
   "labels": {
     "other": "Other",
@@ -4367,5 +4368,15 @@
     "csv_yes": "Yes",
     "csv_no": "No",
     "csv_unknown": "unknown"
+  },
+  "photo_crop": {
+    "title": "Frame the photo",
+    "description": "Drag the photo or move it with the arrow keys, and use the slider to zoom in. What is inside the frame is exactly what the passenger will see.",
+    "frame": "Photo framing: move it with the arrow keys",
+    "zoom": "Zoom in",
+    "use": "Use this photo",
+    "error_read": "The image could not be read.",
+    "error_browser": "The browser did not allow the image to be processed.",
+    "error_crop": "The image could not be cropped."
   }
 }

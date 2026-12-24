@@ -4057,7 +4057,8 @@
     "driver_license_missing": "A carteira de motorista mais recente do condutor está faltando ou não foi verificada.",
     "plate_in_use_elsewhere": "Outra conta está conectada agora com essa placa. Confirme-a quando ela se desconectar.",
     "invalid_decision": "Essa decisão não existe.",
-    "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica."
+    "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica.",
+    "NOTHING_WRITTEN": "Não foi salvo: sua conta não pode mais alterar isto ou a linha não existe mais. Recarregue a página."
   },
   "labels": {
     "other": "Outro",
@@ -4367,5 +4368,15 @@
     "csv_yes": "Sim",
     "csv_no": "Não",
     "csv_unknown": "sem dado"
+  },
+  "photo_crop": {
+    "title": "Enquadre a foto",
+    "description": "Arraste a foto ou mova-a com as setas do teclado, e use o controle para aproximar. O que ficar dentro da moldura é exatamente o que o passageiro verá.",
+    "frame": "Enquadramento da foto: mova-a com as setas",
+    "zoom": "Aproximar",
+    "use": "Usar esta foto",
+    "error_read": "Não foi possível ler a imagem.",
+    "error_browser": "O navegador não permitiu processar a imagem.",
+    "error_crop": "Não foi possível recortar a imagem."
   }
 }

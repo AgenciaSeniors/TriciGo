@@ -14,6 +14,7 @@ import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
 import { DialogField } from '@/components/ui/DialogField';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { opsErrorMessage } from '@/lib/opsErrors';
 
 // No 'surge' label: zone surge was dropped in 00376 and 00790 moved the last such zone to
 // 'operational' (TG-138). An unknown type shows its raw value.
@@ -69,7 +70,8 @@ export default function ZonesPage() {
       setNameError(t('zones.error_name'));
       return;
     }
-    if (next === editing.name) {
+    // Not touched (a stored «Centro » is not a change), or it says the same as before.
+    if (name === editing.name || next === editing.name) {
       setEditing(null);
       return;
     }
@@ -81,7 +83,7 @@ export default function ZonesPage() {
       showToast('success', t('common.changes_saved'));
       void fetchZones();
     } catch (err) {
-      setSaveError(getErrorMessage(err));
+      setSaveError(opsErrorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -94,7 +96,7 @@ export default function ZonesPage() {
       setPendingToggle(null);
     } catch (err) {
       // The question stays open: the same button tries again.
-      showToast('error', getErrorMessage(err));
+      showToast('error', opsErrorMessage(err, t));
     }
   }
 

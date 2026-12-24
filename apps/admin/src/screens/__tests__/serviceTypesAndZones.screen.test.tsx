@@ -96,6 +96,28 @@ describe('service types', () => {
     expect(writes).toEqual([]);
   });
 
+  // A name stored with a space at its end («Moto »): somebody else may be renaming it right now.
+  it('a stored name with a space at its end is not sent along with a new price', async () => {
+    table('service_type_configs', [{ ...moto, name_es: 'Moto ' }]);
+    await open(ServiceTypesPage);
+    await pressRow('Editar Moto');
+    await typeInto(getField(a('service_types.col_min')), '600');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const { updated_at: _when, ...body } = writes[0]!.body as Record<string, unknown>;
+    expect(body).toEqual({ min_fare_cup: 600, min_fare_usd: 0.6 });
+  });
+
+  it('taking that space out is a change, and it is saved', async () => {
+    table('service_type_configs', [{ ...moto, name_es: 'Moto ' }]);
+    await open(ServiceTypesPage);
+    await pressRow('Editar Moto');
+    await typeInto(getField(a('service_types.col_name')), 'Moto');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ name_es: 'Moto' });
+  });
+
   it('a refusal of the server stays in the window with what was typed', async () => {
     onWrite = () => json({ message: 'La base no respondió.' }, { status: 500 });
     await open(ServiceTypesPage);
@@ -113,14 +135,14 @@ describe('service types', () => {
     await pressRow('Editar Moto');
     await typeInto(getField(a('service_types.col_min')), '600');
     await press(getButton(a('common.save')));
-    await waitFor(() => expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('No se guardó'));
+    await waitFor(() => expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe(a('ops_errors.NOTHING_WRITTEN')));
     expect(screenText()).not.toContain(a('common.changes_saved'));
     await press(getButton(a('common.cancel')));
 
     await pressRow('Desactivar Moto');
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(writes).toHaveLength(2));
-    await waitFor(() => expect(document.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screenText()).toContain(a('ops_errors.NOTHING_WRITTEN')));
     expect(queryAllButtons('Activar Moto')).toEqual([]);
   });
 
@@ -193,12 +215,28 @@ describe('zones', () => {
     await waitFor(() => expect(screenText()).toContain(reason));
   });
 
+  it('a stored name with a space at its end is not sent when nobody touched it', async () => {
+    table('zones', [{ ...airport, name: 'Aeropuerto ' }]);
+    await open(ZonesPage);
+    await pressRow('Editar Aeropuerto');
+    await press(getButton(a('common.save')));
+    expect(dialog()).toBeNull();
+    expect(writes).toEqual([]);
+
+    // Taking the space out is a change.
+    await pressRow('Editar Aeropuerto');
+    await typeInto(getField(a('zones.col_name')), 'Aeropuerto');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ name: 'Aeropuerto' });
+  });
+
   it('an answer that wrote no row keeps the zone as it was', async () => {
     onWrite = () => json([]);
     await open(ZonesPage);
     await pressRow('Desactivar Aeropuerto');
     await press(inDialog(a('common.deactivate')));
-    await waitFor(() => expect(screenText()).toContain('No se guardó'));
+    await waitFor(() => expect(screenText()).toContain(a('ops_errors.NOTHING_WRITTEN')));
     expect(queryAllButtons('Activar Aeropuerto')).toEqual([]);
   });
 
