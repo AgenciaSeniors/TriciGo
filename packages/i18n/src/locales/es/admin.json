@@ -1524,6 +1524,7 @@
     "min_help": "Es también el piso: un viaje con un precio menor se rechaza.",
     "error_name": "Escribe un nombre.",
     "error_amount": "Escribe un número entero, de 0 en adelante.",
+    "error_amount_high": "Es demasiado alto: el máximo es {{max}}.",
     "error_passengers": "Escribe un número entero, de 0 a {{max}}.",
     "deactivate_title": "¿Desactivar {{name}}?",
     "deactivate_confirm": "La app y la web dejan de darle precio, así que nadie podrá pedirlo. Los viajes de este servicio que ya se pidieron no se podrán aceptar ni cobrar hasta que lo vuelvas a activar: espera a que terminen.",

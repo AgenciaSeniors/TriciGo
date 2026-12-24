@@ -14,6 +14,7 @@ import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -94,7 +95,7 @@ export default function GiftsPage() {
   const closeFreeze = () => setFreezeModal((p) => ({ ...p, open: false }));
 
   const handleConfirmFreeze = async () => {
-    if (freezing || freezeModal.reason.trim().length < 3) return;
+    if (freezing || !isReasonValid(freezeModal.reason)) return;
     setFreezing(true);
     try {
       await adminService.freezeWallet(freezeModal.userId, freezeModal.reason.trim());
@@ -343,7 +344,7 @@ export default function GiftsPage() {
         actions={
           <>
             <DialogButton onClick={closeFreeze} disabled={freezing}>{t('gifts.cancel', { defaultValue: 'Cancelar' })}</DialogButton>
-            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || freezeModal.reason.trim().length < 3}>
+            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || !isReasonValid(freezeModal.reason)}>
               {freezing ? t('common.processing') : t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
             </DialogButton>
           </>

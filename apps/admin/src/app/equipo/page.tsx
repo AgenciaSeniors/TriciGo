@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 
 const ROLES: TeamRole[] = ['super_admin', 'admin', 'operator', 'marketing'];
@@ -309,7 +310,7 @@ export default function TeamPage() {
             <DialogButton
               tone="primary"
               onClick={() => void confirmRoleChange()}
-              disabled={changingRole || !roleChange || roleChange.reason.trim().length < 5 || roleChange.role === roleChange.member.role}
+              disabled={changingRole || !roleChange || !isReasonValid(roleChange.reason, 5) || roleChange.role === roleChange.member.role}
             >
               {changingRole ? t('common.saving') : t('team.save', { defaultValue: 'Guardar' })}
             </DialogButton>
