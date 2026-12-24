@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -120,7 +120,12 @@ const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, mar
 // The words of a movement and its amount: side by side while both fit, and the amount under the words
 // when they do not (large text left the words one letter wide).
 const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
-const ROW_WORDS = { flexGrow: 1, flexShrink: 1, flexBasis: 100 } as const;
+/**
+ * The minimum width is what sends the amount under the words. Yoga gives a base of 0 to the only child of
+ * a row that grows and shrinks, whatever its `flexBasis`, so without it the amount always "fits" beside
+ * them. It holds the longest word of a title, and grows with the text up to where `Text` stops (200 %).
+ */
+const rowWords = (fontScale: number) => ({ flex: 1, minWidth: 100 * Math.min(Math.max(fontScale, 1), 2) });
 const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
 
 /** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
@@ -684,6 +689,7 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const words = rowWords(useWindowDimensions().fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -1367,7 +1373,7 @@ function NativeWalletScreen() {
               <Ionicons name={walletTxnIcon(movementIconView(item)) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
             </View>
             <View style={ROW_BODY}>
-              <View style={ROW_WORDS}>
+              <View style={words}>
                 <Text
                   style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
                 >
@@ -1767,7 +1773,7 @@ function NativeWalletScreen() {
                   }}
                 >
                   <View style={ROW_BODY}>
-                    <View style={ROW_WORDS}>
+                    <View style={words}>
                       <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
                         {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
                       </Text>

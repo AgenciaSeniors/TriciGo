@@ -10,7 +10,7 @@
 import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Dimensions, Linking, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -836,6 +836,35 @@ describe('TG-122: a row with a long title or large text', { timeout: 30_000 }, (
     const row = title.parentElement!.parentElement!;
     expect(row.contains(amount)).toBe(true);
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+
+  // Seen on an iPhone 17 at 160 % and over: the amount stayed beside the words, and the title came out one
+  // letter wide. Yoga, the layout engine of the phone, gives a base of 0 to the only child of a row that
+  // grows and shrinks (computeFlexBasisForChildren, singleFlexChild), whatever its `flexBasis`: everything
+  // "fits" and nothing wraps. A browser does not do that, so Chromium never showed it. Only a minimum
+  // width counts there, and it grows with the text because it has to hold the longest word of a title.
+  describe('keeps a minimum width for its words, which is what makes the amount go under them', () => {
+    const textAt = (fontScale: number) => vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 402, height: 874, scale: 3, fontScale });
+    const minWidthOf = (title: HTMLElement) => getComputedStyle(title.parentElement!).minWidth;
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    // The text stops growing at 200 % (maxFontSizeMultiplier of Text).
+    it.each([[1, '100px'], [1.6, '160px'], [2.14, '200px']])('a movement, with the text at %s', async (scale, width) => {
+      textAt(scale);
+      backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'fx', net_amount: 14, leg_amounts: [14] }]));
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Ajuste por tipo de cambio')))).toBe(width);
+    });
+
+    it('the opened gift too', async () => {
+      textAt(1.6);
+      const gift = 'a0000000-0000-4000-8000-000000000001';
+      backend.onPath(MOVEMENTS, (req) => json((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id === gift
+        ? [{ ...RIDE_PAYMENT, transaction_id: 'gift', kind: 'gift', net_amount: 500, leg_amounts: [500], transfer_id: gift }] : []));
+      setSearchParams({ gift, opened: '1' });
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Te regalaron TriciCoin')))).toBe('160px');
+    });
   });
 });
 
