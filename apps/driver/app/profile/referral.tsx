@@ -56,13 +56,15 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  /** Shows the mark for a moment after a code is applied (TG-457). */
-  const [applied, setApplied] = useState(false);
+  /** The notice of the code just applied: the mark shows for a moment, then this (TG-457). */
+  const [applied, setApplied] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [rewards, setRewards] = useState<{ rider: number | null; driver: number | null; welcome: number | null } | null>(null);
+  const [rewards, setRewards] = useState<{ rider: number | null; driver: number | null; welcome: number | null; invited: number | null } | null>(null);
   const rider = rewards?.rider ?? 0;
   const driver = rewards?.driver ?? 0;
   const welcome = driver > 0 ? rewards?.welcome ?? 0 : 0;
+  // Who gets the shared code can be a rider or a driver: the amount that both of them would get.
+  const invited = rider > 0 ? rewards?.invited ?? 0 : 0;
   const invitation = rider && driver
     ? rider === driver
       ? t('profile.referral_share_help', { bonus: formatTriciCoinName(rider) })
@@ -97,6 +99,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         rider: base,
         driver: effective(amount(driverBonusRaw), base),
         welcome: effective(amount(driverWelcomeRaw), amount(welcomeRaw)),
+        invited: amount(welcomeRaw),
       });
     } catch (err) {
       if (read !== latestRead.current) return;
@@ -112,7 +115,9 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: t('profile.referral_share_message', { code: myCode }),
+        message: invited > 0
+          ? t('profile.referral_share_message', { code: myCode })
+          : t('profile.referral_share_neutral_rider', { code: myCode }),
       });
     } catch {
       /* user cancelled share */
@@ -126,7 +131,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
       await referralService.applyReferralCode(userId, inputCode.trim());
       setInputCode('');
       setHasBeenReferred(true);
-      setApplied(true);
+      // Chosen now: the amounts are read again while the mark shows.
+      setApplied(welcome > 0 ? t('profile.referral_success_message') : t('profile.referral_accepted_neutral_rider'));
       fetchData();
     } catch (err) {
       const message = err instanceof Error ? err.message : t('profile.referral_error');
@@ -167,8 +173,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
 
   // After the mark, not over it: this notice waits for the person.
   const showAppliedNotice = () => {
-    setApplied(false);
-    Alert.alert(t('profile.referral_success_title'), t('profile.referral_success_message'));
+    setApplied(null);
+    if (applied) Alert.alert(t('profile.referral_success_title'), applied);
   };
 
   return (

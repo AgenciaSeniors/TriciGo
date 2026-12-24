@@ -23,7 +23,7 @@ Cuando tu cuenta de conductor ya está aprobada, entra en **Perfil** y toca **Do
 2. Para el carné de identidad, la licencia de conducción, la matrícula o la licencia operativa, elige **Foto / Galería** o **Documento (PDF)**. Para la selfie o la foto del vehículo, elige **Tomar foto** o **Seleccionar de galería**.
 3. Espera a que termine la subida y revisa el estado. Si una foto de iCloud no se abre, ábrela primero en Fotos para que se descargue y vuelve a elegirla.
 
-Si en lugar del nombre ves **No se pudo confirmar el vehículo. Revisa Mis vehículos.**, corrige el documento en [Mis vehículos](vehiculos.es.md).
+Si en lugar del nombre ves **Revisa Mis vehículos y vuelve a intentarlo.**, corrige el documento en [Mis vehículos](vehiculos.es.md). Si ves **No pudimos cargar los datos de tu vehículo.**, comprueba la conexión y vuelve a abrir la pantalla.
 
 Si el enlace del correo abre una página web, toca **Abrir en TriciGo Conductor** en tu teléfono. Los documentos se suben desde la app.
 
