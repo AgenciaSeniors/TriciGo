@@ -23,6 +23,9 @@ interface FinishRideSheetProps {
   fromCancel: boolean;
   pickupAddress: string;
   dropoffAddress: string;
+  /** The agreed price in the trip's unit (formatRideAmount). */
+  fareText: string;
+  /** The same price as cash, for "Cobrar … en efectivo". */
   fareCup: number;
   rideShortCode: string;
   onConfirm: () => void;
@@ -82,7 +85,7 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                 <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_amount', { defaultValue: 'Precio acordado' })}
                 </Text>
-                <Text variant="h3" style={{ color: midnightEmber.accent[500] }}>{formatCUP(p.fareCup)}</Text>
+                <Text variant="h3" style={{ color: midnightEmber.accent[500] }}>{p.fareText}</Text>
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.' })}
                 </Text>

@@ -1798,6 +1798,7 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
+        fareText={formatRideAmount(activeTrip, expected.fareCup)}
         fareCup={expected.fareCup}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}

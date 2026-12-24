@@ -8,7 +8,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, presenceService, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
+import { formatCUP, formatRideAmount, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
@@ -519,7 +519,7 @@ export function useDriverRideInit() {
       toldChargeIds.add(earlier.rideId);
       if (!row || !isChargedTo(row, owner.driverId)) return;
       const cash = row.payment_method === 'cash' ? row.final_fare_cup : row.payment_method === 'mixed' ? row.cash_amount_cup : null;
-      const amount = formatCUP(cash ?? row.final_fare_cup ?? 0);
+      const amount = cash != null ? formatCUP(cash) : formatRideAmount(row, row.final_fare_cup ?? 0);
       triggerHaptic('warning');
       Toast.show({
         type: 'info',

@@ -1325,7 +1325,7 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          fareCup={riderExpectedFareCup(activeRide)}
+          amount={formatRideAmount(activeRide, riderExpectedFareCup(activeRide))}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.

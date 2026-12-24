@@ -13,8 +13,10 @@
 //
 // The reviewer's ride: estimated 4,568, discount 300, final 4,268, tip 40,
 // charged 4,308. It renders on the active ride, the completion, the history
-// list and the detail. (The booking sheet and the search screen price an
-// estimate, not a ride row: the review checked them and they follow the rule.)
+// list and the detail, and on two cards those screens carry: "Sube tu oferta"
+// and the question that closes a trip. (The booking sheet and the search screen
+// price an estimate, not a ride row: the review checked them and they follow the
+// rule.)
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +29,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { FareRaiseCard } from '@/components/FareRaiseCard';
 import RidesScreen from '../../../app/(tabs)/rides';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -110,6 +113,29 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     expect(screenText()).toContain(`4,568 ${unit}`);
     expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
+  }, 30000);
+
+  it('the question that closes the trip: what a yes charges', async () => {
+    useRideStore.setState({ activeRide: { ...ride, status: 'in_progress', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
+      finish_requested_at: '2026-12-08T12:19:00Z' } as never });
+    await renderScreen(RideActiveView);
+    await waitFor(() => expect(screenText()).toContain(`Si confirmas, se cobran 4,268 ${unit}.`));
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+  }, 30000);
+
+  it('"Sube tu oferta": the price to keep and the one to pay', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [
+      { key: 'fare_raise_enabled', value: true }, { key: 'fare_raise_steps_pct', value: [10] },
+      { key: 'fare_raise_after_s', value: 0 },
+    ]));
+    await renderScreen(FareRaiseCard, {
+      ride: { ...ride, status: 'searching', driver_id: null, final_fare_cup: null, tip_amount: 0,
+        created_at: new Date(Date.now() - 60_000).toISOString() } as never,
+      onRaised: () => {},
+    });
+    await waitFor(() => expect(screenText()).toContain(`el precio sigue en 4,268 ${unit}`));
+    expect(screenText()).toMatch(new RegExp(`\\+10 %: pagas [\\d,]+ ${unit}`));
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   // The lines are the ones of every other place that shows this price (FareLines, TG-36).
