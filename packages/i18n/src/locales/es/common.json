@@ -412,6 +412,9 @@
     "delete_account_confirm_msg": "Esta acción no se puede deshacer. Se eliminarán inmediatamente tu cuenta, perfil y saldo. El historial de viajes se anonimiza (no se borra) para cumplir con la normativa de auditoría financiera.",
     "delete_account_error": "No se pudo eliminar la cuenta. Intenta de nuevo más tarde.",
     "delete_account_type": "Escribe ELIMINAR para confirmar",
+    "apple_revoke_title": "Quita TriciGo de tu cuenta de Apple",
+    "apple_revoke_msg": "TriciGo va a seguir en la lista de apps de tu cuenta de Apple, porque desde aquí no podemos quitarlo. Puedes eliminar tu cuenta ahora y después quitar TriciGo tú. Apple explica cómo en support.apple.com/102571.",
+    "apple_revoke_after": "Tu cuenta de TriciGo ya está eliminada, pero no pudimos quitar TriciGo de la lista de apps de tu cuenta de Apple. Quítalo tú: Apple explica cómo en support.apple.com/102571.",
     "edit_profile": "Editar perfil",
     "name": "Nombre completo",
     "phone": "Teléfono",
@@ -835,6 +838,7 @@
     "export_unavailable": "Exportación no disponible",
     "feature_unavailable": "Esta función todavía no está disponible.",
     "document_locked": "Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.",
+    "duplicate_record": "Este registro ya existe.",
     "photo_unreadable": "No pudimos abrir esa foto. Si está guardada en iCloud, ábrela primero en la app Fotos para que se descargue, o toma una foto nueva.",
     "photo_picker_failed": "No pudimos abrir la cámara ni la galería. Inténtalo de nuevo.",
     "invalid_email": "Correo inválido",
@@ -1365,7 +1369,10 @@
     },
     "error_state": {
       "title": "Algo salió mal",
-      "description": "No se pudo cargar la información. Intenta de nuevo."
+      "description": "No se pudo cargar la información. Intenta de nuevo.",
+      "no_connection": "Sin conexión a internet. Revisa tu red e intenta de nuevo.",
+      "session_expired": "Tu sesión venció. Cierra sesión y vuelve a entrar.",
+      "rate_limited": "Hiciste demasiados intentos. Espera un momento e intenta de nuevo."
     },
     "submit_poi_sheet": {
       "title": "Sugerir lugar",

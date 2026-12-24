@@ -530,6 +530,15 @@ Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{va
 - **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``) ni una clave sin punto guardada en una constante.
 - **El panel admin queda afuera:** es solo en español.
 
+### Un error en pantalla: nunca con las palabras del servidor, y nunca en lugar de la lista (TG-390, 2026-12-23)
+
+PostgREST y Postgres contestan en inglés técnico («Could not query the database for the schema cache»), y ese texto llegaba a la persona.
+
+- **Una lectura que falla** guarda la clave de `readErrorKey(err, 'app/qué-se-leía')` y la pantalla muestra `t(clave)`, así cambia con el idioma.
+- **Una acción que falla** muestra `getErrorMessage(err, t)`. El motivo que escribe nuestro servidor (un `RAISE` en español) pasa tal cual; lo de PostgREST y Postgres sale como «Error del servidor». Sin `t`, el texto es siempre español: unos 35 lugares de las apps todavía lo llaman así.
+- **Un log no usa `getErrorMessage`,** que ya no trae la causa técnica: en el conductor, `describeError(err)`.
+- **Si falla la página siguiente de una lista, la lista queda.** El motivo y «Reintentar» van debajo, y el botón pide esa misma página. Con `onEndReached`, el desplazamiento no la pide solo después de un fallo (`apps/driver/app/profile/reviews.tsx`).
+
 ### Eslint: warnings react-hooks/exhaustive-deps preexistentes
 
 `apps/driver/app/(tabs)/index.tsx` tiene 12 warnings preexistentes de `react-hooks/exhaustive-deps`. **Son intencionales** — agregar las deps faltantes en varios casos rompería la lógica (ej: `onlineSince` en el `setOnlineSince` effect crearía un loop). No son bug bait.
@@ -5776,7 +5785,7 @@ Decisión de Eduardo: un solo nombre visible, también para el saldo del conduct
 - **Una función que trabaja sobre un viaje que ya existe lee su fila de `service_type_configs` sin filtrar por `is_active`.** La fila está siempre: `rides.service_type` tiene una clave foránea con `ON DELETE RESTRICT`. Filtran solo las que eligen, cotizan o crean (`_ride_service_change_error`, `preview_stops_surcharge`, `tg_rides_validate_estimated_fare`).
 - **Cuerpos tras 00816** (md5, parche en sitio con verja; una migración que los redefina parte de estos y conserva sus líneas `-- 00816`): `complete_ride_and_pay` `736567ce…`, `accept_ride_v2` `fab412ed…`, `admin_assign_ride_to_driver` `76058720…`, `_waypoint_pricing` `eea411ce…`, `_write_ride_estimate_snapshot` `d5eb8d42…`. Ensayo: `supabase/tests/00816/run.sh`.
 - **Antes de prender `recurring_rides_enabled`:** `create_rides_for_recurring` saltea una regla que falla sin correr su próxima fecha. Con el servicio apagado, la regla queda en el pasado: al prenderlo pide enseguida un viaje de un día que ya pasó, o deja de pedir para siempre.
-- **Estado:** sin aplicar en prod.
+- **Estado:** aplicada en prod el 2026-12-24 por MCP (`20261224155600`), con el mismo md5 que el archivo. Probada después con QA Moto y QA Pasajero en un bloque revertido: aceptar, asignar desde soporte, agregar una parada y cobrar dan lo mismo con el servicio prendido y apagado.
 
 **Probar un cambio de tarifas sin dejar nada en prod:** un `DO` que aplica los `UPDATE`, llama a `recompute`, verifica y termina con `RAISE EXCEPTION '<valores>'` (la excepción deshace todo y devuelve los valores en el mensaje). Para el piso: insertar dentro de otro `DO` que termina en excepción un viaje **programado** (`scheduled_at` futuro, no se despacha a nadie) con la mínima nueva, y otro un peso por debajo, que debe rechazarse.
 
