@@ -7,11 +7,12 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { enrichWithCrossStreets, reverseGeocode, heldFixedSlot, kindAfterEdit, savedPlaceLabel, usablePosition } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { MapLoading } from '@/components/MapStatus';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { FormButton, FormMessage } from '@/components/FormField';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { WebErrorState } from '@/components/WebErrorState';
-import { WebSkeleton, WebSkeletonRows } from '@/components/WebSkeleton';
+import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { AccountPage } from '@/components/ui/AccountPage';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Choices } from '@/components/ui/Choice';
@@ -24,9 +25,10 @@ import { useRead } from '@/lib/useRead';
 import { useSessionUserId } from '@/lib/useSessionUserId';
 import { useShownAddress } from '@/lib/useShownAddress';
 
-const MapLoading = () => <WebSkeleton height="280px" rounded="1rem" />;
-
-const SavedLocationsMap = dynamic(() => import('./SavedLocationsMap'), { ssr: false, loading: MapLoading });
+const SavedLocationsMap = dynamic(() => import('./SavedLocationsMap'), {
+  ssr: false,
+  loading: () => <MapLoading className="saved-places-map" style={{ height: 280 }} />,
+});
 
 interface SavedLocation {
   label: string;

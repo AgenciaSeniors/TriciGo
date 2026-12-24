@@ -5,6 +5,10 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import MotoDeportivaPage from '@/app/moto-deportiva/page';
+import SettingsPage from '@/app/settings/page';
+import SupportPage from '@/app/support/page';
+import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
@@ -46,6 +50,24 @@ const COLUMNS: DataColumn<Row>[] = [
   { id: 'status', header: 'Estado', cell: (r) => <StatusBadge domain="ride" status={r.status} /> },
 ];
 
+/** The sizes of tailwind.config.ts, as the pages write them. */
+const TITLES = {
+  page: 'text-page md:text-page-lg', hero: 'text-page-md md:text-page-xl', '3xl': 'text-3xl', '2xl': 'text-2xl',
+  'title-lg': 'text-title-lg', 'title-md': 'text-title-md', title: 'text-title', 'title-sm': 'text-title-sm', eyebrow: 'text-eyebrow',
+};
+
+function Titles() {
+  return (
+    <div className="flex flex-col gap-5">
+      <DashboardHero name="maria.angeles" />
+      {/* An address without dots: its whole first part is one word, wider than the card with large text. */}
+      <DashboardHero name="maximilianomartinezcuba@correo.example" />
+      {Object.entries(TITLES).map(([size, look]) => <h2 key={size} data-size={size} className={`font-display font-semibold ${look}`}>Viajes</h2>)}
+      <SettingsPage />
+    </div>
+  );
+}
+
 function List({ state }: { state: string }) {
   const [sort, setSort] = useState<SortState | null>({ columnId: 'name', direction: 'asc' });
   const [page, setPage] = useState<PaginationState>({ page: state === 'past-end' ? 8 : 1, pageSize: 20, total: 1240 });
@@ -53,6 +75,9 @@ function List({ state }: { state: string }) {
   const [cleared, setCleared] = useState(false);
   const [checked, setChecked] = useState('');
   const { showToast } = useToast();
+  if (state === 'titles') return <Titles />;
+  if (state === 'moto') return <MotoDeportivaPage />;
+  if (state === 'support') return <SupportPage />;
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />
