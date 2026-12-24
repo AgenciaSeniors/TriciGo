@@ -42,6 +42,11 @@ library changes any of these.
   end it says `complete`, short of some, with no text. So the runner asks the phone: a failure
   without a reason is the signal if the phone lost it during the download, or if it notices
   within 90 s. NetInfo looks once a minute, so the runner has it look right away.
+- A phone without room does end the load (read in the same binary: under 12 MB free, plus the
+  file). The type of the error says so, but the library passes on only its text, which is the
+  one of a canceled load: "Load was canceled". Nothing in the apps cancels a load except
+  deleting its pack in the middle of it. So the runner reads those words as a full phone,
+  unless it deleted that pack in the last minute, and then only once.
 - Events are dropped until `createPack` has resolved. If everything was already on
   the phone, Android reports the end without progress and sends **no** event.
 - `state: 'complete'` only means `completed === required`, so an empty region

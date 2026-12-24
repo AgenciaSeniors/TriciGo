@@ -35,3 +35,22 @@
 .guest-ride-options button:focus-visible {
   outline-color: var(--text-primary);
 }
+
+/* Match the mobile request bar breakpoint. Leave space for the header above
+   and for the request button, validation notice and focus outline below. */
+@media (max-width: 768px) {
+  /* A second Tab can otherwise interrupt the pending smooth scroll. */
+  html:has(.guest-ride-form :focus-visible) {
+    scroll-behavior: auto;
+  }
+
+  .guest-ride-form button {
+    scroll-margin-block: 6rem 12rem;
+  }
+
+  /* With enlarged text, leave more of the viewport below the fields
+     for the validation notice that can appear on submission. */
+  .guest-ride-form input {
+    scroll-margin-block: 4.5rem 12rem;
+  }
+}

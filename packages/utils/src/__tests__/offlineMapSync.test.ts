@@ -84,6 +84,11 @@ function open(given: Partial<OfflineMapDeps> = {}) {
   return { sync, close, kill: () => { close(); phone.killApp(); }, ready: () => themes(false), unsure: () => themes(true) };
 }
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** Lets time pass, second by second, until that has happened. Six hours is the longest wait of the app. */
+const until = async (what: () => boolean) => {
+  for (let seconds = 0; seconds < 6 * 3_600 && !what(); seconds++) await pass(1_000);
+  expect(what()).toBe(true);
+};
 const asked = (op: Parameters<FakePhone['names']>[0]) => phone.names(op);
 const remembered = () => JSON.parse(disk.get('@tricigo/offline-pack-meta') ?? '{}') as Record<string, { lastUsedAt: number; unfinished?: boolean }>;
 
@@ -882,6 +887,104 @@ describe('a failure because the signal went, which the SDK does not say', () => 
   });
 });
 
+describe.each(['android', 'ios'] as const)('a phone without room, which the SDK calls a canceled load (%s)', (platform) => {
+  const resumes = () => asked('resumePackDownload').length;
+  /** Three of its seven tile packs, and its style. */
+  const halfPack = () => {
+    phone.store(LIGHT_PACK, LIGHT, STREETS.ne, STREETS.sw, 3);
+    phone.styles.add(LIGHT);
+  };
+  beforeEach(() => { phone.platform = platform; });
+
+  it('is known at once, and told once', async () => {
+    halfPack();
+    phone.freePacks = 0;
+    open();
+    await pass(5_000);
+    expect(said('pack failed')).toHaveLength(1);
+    expect(said('pack failed')[0]).toContain('"reason":"no-space"');
+    expect(said('pack failed')[0]).toContain('"retry_in_s":1800');
+    await pass(3 * 60 * MIN);
+    expect(tracked.map(({ event, facts }) => [event, facts.reason])).toEqual([['offline_map_failed', 'no-space']]);
+  });
+
+  it('keeps the half pack all day, and with room again fetches only what is missing', async () => {
+    halfPack();
+    phone.freePacks = 0;
+    phone.forgetsTiles = true;
+    const app = open();
+    await pass(24 * 60 * MIN);
+    expect(asked('deletePack')).toEqual([]);
+    expect(resumes()).toBeGreaterThanOrEqual(4);
+    expect(resumes()).toBeLessThanOrEqual(8);
+    phone.freePacks = Infinity;
+    await pass(7 * 60 * MIN);
+    expect(app.ready()).toEqual(['light']);
+    expect(asked('createPack')).toEqual([]);
+    expect(phone.fetched).toHaveLength(4);
+  });
+
+  it('is not what a pack deleted in the middle of its download says of itself', async () => {
+    halfPack();
+    phone.frozenLoads.add(LIGHT_PACK);
+    phone.cancelMs = 1_500;
+    const app = open();
+    await until(() => asked('createPack').length > 0);
+    expect(asked('deletePack')).toEqual([LIGHT_PACK]);
+    phone.frozenLoads.clear();
+    const failed = said('pack failed').length;
+    // The load of the deleted one ends now, with the new one of the same name on its way.
+    await pass(30_000);
+    expect(said('pack failed')).toHaveLength(failed);
+    expect(app.ready()).toEqual(['light']);
+  });
+
+  it('is what it is a while after a delete', async () => {
+    halfPack();
+    phone.failLoads.set(LIGHT_PACK, 'Unexpected response');
+    phone.forgetsTiles = true;
+    open();
+    await until(() => asked('createPack').length > 0);
+    phone.failLoads.clear();
+    await pass(1_500);
+    // The app sleeps for two minutes, and wakes up to a phone that is full.
+    vi.setSystemTime(Date.now() + 2 * MIN);
+    phone.freePacks = 0;
+    await pass(2_000);
+    expect(said('"reason":"no-space"')).toHaveLength(1);
+  });
+
+  it.each([
+    ['of another pack', 'no-space', () => { person.theme = 'dark'; phone.freePacks = 0; }],
+    ['with other words', 'network', () => { phone.failLoads.set(LIGHT_PACK, 'Connection reset'); phone.cancelMs = 20_000; }],
+    ['after the one it ends with', 'no-space', () => { phone.freePacks = 0; }],
+  ])('a delete does not excuse a failure %s', async (_what, reason, happens) => {
+    halfPack();
+    phone.frozenLoads.add(LIGHT_PACK);
+    phone.cancelMs = 500;
+    phone.onCall = ({ op }) => {
+      if (op !== 'deletePack') return;
+      phone.frozenLoads.clear();
+      happens();
+    };
+    open();
+    await until(() => asked('createPack').length > 0);
+    const failed = said('pack failed').length;
+    await pass(5_000);
+    expect(said('pack failed')).toHaveLength(failed + 1);
+    expect(said('pack failed')[failed]).toContain(`"reason":"${reason}"`);
+  });
+
+  it('is told from a download that does not even start, too', async () => {
+    halfPack();
+    phone.rejectNext.resumePackDownload = 'Load was canceled';
+    open();
+    await pass(10 * MIN);
+    expect(said('pack failed')).toHaveLength(1);
+    expect(said('pack failed')[0]).toContain('"reason":"no-space"');
+  });
+});
+
 describe('time that a download did not have', () => {
   /** The app is closed, or the phone sleeps: nothing runs, and the clock goes on. */
   const closedFor = (ms: number) => { vi.setSystemTime(Date.now() + ms); };
@@ -985,7 +1088,7 @@ describe('a download that never ends well', () => {
   });
 
   it('because the phone is full: a few tries a day', async () => {
-    phone.wastedLoads.set(LIGHT_PACK, 'No space left on device');
+    phone.wastedLoads.set(LIGHT_PACK, 'Load was canceled');
     open();
     await pass(24 * 60 * MIN);
     expect(tries()).toBeGreaterThanOrEqual(4);
@@ -993,7 +1096,7 @@ describe('a download that never ends well', () => {
   });
 
   it.each([
-    ['a full phone', 'No space left on device', 2],
+    ['a full phone', 'Load was canceled', 2],
     ['an answer nobody understands', 'Unexpected response', 8],
   ])('%s: opening the app again is not a reason to try again', async (_what, message, most) => {
     phone.wastedLoads.set(LIGHT_PACK, message);
@@ -1012,7 +1115,7 @@ describe('a download that never ends well', () => {
   });
 
   it('after a day it starts from zero', async () => {
-    phone.wastedLoads.set(LIGHT_PACK, 'No space left on device');
+    phone.wastedLoads.set(LIGHT_PACK, 'Load was canceled');
     const first = open();
     await pass(12 * 60 * MIN);
     first.kill();
@@ -1167,6 +1270,16 @@ describe('iOS, where the style is loaded apart', () => {
     await pass(5 * MIN);
     expect(phone.complete).toEqual([LIGHT_PACK]);
     expect(app.ready()).toEqual(['light']);
+  });
+
+  it('a style that does not fit on the phone is told as that', async () => {
+    phone.failStyles.set(LIGHT_PACK, 'Load was canceled');
+    const app = open();
+    await pass(30_000);
+    expect(app.ready()).toEqual([]);
+    expect(said('the style of a pack failed')).toHaveLength(1);
+    expect(said('the style of a pack failed')[0]).toContain('"reason":"no-space"');
+    expect(asked('resumePackDownload')).toEqual([]);
   });
 
   it('a style that never arrives is tried a few times a day, not every minute', async () => {

@@ -534,6 +534,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.sync-weather]
 verify_jwt = true
+[functions.sync-weather-forecast]
+verify_jwt = true
 [functions.check-sms-balance]
 verify_jwt = true
 [functions.check-digits-balance]

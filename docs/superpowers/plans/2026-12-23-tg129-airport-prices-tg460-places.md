@@ -28,7 +28,7 @@ To change a place: measure it again and change `lib/airport-routes.ts`. The line
 * `calculateBaseFare` with the metres and seconds above and the active rules, as the app does. The floor is the greater of the band minimum and the airport minimum (`get_zone_fare_minimums`, 00725).
 * Only Auto and Confort. They have room for luggage and the airport minimum is theirs. A tricycle or a motorcycle for 18 to 43 km is a claim nobody has confirmed.
 * The page says "aproximado", so an amount goes to the nearest 50 CUP (24,670 is shown as 24,650). The minimum is known to the peso: it is shown as it is, and nothing is shown under it. Hours that cost the same after that are one row.
-* If the airport minimum could not be read, there is no price: without it, the page would say 20,036 CUP for a trip that costs 24,250. The reader now tells "no minimum" from "not read" (`zoneMinimumsRead`).
+* If the airport minimum could not be read, there is no price: without it, the page would say 20,036 CUP for a trip that costs 24,250. The reader now tells "no minimum" from "not read", and asks for each route with its own two ends (`tripMinimums`).
 * The pages are built again every 10 minutes, like the ones with the table of prices.
 
 ## The popular places

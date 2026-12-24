@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, scheduleWithDay, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
-  waitStartsAt,
+  waitStartsAt, schedulePriceNote, SCHEDULE_PRICE_NOTE_TEXT,
 } from '../scheduleRide';
 
 const NOW = Date.parse('2026-12-10T15:02:30Z'); // 11:02 in Cuba
@@ -143,5 +143,21 @@ describe('when the rider starts to wait (00740)', () => {
     expect(waitStartsAt({ driver_arrived_at: null, is_scheduled: true, scheduled_at: hour })).toBeNull();
     expect(waitStartsAt({ driver_arrived_at: 'not a date', is_scheduled: true, scheduled_at: hour })).toBeNull();
     expect(waitStartsAt({ driver_arrived_at: '2026-12-10T15:12:00Z', is_scheduled: true, scheduled_at: 'not a date' })).toBe('2026-12-10T15:12:00Z');
+  });
+});
+
+describe('what the price of a scheduled ride says of the weather (00830)', () => {
+  it.each([
+    ['no price yet', null, 'price_note'],
+    ['a server that does not say (before 00830)', { surge_multiplier: 1.7 }, 'price_note'],
+    ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note'],
+    ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast'],
+    ['nobody knows yet', { surge_multiplier: 1, weather_source: 'none' }, 'price_note_no_forecast'],
+    ['it rains and it leaves soon', { surge_multiplier: 1.7, weather_source: 'now' }, 'price_note_now'],
+    ['it leaves soon and it is dry', { surge_multiplier: 1, weather_source: 'now' }, 'price_note'],
+    ['surcharges switched off', { surge_multiplier: 1, weather_source: 'off' }, 'price_note'],
+  ] as const)('%s', (_name, estimate, note) => {
+    expect(schedulePriceNote(estimate)).toBe(note);
+    expect(SCHEDULE_PRICE_NOTE_TEXT[note]).toMatch(/no cambia\.$/);
   });
 });

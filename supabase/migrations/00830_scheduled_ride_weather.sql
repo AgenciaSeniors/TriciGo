@@ -1,0 +1,117 @@
+-- 00830: a scheduled ride is priced with the weather of its own hour.
+--
+-- getLocalFareEstimate asked get_weather_surge(), the weather of the moment, also for a ride of next
+-- Tuesday: it raised a dry Tuesday because it was raining when it was booked, and left a stormy one at
+-- the dry price. Design: docs/superpowers/specs/2026-12-24-scheduled-ride-weather-design.md.
+--
+--   weather_forecast          one row per 3 hours, written every hour by the Edge Function
+--                             sync-weather-forecast. Closed: RLS without policies.
+--   get_weather_surge_at(at)  what the app and the web ask to price a ride:
+--                             {multiplier, source, condition}. source says where it comes from:
+--                               now       within 2 hours: get_weather_surge(), rain by hand included.
+--                                         Without it, scheduling half an hour later would skip the
+--                                         rain that is falling.
+--                               forecast  the step of that hour, read less than 6 hours ago
+--                               none      nobody knows yet (beyond 5 days, or the forecast is old): 1
+--                               off       weather_surge_enabled is off: 1
+--
+-- The price is still worked out when booking and does not change afterwards. Nothing on the server
+-- charges by this function, so the apps that do not know it go on as they are.
+--
+-- One row per step, 8 a day, never deleted: each hour the newer reading replaces it, so what stays is the
+-- last one before its hour. What a ride paid is in the ride (rides.surge_multiplier).
+--
+-- Order: deploy sync-weather-forecast first, or its job answers 404 until it is there.
+
+SET LOCAL lock_timeout = '5s';
+
+DO $needs$
+BEGIN
+  IF to_regprocedure('public.get_weather_surge()') IS NULL OR to_regprocedure('public.cron_http_post(text,text,jsonb,jsonb,integer)') IS NULL THEN
+    RAISE EXCEPTION '00830 needs get_weather_surge() (00775) and cron_http_post() (00506)';
+  END IF;
+END
+$needs$;
+
+CREATE TABLE IF NOT EXISTS public.weather_forecast (
+  slot_at         timestamptz PRIMARY KEY,          -- the END of the three hours it speaks of
+  multiplier      numeric NOT NULL CHECK (multiplier BETWEEN 1 AND 3),
+  condition       text NOT NULL,
+  rain_chance_pct integer NOT NULL CHECK (rain_chance_pct BETWEEN 0 AND 100),
+  temp_c          numeric NOT NULL,
+  points_ok       integer NOT NULL,
+  fetched_at      timestamptz NOT NULL
+);
+ALTER TABLE public.weather_forecast ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.weather_forecast FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.weather_forecast TO service_role;
+
+-- From this chance of rain on, the forecast raises the price (Settings, Platform config).
+INSERT INTO public.platform_config (key, value) VALUES ('weather_forecast_min_rain_chance_pct', '60'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.get_weather_surge_at(p_at timestamptz)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_row public.weather_forecast%ROWTYPE;
+BEGIN
+  IF p_at IS NULL OR p_at < now() + interval '2 hours' THEN
+    RETURN jsonb_build_object('multiplier', public.get_weather_surge(), 'source', 'now', 'condition', NULL);
+  END IF;
+  -- As get_weather_surge() reads it.
+  IF lower((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = 'weather_surge_enabled')) = 'false' THEN
+    RETURN jsonb_build_object('multiplier', 1, 'source', 'off', 'condition', NULL);
+  END IF;
+  -- The step that ends after the ride begins: one at 14:00 sharp is in 14:00-17:00, not in 11:00-14:00.
+  SELECT * INTO v_row FROM public.weather_forecast f
+   WHERE f.slot_at > p_at AND f.slot_at <= p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
+   ORDER BY f.slot_at LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('multiplier', 1, 'source', 'none', 'condition', NULL);
+  END IF;
+  RETURN jsonb_build_object('multiplier', v_row.multiplier, 'source', 'forecast', 'condition', v_row.condition);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.get_weather_surge_at(timestamptz) FROM PUBLIC;
+-- anon too: the web shows prices before signing in, as with get_weather_surge().
+GRANT EXECUTE ON FUNCTION public.get_weather_surge_at(timestamptz) TO anon, authenticated, service_role;
+COMMENT ON FUNCTION public.get_weather_surge_at(timestamptz) IS
+  '00830: the weather surcharge of a ride at that hour, for the quote: {multiplier, source: now|forecast|none|off, condition}.';
+
+SELECT cron.unschedule('sync-weather-forecast') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'sync-weather-forecast');
+SELECT cron.schedule('sync-weather-forecast', '11 * * * *', $cron$
+  SELECT public.cron_http_post('sync-weather-forecast',
+    url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/sync-weather-forecast',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || get_service_role_key(),
+                                  'apikey', get_service_role_key()),
+    body    := '{}'::jsonb);
+$cron$);
+
+DO $check$
+DECLARE
+  v_answer jsonb;
+BEGIN
+  IF has_table_privilege('anon', 'public.weather_forecast', 'SELECT, INSERT, UPDATE, DELETE')
+     OR has_table_privilege('authenticated', 'public.weather_forecast', 'SELECT, INSERT, UPDATE, DELETE')
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.weather_forecast'::regclass)
+     OR NOT has_table_privilege('service_role', 'public.weather_forecast', 'INSERT') THEN
+    RAISE EXCEPTION '00830: weather_forecast has to be closed to clients and open to service_role';
+  END IF;
+  IF (SELECT count(*) FROM cron.job WHERE jobname = 'sync-weather-forecast') <> 1 THEN
+    RAISE EXCEPTION '00830: the job is not there once';
+  END IF;
+  -- A price is asked without a session too, and the function reads two things that anon cannot.
+  BEGIN
+    SET LOCAL ROLE anon;
+    v_answer := jsonb_build_array(public.get_weather_surge_at(now()), public.get_weather_surge_at(now() + interval '3 days'));
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v_answer::text;
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN
+    IF v_answer -> 0 ->> 'source' <> 'now' OR (v_answer -> 1 ->> 'multiplier')::numeric NOT BETWEEN 1 AND 3 THEN
+      RAISE EXCEPTION '00830: get_weather_surge_at answers %', v_answer;
+    END IF;
+  END;
+END
+$check$;
+
+RESET lock_timeout;

@@ -187,7 +187,7 @@ En el emulador, con el corte completo (TCP y UDP 443, y el proxy cortado), esto 
 
 ## 7. El teléfono lleno
 
-**Pendiente (23/12/2026).** Al leer el código de Mapbox se vio que con el teléfono lleno contesta «Load was canceled», igual que cuando se cancela una descarga, y la app no los distingue. Hasta que se arregle, lo que sale es `reason: 'stalled'` a los 20 minutos, y no `no-space`.
+Para Mapbox el teléfono está lleno cuando quedan menos de 12 MB libres. Entonces corta la descarga y dice «Load was canceled», las mismas palabras de una descarga cancelada: la app lo lee como falta de espacio. Se leyó en el código de Mapbox (23/12/2026) y todavía no se ha probado en un emulador ni en un teléfono.
 
 Solo en el emulador. Mira cuánto queda y llénalo casi todo (cambia `3G` por el espacio libre menos unos 5 MB):
 
@@ -205,7 +205,7 @@ Desde cero, con señal:
 [OfflineMap] pack failed { …, reason: 'no-space', attempt: 1, retry_in_s: 1800 }
 ```
 
-Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí.
+Sale en segundos. Si a los 20 minutos sale `reason: 'stalled'`, la app no reconoció el teléfono lleno. Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí.
 
 Reabre la app dos veces: **no puede intentarlo de nuevo.** Con el teléfono lleno espera 30 minutos, después una hora, y así hasta seis, aunque se abra la app muchas veces.
 

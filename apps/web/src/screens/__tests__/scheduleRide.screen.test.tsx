@@ -57,14 +57,23 @@ const CONFIG = {
 };
 const DAWN = { ...CONFIG, id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5d', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
 
-// Three days from now in Cuba, at 3:30 in the morning.
-const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
+// Every test starts at 22:57 in Cuba, whatever time the suite runs: an hour from then, on the next
+// five minutes, is already tomorrow. A run at that hour failed on CI while the test worked out the day
+// with its own sum. Only Date is faked, and it keeps moving with real time: waitFor and the page's own
+// timers still run.
+const NOW = new Date('2026-12-24T02:57:00Z');
+/** What the field offers first at that hour (defaultScheduleAt), on Cuba's clock. */
+const OFFERED = '2026-12-24T00:00';
+// Three days from then in Cuba, at 3:30 in the morning.
+const DAY = scheduleToField(new Date(NOW.getTime() + 3 * 86_400_000)).slice(0, 10);
 
 let backend: FakeSupabase;
 const posted = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
 const field = () => document.querySelector('input[type="datetime-local"]') as HTMLInputElement | null;
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
   navigation.router.push.mockReset();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -111,7 +120,7 @@ describe('web /book, a ride for later', () => {
   it("sends the hour of Cuba, at that hour's price, and goes to the rides", async () => {
     expect(screenText()).toContain('Hora de Cuba');
     // Starts on an hour that can be booked, about an hour from now in Cuba.
-    expect(field()!.value.slice(0, 10)).toBe(scheduleToField(new Date(Date.now() + 62 * 60_000)).slice(0, 10));
+    expect(field()!.value).toBe(OFFERED);
 
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
@@ -161,6 +170,21 @@ describe('web /book, a ride for later', () => {
     const body = posted()[0]!.body as { scheduled_at: string; estimated_fare_cup: number };
     expect(scheduleToField(new Date(body.scheduled_at))).toBe(`${DAY}T10:30`);
     expect(body.estimated_fare_cup).toBe(1250);
+  });
+
+  // 00830: the price of a ride for later used the weather of the moment it was booked.
+  it.each([
+    [{ multiplier: 1.7, source: 'forecast', condition: 'rain' }, '3,400', 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.', 1.7, '03:31'],
+    [{ multiplier: 1, source: 'none', condition: null }, '2,000', 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.', 1, '03:32'],
+  ])('the weather of its hour sets the price, says why and is what gets booked: %j', async (weather, price, note, multiplier, hour) => {
+    backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
+    // The answer for an hour is kept for a moment: each case asks for its own.
+    await typeInto(field()!, `${DAY}T${hour}`);
+    await waitFor(() => expect(screenText()).toContain(price), WAIT_MS);
+    await waitFor(() => expect(screenText()).toContain(note), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]!.body).toMatchObject({ estimated_fare_cup: Number(price.replace(',', '')), surge_multiplier: multiplier });
   });
 
   it('a discount computed on the price of the previous hour goes', async () => {

@@ -36,6 +36,7 @@ import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
+import { TripOffShift } from './TripOffShift';
 import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
 import { isPaidTrip } from '@/utils/tripHistoryStatus';
@@ -278,6 +279,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
       topInset={sheetTopInset}
     >
       {sheetMeasure?.(sheetTopInset)}
+      <TripOffShift />
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (
