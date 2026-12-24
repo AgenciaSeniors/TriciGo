@@ -1428,6 +1428,14 @@ El texto de un campo vacío es su ejemplo (`placeholder`): TalkBack decía «Tri
 - **No quitar el enlace después de montado:** React Native 0.83 no lo borra.
 - **Las pruebas solo ven las propiedades.** Lo que se oye se comprueba con TalkBack en el emulador, que ya lo trae: se activa con `settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` y `settings put secure accessibility_enabled 1`.
 
+### `accessible` en un contenedor esconde sus botones en iPhone (TG-476, 2026-12-24)
+
+Un `View` con `accessible` es un solo elemento para el lector de pantalla, y VoiceOver no llega a nada de lo que tiene adentro. `Card` y `TintedCard` lo ponían siempre: en Configuración, «Eliminar cuenta» no existía para quien usa VoiceOver. En Android los botones de adentro sí se alcanzan, así que ahí no se nota.
+- **Una tarjeta es un contenedor.** Si solo tiene texto y se lee de una vez, quien la usa pasa `accessible` y su `accessibilityLabel`.
+- **Un texto agrupado con un botón al lado** son dos piezas: el grupo en su propio `View accessible`, y el botón afuera (las filas de movimientos de las billeteras, `WalletMigrationBanner`).
+- **Un `Pressable` ya es una sola pieza:** un botón o un enlace dentro de otro tampoco se alcanza («Leer los Términos», dentro de la casilla de aceptar).
+- `packages/utils/src/__tests__/readAsOnePiece.test.ts` falla con el primer caso y con una fila que dice `accessible`; el tercero no lo ve.
+
 ### `Alert.prompt` existe en Android y no hace nada (TG-150, 2026-12-10)
 
 «Eliminar cuenta» del conductor preguntaba `if (Alert.prompt)`, que en Android también es verdadero: React Native define la función en las dos plataformas, con el cuerpo solo para iOS. El botón no hizo nada en Android desde abril. Una confirmación escrita va en una hoja nuestra (`DeleteAccountSheet`), igual en las dos. La app del pasajero usa `Alert.alert`, que anda en las dos.
