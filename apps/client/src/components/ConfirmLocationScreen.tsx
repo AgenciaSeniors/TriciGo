@@ -468,7 +468,12 @@ export function ConfirmLocationScreen({
         zoomEnabled={true}
         pitchEnabled={true}
         rotateEnabled={true}
-        onCameraChanged={() => setLifted(true)}
+        onCameraChanged={() => {
+          setLifted(true);
+          // The pin is over another point now: the last middle the map said is not the one under it, and
+          // "Confirmar" waits for the map to say the new one (cross-review of #2074, rider-map-v4 B2).
+          placedRef.current = false;
+        }}
         onMapIdle={handleMapIdle}
       >
         {/* BUG-282 — key forces Camera remount when initialCenter resolves

@@ -266,6 +266,27 @@ describe('"Confirmar" while the map is still loading its streets', () => {
     expect(address).not.toContain('Calle 23 e/ L y M');
     expect(address).toMatch(/^Cerca de /);
   });
+
+  // Cross-review of #2074 (rider-map-v4 round 2, B2): moved, and the map did not say where its middle is now.
+  // "Confirmar" sent the point from before moving.
+  it('sends nothing when the map moved and cannot say where its middle is now, and the new point once it can', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    mapStandIn.center = [CAPITOLIO.longitude, CAPITOLIO.latitude];
+    await act(async () => (mapStandIn.mapProps.onMapIdle as () => void)());
+    await wait(400);
+    // The rider drags the map towards the Hotel Nacional, and the map does not answer where its middle is.
+    await act(async () => (mapStandIn.mapProps.onCameraChanged as () => void)());
+    mapStandIn.center = null;
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([HOTEL_NACIONAL]);
+  });
 });
 
 describe('without a map', () => {
