@@ -157,6 +157,43 @@ describe('Saved places: two changes that cross', () => {
     await remove(2);
     expect(onServer()).toEqual(['Casa', 'Gimnasio']);
   });
+
+  describe('two equal places with another one between them', () => {
+    beforeEach(async () => {
+      stored = ['Gimnasio', 'Casa', 'Gimnasio'].map(place);
+      await act(async () => { app.pull(); });
+      await waitFor(() => expect(onScreen()).toEqual(['Gimnasio', 'Casa', 'Gimnasio']));
+    });
+    const refresh = async () => { await act(async () => { app.pull(); }); await flush(); };
+
+    it.each([
+      ['ahead of the delete', () => undefined, 2],
+      ['with the delete done', () => pending[0]!.apply(), 1],
+    ])('both can be deleted with a refresh in the middle, %s', async (_when, reach, last) => {
+      await remove(0);
+      reach();
+      await refresh();
+      await remove(last);
+      await answerAll();
+      expect(onServer()).toEqual(['Casa']);
+      expect(onScreen()).toEqual(['Casa']);
+    });
+
+    it.each([
+      ['did not have it', (n: number) => pending[n]!.fail(), ['Gimnasio', 'Casa']],
+      ['had it', (n: number) => pending[n]!.lost(), ['Casa']],
+    ])('after a delete that failed, when the server %s, the other one is the one that goes', async (_what, end, left) => {
+      await remove(0);
+      const confirm = await askToDelete(2);
+      await end(0);
+      await refresh();
+      await confirm();
+      await flush();
+      expect(pending[1]!.sent).toEqual(left);
+      await pending[1]!.ok();
+      expect(onServer()).toEqual(left);
+    });
+  });
 });
 
 describe('Saved places: another account signs in with changes on their way', () => {
@@ -300,6 +337,22 @@ describe('Saved places: the screen opened again with a delete on its way', () =>
     await answerAll();
     expect(onServer()).toEqual(['Oficina']);
     expect(onScreen()).toEqual(['Oficina']);
+  });
+});
+
+describe('Saved places: a change that ends after the screen is gone', () => {
+  it('is saved, and says nothing to the account that looks now', async () => {
+    await fillNew('Nuevo');
+    await save();
+    await unmount();
+    await act(async () => { useAuthStore.getState().setUser(OTHER as never); });
+    unmount = (await renderScreen(SavedLocationsScreen)).unmount;
+    await waitFor(() => expect(onScreen()).toEqual(['Playa', 'Taller', 'Finca']));
+    vi.mocked(Toast.show).mockClear();
+    await answerAll();
+    expect(onServer()).toEqual(['Casa', 'Gimnasio', 'Oficina', 'Nuevo']);
+    expect(labels(others)).toEqual(['Playa', 'Taller', 'Finca']);
+    expect(Toast.show).not.toHaveBeenCalled();
   });
 });
 

@@ -88,6 +88,11 @@ export default function SavedLocationsScreen() {
   const locations = saved.places ?? NO_LOCATIONS;
   const listRef = useRef(list);
   listRef.current = list;
+  // Once the screen is gone, its changes finish without a word: another account may be looking.
+  useEffect(() => {
+    listRef.current = list;
+    return () => { listRef.current = null; };
+  }, [list]);
 
   // A read or a change brought the list: what waited for it, or failed before it, is over.
   useEffect(() => {

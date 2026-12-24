@@ -21,6 +21,16 @@ const samePlace = (a: SavedLocation, b: SavedLocation) =>
   a.label === b.label && a.address === b.address && a.latitude === b.latitude && a.longitude === b.longitude
   && (a.kind ?? null) === (b.kind ?? null) && (a.details ?? null) === (b.details ?? null);
 
+/** How many places `version` and `got` do not have in common, two equal ones counted as two. */
+function apart(version: SavedLocation[], got: SavedLocation[]): number {
+  const left = [...version];
+  const shared = got.filter((place) => {
+    const at = left.findIndex((old) => samePlace(old, place));
+    return at >= 0 && left.splice(at, 1).length > 0;
+  }).length;
+  return version.length + got.length - 2 * shared;
+}
+
 /**
  * The saved places of one account, as the server last had them, and the changes to them (TG-458).
  *
@@ -57,7 +67,7 @@ export function createSavedPlaceList(server: Server) {
   let started = 0;
   let newest = 0;
   // What the last write sent, while its answer is pending or in doubt: the server may have it.
-  let sent: SavedLocation[] = [];
+  let sent: SavedLocation[] | null = null;
   let failedAt: number | null = null;
   let writing = 0;
   let lastWrite: Promise<unknown> = Promise.resolve();
@@ -74,8 +84,10 @@ export function createSavedPlaceList(server: Server) {
     }
     if (mine < newest) return { shown: false };
     newest = mine;
-    // The version on its way and the one on the screen of a same place share its key.
-    let known = [...sent, ...(state.places ?? [])];
+    // The server had the list on the screen or the one on its way: the one this read is closest to gives
+    // its keys first, in its order. Two equal places are told apart only by that order.
+    const shown = state.places ?? [];
+    let known = sent && apart(sent, got.places) <= apart(shown, got.places) ? [...sent, ...shown] : [...shown, ...(sent ?? [])];
     for (const place of got.places) {
       const same = known.find((old) => samePlace(old, place));
       if (!same) continue;
@@ -85,7 +97,7 @@ export function createSavedPlaceList(server: Server) {
     }
     if (failedAt !== null && mine > failedAt) {
       failedAt = null;
-      sent = [];
+      sent = null;
     }
     profileId = got.profileId;
     show({ ...state, places: got.places });
@@ -124,7 +136,7 @@ export function createSavedPlaceList(server: Server) {
           failedAt = started;
           throw error;
         }
-        sent = [];
+        sent = null;
         newest = ++started;
         show({ places: next, saved: state.saved + 1 });
         return next;
