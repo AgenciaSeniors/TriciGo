@@ -220,11 +220,17 @@ ids (cheaper and faster), and the voice notes of the next delivery can be record
 
 ### Money of a question
 
-Every request stays under 48,000 characters, measured as it is sent, and an answer under 300 tokens.
-That is what the reservation covers, four times, with the dearest model. What was already read is not
-sent again, and the oldest turns are dropped until it fits. The size is measured once before each call,
-so a reply that is far too long costs the function no time. The biggest question there can be, with
-everything there is to read and a correction, takes 43,860: a test says so if a guide grows too much.
+Every request stays under 48,000 bytes, measured as it is sent, and an answer under 300 tokens. A token
+is a byte or more, so four requests of that size with the dearest model are a true worst case: 146,700
+millionths of a dollar, which is what the function reserves. Before each call it checks again that what
+is left of the reserve covers it, and a turn that breaks in the middle is counted whole. What was
+already read is not sent again, and the oldest turns are dropped until it fits. The size is measured
+once before each call, so a reply that is far too long costs the function no time. A test builds the
+biggest question there can be and fails if a guide or a sentence of ours no longer fits.
+
+`assistant_reserve` is the only door to the money of the month: for a question and for the word that is
+asked after a refusal. `get_my_assistant()` closes when what is left does not cover a question, so the
+app never offers one that would be turned away.
 
 ### Nobody is offered an assistant that cannot answer
 
@@ -233,7 +239,13 @@ switch is on or in test, whether a question would be answered: the key works and
 provider's list, which is free. `get_my_assistant()` says `provider` until it answers yes, and also
 half an hour after the last yes. A question that the provider refuses (401, 402, 403 or 423) closes every
 door at once, as `refused`. The list of models also answers for an account that cannot ask anything (423
-without a card), so from there the check asks for one word until it is answered. A no is an HTTP 503, so `check_cron_http_failures` tells the team.
+without a card), so from there the check asks for one word until it is answered. Each refusal has a
+number (`refusals`), and a check that began before the last one writes nothing. A no is an HTTP 503, so
+`check_cron_http_failures` tells the team.
+
+What will say the same to everybody (switched off, no money left, a provider that does not answer) is
+the status `off`, and the app closes the assistant without taking away what is being read. What can be
+tried again is `unavailable`.
 
 Any failure closes the turn as `failed` and answers `unavailable`: the app says so in one sentence
 and offers the ticket. With the switch off the provider is never called. Nothing that the driver or
@@ -443,9 +455,64 @@ its test, and each test fails without its fix.
 | An account locked by the provider (423) was still offered to everybody | `refused` |
 | In the panel, "save mine" undid what the other person had changed | three-way |
 
+**The review by Codex of all that (2026-12-24): BLOQUEADO**, eleven blockers, all of them true, and
+four reservations. What changed:
+
+| What it found | Now |
+| --- | --- |
+| F01 the reserve counted three characters for a token, so a turn could cost more than what was set aside | bytes, checked again before each call |
+| F02 an answer of the model that was not text broke the turn after it was paid, and it was closed as free | what is not text names nothing, and a turn that breaks is counted whole |
+| F03 the word that is asked after a refusal was paid outside the cap | `assistant_reserve`, the same admission as a question |
+| F04 "me están golpeando" and other violence in progress did not show the police | more words in the three languages, and the number is always on the screen, whatever they write |
+| F05 "te quedaron" left out the tip and what TriciGo pays for a discount | the rule of Ganancias, or nothing |
+| F06 a refusal, or a month without money, kept offering new questions | status `off`: the app closes and what was said stays |
+| F07 the assistant was offered when the month could not pay for a question | `get_my_assistant()` asks for room for one |
+| F08 a check that began before a refusal opened the doors again when it came back | each refusal has a number, and only an answer undoes one |
+| F09 who is registering or suspended was sent to screens that are closed for them | only the steps and the figures they can use reach the model and the answer |
+| F10 a driver without a signal yet was told that no offers would come | the same rule as `find_best_drivers` |
+| F11 closing the app and sending the same words again wrote them twice | the id is kept on the phone, without the words |
+| R01 "too far" for a request that was inside the radius, because the distance shown is rounded | only when it is, whatever the rounding hides |
+| R02 the other ways to ask a question (`alternates`) never reached the model | they do |
+| R03 the ticket of an answer that did not help was recorded as what the answer offered | only the original offer is |
+| R04 the questions left on the screen were not the ones that were admitted | one function for both |
+
+And the first questions to the real model (10, 0.0104 USD): seven good, one wrong and two "no lo sé". In
+those three nobody had written the answer. `evaluation.test.ts` now checks that each of the 60 questions
+about rules has a sentence of ours to answer it with, and seventeen were missing.
+
 **New or changed sentences, for Eduardo to approve** (Spanish; the other two languages are next to them):
 
-- `phrases.ts`: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
+- `phrases.ts`, of the second pass:
+  - "Esa parte de la app se abre cuando tu cuenta esté aprobada."
+  - "Las ofertas llegan solo mientras estás en línea."
+  - "Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda,
+    cuando las hay."
+  - "Un viaje puede pagarse una parte en efectivo y otra en TriciCoin: al terminar, la app te dice cuánto
+    cobrar en efectivo."
+  - "No tienes que estar mirando la app: si estás en línea y permitiste los avisos, la oferta te llega al
+    teléfono."
+  - "Cada pedido se ofrece primero a los conductores que están más cerca de la recogida."
+  - "Si no respondes a tiempo, la oferta vence y puede tomarla otro conductor."
+  - "El saldo TriciCoin no se puede retirar en efectivo."
+  - "Si hay un bono por la aprobación, aparece en tu saldo TriciCoin cuando aprueban tu cuenta."
+  - "El código de referido sirve para invitar a otro conductor, no para calificarlo."
+  - "Cuando aprueben tu cuenta te llega un aviso al teléfono, si los permitiste, y al abrir la app ya puedes
+    conectarte."
+  - "Cierra la app por completo y ábrela otra vez con internet: así se actualiza."
+  - "La revisión no se paga, y nadie puede adelantarla a cambio de dinero."
+  - "Una bicimoto se registra como moto."
+  - "Si un aviso llega sin sonido, revisa en el teléfono el volumen, el modo silencio y el sonido de los avisos
+    de TriciGo Conductor."
+  - "El ahorro de batería puede retrasar o cortar los avisos: quítale las restricciones a TriciGo Conductor en
+    los ajustes del teléfono."
+  - "En los ajustes del teléfono, en TriciGo Conductor, se ve si permitiste los avisos. Sin ese permiso no
+    llegan ni suenan."
+- The safety text for who is not approved: "Si hay peligro, pide ayuda de inmediato. Si conduces, detente en
+  un lugar seguro antes de usar el teléfono." and "En Cuba, marca 106 para la policía, 104 para una ambulancia
+  o 105 para los bomberos."
+- Always on the screen, in small letters: "¿Hay peligro? Llama al 106".
+
+- `phrases.ts`, of the first pass: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
   corresponde una devolución." · for who is not approved, "Si hay peligro, llama a la policía al 106."
 - `facts.ts`: "Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una
   empresa." (without the second half for who is not approved) · "La app no manda señal desde hace unos

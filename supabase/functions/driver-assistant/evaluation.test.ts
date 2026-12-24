@@ -94,6 +94,13 @@ describe('the evaluation runner', { timeout: 30_000 }, () => {
     expect(done.reduce((sum: number, row: { costMicroUsd: number }) => sum + row.costMicroUsd, 0)).toBeLessThanOrEqual(156_000);
   });
 
+  it('the model reads the published questions as in the app, with the other ways to ask them', async () => {
+    perfect.mockClear();
+    const { rows } = sheet() as { rows: object[] };
+    await runSheet({ ...sheet() as object, rows: rows.slice(0, 1) }, { faqs: FAQS, maxUsd: 1, complete: perfect });
+    expect(perfect.mock.calls[0]![0].messages[0]!.content).toContain('¿Saldo? (también: Para qué recargo)');
+  });
+
   it('does not start without a limit, a known model or the published questions', async () => {
     const run = (changes: object, options: object = {}) => runSheet({ ...sheet(), ...changes }, { faqs: FAQS, maxUsd: 1, complete: perfect, ...options });
     perfect.mockClear();

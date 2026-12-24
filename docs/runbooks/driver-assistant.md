@@ -26,7 +26,7 @@ To change what it says: a rule, in Preguntas de Ayuda (it works at once); a guid
 `docs/help/conductor/`; an opening or a general sentence, in `phrases.ts`, in the three languages and
 with a deploy.
 
-It is given the published questions in the order of the panel, up to 18,000 characters: some fifty
+It is given the published questions in the order of the panel, up to 15,000 characters: some forty
 like the first twelve. Any after that are only in Help, so the ones that matter go first.
 
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
@@ -36,13 +36,14 @@ in their page, or write to them on WhatsApp.
 
 ## Trying the real model
 
-No model has been asked anything yet: every test uses a fake provider. On 2026-12-23 the account existed and its
-four models answered 423, because it had no payment method. In this order:
+The tests use a fake provider. On 2026-12-24 the account had a card, and the default model answered the
+first ten questions for 0.0104 USD: seven good, one wrong, two "no lo sé" (the sentences that were
+missing are written now). What is left, in this order:
 
 1. Eduardo adds the payment method at Scaleway and creates the key, limited to Generative APIs.
 2. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
 3. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
-   driver, nothing is written. First with `--max-usd 0.06`, which is one or two questions: `provider_http` in the
+   driver, nothing is written. First with `--max-usd 0.16`, which is about ten questions (each one needs 0.147 free, and spends some 0.001): `provider_http` in the
    `outcome` means that the account or the key do not work yet.
 4. Then the 90 questions with `--max-usd 1`, and a person grades them.
 5. Only after that, the migrations, the function and the mode `test` with a phone.
@@ -72,19 +73,19 @@ four models answered 423, because it had no payment method. In this order:
 | --- | --- | --- |
 | `driver_assistant_mode` | `off` | `off`, `test` (only `users.is_test`) or `on`. `off` closes it at once |
 | `driver_assistant_daily_limit` | 20 | questions per driver and Havana day |
-| `driver_assistant_monthly_usd` | 30 | cap of the calendar month; each question reserves its worst case before it is asked |
+| `driver_assistant_monthly_usd` | 30 | cap of the calendar month; each question reserves its worst case (0.147 USD) before it is asked, and what it did not spend comes back. With less than that left, nobody is offered the assistant: a cap below 0.15 keeps it closed |
 | `driver_assistant_model` | `mistral-small-3.2-24b-instruct-2506` | one of the models of `provider.ts` |
 
 A question costs about 0.001 to 0.002 USD with the default model, so 30 USD are some 15,000 questions.
-When the cap is reached the team gets one mail that month (`business_notification_email`, label
+When a question no longer fits in the cap, the team gets one mail that month (`business_notification_email`, label
 `assistant-cap-alert`), and the assistant answers nobody until the next month or a higher cap.
 
 ## When something is wrong
 
 | What is seen | What to look at |
 | --- | --- |
-| Nobody sees it | `driver_assistant_mode`; the provider (below); month cap reached; the driver is not a driver or is blocked |
-| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list) or `refused` (the key works, but a question was turned away: an account without a card answers 423; out of money, 402). With `refused`, every check asks for one word, and the doors open again when it is answered. Empty `problem` and an old `ready_at`: their server does not answer |
+| Nobody sees it, or it closed in the middle of a conversation | `driver_assistant_mode`; the provider (below); less than 0.15 USD left of the month; the driver is not a driver or is blocked |
+| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list) or `refused` (the key works, but a question was turned away: an account without a card answers 423; out of money, 402). With `refused`, every check asks for one word, which is paid from the cap too, and the doors open again when it is answered. `refusals` counts them: a check that began before the last one writes nothing. Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
 | A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
@@ -98,7 +99,7 @@ FROM assistant_turns WHERE started_at > now() - interval '1 day' GROUP BY 1, 2 O
 -- this month against the cap
 SELECT month, micro_usd / 1e6 AS usd FROM assistant_spend ORDER BY month DESC LIMIT 3;
 -- whether a question would be answered; checked every 10 minutes while it is on or in test
-SELECT ready_at, problem FROM assistant_provider;
+SELECT ready_at, problem, refusals, reserve_micro_usd FROM assistant_provider;
 ```
 
 ## Data

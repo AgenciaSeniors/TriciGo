@@ -516,11 +516,13 @@ SELECT rehearsal.fail('T5 net: ' || c.name, rehearsal.net(c.sql) = c.want, rehea
   ('with a tip', 'UPDATE public.rides SET tip_amount = 150 WHERE id = rehearsal.id(701)', '2244'),
   ('with a promotion', 'WITH t AS (INSERT INTO public.ledger_transactions (type, status, idempotency_key) VALUES (''promo_credit'', ''posted'', ''promo_subsidy:'' || rehearsal.id(701)) RETURNING id)
      INSERT INTO public.ledger_entries (transaction_id, account_id, amount) SELECT t.id, rehearsal.id(599), x FROM t, unnest(ARRAY[-200, 200]) x', '2294'),
+  ('with one that was never paid', 'WITH t AS (INSERT INTO public.ledger_transactions (type, status, idempotency_key) VALUES (''promo_credit'', ''pending'', ''promo_subsidy:'' || rehearsal.id(701)) RETURNING id)
+     INSERT INTO public.ledger_entries (transaction_id, account_id, amount) SELECT t.id, rehearsal.id(599), x FROM t, unnest(ARRAY[-200, 200]) x', '2094'),
   ('without its commission nobody knows', 'DELETE FROM public.ride_pricing_snapshots WHERE snapshot_type = ''final''', 'null')) c(name, sql, want);
 -- The distance that is shown is to a corner of the grid. Nobody is told "too far" for what that rounds.
 SELECT rehearsal.fail('T4 near the edge: ' || c.name, rehearsal.near(c.sql) = c.want, rehearsal.near(c.sql)) FROM (VALUES
-  ('48.8 km that look like 51', 'UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-82.36, 23.431), 4326)::geography WHERE id = rehearsal.id(201);
-     UPDATE public.rides SET pickup_location = ST_SetSRID(ST_MakePoint(-82.36, 22.99), 4326)::geography WHERE id = rehearsal.id(706)', 'false'),
+  ('48.8 km that look like 51', 'UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-82.36, 23.414), 4326)::geography WHERE id = rehearsal.id(201);
+     UPDATE public.rides SET pickup_location = ST_SetSRID(ST_MakePoint(-82.36, 22.974), 4326)::geography WHERE id = rehearsal.id(706)', 'false'),
   ('72 km', 'UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-82.36, 23.65), 4326)::geography WHERE id = rehearsal.id(201);
      UPDATE public.rides SET pickup_location = ST_SetSRID(ST_MakePoint(-82.36, 23.0), 4326)::geography WHERE id = rehearsal.id(706)', 'true')) c(name, sql, want);
 SELECT rehearsal.fail('T8 a driver ready to work has nothing in the way', t -> 'blockers' = '[]' AND t -> 'warnings' = '[]'

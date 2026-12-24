@@ -119,9 +119,12 @@ describe('an account that the provider turns away', () => {
   });
   it('a count of zero is not a count: the worst case', async () => {
     const reply = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: 'Hola' } }], usage: { prompt_tokens: 0, completion_tokens: 0 } })));
-    const completion = await scaleway(KEY, 'mistral-small-3.2-24b-instruct-2506', reply as unknown as typeof fetch)({ messages: [{ role: 'user', content: 'Hola' }], tools: TOOLS, timeoutMs: 1_000 });
+    const completion = await scaleway(KEY, 'mistral-small-3.2-24b-instruct-2506', reply as unknown as typeof fetch)({ messages: [{ role: 'user', content: 'ñandú 🛺' }], tools: TOOLS, timeoutMs: 1_000 });
     expect(completion.outputTokens).toBe(MAX_OUTPUT_TOKENS);
-    expect(completion.inputTokens).toBe(weight(String(reply.mock.calls[0]![1]!.body)));
+    const body = String(reply.mock.calls[0]![1]!.body);
+    expect(completion.inputTokens).toBe(weight(body));
+    // And what counts is its bytes, not its letters.
+    expect(completion.inputTokens).toBeGreaterThanOrEqual(new TextEncoder().encode(body).length);
   });
   it('after a question was refused, only an answer says that it works: one word, and what it costs', async () => {
     const model = 'mistral-small-3.2-24b-instruct-2506';
