@@ -1,7 +1,7 @@
 // ============================================================
 // TG-100, cross-review of #1578 round 1 (B3): the placeholder of the address
 // search field reaches 4.5:1 on the field's own background in both themes.
-// The field is `bg-neutral-100 dark:bg-neutral-800`; nativewind classes are
+// The field is `bg-neutral-100 dark:bg-cuban-dark-elev2` (navy since #2057); nativewind classes are
 // not painted by react-native-web, so the test resolves them from the
 // tailwind preset the app compiles with. The placeholder colour is the one
 // react-native-web hands to ::placeholder (`--placeholderTextColor`).
@@ -18,7 +18,7 @@ import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { themeStore } from '@/stores/theme.store';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const preset = require('../../../../../packages/theme/tailwind-preset.js') as {
-  theme: { extend: { colors: { neutral: Record<string, string> } } };
+  theme: { extend: { colors: Record<'neutral' | 'cuban-dark', Record<string, string>> } };
 };
 
 /** The background class the field container carries for this theme, resolved from the preset. */
@@ -31,10 +31,11 @@ function fieldBackground(field: HTMLElement, mode: 'light' | 'dark'): string {
     const cls = typeof f.memoizedProps?.className === 'string' ? f.memoizedProps.className : '';
     const light = /(?:^|\s)bg-neutral-(\d+)(?:\s|$)/.exec(cls);
     if (light) {
-      const dark = /(?:^|\s)dark:bg-neutral-(\d+)(?:\s|$)/.exec(cls);
-      const step = mode === 'dark' ? dark?.[1] : light[1];
-      if (!step) throw new Error(`no ${mode} background on ${cls}`);
-      return preset.theme.extend.colors.neutral[step]!;
+      const dark = /(?:^|\s)dark:bg-(neutral|cuban-dark)-(\w+)(?:\s|$)/.exec(cls);
+      const [family, step] = mode === 'dark' ? [dark?.[1], dark?.[2]] : ['neutral', light[1]];
+      const color = family && step && preset.theme.extend.colors[family as 'neutral' | 'cuban-dark']?.[step];
+      if (!color) throw new Error(`no ${mode} background on ${cls}`);
+      return color;
     }
   }
   throw new Error('no background class above the field');
