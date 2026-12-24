@@ -7,7 +7,7 @@
 
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanupScreens, flush, getButton, getField, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, cleanupScreens, flush, getButton, getField, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -58,6 +58,7 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await cleanupScreens();
   Element.prototype.scrollIntoView = realScroll;
 });
@@ -124,6 +125,20 @@ describe('"Elegir en el mapa" shows the map', { timeout: 30_000 }, () => {
     expect(document.activeElement).toBe(theMap().getCanvas());
   });
 
+  it('Enter held a little long on the button does not choose the middle of the map', async () => {
+    await open();
+    await edit();
+    await pressPick();
+    const enter = (repeat: boolean) => act(async () => {
+      theMap().getCanvas().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
+    });
+    await enter(true);
+    expect(geocode.gates).toHaveLength(0);
+    expect(shown()?.textContent).toContain(common('web.tap_map_to_select'));
+    await enter(false);
+    expect(geocode.gates).toHaveLength(1);
+  });
+
   it('there is a way back without a point, and the form is as it was', async () => {
     await open();
     await edit();
@@ -171,6 +186,23 @@ describe('a point of the map', { timeout: 30_000 }, () => {
     expect((getButton(common('save')) as HTMLButtonElement).disabled).toBe(true);
     await answer(null);
     expect((getButton(common('save')) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('an address that never comes does not keep the person there: the point is used without it', async () => {
+    await open();
+    await edit();
+    await pressPick();
+    vi.useFakeTimers();
+    await tapMap();
+    await advance(7_900);
+    expect(getButton(web('account.use_point')).getAttribute('aria-busy')).toBe('true');
+    await advance(200);
+    expect(shown()?.textContent).toContain(tr('location.no_address', { ns: 'common' }));
+    expect(getButton(web('account.use_point')).getAttribute('aria-busy')).toBeNull();
+    expect((getButton(common('save')) as HTMLButtonElement).disabled).toBe(false);
+    // Too late: the point already has its text.
+    await answer('Calle Vieja, Vedado');
+    expect((getField(common('web.address')) as HTMLInputElement).value).not.toContain('Calle Vieja');
   });
 
   it('leaving the map from the form lets go of a point on its way, and Save is back', async () => {

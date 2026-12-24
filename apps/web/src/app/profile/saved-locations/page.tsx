@@ -44,6 +44,8 @@ interface SavedLocation {
 const KINDS = ['home', 'work', 'other'] as const;
 const KIND_ICONS = { home: 'home', work: 'briefcase', other: 'pin' } as const;
 const NONE: SavedLocation[] = [];
+/** How long a point of the map waits for its address. Without one it is saved as its point. */
+const ADDRESS_WAIT_MS = 8_000;
 
 async function readLocations(userId: string): Promise<{ profileId: string; locations: SavedLocation[] }> {
   const profile = await customerService.ensureProfile(userId);
@@ -364,9 +366,11 @@ function SavedLocations({ userId }: { userId: string | null }) {
     mapClickGenRef.current = gen;
     setMapPoint('looking');
     const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    void reverseGeocode(lat, lng)
-      .catch(() => null)
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const noAnswer = new Promise<null>((resolve) => { limit = setTimeout(() => resolve(null), ADDRESS_WAIT_MS); });
+    void Promise.race([reverseGeocode(lat, lng).catch(() => null), noAnswer])
       .then((found) => {
+        clearTimeout(limit);
         if (gen !== formGenRef.current) return;
         setAddressEditing(false);
         setFormLat(lat);

@@ -16,7 +16,8 @@ export function usePickPoint(map: mapboxgl.Map | null, onPick: ((latitude: numbe
     const canvas = map.getCanvas();
     const onClick = (e: mapboxgl.MapMouseEvent) => pick.current?.(e.lngLat.lat, e.lngLat.lng);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter') return;
+      // A key held down is one press: it can be the one that brought the focus here.
+      if (e.key !== 'Enter' || e.repeat) return;
       e.preventDefault();
       const { lat, lng } = map.getCenter();
       pick.current?.(lat, lng);
