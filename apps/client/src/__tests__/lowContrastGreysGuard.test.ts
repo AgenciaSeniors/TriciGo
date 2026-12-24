@@ -68,7 +68,6 @@ const DARK_PANELS = [
   'apps/driver/src/components/DriverTripView.tsx',
   'apps/driver/src/components/ExcessDistanceSheet.tsx',
   'apps/driver/src/components/IncomingRideCard.tsx',
-  'apps/driver/src/components/PopularLocationPin.tsx',
   'apps/driver/src/components/RiderRatingSheet.tsx',
   'apps/driver/src/components/offer/OfferPackageSummary.tsx',
   'apps/driver/src/components/onboarding/SwitchAccountFooter.tsx',
@@ -79,7 +78,6 @@ const DARK_PANELS = [
   'apps/driver/src/components/trip/RiderPreferencesChips.tsx',
   'apps/driver/src/components/trip/RouteInfoCard.tsx',
   'apps/driver/src/components/trip/TripCompleteView.tsx',
-  'apps/driver/src/components/trip/TripMapLoading.tsx',
   'apps/driver/src/components/trip/TripStepper.tsx',
   'apps/driver/src/components/trip/WaitTimer.tsx',
 ];

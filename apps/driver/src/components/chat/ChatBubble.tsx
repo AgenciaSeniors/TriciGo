@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { midnightEmberScreen } from '@tricigo/theme';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
@@ -15,11 +15,6 @@ interface ChatBubbleProps {
   senderName?: string;
   theme?: 'light' | 'dark';
 }
-
-// The driver's own bubble is the brand orange in both themes. White reaches
-// only 3.33:1 on it, so the text, the time and the ticks are navy: 5.4:1
-// (TG-100). The ticks tell sent from read by their shape.
-const OWN_INK = midnightEmberScreen.text.primary;
 
 const DELIVERY_ICON = {
   queued: 'time-outline',
@@ -37,9 +32,7 @@ export function ChatBubble({
   theme = 'dark',
 }: ChatBubbleProps) {
   const isDark = theme === 'dark';
-  const timestampStyle = isOwn
-    ? styles.ownTimestamp
-    : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight);
+  const timestampStyle = isOwn ? styles.ownText : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight);
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
@@ -65,7 +58,7 @@ export function ChatBubble({
               <Ionicons
                 name={DELIVERY_ICON[delivery]}
                 size={14}
-                color={OWN_INK}
+                color={midnightEmberScreen.text.onAccent}
               />
             </View>
           )}
@@ -100,7 +93,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   ownBubble: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
     borderBottomRightRadius: 4,
   },
   otherBubbleDark: {
@@ -117,7 +110,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter',
   },
   ownText: {
-    color: OWN_INK,
+    color: midnightEmberScreen.text.onAccent,
   },
   otherTextDark: {
     color: '#F1F1F3',
@@ -134,10 +127,6 @@ const styles = StyleSheet.create({
   timestamp: {
     fontSize: 11,
     fontFamily: 'Inter',
-  },
-  // Even opaque white reaches only 3.33:1 against the orange bubble.
-  ownTimestamp: {
-    color: OWN_INK,
   },
   otherTimestampDark: {
     color: 'rgba(255,255,255,0.6)',
