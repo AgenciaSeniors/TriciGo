@@ -150,6 +150,10 @@ it('never redirects a PDF if B disappears after opening the alert', async () => 
   vehicles.pop();
   await act(async () => { await pdf?.onPress?.(); });
   expect(upload).not.toHaveBeenCalled();
+  // Android cuts the title of an alert at two lines: the sentence goes in its text.
+  expect(dialog.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    tr('verification.vehicle_unavailable_title', { ns: 'driver' }), tr('verification.vehicle_unavailable', { ns: 'driver' }),
+  ]);
 });
 
 it('keeps personal documents driver-wide and independent from vehicle rows', async () => {
@@ -168,4 +172,63 @@ it('drops the old alert after the driver changes', async () => {
   await act(async () => { useDriverStore.setState({ profile: { id: 'other-driver' } as DriverProfile }); });
   await act(async () => { await pdf?.onPress?.(); });
   expect(upload).not.toHaveBeenCalled();
+});
+
+/** Two registrations: the verified one of B, in use, and the rejected one of a vehicle deleted before. */
+async function showWithDeletedVehicle(vehiclesAnswer: 'read' | 'fails') {
+  const backend = installFakeSupabase();
+  useDriverStore.setState({ profile: { id: 'driver-qa' } as DriverProfile });
+  const row = (id: string, verified: boolean, day: string) => ({
+    id: 'doc-' + id, driver_id: 'driver-qa', document_type: 'vehicle_registration', vehicle_id: id,
+    file_name: id + '.pdf', mime_type: 'application/pdf', is_verified: verified,
+    rejection_reason: verified ? null : 'QA-' + id, uploaded_at: day + 'T12:00:00Z',
+  });
+  let answer = vehiclesAnswer;
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/driver_documents', req => restRowsResponse(req, [row('B', true, '2026-12-17'), row('old', false, '2026-12-10')]));
+  backend.onPath('/rest/v1/vehicles', req => answer === 'fails'
+    ? new Response(JSON.stringify({ code: 'XX000', message: 'boom' }), { status: 500 })
+    : restRowsResponse(req, [{ id: 'B', driver_id: 'driver-qa', type: 'auto', plate_number: 'QA1234B', has_plate: true }]));
+  await renderScreen(Documents);
+  await waitFor(() => expect(screenText()).toContain('B.pdf'));
+  return { answerWith: (next: 'read' | 'fails') => { answer = next; } };
+}
+
+it('leaves out the rejection of a vehicle the driver deleted', async () => {
+  await showWithDeletedVehicle('read');
+  expect(screenText()).toContain('QA1234B');
+  expect(screenText()).not.toContain('old.pdf');
+  expect(screenText()).not.toContain('QA-old');
+  expect(queryAllButtons(tr('vehicles.title', { ns: 'driver' }))).toHaveLength(0);
+});
+
+it('still offers to send a document again when the vehicles cannot be read', async () => {
+  const upload = spyUpload();
+  const vehicles = await showWithDeletedVehicle('fails');
+  expect(screenText()).toContain(tr('verification.vehicle_not_loaded', { ns: 'driver' }));
+  expect(screenText()).not.toContain(tr('verification.vehicle_unavailable', { ns: 'driver' }));
+  expect(queryAllButtons(tr('vehicles.title', { ns: 'driver' }))).toHaveLength(0);
+  const dialog = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await press(getButton(reupload()));
+  // The vehicle is checked right before the upload: this one was deleted.
+  vehicles.answerWith('read');
+  const pdf = dialog.mock.calls.at(-1)?.[2]?.find(b => b.text?.includes('PDF'));
+  await act(async () => { await pdf?.onPress?.(); });
+  expect(upload).not.toHaveBeenCalled();
+  await waitFor(() => expect(screenText()).not.toContain('old.pdf'));
+});
+
+// TG-390: seen on the emulator. The dialog said "Could not query the database for the schema cache. Retrying."
+it('says in our words that a document could not be sent again with the server down', async () => {
+  await show(true);
+  vi.spyOn(driverService, 'uploadDocument').mockRejectedValue(
+    { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null },
+  );
+  const dialog = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await press(getButton(reupload()));
+  const pdf = dialog.mock.calls.at(-1)?.[2]?.find(b => b.text?.includes('PDF'));
+  await act(async () => { await pdf?.onPress?.(); });
+  await waitFor(() => expect(dialog).toHaveBeenCalledTimes(2));
+  expect(dialog.mock.calls.at(-1)?.[1]).toBe(tr('errors.server'));
+  expect(queryAllButtons(reupload())).toHaveLength(1);
 });

@@ -62,6 +62,11 @@ async function typeDetails(text: string) {
   });
 }
 
+/** The pencil of the saved place whose row says `text`. */
+const editButton = (text: string) =>
+  [...document.querySelectorAll('li')].find((row) => row.textContent?.includes(text))!
+    .querySelector<HTMLElement>(`[aria-label^="${tr('web.edit_location_named', { ns: 'common', name: '' }).trim()}"]`)!;
+
 describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
   it.each([
     ['Casa', undefined, 'home'],
@@ -76,8 +81,7 @@ describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
     saved = [place];
     await renderScreen(SavedLocationsPage);
     await waitFor(() => expect(screenText()).toContain(A_FULL), 8000);
-    const edit = [...document.querySelectorAll('button')].find(b => b.querySelector('svg') && b.parentElement?.textContent?.includes(A_FULL));
-    await press(edit as HTMLElement);
+    await press(editButton(A_FULL));
     await flush();
     await typeDetails('Puerta azul');
     await press(getButton(tr('save', { ns: 'common' })));
@@ -108,8 +112,7 @@ describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
     saved = [{ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, kind: 'other', details: 'Puerta azul' }];
     await renderScreen(SavedLocationsPage);
     await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
-    const edit = [...document.querySelectorAll('button')].find((b) => b.querySelector('svg') && b.parentElement?.textContent?.includes('Museo'));
-    await press(edit as HTMLElement);
+    await press(editButton('Museo'));
     await flush();
     expect(addressField().value).toContain('Capitolio Nacional');
     await press(getButton(tr('save', { ns: 'common' })));
@@ -156,8 +159,7 @@ describe('legacy shortcut choices (TG-242)', () => {
   const edit = async () => {
     await renderScreen(SavedLocationsPage);
     await waitFor(() => expect(screenText()).toContain(A_FULL));
-    const button = [...document.querySelectorAll('button')].find(b => b.querySelector('svg') && b.parentElement?.textContent?.includes(A_FULL));
-    await press(button as HTMLElement);
+    await press(editButton(A_FULL));
     await flush();
   };
 

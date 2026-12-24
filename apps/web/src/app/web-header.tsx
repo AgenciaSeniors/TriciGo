@@ -4,9 +4,10 @@ import { useState, useEffect, useRef, type CSSProperties, type FocusEvent, type 
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
+import { getSupabaseClient, useFeatureFlag } from '@tricigo/api';
 import { realEmail, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
+import { useUnreadCount } from '@/lib/inbox';
 import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
 interface NavLink {
@@ -64,7 +65,7 @@ export function WebHeader() {
   // False in the server HTML and the first client render, so the marker is
   // neutral until hydration is over, as it was before TG-309.
   const [mounted, setMounted] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const unreadCount = useUnreadCount(user?.id ?? null) ?? 0;
   const rechargeOn = useFeatureFlag('diaspora_recharge_enabled');
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -114,15 +115,6 @@ export function WebHeader() {
     );
     return () => subscription.unsubscribe();
   }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    notificationService.getUnreadCount(user.id).then(setUnreadCount).catch(() => {});
-    const sub = notificationService.subscribeToNotifications(user.id, () => {
-      notificationService.getUnreadCount(user.id).then(setUnreadCount).catch(() => {});
-    });
-    return () => { sub?.unsubscribe?.(); };
-  }, [user]);
 
   const isAuthenticated = !!user;
 
@@ -176,6 +168,8 @@ export function WebHeader() {
     </button>
   );
 
+  const unreadShown = unreadCount > 9 ? '9+' : unreadCount;
+
   function NotificationBadge({ size = 'sm' }: { size?: 'sm' | 'md' }) {
     if (unreadCount <= 0) return null;
     const isSm = size === 'sm';
@@ -201,7 +195,7 @@ export function WebHeader() {
           padding: '0 4px',
         }}
       >
-        {unreadCount > 9 ? '9+' : unreadCount}
+        {unreadShown}
       </span>
     );
   }
@@ -255,7 +249,7 @@ export function WebHeader() {
             {links.slice(1).map((l) => (
               <a key={`${l.href}-${l.label}`} href={l.href} style={menuRowStyle(isActive(l))}>
                 {l.label}
-                {l.href === '/notifications' && <NotificationBadge size="md" />}
+                {l.href === '/notifications' && NotificationBadge({ size: 'md' })}
               </a>
             ))}
             <div style={{
@@ -329,10 +323,11 @@ export function WebHeader() {
                 fontSize: 'var(--text-base)',
                 whiteSpace: 'nowrap',
               }}
-              aria-label={l.label}
+              // The count is part of the name, as in the phone menu (TG-17).
+              aria-label={l.href === '/notifications' && unreadCount > 0 ? `${l.label} ${unreadShown}` : l.label}
             >
               {l.label}
-              {l.href === '/notifications' && <NotificationBadge />}
+              {l.href === '/notifications' && NotificationBadge({})}
             </a>
           ))}
           <a
@@ -431,7 +426,8 @@ export function WebHeader() {
         </a>
 
         <nav style={{ gap: '1.5rem', alignItems: 'center' }} className="nav-desktop" aria-label={t('nav.main_aria', { defaultValue: 'Navegación principal' })}>
-          <AuthNav />
+          {/* Called, not <AuthNav />: defined in here, it was a new component on every render, and a new count took the focus away (TG-17). */}
+          {AuthNav({})}
           <LoginLink />
           <DarkToggle />
         </nav>
@@ -467,7 +463,7 @@ export function WebHeader() {
           }}
           className="nav-mobile-menu"
         >
-          <AuthNav mobile />
+          {AuthNav({ mobile: true })}
         </div>
       )}
     </header>

@@ -52,6 +52,15 @@ export function corporateAllowsRide(
  */
 export const CORPORATE_REQUEST_COMMENT_MAX = 1000;
 
+/**
+ * What the monthly rides field of a company request keeps of the typed text:
+ * its digits, at most six. «1.500» is 1500 in Spanish, and Number() read 1.5,
+ * which the service refuses with a text in one language (TG-251).
+ */
+export function corporateRequestRidesText(text: string): string {
+  return text.replace(/\D/g, '').slice(0, 6);
+}
+
 /** True when the comment, trimmed as it is sent, is over the limit. */
 export function corporateRequestCommentTooLong(comment: string): boolean {
   return comment.trim().length > CORPORATE_REQUEST_COMMENT_MAX;
