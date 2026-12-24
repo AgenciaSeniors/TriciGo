@@ -27,7 +27,10 @@ import {
 import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
+  CORPORATE_REQUEST_RIDES_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
+  corporateRequestRidesTooMany,
   getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
@@ -119,6 +122,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
+  const ridesTooMany = corporateRequestRidesTooMany(estimatedRides);
   // Same rule as the web forms (#1401): a Cuban mobile, sent in E.164 (TG-134).
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
   const canSubmit =
@@ -126,6 +130,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
     !!contactPhone.trim() &&
     !phoneInvalid &&
     !commentTooLong &&
+    !ridesTooMany &&
     !!sector &&
     !!size &&
     !submitting &&
@@ -310,9 +315,10 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         <Input
           label={t('corporate.form_estimated_rides_label', { defaultValue: 'Viajes estimados por mes' })}
           value={estimatedRides}
-          onChangeText={setEstimatedRides}
+          onChangeText={(text) => setEstimatedRides(corporateRequestRidesText(text))}
           keyboardType="numeric"
           placeholder={t('corporate.form_estimated_rides_placeholder', { defaultValue: 'Ej: 200' })}
+          error={ridesTooMany ? t('corporate.form_rides_too_many', { max: CORPORATE_REQUEST_RIDES_MAX.toLocaleString('en-US') }) : undefined}
         />
         <Text variant="caption" color="secondary" className="mt-3 mb-1">
           {t('corporate.form_hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}

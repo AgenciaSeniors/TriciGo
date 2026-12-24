@@ -7,6 +7,8 @@ import { resetBicycleSupported } from '@/hooks/useBicycleSupported';
 import { useDriverStore } from '@/stores/driver.store';
 import AddVehicleScreen from '../../../app/profile/add-vehicle';
 import EditVehicleScreen from '../../../app/profile/edit-vehicle';
+import { useOnboardingStore } from '@/stores/onboarding.store';
+import SignupVehicleScreen from '../../../app/onboarding/vehicle-info';
 
 const examples = [
   ['bicicleta', 'Trek', 'Marlin 5'],
@@ -69,5 +71,24 @@ describe.each([['es', 'Ej.:'], ['en', 'E.g.'], ['pt', 'Ex.:']])('vehicle example
     for (const field of fields()) await typeInto(field, '');
     expect(fields().map((f) => f.value)).toEqual(['', '']);
     expect(fields().map((f) => f.placeholder)).toEqual([`${prefix} Trek`, `${prefix} Marlin 5`]);
+  });
+
+  // TG-396: the signup kept one list for every type.
+  it('updates both hints in the signup too, without touching what was typed', async () => {
+    useOnboardingStore.getState().reset();
+    await renderScreen(SignupVehicleScreen);
+    const card = (type: string) => waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-testid="vehicle-type-${type}"]`);
+      if (!found) throw new Error(`Missing vehicle type ${type}`);
+      return found;
+    });
+    for (const [type, make, model] of examples) {
+      await press(await card(type));
+      expect.soft(fields().map((f) => f.placeholder), type).toEqual([`${prefix} ${make}`, `${prefix} ${model}`]);
+      expect(fields().map((f) => f.value)).toEqual(['', '']);
+    }
+    await typeInto(fields()[0], 'Giant');
+    await press(await card('bicicleta'));
+    expect(fields().map((f) => f.value)).toEqual(['Giant', '']);
   });
 });

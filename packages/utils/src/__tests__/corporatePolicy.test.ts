@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateAllowsRide, corporateRideKind } from '../corporatePolicy';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateAllowsRide, corporateRequestRidesText, corporateRequestRidesTooMany, corporateRideKind } from '../corporatePolicy';
 
 const delivery = { ride_mode: 'cargo', service_type: 'moto_standard' };
 const motoRide = { ride_mode: 'passenger', service_type: 'moto_standard' };
@@ -62,5 +62,22 @@ describe('corporateAllowedKinds', () => {
     expect(corporateAllowedKinds(['auto_standard', 'mensajeria'])).toEqual(['auto_standard', 'mensajeria']);
     expect(corporateAllowedKinds([])).toEqual([]);
     expect(corporateAllowedKinds(null)).toEqual([]);
+  });
+});
+
+describe('corporateRequestRidesText', () => {
+  it('keeps the digits, so what is sent is always a whole number', () => {
+    expect(corporateRequestRidesText('1.500')).toBe('1500');
+    expect(corporateRequestRidesText('200 viajes')).toBe('200');
+    expect(corporateRequestRidesText('-5')).toBe('5');
+    expect(corporateRequestRidesText('unos')).toBe('');
+  });
+
+  it('never turns a number that is too big into another one', () => {
+    expect(corporateRequestRidesText('1000000')).toBe('1000000');
+    expect(corporateRequestRidesTooMany('1000000')).toBe(true);
+    expect(corporateRequestRidesTooMany('9'.repeat(400))).toBe(true);
+    expect(corporateRequestRidesTooMany('999999')).toBe(false);
+    expect(corporateRequestRidesTooMany('')).toBe(false);
   });
 });

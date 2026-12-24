@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getErrorMessage } from '../errors';
 
+const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../i18n/src/locales');
 const NETWORK_ES = 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
 const SESSION_ES = 'Sesión expirada. Inicia sesión de nuevo.';
 const GENERIC = 'Error inesperado. Intenta de nuevo.';
@@ -78,8 +82,8 @@ describe('getErrorMessage', () => {
 
   it('uses the localized generic message when a translator is provided', () => {
     const t = (key: string) => `t:${key}`;
-    expect(getErrorMessage(null, t)).toBe('t:errors.unexpected');
-    expect(getErrorMessage(new Error(''), t)).toBe('t:errors.unexpected');
+    expect(getErrorMessage(null, t)).toBe('t:common:errors.generic');
+    expect(getErrorMessage(new Error(''), t)).toBe('t:common:errors.generic');
   });
 
   // supabase-js/postgrest-js do NOT reject with a TypeError when the request
@@ -121,7 +125,7 @@ describe('getErrorMessage', () => {
     it('uses the translator when one is provided', () => {
       const t = (key: string) => `t:${key}`;
       expect(getErrorMessage({ message: 'TypeError: Network request failed', code: '', status: 0 }, t))
-        .toBe('t:errors.network_error');
+        .toBe('t:common:errors.network');
     });
   });
 
@@ -135,7 +139,7 @@ describe('getErrorMessage', () => {
 
     it('maps the sentinel with a translator', () => {
       const t = (key: string) => `t:${key}`;
-      expect(getErrorMessage(new Error('session_expired'), t)).toBe('t:errors.session_expired');
+      expect(getErrorMessage(new Error('session_expired'), t)).toBe('t:common:errors.unauthorized');
     });
   });
 
@@ -179,6 +183,55 @@ describe('getErrorMessage', () => {
     const off = { code: 'SERVICE_TYPE_INACTIVE', statusCode: 400, message: 'Este servicio no está disponible en este momento. Elige otro.' };
     expect(getErrorMessage(off)).toBe(off.message);
     expect(getErrorMessage(off, (key) => `t:${key}`)).toBe('t:common:errors.service_type_inactive');
+  });
+
+  // TG-390: PostgREST and Postgres answer in technical English. A person reads our own text; what
+  // our functions RAISE is Spanish, says what to fix, and passes.
+  describe("the server's own words", () => {
+    const SERVER_ES = 'Error del servidor. Intenta más tarde.';
+    it.each([
+      ['PostgREST without its database', { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }],
+      ['a function that is not there', { code: 'PGRST202', message: 'Could not find the function public.x without parameters in the schema cache' }],
+      ['more than one row', { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' }],
+      ['a statement timeout', { code: '57014', message: 'canceling statement due to statement timeout' }],
+      ['a database shutting down', { code: '57P03', message: 'the database system is shutting down' }],
+      ['no connections left', { code: '53300', message: 'sorry, too many clients already' }],
+      ['a permission', { code: '42501', message: 'permission denied for function current_user_role' }],
+      ['row-level security', { code: '42501', message: 'new row violates row-level security policy for table "driver_documents"' }],
+      ['a CHECK', { code: '23514', message: 'new row for relation "vehicles" violates check constraint "vehicles_year_check"' }],
+      ['only the text, rethrown by a service', new Error('Could not query the database for the schema cache. Retrying.')],
+    ])('%s: never on screen', (_name, err) => {
+      expect(getErrorMessage(err)).toBe(SERVER_ES);
+      expect(getErrorMessage(err, (key) => `t:${key}`)).toBe('t:common:errors.server');
+    });
+
+    it.each([
+      ['P0001', 'Toma la foto del paquete antes de empezar el envío.'],
+      ['42501', 'Solo un super admin puede cambiar o borrar una zona con tarifa mínima.'],
+      ['23514', 'Las partes de un viaje no pueden sumar más de 100 %.'],
+    ])('keeps what our functions explain (%s)', (code, message) => {
+      expect(getErrorMessage({ code, message })).toBe(message);
+    });
+
+    it('still says the session expired when PostgREST rejects the token', () => {
+      expect(getErrorMessage({ code: 'PGRST303', message: 'JWT expired' })).toBe(SESSION_ES);
+    });
+  });
+
+  // The keys of these texts did not exist: with a t, the person read "errors.network_error".
+  it.each(['es', 'en', 'pt'])('every key it can ask for has a text in %s', (language) => {
+    const common = JSON.parse(readFileSync(join(LOCALES_DIR, language, 'common.json'), 'utf8'));
+    const asked = [
+      null, '', new TypeError('Failed to fetch'), { status: 401 }, { status: 429 }, { status: 400 }, { status: 500 },
+      { code: '', message: 'TypeError: Network request failed' }, new Error('session_expired'),
+      { code: '23505', message: 'duplicate key value violates unique constraint "x"' }, { code: 'PGRST002', message: 'x' },
+    ].map((err) => getErrorMessage(err, (key) => key));
+    for (const key of asked) {
+      expect(key).toMatch(/^common:/);
+      const text = key.slice('common:'.length).split('.')
+        .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], common);
+      expect(text, key).toEqual(expect.any(String));
+    }
   });
 
   // TG-357: a trip over the longest ride priced says what to change, never the English reason.
