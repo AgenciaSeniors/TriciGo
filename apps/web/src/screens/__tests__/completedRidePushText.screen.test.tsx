@@ -8,7 +8,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 
 const navigation = vi.hoisted(() => ({
@@ -61,12 +61,11 @@ describe('the «Viaje completado» pushes in the web inbox (TG-469)', () => {
   it.each(PUSHES)('one %s shows its own text and opens its ride', async (_, rideId, body) => {
     await renderScreen(NotificationsPage);
     const row = await waitFor(() => {
-      const found = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(body));
+      const found = Array.from(document.querySelectorAll('a')).find((a) => a.textContent?.includes(body));
       if (!found) throw new Error(`no row says «${body}»`);
       return found;
     });
 
-    await press(row);
-    expect(navigation.router.push).toHaveBeenCalledWith(`/track/${rideId}`);
+    expect(row.getAttribute('href')).toBe(`/track/${rideId}`);
   });
 });
