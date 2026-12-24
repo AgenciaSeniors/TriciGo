@@ -802,6 +802,8 @@
     "server": "Server error. Try again later.",
     "unauthorized": "Session expired. Please sign in again.",
     "not_found": "Not found",
+    "ride_load_failed": "We couldn't load this ride",
+    "ride_load_failed_desc": "Check your connection and try again.",
     "wallet_load_failed": "Failed to load your TriciCoin balance",
     "rides_load_failed": "Failed to load rides",
     "tickets_load_failed": "Failed to load tickets",

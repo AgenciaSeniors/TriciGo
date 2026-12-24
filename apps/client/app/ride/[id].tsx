@@ -26,6 +26,8 @@ import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
@@ -112,6 +114,10 @@ export default function RideDetailScreen() {
   }, []);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // P34: the read got no answer. That is not a ride that does not exist.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -148,6 +154,7 @@ export default function RideDetailScreen() {
         const rideData = await rideService.getRideWithDriver(id);
         if (!cancelled) {
           setRide(rideData);
+          setLoadFailed(false);
 
           // Fetch dispute status if exists
           if (rideData && (rideData.status === 'completed' || rideData.status === 'disputed')) {
@@ -194,8 +201,12 @@ export default function RideDetailScreen() {
         }
       } catch (err) {
         logger.error('Error loading ride detail', { error: String(err) });
+        if (!cancelled) setLoadFailed(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     }
 
@@ -206,7 +217,11 @@ export default function RideDetailScreen() {
       readSeq.current++;
       proof.current = null;
     };
-  }, [id, readLostItem, readDelivery]);
+  }, [id, attempt, readLostItem, readDelivery]);
+  const loadAgain = useCallback(() => {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   // Read again what is on screen. A failure keeps it, and only the last read
   // counts: an older one would bring back a canceled ride.
@@ -236,13 +251,15 @@ export default function RideDetailScreen() {
   // back, once a first read has finished, so a return arranged meanwhile shows.
   const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
   const completedShipment = ride?.id === id && ride?.ride_mode === 'cargo' && rideStatus === 'completed';
+  const missed = !ride && loadFailed && !retrying;
   const readAgain = useCallback(() => {
+    if (missed) loadAgain();
     const proof = deliveryRead.current;
     if (completedShipment && proof?.id === id && proof.state === 'failed') void readDelivery(id);
     checkReviewAgain();
     if (id && rideStatus === 'completed' && lostReadDone) void readLostItem(id, 'refresh');
     if (driverMissing) refreshRide();
-  }, [checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
+  }, [missed, loadAgain, checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
@@ -275,7 +292,17 @@ export default function RideDetailScreen() {
       <Screen bg="cuban" padded>
         <View className="pt-4">
           <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">{t('ride.not_found')}</Text>
+          {loadFailed ? (
+            <ErrorState
+              icon="cloud-offline-outline"
+              title={tc('errors.ride_load_failed')}
+              description={tc('errors.ride_load_failed_desc')}
+              onRetry={loadAgain}
+              retrying={retrying}
+            />
+          ) : (
+            <EmptyState icon="search-outline" title={t('ride.not_found')} />
+          )}
         </View>
       </Screen>
     );

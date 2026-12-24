@@ -1940,6 +1940,8 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
       .maybeSingle());
+    // A link with an id that is not a uuid (22P02) names no ride: asking again would not find it.
+    if (rideError?.code === '22P02') return null;
     if (rideError) throw rideError;
     if (!ride) return null;
 
