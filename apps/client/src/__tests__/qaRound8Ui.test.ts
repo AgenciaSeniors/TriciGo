@@ -154,15 +154,8 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
     expect(calls(rel)).toEqual([expected]);
   });
 
-  it('the web chat reads the status again while the ride is open', () => {
-    const web = parse('apps/web/src/app/chat/[rideId]/page.tsx').getText();
-    expect(web).toContain('setInterval(');
-    // While searching too: the chat opens when a driver accepts (TG-131).
-    // And until the read that says who the driver is answers (review of #2065).
-    expect(web).toContain("!(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus) || driverUnread)");
-    // Only the status and whose ride it is: getRideWithDriver also fetches the driver's phone.
-    expect(web).toContain(".select('status, driver_id')");
-  });
+  // When the web chat reads the status again is seen in the page itself, state by state:
+  // apps/web/src/screens/__tests__/chatDriver.screen.test.tsx, «the status of the ride».
 });
 
 describe('R8-09: the stop surcharge is in the ride currency', () => {

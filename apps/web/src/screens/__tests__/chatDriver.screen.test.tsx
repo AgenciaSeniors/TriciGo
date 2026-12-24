@@ -68,6 +68,62 @@ it('names, and blocks, the driver the ride has now', async () => {
   await waitFor(() => expect(blocked()).toEqual([SECOND.user]));
 });
 
+// The status of the ride is read again while it can change, and it says whether the chat can be written in.
+describe('the status of the ride', () => {
+  const field = () => document.querySelector('.chat-page input, .chat-page textarea');
+  const polls = () => backend.requests.filter((r) => decodeURIComponent(r.path).includes('select=status,driver_id&')).length;
+
+  // While searching too: the chat opens when a driver accepts (TG-131).
+  it.each(['searching', 'accepted', 'in_progress', 'arrived_at_destination'])('is read again while it is %s, without the phone of the driver', async (now) => {
+    status = now;
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rides'))).toBe(true));
+    await flush();
+    const contact = () => backend.requests.filter((r) => /get_ride_contact_info|get_assigned_driver_info/.test(r.path)).length;
+    const before = contact();
+    await advance(20_000);
+    await waitFor(() => expect(polls()).toBe(1));
+    await advance(20_000);
+    await waitFor(() => expect(polls()).toBe(2));
+    expect(contact()).toBe(before);
+  });
+
+  it('is not read any more once the ride ends', async () => {
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(screenText()).toContain('P111111'));
+    expect(field()).not.toBeNull();
+    status = 'completed';
+    await advance(20_000);
+    await waitFor(() => expect(field()).toBeNull());
+    const reads = backend.requests.length;
+    await advance(60_000);
+    await flush();
+    expect(backend.requests.length).toBe(reads);
+  });
+
+  // Review of #2065: who the driver is takes several requests, and the first one says the status. When they ended,
+  // that old status opened the field of a chat the server had already closed.
+  it('does not go back with a late answer about the driver', async () => {
+    status = 'in_progress';
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(screenText()).toContain('P111111'));
+    let answer: () => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => { answer = () => resolve(json([{ user_id: SECOND.user }])); });
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', async () => (await slow).clone());
+    driver = SECOND;
+    const before = backend.requests.filter((r) => r.path.includes('get_assigned_driver_info')).length;
+    await advance(20_000);
+    await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('get_assigned_driver_info')).length).toBe(before + 1));
+    status = 'completed';
+    await advance(20_000);
+    await waitFor(() => expect(field()).toBeNull());
+    answer();
+    // Who the driver is does arrive.
+    await waitFor(() => expect(screenText()).toContain('P222222'));
+    expect(field()).toBeNull();
+  });
+});
+
 // Review of #2065: the ride brought the new driver, but the read that says who that is failed. The page noted
 // the driver as read and never asked again: the menu to block and report was gone for good.
 describe('the new driver is there and who that is could not be read', () => {

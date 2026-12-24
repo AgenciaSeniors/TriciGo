@@ -64,6 +64,8 @@ function RideChat({ rideId, userId, authLoading }: {
   const driverSeenRef = useRef<string | null | undefined>(undefined);
   const driverKnownRef = useRef(false);
   const readingDriverRef = useRef(false);
+  // The short reads of the status that answered. Who the driver is takes longer, and says the status it began with.
+  const statusReadsRef = useRef(0);
   // That read failed for now, not for good: it is asked again also once the ride closes.
   const [driverUnread, setDriverUnread] = useState(false);
   const [driverReads, setDriverReads] = useState(0);
@@ -101,6 +103,7 @@ function RideChat({ rideId, userId, authLoading }: {
     if (!rideId) return;
     let cancelled = false;
     readingDriverRef.current = true;
+    const statusReads = statusReadsRef.current;
     (async () => {
       try {
         const ride = await rideService.getRideWithDriver(rideId);
@@ -114,7 +117,8 @@ function RideChat({ rideId, userId, authLoading }: {
         driverSeenRef.current = ride.driver_id;
         driverKnownRef.current = !ride.driver_id || (!!ride.driver_user_id && !failed);
         setDriverUnread(failed);
-        setRideStatus(ride.status);
+        // Not over a newer one: it opened again the field of a chat that is closed.
+        if (statusReads === statusReadsRef.current) setRideStatus(ride.status);
         setForSomeoneElse(ride.requester_rides_along === false);
         setDriverUserId((known) => ride.driver_user_id ?? (same ? known : null));
         setRideCustomerId(ride.customer_id);
@@ -151,6 +155,7 @@ function RideChat({ rideId, userId, authLoading }: {
         .maybeSingle()
         .then(({ data }) => {
           if (cancelled || !data?.status) return;
+          statusReadsRef.current += 1;
           setRideStatus(data.status as string);
           if (data.driver_id !== driverSeenRef.current) {
             driverSeenRef.current = data.driver_id;
