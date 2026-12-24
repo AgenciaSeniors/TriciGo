@@ -13,7 +13,7 @@
 }
 ---
 
-**La Piquera** is the automatic assistant of the driver app. Pancho, Yani, Rafa and Mariela are characters: a program answers, not a person. All four know the same things, so choose the one you would rather talk to. To talk to another one, tap **Change**.
+**La Piquera** is the automatic assistant of the driver app. Pancho, Yani, Rafa and Mariela are characters: a program answers, not a person. All four know the same things, so choose the one you would rather talk to. To talk to another one, tap **Change**. With the app in Spanish, the one you choose greets you aloud: it is a recording, always the same. The speaker button plays it again or stops it.
 
 1. Open it from **Help**, with the **Questions?** button on the home screen when you have no trip or offer, from your wallet or while you register. If you don't see it, it is turned off: use the FAQs or write to support.
 2. Tap one of the suggested questions or write your own, up to 500 characters. Under the answer you see the data of your account that it used. Tap **See the official text** to read the full rule.

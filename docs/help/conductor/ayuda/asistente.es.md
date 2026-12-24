@@ -13,7 +13,7 @@
 }
 ---
 
-**La Piquera** es el asistente automático de la app del conductor. Pancho, Yani, Rafa y Mariela son personajes: contesta un programa, no una persona. Los cuatro saben lo mismo, así que elige con quién prefieres hablar. Para hablar con otro, toca **Cambiar**.
+**La Piquera** es el asistente automático de la app del conductor. Pancho, Yani, Rafa y Mariela son personajes: contesta un programa, no una persona. Los cuatro saben lo mismo, así que elige con quién prefieres hablar. Para hablar con otro, toca **Cambiar**. Al elegirlo te saluda en voz alta: es una grabación, siempre igual. Con el botón del altavoz la escuchas otra vez o la paras.
 
 1. Ábrelo desde **Ayuda**, con el botón **¿Dudas?** del inicio cuando no tienes viaje ni oferta, desde tu billetera o mientras haces el registro. Si no lo ves, está apagado: usa las preguntas frecuentes o escribe a soporte.
 2. Toca una de las preguntas sugeridas o escribe la tuya, con 500 caracteres como máximo. Debajo de la respuesta aparecen los datos de tu cuenta que usó. Con **Ver el texto oficial** lees la regla completa.

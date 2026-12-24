@@ -13,7 +13,7 @@
 }
 ---
 
-**La Piquera** é a assistente automática do app do motorista. Pancho, Yani, Rafa e Mariela são personagens: quem responde é um programa, não uma pessoa. Os quatro sabem a mesma coisa, então escolha com quem prefere falar. Para falar com outro, toque em **Trocar**.
+**La Piquera** é a assistente automática do app do motorista. Pancho, Yani, Rafa e Mariela são personagens: quem responde é um programa, não uma pessoa. Os quatro sabem a mesma coisa, então escolha com quem prefere falar. Para falar com outro, toque em **Trocar**. Com o app em espanhol, quem você escolhe cumprimenta você em voz alta: é uma gravação, sempre igual. O botão do alto-falante toca de novo ou para.
 
 1. Abra pela **Ajuda**, pelo botão **Dúvidas?** da tela inicial quando não há corrida nem oferta, pela sua carteira ou durante o cadastro. Se não aparecer, está desligada: use as perguntas frequentes ou escreva para o suporte.
 2. Toque em uma das perguntas sugeridas ou escreva a sua, com até 500 caracteres. Abaixo da resposta aparecem os dados da sua conta que foram usados. Em **Ver o texto oficial** você lê a regra completa.

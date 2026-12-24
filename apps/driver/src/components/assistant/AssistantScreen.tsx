@@ -16,13 +16,16 @@ import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { setAssistantOpen } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverRideStore } from '@/stores/ride.store';
 import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
+import { isFinishedTripStatus } from '@/utils/rideActionOutcome';
 import { ActionCard, factsOutsideTheCard } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
+import { useVoice } from './useVoice';
 
 /** Where each screen is, for a driver who works and for one who is still registering. */
 const ROUTES: Record<Destination, string> = {
@@ -47,6 +50,8 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
   const userId = useAuthStore((state) => state.user?.id);
   const [saved, choose] = useAssistantCharacter(userId);
   const [picking, setPicking] = useState(false);
+  // Somebody was chosen just now: they say hello aloud. Opening it again the day after is not choosing.
+  const [chosen, setChosen] = useState(false);
   const [candidate, setCandidate] = useState<AssistantCharacter>('pancho');
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -58,7 +63,7 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
     return (
       <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bg.elev1 }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
-        <StreetPicker selected={candidate} height={Math.min(height * 0.5, 420)} onSelect={setCandidate} onTalk={() => { choose(candidate); setPicking(false); }} />
+        <StreetPicker selected={candidate} height={Math.min(height * 0.5, 420)} onSelect={setCandidate} onTalk={() => { choose(candidate); setChosen(true); setPicking(false); }} />
         <View style={{ position: 'absolute', top: insets.top + 6, left: 12 }}>
           <RoundButton onStage icon="chevron-back" label={t('common:back')} onPress={close} />
         </View>
@@ -66,17 +71,18 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
     );
   }
   return (
-    <Talk key={saved} character={saved} userId={userId} registering={registering} onChange={() => { setCandidate(saved); setPicking(true); }} />
+    <Talk key={saved} character={saved} userId={userId} registering={registering} chosen={chosen} onChange={() => { setCandidate(saved); setChosen(false); setPicking(true); }} />
   );
 }
 
-function Talk({ character, userId, registering, onChange }: { character: AssistantCharacter; userId: string; registering: boolean; onChange: () => void }) {
+function Talk({ character, userId, registering, chosen, onChange }: { character: AssistantCharacter; userId: string; registering: boolean; chosen: boolean; onChange: () => void }) {
   const { t, i18n } = useTranslation('driver');
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const assistant = useAssistant(character, appLocale(i18n.language));
   const { access, exchange, mine } = assistant;
+  const closed = access === 'closed';
   useEffect(() => { if (access === 'open' || access === 'closed') setAssistantOpen(userId, access === 'open'); }, [access, userId]);
   const { name, place } = ASSISTANT_CHARACTERS.find((one) => one.id === character)!;
   const look = LOOKS[character];
@@ -122,9 +128,6 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each thing said
   }, [spoken, arrived]);
   const mood = exchange ? (exchange.answer?.mood ?? (exchange.status === 'answered' ? 'normal' : 'serious')) : headline?.mood ?? 'normal';
-  const talking = Date.now() < talkingUntil;
-  const mode: StageMode = !arrived ? 'arrive' : exchange?.status === 'waiting' ? 'think' : mood === 'serious' ? 'serious' : talking ? (mood === 'glad' ? 'glad' : 'talk') : 'idle';
-
   // The field -----------------------------------------------------------------------------------
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState(false);
@@ -133,10 +136,33 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
     const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+
+  // The voice -----------------------------------------------------------------------------------
+  // The recording is always the same: it is for who has just come, with nothing serious to hear and no
+  // trip to attend. There is only one language of it.
+  const { speaking, mouth, say, stop } = useVoice();
+  const onRoad = useDriverRideStore((state) => state.incomingRequests.length > 0 || (!!state.activeTrip && !isFinishedTripStatus(state.activeTrip.status)));
+  const canSpeak = arrived && !!mine && !closed && mood !== 'serious' && !exchange && !typing && !onRoad && appLocale(i18n.language) === 'es';
+  useEffect(() => { if (!canSpeak) stop(); }, [canSpeak, stop]);
+  const due = useRef(chosen);
+  const known = arrived && !!headline;
+  useEffect(() => {
+    if (!due.current || !known) return;
+    // Now or never: nobody starts to talk later, when the driver is doing something else.
+    due.current = false;
+    if (!canSpeak) return;
+    let here = true;
+    AccessibilityInfo.isScreenReaderEnabled().then((reader) => { if (here && !reader) say(character); }, () => {});
+    return () => { here = false; };
+  }, [known, canSpeak, character, say]);
+  const talking = Date.now() < talkingUntil;
+  // Who can be heard does not move the mouth in silence.
+  const mode: StageMode = !arrived ? 'arrive' : exchange?.status === 'waiting' ? 'think' : speaking ? 'talk' : mood === 'serious' ? 'serious'
+    : talking ? (mood === 'glad' ? 'glad' : canSpeak ? 'idle' : 'talk') : 'idle';
+
   const scroll = useRef<ScrollView>(null);
   const waiting = exchange?.status === 'waiting';
   const limited = exchange?.status === 'limit' || assistant.remaining === 0;
-  const closed = access === 'closed';
   const send = (question: string, again = false) => {
     if (!question.trim() || waiting || closed || (limited && !again)) return;
     Keyboard.dismiss();
@@ -167,7 +193,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
       <KeyboardAwareView>
         {/* Hidden and not removed: the character does not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
-          <CharacterStage character={character} mode={mode} height={stage} onArrived={() => setArrived(true)} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
+          <CharacterStage character={character} mode={mode} height={stage} onArrived={() => setArrived(true)} voice={speaking ? { mouth, text: speaking } : undefined} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
         </View>
         <ScrollView
           ref={scroll}
@@ -227,6 +253,11 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
       <View style={{ position: 'absolute', top: insets.top + (typing ? 14 : 6), left: 12 }}>
         <RoundButton onStage={!typing} icon="chevron-back" label={t('common:back')} onPress={() => (exchange && !waiting ? assistant.reset() : router.back())} />
       </View>
+      {canSpeak ? (
+        <View style={{ position: 'absolute', top: insets.top + 6, right: 12 }}>
+          <RoundButton onStage icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} onPress={() => (speaking ? stop() : say(character))} />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
