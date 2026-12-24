@@ -1,7 +1,7 @@
 ---
 {
   "title": "Corregir una pregunta de la Ayuda del conductor",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/operador",
   "features": [
     "panel-driver-faqs"
@@ -13,6 +13,8 @@
 ---
 
 En **Contenido**, abre **Preguntas de Ayuda**. Son las que el conductor lee en la Ayuda de su app, y el asistente automático contesta con esas mismas frases. Al guardar, el texto les llega a todos los conductores al momento.
+
+Arriba eliges de qué app son: **Conductores** o **Pasajeros**. Lo que sigue vale igual para las dos.
 
 1. Elige una pregunta o pulsa **Nueva pregunta**. La **Clave** de una pregunta nueva no se puede cambiar después.
 2. Escribe la pregunta y la respuesta en español, inglés y portugués. Comprueba cada regla y cada monto antes de escribirlos: el asistente los repite tal como están.

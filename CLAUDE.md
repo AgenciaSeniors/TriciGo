@@ -5880,6 +5880,16 @@ Cuatro personajes de plastilina (Pancho, Yani, Rafa y Mariela) contestan dudas d
 - **En un andamio, el md5 va antes del nombre de la función:** `('get_service_role_key', '<md5>')` hacía fallar gitleaks, que toma por una clave un hash después de un nombre con «key». `('<md5>', 'get_service_role_key')` pasa.
 - Pruebas: `supabase/tests/00800` y `00801`, `supabase/functions/driver-assistant/*.test.ts` (proveedor falso), las pantallas con `@tricigo/screen-test` y las 90 preguntas de `docs/qa/driver-assistant.md`, que cuestan dinero y necesitan el OK de Eduardo.
 
+### El asistente de los pasajeros (TG-38; 00831, 2026-12-24)
+
+Es la misma función `driver-assistant`, con `audience: 'rider'`: un «pack» por app (`driver.ts`, `rider/pack.ts`) dice qué se lee, qué frases hay y qué se ofrece; el motor, el dinero y la regla de que no se muestra nada escrito por el modelo son uno solo. No tiene personajes. Está en Perfil → Ayuda de la app, apagado (`rider_assistant_mode`). Qué hace: `docs/features/rider-assistant.md`; encenderlo: `docs/runbooks/driver-assistant.md`.
+
+- **Las firmas y los tipos de retorno de los conductores no cambiaron.** Lo del pasajero entra por un parámetro con valor por defecto o por una función aparte (`admin_assistant_conversations_of`). `p_audience` se manda solo para pasajeros, así la función nueva anda también antes de la 00831.
+- **Cada app tiene su tope del mes.** Un aviso nuevo que cueste dinero dice de cuál sale.
+- **El modelo nunca ve una dirección, un nombre ni un id de viaje.** Los datos de un viaje llevan `rideId`, que se le quita antes de preguntar; la app lee el destino con la sesión de la persona.
+- **Cotizar: el modelo dice de dónde, a dónde y cuándo, nunca un precio.** Un lugar queda solo si sus palabras están en lo que escribió la persona (`rider/quote.ts`), y una hora solo si nombró una. El precio es `getLocalFareEstimate`, el del pedido, con el clima de esa hora (00830).
+- **Una pantalla que ya tiene un viaje armado abre el pedido con `startBooking`** (store del pasajero). Una calle o una zona va con `unconfirmed`: el inicio pide confirmar el alfiler en el mapa antes de dejar pedir (00537). No llenar el borrador campo por campo.
+
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)
 
 Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el freno de SMS de login) se mergearon con `No tests because:`. Desde el 2026-11-28, `packages/screen-test` dibuja pantallas enteras en jsdom con vitest. Plan: `docs/superpowers/plans/2026-11-28-screen-tests.md`.

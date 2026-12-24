@@ -1,7 +1,7 @@
 ---
 {
   "title": "Correct a question of the driver's Help",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/marketing",
   "features": [
     "panel-driver-faqs"
@@ -15,6 +15,8 @@
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 In **Contenido**, open **Preguntas de Ayuda**. These are the questions a driver reads in the Help of their app, and the automatic assistant answers with the same sentences. When you save, the text reaches every driver at once.
+
+At the top you choose which app they belong to: **Conductores** (drivers) or **Pasajeros** (passengers). What follows works the same for both.
 
 1. Choose a question or select **Nueva pregunta**. The **Clave** of a new question cannot be changed later.
 2. Write the question and the answer in Spanish, English and Portuguese. Check every rule and every amount before you write them: the assistant repeats them as they are.

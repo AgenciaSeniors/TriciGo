@@ -1,10 +1,11 @@
 ---
 {
   "title": "Acompanhar o que os motoristas perguntam à assistente",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/operador",
   "features": [
-    "driver-assistant"
+    "driver-assistant",
+    "rider-assistant"
   ],
   "screens": [
     "apps/admin/src/app/assistant/page.tsx"
@@ -13,6 +14,8 @@
 ---
 
 O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
+
+No topo você escolhe o app: **Conductores** (motoristas) ou **Pasajeros** (passageiros). Cada um tem a sua própria assistente, com as suas conversas, os seus números e o seu limite de gasto; o que segue vale para os dois.
 
 1. Em **Asistente**, escolha o período. No topo você vê quantas perguntas houve, quantas ações os motoristas confirmaram, quantas respostas não ajudaram e quantas vezes ela não respondeu. A barra mostra o gasto do mês e o limite.
 2. Filtre por **No sirvió**, **No supo contestar** ou **No contestó**, ou busque por motorista ou por uma palavra. Abra uma conversa: ela aparece como o motorista viu, com os dados da conta naquele momento.

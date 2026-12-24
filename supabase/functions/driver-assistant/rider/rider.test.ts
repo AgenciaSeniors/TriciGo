@@ -83,7 +83,7 @@ describe('what it knows about the app', () => {
     expect(readFileSync(RIDER_OUTPUT, 'utf8').replace(/\r\n/g, '\n')).toBe(buildGuides('rider'));
   });
   it.each(LOCALES)('every guide in sentences that can be read on their own, and none only for the website (%s)', (locale) => {
-    expect(RIDER_GUIDES).toHaveLength(44);
+    expect(RIDER_GUIDES).toHaveLength(45);
     for (const guide of RIDER_GUIDES) {
       const parts = sentences(guide.text[locale]);
       expect(parts.length, guide.id).toBeGreaterThan(1);

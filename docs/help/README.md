@@ -52,6 +52,7 @@ Esta lista la escribe `pnpm --filter @tricigo/utils exec vitest run helpGuides -
 ### Ayuda
 
 - [Contactar a soporte y revisar tus tickets](pasajero/ayuda/contacto.es.md) · [en](pasajero/ayuda/contacto.en.md) · [pt](pasajero/ayuda/contacto.pt.md)
+- [Preguntarle al asistente automático](pasajero/ayuda/asistente.es.md) · [en](pasajero/ayuda/asistente.en.md) · [pt](pasajero/ayuda/asistente.pt.md)
 - [Reportar un objeto que dejaste en el vehículo](pasajero/ayuda/objetos-perdidos.es.md) · [en](pasajero/ayuda/objetos-perdidos.en.md) · [pt](pasajero/ayuda/objetos-perdidos.pt.md)
 - [Reportar un problema con un viaje y consultar la disputa](pasajero/ayuda/reclamos.es.md) · [en](pasajero/ayuda/reclamos.en.md) · [pt](pasajero/ayuda/reclamos.pt.md)
 

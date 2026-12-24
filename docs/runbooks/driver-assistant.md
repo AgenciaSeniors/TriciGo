@@ -61,7 +61,7 @@ missing are written now). What is left, in this order:
    of the Edge Functions. It is never pasted in a chat, a ticket or a file.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
-   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
+   from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the ones of the folder and of `rider/`,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
 6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
@@ -106,6 +106,31 @@ SELECT month, micro_usd / 1e6 AS usd FROM assistant_spend ORDER BY month DESC LI
 -- whether a question would be answered; checked every 10 minutes while it is on or in test
 SELECT ready_at, problem, refusals, reserve_micro_usd FROM assistant_provider;
 ```
+
+## The passengers' assistant
+
+The same function answers the passenger app when the request says `audience: 'rider'`
+([what it does](../features/rider-assistant.md)). Everything above applies, with these differences:
+
+| | Drivers | Passengers |
+| --- | --- | --- |
+| Migration | `00801_driver_assistant.sql` | `00831_rider_assistant.sql`, after 00801 |
+| Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
+| Model | `driver_assistant_model` | the same one |
+| Where | La Piquera, several screens | Perfil → Ayuda, without characters |
+| Sentences | `phrases.ts`, `facts.ts` | `rider/phrases.ts`, `rider/facts.ts` |
+| Guides | `docs/help/conductor/` | `docs/help/pasajero/`, without what is only on the website |
+| Questions of Help | panel, tab Conductores | panel, tab Pasajeros |
+| Questions to try | `docs/qa/driver-assistant.md` | `docs/qa/rider-assistant.md` |
+
+Each one has its own monthly cap: when the passengers' money ends, the drivers' goes on. The check of the
+provider is one for both, and it is paid from the drivers' cap, or from the passengers' when the drivers'
+has no room.
+
+To turn it on: 00830 (the weather of a scheduled ride, which its prices use) and its function
+`sync-weather-forecast`, 00831, the function `driver-assistant`, the app, the paragraph of privacy for passengers,
+the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
+before does not have the door, so it changes nothing for it.
 
 ## Data
 

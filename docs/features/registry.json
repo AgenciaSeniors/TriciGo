@@ -979,6 +979,26 @@
         "conductor": "viajes/opiniones"
       }
     },
+    "rider-assistant": {
+      "state": "flag",
+      "flags": [
+        "rider_assistant_mode",
+        "rider_assistant_daily_limit",
+        "rider_assistant_monthly_usd"
+      ],
+      "screens": [
+        "apps/client/app/profile/assistant.tsx",
+        "apps/client/app/profile/help.tsx",
+        "apps/admin/src/app/assistant/page.tsx",
+        "apps/admin/src/app/settings/platform-config/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "ayuda/asistente",
+        "panel/admin": "operacion/asistente",
+        "panel/operador": "operacion/asistente",
+        "panel/marketing": "operacion/asistente"
+      }
+    },
     "ride-history": {
       "state": "on",
       "flags": [],

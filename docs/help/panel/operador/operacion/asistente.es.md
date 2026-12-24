@@ -1,16 +1,19 @@
 ---
 {
   "title": "Seguir lo que los conductores le preguntan al asistente",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "audience": "panel/operador",
   "features": [
-    "driver-assistant"
+    "driver-assistant",
+    "rider-assistant"
   ],
   "screens": [
     "apps/admin/src/app/assistant/page.tsx"
   ]
 }
 ---
+
+Arriba eliges la app: **Conductores** o **Pasajeros**. Cada una tiene su propio asistente, con sus conversaciones, sus números y su tope de gasto; lo que sigue vale para las dos.
 
 1. En **Asistente**, elige el período. Arriba ves cuántas preguntas hubo, cuántas acciones confirmaron los conductores, cuántas respuestas no sirvieron y cuántas veces no contestó. La barra muestra el gasto del mes y su tope.
 2. Filtra por **No sirvió**, **No supo contestar** o **No contestó**, o busca por conductor o por una palabra. Abre una conversación: se ve como la vio el conductor, con los datos de su cuenta en ese momento.

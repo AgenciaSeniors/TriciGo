@@ -1,0 +1,48 @@
+# The passenger assistant
+
+The automatic assistant of the passenger app. It has no character: it is "Asistente de TriciGo". It is
+the same Edge Function, provider and storage as [the driver assistant](driver-assistant.md), with its own
+pack of sentences, guides, readings and limits. The design and its decisions are in
+[the design](../superpowers/specs/2026-12-24-tg38-rider-assistant-design.md); operating it is in
+[the runbook](../runbooks/driver-assistant.md).
+
+## Where it appears
+
+Perfil → Ayuda, only when `get_my_rider_assistant` answers `available`: `platform_config.rider_assistant_mode`
+is `on`, or `test` and the account is a test account; the account is not blocked; the month's cap of the
+passengers is not reached; and the provider would answer. A driver can ask here about their trips as a
+passenger. The website does not have it.
+
+## What it can do
+
+As with the drivers, the model writes nothing that is shown: it chooses sentences by id and at most one
+action. It reads the last trips of the caller (`assistant_my_rides`) and their TriciCoin balance
+(`assistant_my_wallet`), both taken from the session. Addresses and names never reach the provider: the
+app reads where each trip went with the passenger's own session.
+
+The actions are opening a screen, opening a trip, a ticket (written by the app after Confirm, once) and
+the price of a trip.
+
+## The price of a trip
+
+The model says from where, to where and when. A place is kept only if its words are in what the passenger
+wrote in that conversation, and an hour only if they named one and it exists (`rider/quote.ts`). The card
+(`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
+the passenger chooses it, and with no origin it uses the position of the phone if it already has the
+permission. The price is `getLocalFareEstimate`, the one of the booking, with the weather of the hour of the
+trip (`get_weather_surge_at`, 00830). A tap on a vehicle opens the booking with the trip in it, where a street
+or a zone still has its pin confirmed on the map. It never requests a ride by itself. Without
+`scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
+approximate and cannot be tapped.
+
+## Limits and data
+
+`rider_assistant_daily_limit` questions per passenger and Havana day and `rider_assistant_monthly_usd` for all of
+them, apart from the drivers' money. The model is the one of `driver_assistant_model`. Conversations are deleted
+after 90 days and with the account. The panel's `/assistant` page has a tab for each app.
+
+## Checks
+
+`supabase/functions/driver-assistant/rider/rider.test.ts` with a fake provider, `supabase/tests/00831`, and the
+screens in `apps/client/src/screens/__tests__/assistant.screen.test.tsx` and `assistantQuote.screen.test.tsx`.
+`docs/qa/rider-assistant.md` has the questions to try with the real model.
