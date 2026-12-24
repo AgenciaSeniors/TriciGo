@@ -258,6 +258,7 @@ function mediaApplies(text: string, env: Env): boolean {
   });
 }
 
+/** The selectors jsdom cannot read, found once when the rules are parsed. */
 const unmatchable = new Set<string>();
 
 interface StyleRule {
@@ -300,6 +301,13 @@ function styleRules(): StyleRule[] {
           marked: selector.replace(STATE_PSEUDO, (_m, state: string) => `[data-state-${state}]`),
           spec: specificity(selector),
         }));
+      for (const { marked } of selectors) {
+        try {
+          document.body.matches(marked);
+        } catch {
+          unmatchable.add(marked);
+        }
+      }
       out.push({ media, selectors, declarations });
     }
   };
@@ -316,14 +324,12 @@ function styleRules(): StyleRule[] {
 function cascaded(el: Element, props: string[], env: Env): string | undefined {
   let best: { value: string; important: number; spec: number; order: number } | undefined;
   styleRules().forEach((rule, order) => {
+    // Matching a selector is the slow part, and most rules say nothing about `props`.
+    if (!props.some((prop) => rule.declarations[prop]?.value)) return;
     if (!rule.media.every((text) => mediaApplies(text, env))) return;
     let spec = -1;
     for (const { marked, spec: s } of rule.selectors) {
-      try {
-        if (el.matches(marked)) spec = Math.max(spec, s);
-      } catch {
-        unmatchable.add(marked);
-      }
+      if (!unmatchable.has(marked) && el.matches(marked)) spec = Math.max(spec, s);
     }
     if (spec < 0) return;
     for (const prop of props) {
