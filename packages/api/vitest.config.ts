@@ -39,6 +39,7 @@ export default defineConfig({
       // limiter are mocked, Deno is stubbed.
       '../../supabase/functions/send-team-digest/*.test.ts',
       '../../supabase/functions/team-digest-unsubscribe/*.test.ts',
+      '../../supabase/functions/marketing-unsubscribe/*.test.ts',
       '../../supabase/functions/notify-document-rejection/*.test.ts',
       // notify-business-movement: supabase-js replaced with vi.mock, Resend (fetch) stubbed.
       '../../supabase/functions/notify-business-movement/*.test.ts',

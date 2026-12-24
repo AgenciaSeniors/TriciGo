@@ -217,6 +217,17 @@ ${preheaderBlock}
 // ── Utilities ────────────────────────────────────────────────────
 
 /**
+ * The small print of a marketing e-mail: how to stop getting them. `url` is the signed link of
+ * _shared/marketing-unsubscribe.ts. Without one (a caller deployed before it), it asks for a reply,
+ * which reaches support.
+ */
+export function unsubscribeNote(url?: string | null): string {
+  return url
+    ? `¿Ya no quieres recibir estos correos? <a href="${escapeHtml(url)}" style="color: ${COLORS.muted}; text-decoration: underline;">Date de baja aquí</a>.`
+    : '¿Ya no quieres recibir estos correos? Responde a este mensaje y te damos de baja.';
+}
+
+/**
  * The greeting of an e-mail that names its reader: "Hola, <strong>Ana</strong>." or, when the
  * account has no name, "Hola." Callers pass COALESCE(full_name, ''), so 'Hola' must never stand
  * in for the name ("Hola, Hola."). `end` is the punctuation after the greeting.

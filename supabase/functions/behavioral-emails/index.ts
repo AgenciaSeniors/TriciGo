@@ -2,7 +2,9 @@
 // TriciGo — Behavioral Emails Edge Function
 // Runs daily via pg_cron to send automated emails:
 //   - Welcome email: users registered in the last 24 hours
-//   - Win-back email: users whose last ride was 7+ days ago
+//   - Win-back email: users whose last ride was 7+ days ago. It is marketing: it
+//     leaves out whoever said no to it (marketing_opt_in = false, 00618), in the app
+//     or with the unsubscribe link it carries (_shared/marketing-unsubscribe.ts).
 //
 // Uses the send-email function to render and deliver emails
 // via Resend. Tracks sends in the email_sends table to avoid
@@ -16,6 +18,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { fetchMailableEmails } from '../_shared/mailable-emails.ts';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { WEB_ORIGIN } from '../_shared/email-templates/_layout.ts';
+import { marketingSecret, unsubscribeLinks } from '../_shared/marketing-unsubscribe.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -43,6 +47,7 @@ async function sendEmail(
   subject: string,
   template: string,
   data: Record<string, unknown>,
+  listUnsubscribe?: string,
 ): Promise<boolean> {
   try {
     const res = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
@@ -52,7 +57,7 @@ async function sendEmail(
         'Authorization': `Bearer ${serviceRoleKey}`,
         'apikey': serviceRoleKey,
       },
-      body: JSON.stringify({ template, data, recipient_email, subject }),
+      body: JSON.stringify({ template, data, recipient_email, subject, list_unsubscribe: listUnsubscribe }),
     });
     if (!res.ok) {
       const err = await res.text();
@@ -231,13 +236,16 @@ async function processWinBackInactive(
   const riderIds = Array.from(latestByRider.keys());
   const { data: profiles } = await supabase
     .from('users')
-    .select('id, email, full_name')
+    .select('id, email, full_name, marketing_opt_in')
     .in('id', riderIds);
 
-  if (!profiles?.length) return 0;
+  // null is "never asked", as before; false is a no.
+  type Rider = { id: string; email: string; full_name: string; marketing_opt_in: boolean | null };
+  const reachable = ((profiles ?? []) as Rider[]).filter((p) => p.marketing_opt_in !== false);
+  if (!reachable.length) return 0;
 
   // Attach days info
-  const usersWithDays = profiles.map((p: { id: string; email: string; full_name: string }) => {
+  const usersWithDays = reachable.map((p) => {
     const ride = latestByRider.get(p.id);
     const daysSince = ride
       ? Math.floor((Date.now() - new Date(ride.completed_at).getTime()) / 86400000)
@@ -268,6 +276,7 @@ async function sendWinBackBatch(
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const serviceRoleKey = getServiceKey();
+  const secret = marketingSecret((name) => Deno.env.get(name), serviceRoleKey);
 
   let count = 0;
   for (const user of users) {
@@ -276,6 +285,7 @@ async function sendWinBackBatch(
     if (!email) continue;
 
     const days = user.days_since_last_ride ?? 7;
+    const unsubscribe = await unsubscribeLinks({ secret, webOrigin: WEB_ORIGIN, supabaseUrl, userId: user.id });
 
     const ok = await sendEmail(
       supabaseUrl,
@@ -283,7 +293,8 @@ async function sendWinBackBatch(
       email,
       '\u00a1Te extra\u00f1amos! Vuelve a viajar con TriciGo',
       'win_back',
-      { full_name: user.full_name ?? '', days_since_last_ride: days },
+      { full_name: user.full_name ?? '', days_since_last_ride: days, unsubscribe_url: unsubscribe.page },
+      unsubscribe.oneClick,
     );
 
     if (ok) {

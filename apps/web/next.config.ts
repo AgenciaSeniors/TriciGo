@@ -143,7 +143,7 @@ const nextConfig: NextConfig = {
       },
       {
         source:
-          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|login|complete-profile|verify-phone)/:path*',
+          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|correos|login|complete-profile|verify-phone)/:path*',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],

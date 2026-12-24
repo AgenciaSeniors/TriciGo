@@ -7,11 +7,13 @@
 // purpose — those live in admin-curated bulk campaigns.
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, WEB_ORIGIN, greeting } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, WEB_ORIGIN, greeting, unsubscribeNote } from './_layout.ts';
 
 export interface WinBackData {
   full_name?: string | null;
   days_since_last_ride: number;
+  /** The reader's own link to stop marketing e-mail (_shared/marketing-unsubscribe.ts). */
+  unsubscribe_url?: string | null;
 }
 
 export const winBackSubject = '¡Te extrañamos! Vuelve a viajar con TriciGo';
@@ -48,7 +50,6 @@ export function winBackHtml(data: WinBackData): string {
     },
     body,
     cta: { label: 'Volver a viajar', href: `${WEB_ORIGIN}/book` },
-    footerNote:
-      '¿Ya no quieres recibir estos correos? Responde a este mensaje y te damos de baja.',
+    footerNote: unsubscribeNote(data.unsubscribe_url),
   });
 }

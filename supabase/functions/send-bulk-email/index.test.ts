@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COLORS, WEB_ORIGIN } from '../_shared/email-templates/_layout.ts';
+import { marketingToken, unsubscribeLinks } from '../_shared/marketing-unsubscribe.ts';
 
 // Runs the real send-bulk-email handler (admin campaigns). supabase-js (esm.sh) is
 // replaced with a fake client over an in-memory users table, and fetch is stubbed so
@@ -77,7 +78,7 @@ const env: Record<string, string> = {
 };
 
 let handler: (req: Request) => Promise<Response>;
-const sent: Array<{ to: string; html: string }> = [];
+const sent: Array<{ to: string; html: string; headers?: Record<string, string> }> = [];
 
 beforeAll(async () => {
   vi.stubGlobal('Deno', {
@@ -88,7 +89,7 @@ beforeAll(async () => {
   });
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
-    sent.push({ to: body.to, html: body.html });
+    sent.push({ to: body.to, html: body.html, headers: body.headers });
     return new Response('{}', { status: 200 });
   }));
   await import('./index.ts');
@@ -201,6 +202,12 @@ describe('send-bulk-email: the campaign email uses the brand layout', () => {
 
   it('tells the reader how to stop getting these emails', async () => {
     await campaignTo();
-    expect(sent[0].html).toContain('Responde a este mensaje y te damos de baja.');
+    // The reader's own link (_shared/marketing-unsubscribe.ts), in the footer and in the header that
+    // Gmail and Yahoo turn into their own "Unsubscribe".
+    const token = await marketingToken(SERVICE_KEY, PROVEN);
+    const { page, oneClick } = await unsubscribeLinks({ secret: SERVICE_KEY, webOrigin: WEB_ORIGIN, supabaseUrl: env.SUPABASE_URL!, userId: PROVEN });
+    expect(oneClick).toContain(token);
+    expect(sent[0].html).toContain(`href="${page.replace(/&/g, '&amp;')}"`);
+    expect(sent[0].headers).toEqual({ 'List-Unsubscribe': `<${oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
   });
 });

@@ -1,4 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WEB_ORIGIN } from '../_shared/email-templates/_layout.ts';
+import { unsubscribeLinks } from '../_shared/marketing-unsubscribe.ts';
 
 // Runs the real behavioral-emails handler (the daily welcome and win-back cron).
 // supabase-js (esm.sh, which vitest cannot load) is replaced with a fake client over a
@@ -13,7 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // driver profile, or only the driver app opened) does not get it, unless they also opened
 // the rider app.
 
-interface UserRow { id: string; email: string | null; full_name: string | null }
+interface UserRow { id: string; email: string | null; full_name: string | null; marketing_opt_in?: boolean | null }
 
 const db = vi.hoisted(() => ({
   users: [] as UserRow[],
@@ -33,7 +35,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
     const filters: Array<{ op: string; col: string; val: unknown }> = [];
     const q: Record<string, unknown> = {};
-    for (const op of ['select', 'order', 'not']) q[op] = () => q;
+    for (const op of ['order', 'not']) q[op] = () => q;
+    let columns: string[] = [];
+    q.select = (list: string) => { columns = list.split(',').map((c) => c.trim()); return q; };
     for (const op of ['eq', 'gte', 'lt', 'in']) {
       q[op] = (col: string, val: unknown) => {
         filters.push({ op, col, val });
@@ -54,7 +58,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       if (table === 'app_opens') return byUser(db.appOpens);
       if (table === 'users') {
         const ids = filters.find((f) => f.op === 'in')?.val as string[] | undefined;
-        return ids ? db.users.filter((u) => ids.includes(u.id)) : db.users;
+        // Only the columns that were asked for, as PostgREST answers.
+        return (ids ? db.users.filter((u) => ids.includes(u.id)) : db.users)
+          .map((u) => Object.fromEntries(Object.entries(u).filter(([column]) => columns.includes(column))));
       }
       if (table === 'rides') {
         const recent = filters.some((f) => f.op === 'gte');
@@ -94,6 +100,7 @@ const env: Record<string, string> = {
 
 let handler: (req: Request) => Promise<Response>;
 const sent: Array<{ template: string; recipient_email: string }> = [];
+const payloads: Array<{ template: string; data: { unsubscribe_url?: string }; list_unsubscribe?: string }> = [];
 
 beforeAll(async () => {
   vi.stubGlobal('Deno', {
@@ -105,6 +112,7 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
     sent.push({ template: body.template, recipient_email: body.recipient_email });
+    payloads.push(body);
     return new Response('{}', { status: 200 });
   }));
   await import('./index.ts');
@@ -116,6 +124,7 @@ const PHONE = '00000000-0000-4000-8000-000000000003';   // phone-OTP placeholder
 
 beforeEach(() => {
   sent.length = 0;
+  payloads.length = 0;
   db.rpcCalls.length = 0;
   db.inserts.length = 0;
   db.rpcError = null;
@@ -155,6 +164,24 @@ describe('behavioral-emails', () => {
     for (const c of db.rpcCalls) {
       expect((c.args as { p_user_ids: string[] }).p_user_ids.sort()).toEqual([VICTIM, PROVEN, PHONE].sort());
     }
+  });
+
+  // The win-back is marketing: until TG-3 it reached people who had said no, and the way out it
+  // offered ("reply to this") had nothing to turn off.
+  it.each([[true, 1], [null, 1], [false, 0]])('win-back with marketing_opt_in %j: %i sent', async (choice, count) => {
+    db.users.find((u) => u.id === PROVEN)!.marketing_opt_in = choice;
+    await run();
+    expect(sent.filter((s) => s.template === 'win_back')).toHaveLength(count);
+    // The welcome is not marketing.
+    expect(sent.filter((s) => s.template === 'welcome')).toHaveLength(1);
+  });
+
+  it('gives the win-back the reader\'s own unsubscribe link, and the welcome none', async () => {
+    await run();
+    const links = await unsubscribeLinks({ secret: SERVICE_KEY, webOrigin: WEB_ORIGIN, supabaseUrl: env.SUPABASE_URL!, userId: PROVEN });
+    const of = (template: string) => payloads.find((p) => p.template === template)!;
+    expect([of('win_back').data.unsubscribe_url, of('win_back').list_unsubscribe]).toEqual([links.page, links.oneClick]);
+    expect(of('welcome').list_unsubscribe).toBeUndefined();
   });
 
   it('records only the sends that went out', async () => {
