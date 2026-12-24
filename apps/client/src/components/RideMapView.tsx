@@ -198,7 +198,7 @@ function RideMapViewInner({
   driverLocation,
   driverHeading,
   routeCoordinates,
-  routeGoesAround = false,
+  routeGoesAround,
   waypointLocations,
   waypointNumbers,
   waypointStatuses,
@@ -782,12 +782,10 @@ function RideMapViewInner({
   const rideKey = `${pickupLat ?? ''},${pickupLng ?? ''}|${dropoffLat ?? ''},${dropoffLng ?? ''}`;
   // TG-106: what the booking frames is the ride and its stops. Only the ride
   // decides the follow below; a stop added after it does not move the camera.
-  // TG-89: a way round is framed again when it arrives, unless a pin was dropped for this trip.
-  const tripKey = `${rideKey}#${stopsKey}`;
-  const fitKey = `${tripKey}${routeGoesAround ? '#around' : ''}`;
+  const fitKey = `${rideKey}#${stopsKey}`;
   // The trip a dropped pin produced: the map is already where the finger left it.
   // A stop added afterwards changes the key, so that one is framed.
-  const droppedTripKey = useRef('');
+  const droppedFitKey = useRef('');
   const hasBounds = bounds !== null;
   // TG-106: the padding in use. Updated during render from the asked one, which
   // is idempotent for the same inputs.
@@ -796,7 +794,7 @@ function RideMapViewInner({
   const padTop = fitPaddingRef.current.top;
   const padBottom = fitPaddingRef.current.bottom;
   const boundsCamera = useMemo(() => {
-    if (!bounds || tripKey === droppedTripKey.current) return null;
+    if (!bounds || fitKey === droppedFitKey.current) return null;
     return {
       bounds: {
         ne: bounds.ne,
@@ -817,7 +815,7 @@ function RideMapViewInner({
     // `bounds` also changes with every live route (BUG-286); only the ride and its
     // stops count, and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitKey, hasBounds, padTop, padBottom]);
+  }, [fitKey, hasBounds, padTop, padBottom, routeGoesAround]);
 
   // A marker was dropped. The camera re-fits bounds whenever the
   // pickup+dropoff key changes, so record the key the parent's update will
@@ -829,7 +827,7 @@ function RideMapViewInner({
     if (!Array.isArray(coords)) return;
     const [lng, lat] = coords as [number, number];
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    droppedTripKey.current = (target === 'pickup'
+    droppedFitKey.current = (target === 'pickup'
       ? `${lat},${lng}|${dropoffLat ?? ''},${dropoffLng ?? ''}`
       : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`) + `#${stopsKey}`;
     if (target === 'dropoff') lastDragCoordRef.current = { latitude: lat, longitude: lng };

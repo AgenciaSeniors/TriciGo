@@ -247,10 +247,10 @@ describe('what the camera frames', () => {
       expect(drag).toBeTruthy();
       await act(async () => drag!({ geometry: { coordinates: [COPPELIA.longitude, COPPELIA.latitude] } }));
       expect(onDropoffDragEnd).toHaveBeenCalledWith(COPPELIA.longitude, COPPELIA.latitude);
-      await setProps({ dropoffLocation: COPPELIA });
-      expect(camera().bounds).toBeUndefined();
-      // TG-89: nor when the route of the new trip turns out to go round.
+      // TG-89: also when the route of the new trip goes round.
       await setProps({ dropoffLocation: COPPELIA, routeCoordinates: route(MALECON), routeGoesAround: true });
+      expect(camera().bounds).toBeUndefined();
+      await setProps({ dropoffLocation: COPPELIA });
       expect(camera().bounds).toBeUndefined();
       // TG-106: a stop added afterwards is framed, with the pin where the finger left it.
       await setProps({ dropoffLocation: COPPELIA, waypointLocations: [MALECON] });

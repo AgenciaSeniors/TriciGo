@@ -5862,10 +5862,10 @@ function SearchingView() {
             pickupLocation={activeRide.pickup_location}
             dropoffLocation={activeRide.dropoff_location}
             routeCoordinates={routeCoordinates}
-            routeGoesAround={goesAround}
             searchingDrivers={searchingDrivers}
             acceptedDriverId={acceptedDriver?.driverId ?? null}
             isAcceptAnimating={isAcceptAnimating}
+            routeGoesAround={goesAround}
             acceptedDriverLocation={acceptedDriver?.location ?? null}
             // BUG-218: pass driver vehicle type so the map shows the
             // correct vehicle icon (almendrón / moto / triciclo / confort)

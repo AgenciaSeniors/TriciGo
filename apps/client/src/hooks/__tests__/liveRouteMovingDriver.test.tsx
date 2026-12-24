@@ -21,14 +21,17 @@ const line = (lat: number) => ({ coordinates: [[23.12, -82.35], [lat, -82.36]] a
 let drawn: unknown;
 let move: (i: number) => Promise<void>;
 let goTo: (target: typeof PICKUP) => Promise<void>;
+let ride: (service: string) => Promise<void>;
 const reply = (i: number, lat: number) => act(async () => (asked[i]!.answer as unknown as Answer)(line(lat)));
 
 function Probe() {
   const [i, setI] = useState(0);
   const [target, setTarget] = useState(PICKUP);
   move = (n) => act(async () => setI(n));
+  const [service, setService] = useState('triciclo_basico');
   goTo = (t) => act(async () => setTarget(t));
-  drawn = useLiveDriverRoute(at(i), target, true, undefined, 'triciclo_basico');
+  ride = (s) => act(async () => setService(s));
+  drawn = useLiveDriverRoute(at(i), target, true, undefined, service);
   return null;
 }
 
@@ -44,11 +47,18 @@ it('draws an answer that took longer than several positions, and asks once', asy
   expect(JSON.stringify(drawn)).toContain('23.14');
 });
 
-it('another leg asks at once, and the late answer of the first is not drawn', async () => {
+it('the late answer of another leg is not drawn, and the next position asks for the new one', async () => {
   await goTo(DROPOFF);
+  await reply(0, 23.14);
+  expect(drawn).toBeNull();
+  await move(1);
   expect(asked.map((a) => a.to.lat)).toEqual([PICKUP.latitude, DROPOFF.latitude]);
   await reply(1, 23.16);
-  await reply(0, 23.14);
   expect(JSON.stringify(drawn)).toContain('23.16');
-  expect(JSON.stringify(drawn)).not.toContain('23.14');
+});
+
+it('support changes the vehicle of the ride: the line is asked again for the new one', async () => {
+  await reply(0, 23.14);
+  await ride('auto_standard');
+  expect(asked).toHaveLength(2);
 });

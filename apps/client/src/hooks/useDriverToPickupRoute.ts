@@ -68,12 +68,11 @@ export function useLiveDriverRoute(
   const [route, setRoute] = useState<TripRoute | null>(null);
   const lastFetchTimeRef = useRef(0);
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
-  // What the line is for: the target, its stops and the vehicle. A request goes on while the driver
-  // moves (the way round the bay takes two answers, TG-89); only another leg drops its answer.
-  const legRef = useRef<string | null>(null);
-  const inFlightRef = useRef<string | null>(null);
+  const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
   const wpKeyRef = useRef<string>('');
+  /** The line the map needs now: this target through these stops. '' when it needs none. */
+  const wantedRef = useRef<string>('');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -90,16 +89,14 @@ export function useLiveDriverRoute(
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled || !target) legRef.current = null;
+    wantedRef.current = '';
     if (!enabled || !driverPosition || !target) return;
-    const leg = JSON.stringify([target.latitude, target.longitude, waypoints ?? [], service]);
-    legRef.current = leg;
 
     // When the rider adds/removes a stop, the waypoint list changes — force
     // a fresh fetch so the route re-threads through it immediately (the
     // driver may still be "on" the old polyline, so deviation alone wouldn't
     // trigger a refetch).
-    const wpKey = (waypoints ?? []).map(w => `${w.latitude},${w.longitude}`).join('|');
+    const wpKey = [...(waypoints ?? []).map(w => `${w.latitude},${w.longitude}`), service].join('|');
     if (wpKey !== wpKeyRef.current) {
       wpKeyRef.current = wpKey;
       currentRouteRef.current = null;
@@ -111,12 +108,14 @@ export function useLiveDriverRoute(
     if (distToTarget < NEAR_TARGET_M) {
       setRoute(null);
       currentRouteRef.current = null;
-      legRef.current = null;
       return;
     }
 
+    const wanted = `${target.latitude},${target.longitude}|${wpKey}`;
+    wantedRef.current = wanted;
+
     // Skip if a fetch is already in flight (avoid duplicate concurrent OSRM calls)
-    if (inFlightRef.current === leg) return;
+    if (inFlightRef.current) return;
 
     const now = Date.now();
     const sinceLastFetch = now - lastFetchTimeRef.current;
@@ -162,7 +161,7 @@ export function useLiveDriverRoute(
       });
     }
 
-    inFlightRef.current = leg;
+    inFlightRef.current = true;
 
     (async () => {
       const result = await fetchVehicleRoute(
@@ -170,10 +169,15 @@ export function useLiveDriverRoute(
         service,
       );
 
-      if (inFlightRef.current === leg) inFlightRef.current = null;
-      if (legRef.current !== leg || !mountedRef.current) return;
+      // TG-8: an answer is dropped when the ride asks for another line, not when the driver moved
+      // meanwhile. Positions come once a second: on a slower network no answer was ever used.
+      if (wantedRef.current !== wanted || !mountedRef.current) {
+        inFlightRef.current = false;
+        return;
+      }
 
       lastFetchTimeRef.current = Date.now();
+      inFlightRef.current = false;
 
       if (result) {
         const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
