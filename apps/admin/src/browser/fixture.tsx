@@ -6,6 +6,7 @@ import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
 import SettingsPage from '@/app/settings/page';
+import SupportPage from '@/app/support/page';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -54,6 +55,8 @@ function Titles() {
   return (
     <div className="flex flex-col gap-5">
       <DashboardHero name="maria.angeles" />
+      {/* An address without dots: its whole first part is one word, wider than the card with large text. */}
+      <DashboardHero name="maximilianomartinezcuba@correo.example" />
       {Object.entries(TITLES).map(([size, look]) => <h2 key={size} data-size={size} className={`font-display font-semibold ${look}`}>Viajes</h2>)}
       <SettingsPage />
     </div>
@@ -68,6 +71,7 @@ function List({ state }: { state: string }) {
   const [checked, setChecked] = useState('');
   const { showToast } = useToast();
   if (state === 'titles') return <Titles />;
+  if (state === 'support') return <SupportPage />;
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />

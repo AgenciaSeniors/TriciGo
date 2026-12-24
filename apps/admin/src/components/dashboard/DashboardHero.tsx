@@ -54,8 +54,10 @@ export function DashboardHero({ name }: Props) {
 
   return (
     <div className="admin-aurora relative overflow-hidden rounded-2xl border border-line bg-surface-elevated px-[20px] py-6 md:px-7 md:py-8">
-      <div className="relative flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div className="flex flex-col gap-1">
+      {/* The greeting asks for its longest word and takes what is left. When the clock does not fit next
+          to it, the clock goes below; a word wider than the whole card breaks (`max-w-full`). */}
+      <div className="relative flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end md:justify-between">
+        <div className="flex max-w-full flex-col gap-1 md:flex-1">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-ink-subtle">
             {now ? formatDateLong(now) : '—'}
           </span>

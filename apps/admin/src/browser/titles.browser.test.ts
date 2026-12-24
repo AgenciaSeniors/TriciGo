@@ -2,7 +2,7 @@
 // boxes, not letters: the width of a word depends on the font this machine has.
 import { describe, expect } from 'vitest';
 import type { Page } from '@playwright/test';
-import { coveredText, cutText, it } from './panelPage';
+import { brokenWords, coveredText, cutText, it, type OpenOptions } from './panelPage';
 
 const sizes = (page: Page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-size]')]
   .map((title) => [(title as HTMLElement).dataset.size!, Number.parseFloat(getComputedStyle(title).fontSize)])));
@@ -41,6 +41,46 @@ describe.concurrent('the titles', () => {
     expect(await spilled()).toEqual([]);
     for (const title of await page.locator('main h3').all()) await title.scrollIntoViewIfNeeded();
     expect(await coveredText(page)).toEqual([]);
+  });
+
+  it('the clock stays next to the greeting while it fits, and goes below when it does not', async ({ open }) => {
+    // The two greetings of the fixture: «Maria» and one whole word wider than the card at 200 %.
+    const places = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.admin-aurora')].map((card) => {
+      const [name, clock] = [card.querySelector('h1')!, card.querySelector('[data-tabular]')!].map((el) => el.getBoundingClientRect());
+      return clock!.top > name!.bottom ? 'below' : 'next to it';
+    }));
+    expect(await places(await open({ show: 'titles', width: 1366 }))).toEqual(['next to it', 'next to it']);
+    expect(await places(await open({ show: 'titles', width: 768, text: 2 }))).toEqual(['next to it', 'below']);
+  });
+
+  /** The page of Soporte at 200 % with one ticket open, and the title of the ticket. */
+  async function openTicket(open: (options: OpenOptions) => Promise<Page>, width: number, subject: string) {
+    const ticket = {
+      id: 't1', user_id: 'u1', subject, description: null, category: 'payment', status: 'open', priority: 'normal', ride_id: null,
+      created_at: '2026-12-23T12:00:00Z', updated_at: '2026-12-23T12:00:00Z', requester: { id: 'u1', full_name: 'Ana María Pérez', phone: null },
+    };
+    const page = await open({ show: 'support', width, text: 2, answers: { support_tickets: [ticket] } });
+    await page.getByRole('button', { name: subject }).click();
+    const title = page.locator('main h2', { hasText: subject });
+    await title.waitFor();
+    return { page, title };
+  }
+
+  it('at 360 px the name of the passenger is not one letter per line, and the reply can be sent', async ({ open }) => {
+    const { page } = await openTicket(open, 360, 'No me llegó el recibo');
+    expect((await brokenWords(page)).filter((word) => /María|Pérez|llegó|recibo/.test(word))).toEqual([]);
+    const send = (await page.getByRole('button', { name: 'Enviar', exact: true }).boundingBox())!;
+    expect(send.x + send.width).toBeLessThanOrEqual(360);
+  });
+
+  it.for([360, 768, 1366])('the subject of a ticket is written by a person: a word without end stays in its box, at $0 px', async (width, { open }) => {
+    const { title } = await openTicket(open, width, `Cobro ${'duplicado'.repeat(12)}`);
+    const [words, box] = await title.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [range.getBoundingClientRect().right, el.parentElement!.getBoundingClientRect().right];
+    });
+    expect(words).toBeLessThanOrEqual(box! + 1.5);
   });
 
   it.for([[768, 2], [1024, 3], [1366, 3]] as const)('at the normal text size Ajustes keeps its columns: at $0 px, $1', async ([width, columns], { open }) => {
