@@ -39,7 +39,9 @@ value stored when the code was applied: on 2026-12-23, 12 of the 33
 pending rows showed 500 CUP and would have paid 1000. The page reads the
 review when the reward dialog opens and again on confirm, and asks again
 if anything changed. Nothing is invalidated by itself. If the review
-fails, the list stays and a pending amount shows as a dash.
+fails, the list stays and a pending amount shows as a dash. The prize and
+the welcome go into a wallet, so the list and the dialog write them in
+TriciCoin; the amounts card stays in CUP.
 
 Migration 00798 refuses to delete a promotion that a scheduled or sending
 campaign uses (DETAIL promotion_in_pending_campaign). Turning it off is

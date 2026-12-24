@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Gift } from 'lucide-react';
 import { referralService, type ReferralReview } from '@tricigo/api/services/referral';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatTRC, getErrorMessage } from '@tricigo/utils';
 import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import type { Referral, ReferralStatus } from '@tricigo/types';
@@ -178,12 +178,12 @@ export default function ReferralsPage() {
       t('referrals.reward_pays', {
         defaultValue: '{{name}} recibe {{amount}}.',
         name: ref.referrer?.full_name?.trim() || t('referrals.reward_who_invited', { defaultValue: 'Quien invitó' }),
-        amount: formatCUP(quote.referrer_cup ?? 0),
+        amount: formatTRC(quote.referrer_cup ?? 0),
       }),
       !!quote.invitee_cup && t('referrals.reward_pays_welcome', {
         defaultValue: '{{name}} recibe {{amount}} de bienvenida.',
         name: ref.referee?.full_name?.trim() || t('referrals.reward_who_joined', { defaultValue: 'La persona invitada' }),
-        amount: formatCUP(quote.invitee_cup),
+        amount: formatTRC(quote.invitee_cup),
       }),
       quote.invitee_rides === 0 && t('referrals.reward_not_traveled', { defaultValue: 'La persona invitada todavía no viajó.' }),
       !!quote.crossed_referral_id && t('referrals.reward_crossed', { defaultValue: 'Ojo: las dos personas se invitaron entre sí.' }),
@@ -267,18 +267,19 @@ export default function ReferralsPage() {
         id: 'bonus_amount',
         header: t('referrals.col_bonus', { defaultValue: 'Bonus' }),
         // Pending: what rewarding it pays now. Rewarded: what was paid. bonus_amount is only the value
-        // stored when the code was applied, and it is wrong for an invited driver.
+        // stored when the code was applied, and it is wrong for an invited driver. In TriciCoin: it goes
+        // into a wallet. The configured amounts, in the card above, are in CUP.
         cell: (r) => {
           const row = review?.[r.id];
           const amount = row?.referrer_cup ?? (r.status === 'rewarded' ? r.bonus_amount : null);
           return (
             <span className="flex flex-col items-end">
-              <span className="font-medium text-ink">{amount === null ? '—' : formatCUP(amount)}</span>
+              <span className="whitespace-nowrap font-medium text-ink">{amount === null ? '—' : formatTRC(amount)}</span>
               {row?.phone_rewarded ? (
                 <span className="font-sans text-[11px] text-ink-muted">{t('referrals.phone_rewarded', { defaultValue: 'Su teléfono ya cobró' })}</span>
               ) : row?.invitee_cup ? (
                 <span className="font-sans text-[11px] text-ink-muted">
-                  {t('referrals.welcome_extra', { defaultValue: '+ {{amount}} de bienvenida', amount: formatCUP(row.invitee_cup) })}
+                  {t('referrals.welcome_extra', { defaultValue: '+ {{amount}} de bienvenida', amount: formatTRC(row.invitee_cup) })}
                 </span>
               ) : null}
             </span>

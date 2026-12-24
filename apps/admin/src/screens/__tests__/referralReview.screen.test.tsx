@@ -1,6 +1,8 @@
 // TG-142 D13 (Eduardo, 2026-12-20): Referidos marks both sides of a crossed invite, counts complete
 // periods of 24 hours, says whether the invited person traveled and shows the server's amount
 // (admin_referral_review, 00799). Rewarding reads the amount again before it pays.
+// That the server's quote is what admin_reward_referral pays is checked against the real functions in
+// supabase/tests/00799 (A3). The prize and the welcome go into a wallet, so they read in TriciCoin.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -79,12 +81,12 @@ describe('what each row says', () => {
     ];
     await open();
     expect(rowOf('A').textContent).toContain(at('pending_less_than_day'));
-    expect(rowOf('A').textContent).toContain('1,000 CUP+ 250 CUP de bienvenida');
+    expect(rowOf('A').textContent).toContain('1,000 TriciCoin+ 250 TriciCoin de bienvenida');
     expect(rowOf('B').textContent).toContain('Pendiente hace 1 día');
     expect(rowOf('B').textContent).toContain('Sí · 4');
-    expect(rowOf('C').textContent).toContain('750 CUP');
+    expect(rowOf('C').textContent).toContain('750 TriciCoin');
     expect(rowOf('C').textContent).not.toContain('Pendiente');
-    expect(rowOf('D').textContent).not.toContain('500 CUP');
+    expect(rowOf('D').textContent).not.toContain('TriciCoin');
     expect(rowOf('E').textContent).toContain('Pendiente hace 12 días');
     expect(rowOf('E').textContent).toContain(at('phone_rewarded'));
   });
@@ -95,24 +97,41 @@ describe('what each row says', () => {
     backend.onPath(REVIEW, () => json({ message: 'boom' }, { status: 500 }));
     await open();
     await waitFor(() => expect(screenText()).toContain(at('review_error')));
-    expect(rowOf('A').textContent).not.toContain('CUP');
-    expect(rowOf('B').textContent).toContain('500 CUP');
+    expect(rowOf('A').textContent).not.toContain('TriciCoin');
+    expect(rowOf('B').textContent).toContain('500 TriciCoin');
     backend.onPath(REVIEW, ok);
     await press(queryAllButtons(at('review_retry'))[0]!);
-    await waitFor(() => expect(rowOf('A').textContent).toContain('1,000 CUP'));
+    await waitFor(() => expect(rowOf('A').textContent).toContain('1,000 TriciCoin'));
     expect(screenText()).not.toContain(at('review_error'));
   });
 });
 
 describe('rewarding one', () => {
+  // Every row was stored with bonus_amount 500 when the code was applied.
+  it.each([
+    ['a rider, with no welcome', { referrer_cup: 500, invitee_cup: 0 }, ['Invita A recibe 500 TriciCoin.']],
+    ['a rider, with the welcome', { referrer_cup: 500, invitee_cup: 200 },
+      ['Invita A recibe 500 TriciCoin.', 'Entra A recibe 200 TriciCoin de bienvenida.']],
+    ['an approved driver', { referrer_cup: 1000, invitee_cup: 300 },
+      ['Invita A recibe 1,000 TriciCoin.', 'Entra A recibe 300 TriciCoin de bienvenida.']],
+    ['amounts changed after the code was applied', { referrer_cup: 800, invitee_cup: 250 },
+      ['Invita A recibe 800 TriciCoin.', 'Entra A recibe 250 TriciCoin de bienvenida.']],
+  ])('before paying it says what the server pays: %s', async (_who, quote, lines) => {
+    reviews = [review('A', { ...quote, invitee_rides: 1 })];
+    await open();
+    await askToReward();
+    expect(dialog()!.querySelector('p')!.textContent).toBe(lines.join('\n'));
+    expect(paid()).toEqual([]);
+  });
+
   it('says what each person gets with the figures of that moment, and pays once', async () => {
     await open();
     // Approved as a driver after the list was read.
     reviews = [review('A', { referrer_cup: 1000, invitee_cup: 250 })];
     await askToReward();
     const text = dialog()!.textContent!;
-    expect(text).toContain('Invita A recibe 1,000 CUP.');
-    expect(text).toContain('Entra A recibe 250 CUP de bienvenida.');
+    expect(text).toContain('Invita A recibe 1,000 TriciCoin.');
+    expect(text).toContain('Entra A recibe 250 TriciCoin de bienvenida.');
     expect(text).toContain(at('reward_not_traveled'));
     expect(paid()).toEqual([]);
     await confirm();
@@ -135,7 +154,7 @@ describe('rewarding one', () => {
     await askToReward();
     reviews = [review('A', { referrer_cup: 1000 })];
     await confirm();
-    await waitFor(() => expect(dialog()?.textContent).toContain('Invita A recibe 1,000 CUP.'));
+    await waitFor(() => expect(dialog()?.textContent).toContain('Invita A recibe 1,000 TriciCoin.'));
     expect(dialog()!.textContent).toContain(at('reward_changed'));
     expect(paid()).toEqual([]);
     await confirm();
