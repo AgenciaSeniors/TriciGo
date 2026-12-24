@@ -1,5 +1,5 @@
 import type { NavigationRouteResult, NavigationStep } from './geo';
-import { BAY_CUT, VEHICLE_ROUTE_RULES, type VehicleRouteRule } from './vehicleRouteRules';
+import { BAY_CUT, BAY_JUNCTION, VEHICLE_ROUTE_RULES, type VehicleRouteRule } from './vehicleRouteRules';
 
 /**
  * TG-89: does a route use a stretch its vehicle may not use? Pure: no network, no clock.
@@ -80,6 +80,28 @@ export function tunnelBetween(points: { lat: number; lng: number }[], service: s
   const tunnel = VEHICLE_ROUTE_RULES.find((rule) => rule.id === 'bay-tunnel');
   if (!tunnel || vehicle === null || !tunnel.denied.includes(vehicle)) return null;
   return points.some((p, i) => i > 0 && crossesBay(points[i - 1]!, p)) ? tunnel.name : null;
+}
+
+/**
+ * How much longer than the straight line a path through these points is for a vehicle that goes
+ * round the bay, in metres. A copy of _vehicle_path_m (00829), which prices the stops: change both.
+ */
+export function bayDetourM(points: { lat: number; lng: number }[], service: string | null | undefined): number {
+  if (!tunnelBetween(points, service)) return 0;
+  const [head, junction] = [BAY_CUT.at(-1)!, BAY_JUNCTION];
+  const fromHead = ({ lat, lng }: { lat: number; lng: number }) => {
+    // The far shore north of the junction is reached by it.
+    const acrossLng = head[1] + ((lng - head[1]) * (junction[0] - head[0])) / (lat - head[0]);
+    const byJunction = lat >= junction[0] && acrossLng <= junction[1]
+      && !crossesBay({ lat, lng }, { lat: junction[0], lng: junction[1] });
+    return byJunction ? metres(head, junction) + metres(junction, [lat, lng]) : metres(head, [lat, lng]);
+  };
+  return points.reduce((sum, to, i) => {
+    const from = points[i - 1];
+    if (!from || !crossesBay(from, to)) return sum;
+    const extra = fromHead(from) + fromHead(to) - metres([from.lat, from.lng], [to.lat, to.lng]);
+    return sum + Math.min(Math.max(extra, 0), 15_000);
+  }, 0);
 }
 
 /** Where to pass to leave out each stretch, in order; null when one of them has no way round written. */

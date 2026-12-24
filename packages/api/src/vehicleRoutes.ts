@@ -1,4 +1,5 @@
 import {
+  bayDetourM,
   checkRoute,
   dropSilentStops,
   fetchMultiStopRoute,
@@ -99,6 +100,16 @@ export async function quoteRoutes(
     directRoute: found[1] ?? direct,
     notice: found[0]?.vehicle_route ?? found[1]?.vehicle_route,
   };
+}
+
+/**
+ * What the way round adds to the detour of the stops, in metres in a straight line: for the price
+ * on the device when the server's (00829) does not come.
+ */
+export async function stopsDetourM(points: RoutePoint[], service: string | null | undefined): Promise<number> {
+  const through = bayDetourM(points, service);
+  if (through === 0 || !(await isVehicleRoutesOn())) return 0;
+  return through - bayDetourM([points[0]!, points.at(-1)!], service);
 }
 
 async function avoid<R extends RouteResult>(

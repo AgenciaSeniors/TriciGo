@@ -85,7 +85,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
-import { quoteRoutes, readFlagAhead } from '../vehicleRoutes';
+import { quoteRoutes, readFlagAhead, stopsDetourM } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -648,6 +648,8 @@ async function previewStopsSurcharge(args: {
   ];
   let pathM = 0;
   for (let i = 0; i < points.length - 1; i++) pathM += haversineDistance(points[i]!, points[i + 1]!);
+  // TG-89: a stop across the bay counts the way round, as on the server (00829).
+  pathM += await stopsDetourM(points.map((p) => ({ lat: p.latitude, lng: p.longitude })), args.serviceType);
   const extraRoadM = Math.max(pathM - haversineDistance(args.pickup, args.dropoff), 0) * 1.3;
   const surge = Math.min(Math.max(args.surge || 1, 1), 3);
   return Math.round((extraRoadM / 1000) * args.perKmCup * surge);
@@ -3585,7 +3587,10 @@ export const rideService = {
     const newLegM =
       haversineDistance(lastStop, newStop) +
       haversineDistance(newStop, dropoff);
-    const extraStraightM = Math.max(0, newLegM - oldLegM);
+    // TG-89: as on the server (00829), a stop across the bay counts the way round.
+    const aroundM = await stopsDetourM(
+      [lastStop, newStop, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude })), ride.service_type as string);
+    const extraStraightM = Math.max(0, newLegM - oldLegM + aroundM);
     const extraRoadM = estimateRoadDistance(extraStraightM);
     const extraDistanceKm = Math.round((extraRoadM / 1000) * 100) / 100;
 

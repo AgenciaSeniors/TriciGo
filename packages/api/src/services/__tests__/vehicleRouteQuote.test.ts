@@ -12,6 +12,7 @@ const MORNING: Record<string, [base: number, km: number, min: number, minimum: n
 };
 let switchOn = false;
 let roundIsDown = false;
+let riding = 'triciclo_basico'; // the service of the ride under way
 let down: (points: string[]) => boolean = () => false;
 const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
 const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
@@ -30,8 +31,13 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   }
   if (url.hostname !== 'fake.invalid') throw new TypeError('Network request failed');
   const table = url.pathname.split('/').pop()!;
+  if (/surcharge/.test(table)) return new Response('{"code":"57014","message":"timeout"}', { status: 500 });
   if (table === 'get_weather_surge') return reply(1);
   if (table === 'feature_flags') return reply([{ value: switchOn }]);
+  if (table === 'rides') {
+    const [from, to] = [routePlace('vedado'), routePlace('habana-vieja')];
+    return reply([{ service_type: riding, pickup_lat: from.lat, pickup_lng: from.lng, dropoff_lat: to.lat, dropoff_lng: to.lng }]);
+  }
   if (table !== 'service_type_configs' && table !== 'pricing_rules') return reply([]);
   const slug = (url.searchParams.get('slug') ?? url.searchParams.get('service_type'))!.slice(3);
   const [base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup] = MORNING[slug]!;
@@ -109,7 +115,8 @@ describe('the price and the note say the same', () => {
       service_type: 'triciclo_basico', pickup_lat: home!.lat, pickup_lng: home!.lng, dropoff_lat: morro!.lat, dropoff_lng: morro!.lng,
       waypoints: [stop!],
     });
-    return [e.estimated_distance_m, e.estimated_fare_cup, e.vehicle_route?.status];
+    // Without what the stop adds: the server prices that by itself (00829).
+    return [e.estimated_distance_m, e.estimated_fare_cup - e.stops_surcharge_cup!, e.vehicle_route?.status];
   };
   const isRound = (points: string[]) => points.some((p) => Number(p.split(',')[1]) < 23.121);
   const hasStop = (points: string[]) => points.includes(at('la-punta'));
@@ -140,5 +147,31 @@ describe('the price and the note say the same', () => {
       .toEqual({ ...off, vehicle_route: { status: 'unavoidable', place: 'Túnel de la bahía' } });
     expect(await quote('morro', 'habana-vieja', 'auto_standard')).not.toHaveProperty('vehicle_route');
     expect(await quote('vedado', 'habana-vieja', 'triciclo_basico')).not.toHaveProperty('vehicle_route');
+  });
+});
+
+// The double refuses preview_stops_surcharge and estimate_waypoint_surcharge_preview: the price of the
+// stop is the device's. Vedado, El Morro, Habana Vieja: 26 km more by the bay, there and back.
+describe('a stop across the bay, when the server does not price it', () => {
+  const [from, to, morro] = ['vedado', 'habana-vieja', 'morro'].map(routePlace);
+  const surcharge = async (service_type: 'triciclo_basico' | 'auto_standard') => (await rideService.getLocalFareEstimate({
+    service_type, pickup_lat: from!.lat, pickup_lng: from!.lng, dropoff_lat: to!.lat, dropoff_lng: to!.lng, waypoints: [morro!],
+  })).stops_surcharge_cup!;
+  const added = async (service: string) => {
+    riding = service;
+    return (await rideService.estimateWaypointAddition('r-1', morro!.lat, morro!.lng)).extraFareCup;
+  };
+
+  it('counts the way round, in the quote and during the ride; a car pays the same', async () => {
+    down = () => true;
+    const [quoted, car, during, carDuring] = [
+      await surcharge('triciclo_basico'), await surcharge('auto_standard'), await added('triciclo_basico'), await added('auto_standard')];
+    switchOn = true;
+    resetVehicleRoutes();
+    for (const more of [(await surcharge('triciclo_basico')) - quoted, (await added('triciclo_basico')) - during]) {
+      expect(more / 572 / 1.3).toBeGreaterThan(24);
+      expect(more / 572 / 1.3).toBeLessThan(28);
+    }
+    expect([await surcharge('auto_standard'), await added('auto_standard')]).toEqual([car, carDuring]);
   });
 });

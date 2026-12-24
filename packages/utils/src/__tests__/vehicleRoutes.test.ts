@@ -6,7 +6,7 @@ import { routeLine as line, routePlace as place } from './fixtures/vehicleRoutes
 import type { NavigationRouteResult, NavigationStep } from '../geo';
 import { computeManeuverAlongDistances } from '../navigation';
 import { VEHICLE_ROUTE_RULES, type VehicleRouteRule } from '../vehicleRouteRules';
-import { checkRoute, crossesBay, dropSilentStops, routeVehicle, waypointsAround } from '../vehicleRoutes';
+import { bayDetourM, checkRoute, crossesBay, dropSilentStops, routeVehicle, waypointsAround } from '../vehicleRoutes';
 
 const enums = readFileSync(new URL('../../../types/src/enums.ts', import.meta.url), 'utf8');
 const HOME = 'habana-vieja';
@@ -153,6 +153,22 @@ describe('the way round', () => {
     expect(crossesBay(place('casablanca'), place('morro'))).toBe(false);
     expect(crossesBay(place(HOME), place('la-punta'))).toBe(false);
   });
+});
+
+// What _vehicle_path_m (00829) adds to the straight line for each path, in metres. The device
+// measures on a sphere and PostGIS on an ellipsoid: up to 1 % apart.
+it.each<[metres: number, path: [number, number][]]>([
+  [12387, [[23.14118, -82.35193], [23.15072, -82.35621]]],
+  [23848, [[23.15072, -82.35621], [23.14118, -82.35193], [23.14198, -82.34456]]],
+  [1452, [[23.13933, -82.38238], [23.13143, -82.3362]]],
+  [1141, [[23.13933, -82.38238], [23.1692, -82.14198]]],
+  [3620, [[23.14118, -82.35193], [23.158, -82.289], [23.1062, -82.3803]]],
+  [15000, [[23.39, -82.358], [23.39, -82.356]]],
+  [31146, [[23.1062, -82.3803], [23.14198, -82.34456], [23.13933, -82.38238], [23.15072, -82.35621]]],
+])('the way round adds %i m on the device as on the server', (expected, path) => {
+  const points = path.map(([lat, lng]) => ({ lat, lng }));
+  expect(Math.abs(bayDetourM(points, 'moto_standard') - expected)).toBeLessThan(expected * 0.01);
+  expect(bayDetourM(points, 'auto_standard')).toBe(0);
 });
 
 describe('the waypoint is silent for the driver', () => {

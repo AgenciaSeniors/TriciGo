@@ -113,3 +113,6 @@ export const VEHICLE_ROUTE_RULES: VehicleRouteRule[] = [
 export const BAY_CUT: [number, number][] = [
   [23.4, -82.357], [23.15, -82.357], [23.144, -82.352], [23.139, -82.346], [23.133, -82.343], [23.124, -82.342], [23.1185, -82.3425],
 ];
+
+/** Where the way round leaves for El Morro, La Cabaña and Casablanca: the junction of the Vía Monumental. */
+export const BAY_JUNCTION: [number, number] = [23.14, -82.3];
