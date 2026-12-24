@@ -21,11 +21,13 @@ export interface SourceAttributionProps {
   source: 'google' | 'mapbox' | 'mixed';
   /** When true, white text on dark background (driver app's dark theme). */
   isDark?: boolean;
+  /** The ink of a panel with its own palette, in place of the two greys above. */
+  color?: string;
   /** Optional className for layout overrides. */
   className?: string;
 }
 
-export function SourceAttribution({ source, isDark, className }: SourceAttributionProps) {
+export function SourceAttribution({ source, isDark, color, className }: SourceAttributionProps) {
   const label =
     source === 'google' ? 'Powered by Google' :
     source === 'mapbox' ? '© Mapbox' :
@@ -35,7 +37,7 @@ export function SourceAttribution({ source, isDark, className }: SourceAttributi
 
   return (
     <View className={`px-3 py-1.5 ${className ?? ''}`}>
-      <Text className={`text-[10px] italic ${textColor}`}>{label}</Text>
+      <Text className={`text-[10px] italic ${color ? '' : textColor}`} style={color ? { color } : undefined}>{label}</Text>
     </View>
   );
 }

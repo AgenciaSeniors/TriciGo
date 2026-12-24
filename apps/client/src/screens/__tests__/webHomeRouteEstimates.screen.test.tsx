@@ -547,4 +547,44 @@ describe('R3: a Moto Deportiva that becomes available while the prices load', ()
     expect(card('Moto Deportiva').textContent).toContain('333');
     expect(screenText()).not.toContain('250');
   }, 30000);
+
+  // Cycle 7 (B1): the refusal took its price away, and when it turned busy a Moto at its own price was ready to be asked for.
+  it('its price is refused and then it is busy: it stays chosen, and no other service takes its place', async () => {
+    const createRide = vi.spyOn(rideService, 'createRide').mockRejectedValue(new Error('not in this test'));
+    useMotoDeportivaStore.setState({ status: { status: 'available', waiting: false } } as never);
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Moto Deportiva'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.map((p) => p.service)).toContain('moto_deportiva'), 5000);
+    await answerAll((service) => (service === 'moto_deportiva' ? 250 : 450));
+    await press(card('Moto Deportiva'));
+    await press(requestButton());
+    await waitFor(() => expect(pending.map((p) => p.service)).toEqual(['moto_deportiva']), 5000);
+    const asked = pending; pending = [];
+    await React.act(async () => { asked.forEach((p) => p.reject(new AppError('no price', 'SERVICE_NOT_PRICED', 404))); });
+    const status = (value: string) => React.act(async () => { useMotoDeportivaStore.getState().setStatus({ status: value, waiting: false } as never); });
+    const stays = () => {
+      expect(chosen(textElement('Moto Deportiva').closest<HTMLElement>('[role="group"], button')!)).toBe(true);
+      expect(chosen(card('Moto')), 'Moto is not picked for the rider').toBe(false);
+      expect(requestButton().disabled).toBe(true);
+    };
+    await waitFor(stays, 5000);
+    await status('busy');
+    stays();
+    // Another route asks for the prices again, without it while it is busy.
+    await pick('dropoff', COPPELIA);
+    await waitFor(() => expect(pending).toHaveLength(4), 5000);
+    await answerAll(() => 460);
+    stays();
+    expect(createRide).not.toHaveBeenCalled();
+
+    // Free again and with a price, it can be asked for.
+    await status('available');
+    await waitFor(() => expect(pending.map((p) => p.service)).toContain('moto_deportiva'), 5000);
+    await answerAll(() => 260);
+    expect(chosen(card('Moto Deportiva'))).toBe(true);
+    expect(requestButton().disabled).toBe(false);
+  }, 30000);
 });

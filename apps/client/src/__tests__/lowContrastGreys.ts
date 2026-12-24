@@ -43,6 +43,10 @@
 // Tailwind configuration of the apps gives it (`text-cuban-dusk`). The inks of the driver's map panels
 // (`midnightEmber.map.text`) are made for surfaces that are always dark: they count where the background around
 // them, in the same file, is a light one.
+// Cycle 7 (B2): and in any file that is not one of those panels (`darkPanel`, the list of the guard). The background
+// around is read from styles and from classes, through transparent boxes, and for a style of a sheet around each
+// element that uses it. (B3) A class counts by what Tailwind paints with it: `text-[theme(colors.neutral.400)]`,
+// `[color:#999]`, and a hex with four or eight digits that is opaque.
 // Not read: `rgb()`, an opacity, a colour that comes from a variable.
 
 import ts from 'typescript';
@@ -65,7 +69,9 @@ function luminance(hex: string): number {
 /** The surface where a text reads worst is the darkest one. */
 const DARKEST = Math.min(...SURFACES.map(luminance));
 
-const inFull = (hex: string) => (hex.length === 4 ? hex.replace(/[0-9a-f]/gi, '$&$&') : hex);
+/** Six digits, for a hex of three to eight. One that lets something through is left as it is: it is not read. */
+const inFull = (hex: string) => (hex.length < 6 ? hex.replace(/[0-9a-f]/gi, '$&$&') : hex).replace(/^(#[0-9a-f]{6})ff$/i, '$1');
+const HEX = /^#[0-9a-f]{6}$/i;
 function ratio(a: string, b: string): number {
   const [x, y] = [luminance(inFull(a)), luminance(inFull(b))];
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
@@ -73,8 +79,8 @@ function ratio(a: string, b: string): number {
 
 /** A hex that is a grey below 4.5:1 there. A lighter one is lower still, up to white, which is not a grey. */
 function isLowHex(text: string): boolean {
-  if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) return false;
   const hex = inFull(text);
+  if (!HEX.test(hex)) return false;
   const rgb = channels(hex);
   if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD || Math.min(...rgb) === 255) return false;
   const ink = luminance(hex);
@@ -95,25 +101,35 @@ function tokenColour(path: string): string | undefined {
 /** The inks of the driver's map panels, whose surfaces are always dark. */
 const DARK_PANEL_INK = /^(?:theme\.)?midnightEmber(?:\.map|Map)\.text\./;
 
+const tailwindTheme = resolveConfig(tailwind as never).theme;
 /** The colour of each name a class can give (`neutral-400`, `cuban-dusk`), as the apps configure it. */
 const CLASS_COLOURS = new Map<string, string>();
 (function add(value: unknown, name: string): void {
   if (typeof value === 'string') CLASS_COLOURS.set(name, value);
   else for (const [k, v] of Object.entries(value ?? {})) add(v, k === 'DEFAULT' ? name : name ? `${name}-${k}` : k);
-})(resolveConfig(tailwind as never).theme.colors, '');
+})(tailwindTheme.colors, '');
+/** The colour of a class: its name, or what is written in brackets, a hex or `theme(colors.neutral.400)`. */
+function classColour(name: string | undefined, value: string | undefined): string {
+  if (name) return CLASS_COLOURS.get(name) ?? '';
+  const path = /^theme\(['"]?([^'")]+)['"]?\)$/.exec(value ?? '')?.[1];
+  const found = path ? at(tailwindTheme, path.trim().replace(/\[([^\]]+)\]/g, '.$1')) : value;
+  return typeof found === 'string' ? found : '';
+}
 /** Keys whose value is a text colour. */
 const TEXT_KEYS = /^(?:color|text(?:Subtle|Faint|Muted)|placeholderTextColor)$/;
 /** A DOM field: its example text has no colour of ours unless the field asks for it. */
 const DOM_FIELD = /^(?:input|textarea)$/;
 /** What Tailwind takes between brackets, with one more pair inside (`[&:not([data-open])]`). */
 const BRACKETS = String.raw`\[(?:[^\[\]\s]|\[[^\[\]\s]*\])*\]`;
-/** A text or placeholder class with its variants: a name, or a hex. */
-const CLASS = new RegExp(
-  String.raw`(?<![^\s"'\`])((?:(?:[^\s"'\`:\[\]]|${BRACKETS})*:)*)!?(?:text|placeholder)-`
-  + String.raw`(?:([a-z][\w-]*)|\[(?:color:)?(#[0-9a-fA-F]+)\])`, 'g');
+const VARIANTS = String.raw`(?<![^\s"'\`])((?:(?:[^\s"'\`:\[\]]|${BRACKETS})*:)*)!?`;
+const VALUE = String.raw`(#[0-9a-fA-F]+|theme\((?:[^()\s]|\s)*?\))`;
+/** A text or placeholder class with its variants: a name, a value in brackets, or the property written whole. */
+const CLASS = new RegExp(`${VARIANTS}(?:(?:text|placeholder)-(?:([a-z][\\w-]*)|\\[(?:color:)?${VALUE}\\])|\\[color:${VALUE}\\])`, 'g');
+/** The same for a background. */
+const BG_CLASS = new RegExp(`${VARIANTS}(?:bg-(?:([a-z][\\w-]*)|\\[(?:color:)?${VALUE}\\])|\\[background-color:${VALUE}\\])`, 'g');
 /** `dark` is a variant of its own, not a word inside the brackets of another. */
 const isDarkClass = (variants: string) => variants.replace(new RegExp(BRACKETS, 'g'), '').split(':').includes('dark');
-const isLowClass = (m: RegExpMatchArray) => !isDarkClass(m[1]!) && isLowHex(m[3] ?? CLASS_COLOURS.get(m[2]!) ?? '');
+const isLowClass = (m: RegExpMatchArray) => !isDarkClass(m[1]!) && isLowHex(classColour(m[2], m[3] ?? m[4]));
 
 export interface Hit {
   index: number;
@@ -228,12 +244,12 @@ function pathOf(node: ts.Expression): string | undefined {
 }
 
 /** A leaf that is a low grey: a quoted hex or a token of the palette, with dots or brackets. */
-function isLowGrey(node: ts.Node): boolean {
+function isLowGrey(node: ts.Node, darkPanel: boolean): boolean {
   if (ts.isStringLiteralLike(node)) return isLowHex(node.text.trim());
   if (!ts.isElementAccessExpression(node) && !ts.isPropertyAccessExpression(node)) return false;
   const path = pathOf(node) ?? '';
   const ink = tokenColour(path);
-  return ink !== undefined && isLowHex(ink) && (!DARK_PANEL_INK.test(path) || onLightSurface(node, ink));
+  return ink !== undefined && isLowHex(ink) && (!darkPanel || !DARK_PANEL_INK.test(path) || onLightSurface(node, ink));
 }
 
 /** The object of `name` in a `StyleSheet.create` of the file. */
@@ -250,6 +266,39 @@ function sheetEntry(sf: ts.SourceFile, name: string): ts.ObjectLiteralExpression
   walk(sf);
   return found;
 }
+
+/** The elements of the file that take the style `name` of a sheet (`styles.card`), by their `style`. */
+function usersOf(sf: ts.SourceFile, name: string): ts.Node[] {
+  const out: ts.Node[] = [];
+  const walk = (n: ts.Node) => {
+    if (ts.isPropertyAccessExpression(n) && n.name.text === name) {
+      for (let p: ts.Node = n.parent; p && !ts.isFunctionLike(p); p = p.parent) if (ts.isJsxAttribute(p)) { out.push(p.parent.parent); break; }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  return out;
+}
+
+/** The backgrounds the classes of an element paint in the light theme. */
+function classBackgrounds(attr: ts.Node): string[] {
+  const out: string[] = [];
+  const walk = (n: ts.Node): void => {
+    if (ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) {
+      if (inDarkBranch(n, attr)) return;
+      for (const m of (n as ts.LiteralLikeNode).text.matchAll(BG_CLASS)) {
+        const colour = isDarkClass(m[1]!) ? '' : classColour(m[2], m[3] ?? m[4]);
+        if (colour) out.push(colour);
+      }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(attr);
+  return out;
+}
+
+/** A background that lets the one behind it through. */
+const SEE_THROUGH = /^(?:transparent|rgba\([^)]*,\s*0(?:\.0+)?\)|#[0-9a-f]{3}0|#[0-9a-f]{6}00|)$/i;
 
 /** The backgrounds a style may paint in the light theme; undefined for one that cannot be read. */
 function backgroundsIn(style: ts.Node, sf: ts.SourceFile): Array<string | undefined> {
@@ -276,33 +325,39 @@ function backgroundsIn(style: ts.Node, sf: ts.SourceFile): Array<string | undefi
 }
 
 /** Whether the nearest background around a colour, in its own file, leaves it below 4.5:1. */
-function onLightSurface(ink: ts.Node, hex: string): boolean {
+function onLightSurface(ink: ts.Node, hex: string, seen = new Set<ts.Node>()): boolean {
   const sf = ink.getSourceFile();
-  const worst = (style: ts.Node): boolean | undefined => {
-    const found = backgroundsIn(style, sf);
-    if (!found.length) return undefined;
-    return found.some((bg) => bg !== undefined && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg) && ratio(hex, bg) < 4.5);
-  };
   for (let n: ts.Node = ink; n; n = n.parent) {
-    let style: ts.Node | undefined;
-    // The object of a style sheet, or the `style` of an element around it.
-    if (ts.isObjectLiteralExpression(n) && ts.isPropertyAssignment(n.parent)) style = n;
-    else if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+    if (seen.has(n)) return false;
+    seen.add(n);
+    const found: Array<string | undefined> = [];
+    // The object of a style sheet, or the `style` and the classes of an element around it.
+    const entry = ts.isObjectLiteralExpression(n) && ts.isPropertyAssignment(n.parent) ? n.parent.name.getText(sf) : undefined;
+    if (entry !== undefined) found.push(...backgroundsIn(n, sf));
+    else if (ts.isJsxElement(n) || ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
       const { attributes } = ts.isJsxElement(n) ? n.openingElement : n;
-      style = attributes.properties.find((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'style');
+      for (const a of attributes.properties) {
+        if (!ts.isJsxAttribute(a)) continue;
+        if (a.name.getText(sf) === 'style') found.push(...backgroundsIn(a, sf));
+        if (a.name.getText(sf) === 'className') found.push(...classBackgrounds(a));
+      }
     }
-    const said = style && worst(style);
-    if (said !== undefined) return said;
+    const painted = found.filter((bg) => bg === undefined || !SEE_THROUGH.test(bg));
+    if (painted.some((bg) => bg !== undefined && HEX.test(inFull(bg)) && ratio(hex, bg) < 4.5)) return true;
+    // A branch that paints nothing leaves what is behind it; without one, this is the background.
+    if (painted.length && painted.length === found.length) return false;
+    // A style of a sheet sits where it is used.
+    if (entry !== undefined && sheetEntry(sf, entry) === n) return usersOf(sf, entry).some((user) => onLightSurface(user, hex, seen));
   }
   return false;
 }
 
 /** The first low grey a text-colour value may paint in the light theme. */
-function lowGreyIn(value: ts.Node): ts.Node | undefined {
+function lowGreyIn(value: ts.Node, darkPanel: boolean): ts.Node | undefined {
   let hit: ts.Node | undefined;
   const walk = (n: ts.Node) => {
     if (hit) return;
-    if (isLowGrey(n)) {
+    if (isLowGrey(n, darkPanel)) {
       if (!inDarkBranch(n, value.parent)) hit = n;
       return;
     }
@@ -312,12 +367,13 @@ function lowGreyIn(value: ts.Node): ts.Node | undefined {
   return hit;
 }
 
-export function findLowGreys(source: string): Hit[] {
+/** `darkPanel`: a file of the driver whose surfaces are always dark, where the inks made for them may be. */
+export function findLowGreys(source: string, { darkPanel = false } = {}): Hit[] {
   const sf = ts.createSourceFile('file.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: Hit[] = [];
   const report = (at: ts.Node, value: ts.Node) => {
     if (inDarkBranch(at)) return;
-    if (lowGreyIn(value)) found.push({ index: at.getStart(sf), text: at.getText(sf), within: oneLine(at.parent, sf) });
+    if (lowGreyIn(value, darkPanel)) found.push({ index: at.getStart(sf), text: at.getText(sf), within: oneLine(at.parent, sf) });
   };
   const visit = (node: ts.Node) => {
     if (ts.isPropertyAssignment(node)) {

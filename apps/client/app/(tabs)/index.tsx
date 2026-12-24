@@ -1096,8 +1096,15 @@ function WebHomeScreen() {
   // re-estimate when it becomes requestable so its price appears.
   // Not while a request is in flight: the user's own searching ride turns the
   // status to busy, and that must not rewrite the type the fallback looks at.
+  // Nor after its price was refused: what the rider confirmed stays chosen without a price, and
+  // nothing else gets a button ready in its place (Eduardo, 23/12).
+  const refusedServiceRef = useRef<string | null>(null);
   useEffect(() => {
-    if (requestSuccess) return;
+    const refused = refusedServiceRef.current;
+    if (refused && (serviceType !== refused || allEstimates[refused])) refusedServiceRef.current = null;
+  }, [serviceType, allEstimates]);
+  useEffect(() => {
+    if (requestSuccess || refusedServiceRef.current === serviceType) return;
     // The server also rejects it for scheduled rides.
     if (serviceType === 'moto_deportiva' && (!motoCard.requestable || isScheduled)) setServiceType('moto_standard');
   }, [serviceType, motoCard.requestable, requestSuccess, isScheduled]);
@@ -1273,6 +1280,7 @@ function WebHomeScreen() {
         // Cycle 3 (B2): the service has no price any more. As in a round without it: it stays chosen,
         // says «No disponible» with the reason on the fare line, and nothing is sent.
         if (isServiceNotPricedError(err) || isRideTooFarError(err)) {
+          refusedServiceRef.current = serviceType;
           setAllEstimates((prev) => ({ ...prev, [activeSlug]: null }));
           return;
         }

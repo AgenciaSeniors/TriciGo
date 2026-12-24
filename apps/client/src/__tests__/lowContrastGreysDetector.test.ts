@@ -128,6 +128,21 @@ const CAUGHT: Array<[string, string]> = [
   ['the same with the card in a style sheet', "const styles = StyleSheet.create({ card: { backgroundColor: midnightEmber.screen.bg.surface } });\nconst C = () => <View style={[styles.card, wide]}><View><Text style={{ color: midnightEmberMap.text.primary }} /></View></View>;"],
   ['the same on its own background', "<Text style={{ backgroundColor: colors.neutral[100], color: midnightEmber.map.text.tertiary }} />"],
   ['the same on a white card inside a dark panel', "<View style={{ backgroundColor: midnightEmber.map.bg.surface }}><View style={{ backgroundColor: isDark ? '#000' : '#fff' }}><Text style={{ color: midnightEmber.map.text.secondary }} /></View></View>"],
+  // Cycle 7 (B2): the background around it, whichever way it is written.
+  ['the same with the card in a class', '<View className="p-2 bg-white dark:bg-neutral-900"><Text style={{ color: midnightEmber.map.text.tertiary }} /></View>'],
+  ['the same on a class with its value in brackets', '<View className="bg-[theme(colors.neutral.100)]"><Text style={{ color: midnightEmber.map.text.tertiary }} /></View>'],
+  ['the same in a style of a sheet, used on white', "const styles = StyleSheet.create({ note: { color: midnightEmber.map.text.tertiary } });\nconst C = () => <View style={{ backgroundColor: '#fff' }}><Text style={styles.note} /></View>;"],
+  ['the same in a transparent box on white', "<View style={{ backgroundColor: '#fff' }}><View style={{ backgroundColor: 'transparent' }}><Text style={{ color: midnightEmber.map.text.tertiary }} /></View></View>"],
+  ['the same in a box that is dark only sometimes', "<View className=\"bg-white\"><View style={{ backgroundColor: on ? midnightEmber.map.bg.surface : 'transparent' }}><Text style={{ color: midnightEmber.map.text.tertiary }} /></View></View>"],
+  // Cycle 7 (B3): what Tailwind paints with a value in brackets.
+  ['a class with theme()', '<Text className="text-[theme(colors.neutral.400)]">x</Text>'],
+  ['the same with its type', '<Text className="text-[color:theme(colors.neutral.400)]">x</Text>'],
+  ['the same with quotes', `<Text className="text-[theme('colors.neutral.400')]">x</Text>`],
+  ['the same with the step in brackets', '<Text className="text-[theme(colors.neutral[400])]">x</Text>'],
+  ['a hex class with four digits, opaque', '<Text className="text-[#999F]">x</Text>'],
+  ['a hex class with eight digits, opaque', '<Text className="text-[#999999FF]">x</Text>'],
+  ['the same hex in a style', "<Text style={{ color: '#999999ff' }} />"],
+  ['the property written whole', '<Text className="[color:#999]">x</Text>'],
   ['a grey of the driver\'s other screens', "<Text style={{ color: midnightEmber.screen.line.strong }} />"],
   ['a palette read through the module', '<Text style={{ color: theme.colors.status.offline }} />'],
   ['a class of the palette behind a variant and with an opacity', '<Text className="active:text-cuban-dusk/80">x</Text>'],
@@ -214,6 +229,9 @@ const PASSED: Array<[string, string]> = [
   // The inks of the driver's map panels, whose surfaces are always dark.
   ['an ink of the map panels', '<Text style={{ color: midnightEmber.map.text.secondary }} />'],
   ['an ink of the map panels on one of them, inside a white page', "<View style={{ backgroundColor: '#fff' }}><View style={{ backgroundColor: midnightEmber.map.bg.elevated }}><Text style={{ color: midnightEmber.map.text.secondary }} /></View></View>"],
+  ['an ink of the map panels in a style of a sheet, used on one of them', "const styles = StyleSheet.create({ note: { color: midnightEmber.map.text.tertiary } });\nconst C = () => <View style={{ backgroundColor: midnightEmber.map.bg.elevated }}><Text style={styles.note} /></View>;"],
+  ['a readable grey with theme()', '<Text className="text-[theme(colors.neutral.700)] dark:text-[theme(colors.neutral.400)]">x</Text>'],
+  ['a hex that lets the surface through', '<Text className="text-[#9998]">x</Text>'],
   ['the cold grey as a divider', '<View className="bg-cuban-dusk" style={{ borderColor: cubanLight.accent.dusk }} />'],
   ['classes that only size or align', '<Text className="text-sm text-center text-2xs text-black">x</Text>'],
   ['white written in full', "<Text style={{ color: '#FFFFFF' }} />"],
@@ -223,9 +241,12 @@ const PASSED: Array<[string, string]> = [
 
 describe('low-contrast greys detector', () => {
   it.each(CAUGHT)('catches %s', (_, code) => {
-    expect(findLowGreys(code)).not.toEqual([]);
+    expect(findLowGreys(code, { darkPanel: true })).not.toEqual([]);
   });
   it.each(PASSED)('lets through %s', (_, code) => {
-    expect(findLowGreys(code)).toEqual([]);
+    expect(findLowGreys(code, { darkPanel: true })).toEqual([]);
+  });
+  it('an ink of the map panels counts in any other file, also with no background in sight', () => {
+    expect(findLowGreys('<Text style={{ color: midnightEmber.map.text.secondary }} />')).toHaveLength(1);
   });
 });

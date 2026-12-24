@@ -81,6 +81,12 @@ describe('the «subtle» size detector', () => {
     ['a placeholder whose field is larger in a branch', `<TextInput placeholderTextColor={c.textSubtle} style={on ? { fontSize: 11 } : { fontSize: 14 }} />`],
     ['a placeholder whose size may be missing', `<TextInput placeholderTextColor={c.textSubtle} style={{ ...(on && { fontSize: 11 }) }} />`],
     // Cycle 5, round 1 (R3): the colour the style ends with, in the order of its properties.
+    // Cycle 7 (R1)
+    ['a list of styles that ends with 16 px', `<span style={[{ fontSize: 11, color: c.textFaint }, { fontSize: 16 }]}>x</span>`],
+    ['a list with a condition that may end with 16 px', `<span style={[{ fontSize: 11, color: c.textFaint }, on && { fontSize: 16 }]}>x</span>`],
+    ["a larger child that says 'inherit' before ??", `<div style={{ fontSize: 11, color: c.textSubtle }}><span style={{ fontSize: 16, color: (on ? 'inherit' : undefined) ?? c.text }}>x</span></div>`],
+    ['a list whose last style gives the colour back to the parent', `<div style={{ fontSize: 11, color: c.textSubtle }}><span style={[{ fontSize: 16, color: c.text }, { color: 'inherit' }]}>x</span></div>`],
+    ["the name of the grey as a constant", `<span style={{ fontSize: 16, color: c['textFaint' as const] }}>x</span>`],
     ['a larger child whose colour a later spread turns into inherit', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on ? { color: 'inherit' } : {}) }}>x</span></div>`],
     ['a larger child whose colour a later spread takes away', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on && { color: undefined }) }}>x</span></div>`],
     ['a larger child with a colour that a spread sets and another takes away', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...{ color: c.text }, ...(on ? { color: 'unset' } : { color: c.textMuted }) }}>x</span></div>`],
@@ -111,6 +117,9 @@ describe('the «subtle» size detector', () => {
     ['a child as small as the parent in both branches', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={on ? { fontSize: 11 } : { fontSize: 12 }}>x</span></div>`],
     ['an ancestor of 11 px or 12 px', `<div style={on ? { fontSize: 11 } : { fontSize: 12 }}><span style={{ color: c.textFaint }}>x</span></div>`],
     ['a child as small as the parent', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={{ fontSize: 11 }}>x</span></div>`],
+    ['a list of styles that ends with 11 px', `<span style={[{ fontSize: 16, color: c.textFaint }, { fontSize: 11 }]}>x</span>`],
+    ['a larger child whose missing colour falls to its own', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: (on ? c.accent : undefined) ?? c.text }}>x</span></div>`],
+    ['a larger child in a list with its own colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={[{ fontSize: 16 }, { color: c.text }]}>x</span></div>`],
     ['a larger child that says inherit and then its own colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...(on ? { color: 'inherit' } : {}), color: c.text }}>x</span></div>`],
     ['a larger child whose later spread is another colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on ? { color: c.textMuted } : {}) }}>x</span></div>`],
     ['a larger child whose colour is set after what we cannot read', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...extra, color: c.text }}>x</span></div>`],

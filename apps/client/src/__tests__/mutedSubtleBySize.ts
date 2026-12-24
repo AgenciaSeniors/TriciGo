@@ -30,6 +30,8 @@
 // condition is read branch by branch.
 // Cycle 5, round 1 (R3): the colour, like the size, is the one the merged style ends with: a later
 // spread may take away the one set before it.
+// Cycle 7 (R1): a list of styles ends with the last size and the last colour, like a merged object; `??` and `||`
+// give the right side only when the left one is nothing; and `c['textFaint' as const]` is a name.
 
 import ts from 'typescript';
 
@@ -65,12 +67,16 @@ function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : name.getText();
 }
 
-/** The styles a JSX element's `style={…}` may be: its object, or one per branch, null where there is none.
+/** One style: an object, or a list whose later styles win. */
+type StyleNode = ts.ObjectLiteralExpression | ts.ArrayLiteralExpression;
+const isStyle = (e: ts.Node): e is StyleNode => ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e);
+
+/** The styles a JSX element's `style={…}` may be: its object or its list, or one per branch, null where there is none.
  *  Empty when it has no `style`, or one that cannot be read (a variable, a call). */
-function styleBranches(attrs: ts.JsxAttributes): Array<ts.ObjectLiteralExpression | null> {
-  const read = (from: ts.Expression): Array<ts.ObjectLiteralExpression | null> => {
+function styleBranches(attrs: ts.JsxAttributes): Array<StyleNode | null> {
+  const read = (from: ts.Expression): Array<StyleNode | null> => {
     const e = unwrap(from);
-    if (ts.isObjectLiteralExpression(e)) return [e];
+    if (isStyle(e)) return [e];
     if (ts.isConditionalExpression(e)) return [...read(e.whenTrue), ...read(e.whenFalse)];
     if (ts.isBinaryExpression(e)) {
       const op = e.operatorToken.kind;
@@ -108,7 +114,7 @@ function inheritedSize(from: ts.Node): number | undefined {
 type Size = number | 'none';
 
 const unwrap = (e: ts.Expression): ts.Expression => {
-  while (ts.isAsExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
+  while (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   return e;
 };
 
@@ -121,7 +127,8 @@ const INHERITS = /^(?:inherit|unset|currentcolor|)$/i;
 /** The font sizes a spread expression may leave set ('none' = it sets none). */
 function spreadSizes(e: ts.Expression): Set<Size> {
   e = unwrap(e);
-  if (ts.isObjectLiteralExpression(e)) return finalSizes(e);
+  if (isNothing(e)) return new Set<Size>(['none']);
+  if (isStyle(e)) return finalSizes(e);
   if (ts.isConditionalExpression(e)) return new Set([...spreadSizes(e.whenTrue), ...spreadSizes(e.whenFalse)]);
   if (ts.isBinaryExpression(e)) {
     const op = e.operatorToken.kind;
@@ -134,9 +141,16 @@ function spreadSizes(e: ts.Expression): Set<Size> {
   return new Set<Size>([Number.NaN]);
 }
 
-/** The font sizes an object literal may end with, reading its properties in order. */
-function finalSizes(obj: ts.ObjectLiteralExpression): Set<Size> {
+/** What is left after each of `parts` in turn: one that says 'none' leaves what there was. */
+function inOrder<T extends string | number>(start: Set<T | 'none'>, parts: Array<Set<T | 'none'>>): Set<T | 'none'> {
+  return parts.reduce((cur, part) => new Set([...part].flatMap((v) => (v === 'none' ? [...cur] : [v]))), start);
+}
+const partsOf = (list: ts.ArrayLiteralExpression) => list.elements.map((e) => (ts.isSpreadElement(e) ? e.expression : e));
+
+/** The font sizes a style may end with, reading its properties, or its list, in order. */
+function finalSizes(obj: StyleNode): Set<Size> {
   let cur = new Set<Size>(['none']);
+  if (ts.isArrayLiteralExpression(obj)) return inOrder<number>(cur, partsOf(obj).map(spreadSizes));
   for (const p of obj.properties) {
     if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'fontSize') {
       const v = unwrap(p.initializer);
@@ -144,13 +158,7 @@ function finalSizes(obj: ts.ObjectLiteralExpression): Set<Size> {
     } else if (ts.isShorthandPropertyAssignment(p) && p.name.text === 'fontSize') {
       cur = new Set<Size>([Number.NaN]);
     } else if (ts.isSpreadAssignment(p)) {
-      const spread = spreadSizes(p.expression);
-      const next = new Set<Size>();
-      for (const sz of spread) {
-        if (sz === 'none') cur.forEach((c) => next.add(c));
-        else next.add(sz);
-      }
-      cur = next;
+      cur = inOrder<number>(cur, [spreadSizes(p.expression)]);
     }
   }
   return cur;
@@ -179,17 +187,23 @@ function ownerElement(obj: ts.Node): ts.JsxOpeningElement | ts.JsxSelfClosingEle
   return undefined;
 }
 
-/** Whether a `color:` value is a colour on every path: `on ? c.text : undefined` and `on && c.text` are not. */
-function alwaysAColour(e: ts.Expression): boolean {
-  e = unwrap(e);
-  if (ts.isConditionalExpression(e)) return alwaysAColour(e.whenTrue) && alwaysAColour(e.whenFalse);
+/** What a `color:` value may be: a colour, the one of the parent, or nothing. */
+function colourValues(from: ts.Expression): Set<'own' | 'inherit' | 'nothing'> {
+  const e = unwrap(from);
+  if (ts.isConditionalExpression(e)) return new Set([...colourValues(e.whenTrue), ...colourValues(e.whenFalse)]);
   if (ts.isBinaryExpression(e)) {
     const op = e.operatorToken.kind;
-    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return false;
-    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return alwaysAColour(e.left) || alwaysAColour(e.right);
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return new Set(['nothing', ...colourValues(e.right)]);
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      // The right side counts only where the left one is nothing.
+      return new Set([...colourValues(e.left)].flatMap((v) => (v === 'nothing' ? [...colourValues(e.right)] : [v])));
+    }
   }
-  return !isNothing(e) && !(ts.isStringLiteralLike(e) && INHERITS.test(e.text.trim()));
+  if (isNothing(e)) return new Set(['nothing']);
+  return new Set([ts.isStringLiteralLike(e) && INHERITS.test(e.text.trim()) ? 'inherit' : 'own']);
 }
+/** Whether a `color:` value is a colour on every path: `on ? c.text : undefined` and `on && c.text` are not. */
+const alwaysAColour = (e: ts.Expression): boolean => [...colourValues(e)].every((v) => v === 'own');
 
 /** What a style may do to the colour: set its own, or leave the one of the parent; 'none' = it does not say. */
 type Colour = 'own' | 'parent' | 'none';
@@ -198,7 +212,7 @@ type Colour = 'own' | 'parent' | 'none';
 function spreadColours(e: ts.Expression): Set<Colour> {
   e = unwrap(e);
   if (isNothing(e)) return new Set<Colour>(['none']);
-  if (ts.isObjectLiteralExpression(e)) return finalColours(e);
+  if (isStyle(e)) return finalColours(e);
   if (ts.isConditionalExpression(e)) return new Set([...spreadColours(e.whenTrue), ...spreadColours(e.whenFalse)]);
   if (ts.isBinaryExpression(e)) {
     const op = e.operatorToken.kind;
@@ -211,22 +225,22 @@ function spreadColours(e: ts.Expression): Set<Colour> {
   return new Set<Colour>(['parent']);
 }
 
-/** The colours an object literal may end with, reading its properties in order. */
-function finalColours(obj: ts.ObjectLiteralExpression): Set<Colour> {
+/** The colours a style may end with, reading its properties, or its list, in order. */
+function finalColours(obj: StyleNode): Set<Colour> {
   let cur = new Set<Colour>(['none']);
+  if (ts.isArrayLiteralExpression(obj)) return inOrder<'own' | 'parent'>(cur, partsOf(obj).map(spreadColours));
   for (const p of obj.properties) {
     if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color') cur = new Set([alwaysAColour(p.initializer) ? 'own' : 'parent']);
     else if (ts.isShorthandPropertyAssignment(p) && p.name.text === 'color') cur = new Set(['own']);
     else if (ts.isSpreadAssignment(p)) {
-      const spread = spreadColours(p.expression);
-      cur = new Set([...spread].flatMap((c) => (c === 'none' ? [...cur] : [c])));
+      cur = inOrder<'own' | 'parent'>(cur, [spreadColours(p.expression)]);
     }
   }
   return cur;
 }
 
 /** A style object that ends with its own `color` on every path. */
-const setsColour = (obj: ts.ObjectLiteralExpression): boolean => [...finalColours(obj)].every((c) => c === 'own');
+const setsColour = (obj: StyleNode): boolean => [...finalColours(obj)].every((c) => c === 'own');
 
 /** The largest size a descendant that inherits the colour sets (NaN if unknown). */
 function inheritingDescendantSize(owner: ts.JsxOpeningElement | ts.JsxSelfClosingElement): number | undefined {
@@ -251,12 +265,12 @@ function inheritingDescendantSize(owner: ts.JsxOpeningElement | ts.JsxSelfClosin
 /** The size of the text a `color:` in this object literal paints. */
 function sizeForObject(obj: ts.ObjectLiteralExpression): { size: number; why: string } {
   // The outermost style object the colour ends up in: through spreads and branches.
-  let outer: ts.ObjectLiteralExpression = obj;
+  let outer: StyleNode = obj;
   for (let n: ts.Node = obj; ; ) {
-    if (ts.isObjectLiteralExpression(n)) outer = n;
+    if (isStyle(n)) outer = n;
     const p: ts.Node = n.parent;
     if (ts.isParenthesizedExpression(p) || ts.isConditionalExpression(p) || ts.isSpreadAssignment(p)
-      || ts.isAsExpression(p) || ts.isObjectLiteralExpression(p) || ts.isBinaryExpression(p)) {
+      || ts.isAsExpression(p) || isStyle(p) || ts.isSpreadElement(p) || ts.isBinaryExpression(p)) {
       n = p;
       continue;
     }
@@ -287,9 +301,9 @@ export function subtleUses(source: string, file = 'file.tsx', opts: SubtleOption
   const uses: SubtleUse[] = [];
   const visit = (node: ts.Node, scope: string | undefined) => {
     if (ts.isFunctionDeclaration(node) && node.name) scope = node.name.text;
-    // `c.textFaint` and `c['textFaint']`.
-    const name = ts.isPropertyAccessExpression(node) ? node.name.text
-      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
+    // `c.textFaint`, `c['textFaint']` and `c['textFaint' as const]`.
+    const step = ts.isElementAccessExpression(node) ? unwrap(node.argumentExpression) : undefined;
+    const name = ts.isPropertyAccessExpression(node) ? node.name.text : step && ts.isStringLiteralLike(step) ? step.text : undefined;
     if (name !== undefined && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) {
       const isToken = ts.isIdentifier(node.expression) && node.expression.text === TOKEN && (name === 'light' || name === 'dark');
       const inScope = !opts.tokenScopes || (scope !== undefined && opts.tokenScopes.includes(scope));

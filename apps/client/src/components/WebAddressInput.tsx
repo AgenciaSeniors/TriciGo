@@ -785,7 +785,7 @@ export function WebAddressInput({
             )}
             {/* PR 4 of POI parity — TOS attribution for external providers */}
             {attribution && (
-              <SourceAttribution source={attribution} isDark={isDark} />
+              <SourceAttribution source={attribution} isDark={isDark} color={c.textSubtle} />
             )}
           </ScrollView>
         </View>

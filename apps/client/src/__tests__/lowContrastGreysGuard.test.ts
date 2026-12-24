@@ -49,6 +49,41 @@ const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
   { file: 'packages/ui/src/StatusBadge.tsx', within: 'ml-1 text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },
 ];
 
+/**
+ * The driver's files whose surfaces are always dark, whatever the theme of the phone: the login, the registration,
+ * the offer and the trip. The inks made for them (`midnightEmber.map.text`) may be there and in no other file, and
+ * not on a light background that the file itself paints. A new file is added here with a look at its surfaces.
+ */
+const DARK_PANELS = [
+  'apps/driver/app/(auth)/email-login.tsx',
+  'apps/driver/app/(auth)/login.tsx',
+  'apps/driver/app/onboarding/documents.tsx',
+  'apps/driver/app/onboarding/pending.tsx',
+  'apps/driver/app/onboarding/personal-info.tsx',
+  'apps/driver/app/onboarding/review.tsx',
+  'apps/driver/app/onboarding/vehicle-info.tsx',
+  'apps/driver/app/refer/[code].tsx',
+  'apps/driver/app/wallet/recharge.tsx',
+  'apps/driver/src/components/DeliveryPhotoSheet.tsx',
+  'apps/driver/src/components/DriverTripView.tsx',
+  'apps/driver/src/components/ExcessDistanceSheet.tsx',
+  'apps/driver/src/components/IncomingRideCard.tsx',
+  'apps/driver/src/components/PopularLocationPin.tsx',
+  'apps/driver/src/components/RiderRatingSheet.tsx',
+  'apps/driver/src/components/offer/OfferPackageSummary.tsx',
+  'apps/driver/src/components/onboarding/SwitchAccountFooter.tsx',
+  'apps/driver/src/components/trip/DeliveryDetailsCard.tsx',
+  'apps/driver/src/components/trip/FinishRideBanner.tsx',
+  'apps/driver/src/components/trip/FinishRideSheet.tsx',
+  'apps/driver/src/components/trip/RiderInfoCard.tsx',
+  'apps/driver/src/components/trip/RiderPreferencesChips.tsx',
+  'apps/driver/src/components/trip/RouteInfoCard.tsx',
+  'apps/driver/src/components/trip/TripCompleteView.tsx',
+  'apps/driver/src/components/trip/TripMapLoading.tsx',
+  'apps/driver/src/components/trip/TripStepper.tsx',
+  'apps/driver/src/components/trip/WaitTimer.tsx',
+];
+
 function files(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -68,7 +103,7 @@ interface Use {
 }
 
 function usesIn(file: string, source: string): Use[] {
-  return findLowGreys(source).map((h) => ({ file, line: source.slice(0, h.index).split('\n').length, text: h.text, within: h.within }));
+  return findLowGreys(source, { darkPanel: DARK_PANELS.includes(file) }).map((h) => ({ file, line: source.slice(0, h.index).split('\n').length, text: h.text, within: h.within }));
 }
 
 /** The uses no entry covers, and the entries left without a use. Each entry covers one. */
@@ -92,6 +127,11 @@ describe('TG-100 low-contrast greys guard', () => {
 
   it('every allowlist entry still matches something', () => {
     expect(compare(all).stale).toEqual([]);
+  });
+
+  it.each(DARK_PANELS)('%s is in the list of dark panels because it uses their inks', (file) => {
+    const hits = findLowGreys(readFileSync(join(REPO, file), 'utf8'));
+    expect(hits.some((h) => /midnightEmber(?:\.map|Map)\.text\./.test(h.within))).toBe(true);
   });
 
   // Cycle 5, round 1 (R2): an entry used to allow the grey in the whole file.
