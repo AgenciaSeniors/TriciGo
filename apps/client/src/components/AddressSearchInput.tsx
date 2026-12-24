@@ -445,7 +445,7 @@ function AddressSearchInputInner({
             ? Promise.resolve<SearchBoxResult[]>([])
             : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined, outcomes[0]),
           gridOnly ? Promise.resolve<SearchBoxResult[]>([]) : searchPoisSupabase(text, userLocation, 6, controller.signal, outcomes[1]),
-          searchStreetsSupabase(text, userLocation, 8, outcomes[2]),
+          searchStreetsSupabase(text, userLocation, 8, outcomes[2], controller.signal),
           corner
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),

@@ -91,6 +91,13 @@ describe('a question the server cut short', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('is not asked again for a person who is signed in: it already had 8 s, and another 8 would run for nobody', async () => {
+    setSearchSession(async () => 'token');
+    respond(cutShort, rows);
+    expect(await ask()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['another error of the server', () => answer(500, { code: 'XX000' })],
     ['an answer that is not JSON', () => new Response('upstream error', { status: 502 })],
@@ -114,6 +121,19 @@ describe('a question the server cut short', () => {
     });
     expect(await ask(typing.signal)).toBeNull();
     expect(await ask(typing.signal)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same for the streets, which are also left when the text changes', async () => {
+    const typing = new AbortController();
+    let left = false;
+    fetchMock.mockImplementation(async (_url, init) => {
+      typing.abort();
+      left = init.signal!.aborted;
+      return cutShort();
+    });
+    expect(await searchStreetsSupabase('coppelia', null, 8, undefined, typing.signal)).toEqual([]);
+    expect(left).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

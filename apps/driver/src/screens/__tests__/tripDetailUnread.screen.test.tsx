@@ -1,10 +1,11 @@
 // P34: without internet, the detail of a trip said «Viaje no encontrado», as if it did not exist.
-import { act } from 'react';
+import { act, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { getSupabaseClient } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import DetailScreen from '../../../app/trip/[id]';
 
@@ -27,6 +28,7 @@ const fromTheStart = listening();
 const connection = (up: boolean) => act(async () => {
   for (const listener of new Set([...fromTheStart, ...listening()])) listener({ isConnected: up, isInternetReachable: up } as never);
 });
+const NOT_AN_ID = () => json({ code: '22P02', message: 'invalid input syntax for type uuid' }, { status: 400 });
 const noInternet = (): never => { throw new TypeError('Network request failed'); };
 
 let backend: FakeSupabase;
@@ -91,13 +93,62 @@ describe('a trip that could not be read', () => {
     await connection(true);
     await waitFor(() => expect(screenText()).toContain('23 y 12, Vedado'));
   });
+
+  it('is asked for once more when the connection came back while the question waited to fail', async () => {
+    let fail!: (err: Error) => void;
+    rides = () => new Promise((_resolve, reject) => { fail = reject; });
+    await renderScreen(DetailScreen);
+    await waitFor(() => expect(reads()).toBe(1));
+    await connection(false);
+    await connection(true);
+    rides = found;
+    await act(async () => fail(new TypeError('Network request failed')));
+    await waitFor(() => expect(screenText()).toContain('23 y 12, Vedado'));
+    expect(reads()).toBe(2);
+  });
+
+  it('says that it does not exist when that is what the server answers at last', async () => {
+    await renderScreen(DetailScreen);
+    await waitFor(() => getByText(FAILED));
+    rides = (req) => restRowsResponse(req, []);
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText(MISSING));
+    expect(screenText()).not.toContain(FAILED);
+  });
+
+  it('is not one that does not exist when nobody was signed in to ask', async () => {
+    rides = (req) => restRowsResponse(req, []);
+    await getSupabaseClient().auth.signOut({ scope: 'local' });
+    useAuthStore.getState().setUser(USER as never);
+    await renderScreen(DetailScreen);
+    await waitFor(() => getByText(FAILED));
+    expect(screenText()).not.toContain(MISSING);
+  });
+
+  it('of another id, never shows the one before', async () => {
+    rides = found;
+    let draw!: () => void;
+    await renderScreen(() => {
+      const [, setTick] = useState(0);
+      draw = () => setTick((n) => n + 1);
+      return <DetailScreen />;
+    });
+    await waitFor(() => expect(screenText()).toContain('23 y 12, Vedado'));
+    rides = noInternet;
+    setSearchParams({ id: '44444444-4444-4444-8444-444444444444' });
+    await act(async () => draw());
+    await waitFor(() => getByText(FAILED));
+    expect(screenText()).not.toContain('23 y 12, Vedado');
+  });
 });
 
 it.each([
   ['the server has no such trip', (req: FakeRequest) => restRowsResponse(req, [])],
-  ['the link carries an id that is not one', () => json({ code: '22P02', message: 'invalid input syntax for type uuid' }, { status: 400 })],
+  ['the link carries an id that is not one', NOT_AN_ID],
 ])('«Viaje no encontrado» is only for when %s', async (_when, answer) => {
   rides = answer;
+  // The server refuses that id in every table, not only in the one of the rides.
+  if (answer === NOT_AN_ID) backend.onPath('/rest/v1/ride_', NOT_AN_ID);
   await renderScreen(DetailScreen);
   await waitFor(() => getByText(MISSING));
   expect(screenText()).not.toContain(FAILED);

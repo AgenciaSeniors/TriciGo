@@ -4472,6 +4472,7 @@ export async function searchStreetsSupabase(
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
   outcome?: SearchOutcome,
+  signal?: AbortSignal,
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   try {
@@ -4487,7 +4488,7 @@ export async function searchStreetsSupabase(
     const lat = origin?.latitude ?? null;
     const lng = origin?.longitude ?? null;
 
-    const data = await askSearchRpc('search_streets', { query, lat, lng, max_results: limit });
+    const data = await askSearchRpc('search_streets', { query, lat, lng, max_results: limit }, signal);
     if (!data) return noAnswer(outcome);
 
     return data

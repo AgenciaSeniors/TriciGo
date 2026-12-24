@@ -809,7 +809,7 @@
     "unauthorized": "Sesión expirada. Inicia sesión de nuevo.",
     "not_found": "No encontrado",
     "ride_load_failed": "No pudimos cargar este viaje",
-    "ride_load_failed_desc": "Revisa tu conexión e inténtalo de nuevo.",
+    "ride_load_failed_desc": "Inténtalo de nuevo. Si no carga, revisa tu conexión.",
     "wallet_load_failed": "No se pudo cargar tu saldo TriciCoin",
     "rides_load_failed": "Error al cargar los viajes",
     "tickets_load_failed": "Error al cargar los tickets",

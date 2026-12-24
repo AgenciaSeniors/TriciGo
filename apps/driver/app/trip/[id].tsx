@@ -29,7 +29,13 @@ function promoDiscountOf(ride: RideWithDriver): number {
   return Math.max((ride.discount_amount_cup ?? 0) - (ride.shared_ride_discount_cup ?? 0), 0);
 }
 
+/** One page for each trip: another id in the same place never keeps what was read of the one before. */
 export default function TripDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <TripDetail key={id} />;
+}
+
+function TripDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, i18n } = useTranslation('driver');
   const [sendingReceipt, setSendingReceipt] = useState(false);
@@ -135,10 +141,14 @@ export default function TripDetailScreen() {
   useRefreshOnFocus(() => { if (missed) loadAgain(); });
   const online = useOnlineStatus();
   const wasOnline = useRef(online);
+  // Also when it came back while the question waited to fail: it is asked once more then.
+  const cameBack = useRef(false);
   useEffect(() => {
-    const cameBack = online && !wasOnline.current;
+    if (online && !wasOnline.current) cameBack.current = true;
     wasOnline.current = online;
-    if (cameBack && missed) loadAgain();
+    if (!cameBack.current || !missed) return;
+    cameBack.current = false;
+    loadAgain();
   }, [online, missed, loadAgain]);
 
   async function retrySubsidy() {
@@ -180,14 +190,15 @@ export default function TripDetailScreen() {
     );
   }
 
-  if (!ride) {
+  // While it is asked for again, until everything is read, as the first time.
+  if (!ride || retrying) {
     return (
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
         <View className="pt-4">
           <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
             <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
           </Pressable>
-          {loadFailed ? (
+          {loadFailed || retrying ? (
             <ErrorState
               icon="cloud-offline-outline"
               title={t('common:errors.ride_load_failed')}

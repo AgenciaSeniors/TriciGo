@@ -48,7 +48,13 @@ type LostItemRead =
   | { state: 'idle' | 'loading' | 'failed' | 'retrying' }
   | { state: 'loaded'; item: LostItem | null };
 
+/** One page for each ride: another id in the same place never keeps what was read of the one before. */
 export default function RideDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RideDetail key={id} />;
+}
+
+function RideDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
@@ -200,7 +206,8 @@ export default function RideDetailScreen() {
           }
         }
       } catch (err) {
-        logger.error('Error loading ride detail', { error: String(err) });
+        // An error of the server is an object: String() says nothing of it.
+        logger.error('Error loading ride detail', { error: err instanceof Error ? err.message : JSON.stringify(err) });
         if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) {
@@ -252,6 +259,13 @@ export default function RideDetailScreen() {
   const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
   const completedShipment = ride?.id === id && ride?.ride_mode === 'cargo' && rideStatus === 'completed';
   const missed = !ride && loadFailed && !retrying;
+  // The connection came back while the first question waited to fail: it is asked once more.
+  const backMeanwhile = useRef(false);
+  useEffect(() => {
+    if (!missed || !backMeanwhile.current) return;
+    backMeanwhile.current = false;
+    loadAgain();
+  }, [missed, loadAgain]);
   const readAgain = useCallback(() => {
     if (missed) loadAgain();
     const proof = deliveryRead.current;
@@ -264,9 +278,12 @@ export default function RideDetailScreen() {
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
   useEffect(() => {
-    if (isConnected && !wasConnected.current) readAgain();
+    const cameBack = isConnected && !wasConnected.current;
     wasConnected.current = isConnected;
-  }, [isConnected, readAgain]);
+    if (!cameBack) return;
+    backMeanwhile.current = !ride && !missed;
+    readAgain();
+  }, [isConnected, readAgain, ride, missed]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -287,12 +304,14 @@ export default function RideDetailScreen() {
     );
   }
 
-  if (!ride) {
+  // While it is asked for again, until everything is read, as the first time: a ride with its dispute
+  // still on its way offered to report a problem.
+  if (!ride || retrying) {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
           <ScreenHeader title="" onBack={() => router.back()} />
-          {loadFailed ? (
+          {loadFailed || retrying ? (
             <ErrorState
               icon="cloud-offline-outline"
               title={tc('errors.ride_load_failed')}

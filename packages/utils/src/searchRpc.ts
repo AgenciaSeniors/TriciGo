@@ -5,7 +5,7 @@
 
 /** What the server answers when it cuts a question that takes too long (query_canceled). */
 const CUT_SHORT = '57014';
-/** A little more than the server gives: 8 s with a session; without one, 3 s and the second try. */
+/** A little more than the server gives: 8 s with a session; without one, 3 s and the second question. */
 const DEADLINE_MS = { session: 9000, anon: 6000 };
 /** The session is in memory. When it has to be renewed first, the search does not wait for it. */
 const TOKEN_WAIT_MS = 300;
@@ -32,8 +32,9 @@ async function sessionToken(): Promise<string | null> {
 }
 
 /**
- * The rows, or null when there was no answer. Asked once more only when the server cut it short (what it
- * read stays in its memory, and the second time is quick) or did not take the token of the person.
+ * The rows, or null when there was no answer. Asked once more when the server did not take the token of
+ * the person, or cut a guest short: what it read stays in its memory, and the second time is quick. Not
+ * after the 8 s of a person: there is no time left to wait for another, and it would run for nobody.
  */
 export async function askSearchRpc(
   name: 'search_pois_smart' | 'search_streets',
@@ -69,7 +70,7 @@ export async function askSearchRpc(
         continue;
       }
       const failure = (await res.json().catch(() => null)) as { code?: unknown } | null;
-      if (failure?.code !== CUT_SHORT || cut || controller.signal.aborted) return null;
+      if (failure?.code !== CUT_SHORT || cut || bearer !== key || controller.signal.aborted) return null;
       cut = true;
     }
   } catch {
