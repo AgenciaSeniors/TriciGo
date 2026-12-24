@@ -3,8 +3,8 @@
 // ============================================================
 // Map picker for /admin/partners.
 //
-// Stack: react-leaflet, matching /live-map. NOT mapbox-gl — the admin's other
-// map already runs on Leaflet and needs no token.
+// Stack: react-leaflet, matching /live-map. NOT mapbox-gl: every map of the
+// panel is a Leaflet map over the same tiles (maps/PanelTiles.tsx).
 //
 // This module imports react-leaflet (→ leaflet → `window`) at the top level,
 // so it MUST be loaded from the page via dynamic(..., { ssr: false }).
@@ -19,7 +19,8 @@
 // ============================================================
 
 import { useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Circle, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, CircleMarker, Circle, useMapEvents, useMap } from 'react-leaflet';
+import PanelTiles from '@/components/maps/PanelTiles';
 
 interface Props {
   latitude: number;
@@ -72,10 +73,7 @@ export default function PartnerPlacePicker({ latitude, longitude, radiusM, onCha
         scrollWheelZoom
         style={{ height: '100%', width: '100%' }}
       >
-        <TileLayer
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        />
+        <PanelTiles />
         <ClickCapture onChange={onChange} />
         <Recenter lat={latitude} lng={longitude} trigger={recenterKey} />
         <Circle

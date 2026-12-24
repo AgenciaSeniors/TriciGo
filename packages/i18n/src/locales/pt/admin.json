@@ -4322,6 +4322,11 @@
     "evidence_truncated": "Apenas parte dos dados é mostrada.",
     "fit_points": "Enquadrar pontos"
   },
+  "panel_map": {
+    "incomplete": "Faltam partes do mapa: não foi possível carregá-las.",
+    "improve": "Melhorar este mapa",
+    "logo": "Mapbox (abre o site deles)"
+  },
   "metrics": {
     "choose_period": "Escolha o período",
     "last_days": "Últimos {{count}} dias",
