@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, isTooFarToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M } from '../bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '../bookingCta';
 
 const complete = {
   packageDescription: 'Una caja de zapatos',
@@ -103,13 +103,16 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, tooFar: true, outOfArea: true })).toEqual({ kind: 'out_of_area', disabled: true });
   });
 
-  it('isTooFarToRide uses the limit of getLocalFareEstimate (50 km, straight line)', () => {
+  it('tooFarToRide uses the limit of getLocalFareEstimate (50 km, straight line through the stops)', () => {
     expect(MAX_RIDE_DISTANCE_M).toBe(50_000);
     const havana = { latitude: 23.1352, longitude: -82.3597 };
-    expect(isTooFarToRide(havana, { latitude: 23.1557, longitude: -81.2442 })).toBe(true); // Varadero
-    expect(isTooFarToRide(havana, { latitude: 23.1375, longitude: -82.3964 })).toBe(false); // Hotel Nacional
-    expect(isTooFarToRide(havana, null)).toBe(false);
-    expect(isTooFarToRide(havana, { latitude: Number.NaN, longitude: 0 })).toBe(false);
+    const varadero = { latitude: 23.1557, longitude: -81.2442 };
+    const hotelNacional = { latitude: 23.1375, longitude: -82.3964 };
+    expect(tooFarToRide(havana, varadero)).toBe('ends');
+    expect(tooFarToRide(havana, hotelNacional)).toBeNull();
+    expect(tooFarToRide(havana, hotelNacional, [varadero])).toBe('stops'); // TG-397
+    expect(tooFarToRide(havana, null)).toBeNull();
+    expect(tooFarToRide(havana, { latitude: Number.NaN, longitude: 0 })).toBeNull();
   });
 
   it('keeps a delivery disabled until its form is complete (QA R5-11)', () => {

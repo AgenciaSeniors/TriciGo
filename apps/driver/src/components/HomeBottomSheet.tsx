@@ -739,7 +739,7 @@ function SheetContent({
         <LinearGradient
           colors={[palette.accent.orangeGlow, 'transparent']}
           start={{ x: 1, y: 0 }}
-          end={{ x: 0.3, y: 0.7 }}
+          end={{ x: 0.5, y: 0.5 }}
           style={{ position: 'absolute', top: 0, right: 0, width: 160, height: 160 }}
           pointerEvents="none"
         />
@@ -1254,6 +1254,8 @@ interface StatusPillProps {
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
   const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
+  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
   return (
     <View
       style={{
@@ -1283,7 +1285,7 @@ function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
         style={{
           fontSize: 12,
           fontWeight: '700',
-          color: dotColor,
+          color: labelColor,
           textTransform: 'uppercase',
           letterSpacing: 0.5,
         }}

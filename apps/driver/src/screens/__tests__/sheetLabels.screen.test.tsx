@@ -35,7 +35,7 @@ vi.mock('@gorhom/bottom-sheet', async () => {
     React.createElement(View, { testID: 'indicator', style: props.indicatorStyle as object }),
   );
   const Sheet = React.forwardRef<unknown, Any>(function Sheet(props, ref) {
-    React.useImperativeHandle(ref, () => ({}));
+    React.useImperativeHandle(ref, () => ({ snapToIndex: () => undefined }));
     const BackgroundSlot = (props.backgroundComponent ?? Background) as React.ComponentType<Any>;
     const HandleSlot = (props.handleComponent ?? BottomSheetHandle) as React.ComponentType<Any>;
     const Footer = props.footerComponent as React.ComponentType<Any> | undefined;

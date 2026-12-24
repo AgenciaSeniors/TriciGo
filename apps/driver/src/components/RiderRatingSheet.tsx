@@ -149,8 +149,7 @@ export function RiderRatingSheet({
       <View className="flex-row justify-end">
         <Pressable
           onPress={handleBlockRider}
-          hitSlop={8}
-          className="flex-row items-center"
+          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: 12 }}
           accessibilityRole="button"
           accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
         >
@@ -188,11 +187,10 @@ export function RiderRatingSheet({
             accessibilityState={{ checked: selectedRating === star, selected: selectedRating === star }}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            {/* Brand orange, not yellow (TG-114). */}
+            {/* Brand orange, not yellow (TG-114). As a style: a class loses to the text's own color (1.1:1). */}
             <Text
               variant="h3"
-              className={selectedRating && star <= selectedRating ? undefined : 'text-neutral-500'}
-              style={selectedRating && star <= selectedRating ? { color: midnightEmber.accent[500] } : undefined}
+              style={{ color: selectedRating && star <= selectedRating ? midnightEmber.accent[500] : midnightEmber.map.text.tertiary }}
             >
               ★
             </Text>

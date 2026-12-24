@@ -26,6 +26,18 @@ const STATUS_DISPLAY: Record<string, { key: string }> = {
   invalidated: { key: 'profile.referral_status_invalidated' },
 };
 
+function amount(raw: string | null) {
+  if (raw === null || !/^\d+$/.test(raw.trim())) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+// A confirmed zero inherits the general amount (00615). An unavailable
+// override is unknown, so the general amount cannot be promised instead.
+function effective(override: number | null, base: number | null) {
+  return override === 0 ? base : override;
+}
+
 export default function DriverReferralScreen() {
   const userId = useAuthStore((s) => s.user?.id);
   return <ReferralContent key={userId} userId={userId} />;
@@ -44,37 +56,45 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
-  // PASS #3 REFERRAL-HARDCODE: bonus is admin-configurable (mig 00395,
-  // platform_config.referral_bonus_cup). Default 500 until fetched.
-  const [bonusCup, setBonusCup] = useState(500);
-  // 00477: optional welcome bonus for the REFEREE (0 = off, hides the note).
-  const [welcomeBonusCup, setWelcomeBonusCup] = useState(0);
-  // 00483: role-specific bonus — referring a DRIVER pays more (0 = same as base).
-  const [driverBonusCup, setDriverBonusCup] = useState(0);
+  const [rewards, setRewards] = useState<{ rider: number | null; driver: number | null; welcome: number | null } | null>(null);
+  const rider = rewards?.rider ?? 0;
+  const driver = rewards?.driver ?? 0;
+  const welcome = driver > 0 ? rewards?.welcome ?? 0 : 0;
+  const invitation = rider && driver
+    ? rider === driver
+      ? t('profile.referral_share_help', { bonus: formatTriciCoinName(rider) })
+      : t('profile.referral_share_help_driver', {
+          bonusDriver: formatTriciCoinName(driver), bonus: formatTriciCoinName(rider),
+        })
+    : driver
+      ? t('profile.referral_driver_only', { bonus: formatTriciCoinName(driver) })
+      : rider ? t('profile.referral_rider_only', { bonus: formatTriciCoinName(rider) }) : null;
 
   const latestRead = useRef(0);
   const fetchData = useCallback(async () => {
     const read = ++latestRead.current;
     if (!userId) return;
+    setRewards(null);
     try {
-      const [code, history, referred, bonusRaw, welcomeRaw, driverBonusRaw] = await Promise.all([
+      const [code, history, referred, bonusRaw, welcomeRaw, driverBonusRaw, driverWelcomeRaw] = await Promise.all([
         referralService.getOrCreateReferralCode(userId),
         referralService.getReferralHistory(userId),
         referralService.hasBeenReferred(userId).catch(() => null),
         walletService.getConfigValue('referral_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_welcome_bonus_cup').catch(() => null),
         walletService.getConfigValue('referral_bonus_driver_cup').catch(() => null),
+        walletService.getConfigValue('referral_welcome_bonus_driver_cup').catch(() => null),
       ]);
       if (read !== latestRead.current) return;
       setMyCode(code);
       setReferrals(history);
       setHasBeenReferred(previous => previous === true ? true : referred);
-      const parsedBonus = bonusRaw != null ? parseInt(bonusRaw, 10) : NaN;
-      if (Number.isFinite(parsedBonus) && parsedBonus > 0) setBonusCup(parsedBonus);
-      const parsedWelcome = welcomeRaw != null ? parseInt(welcomeRaw, 10) : NaN;
-      if (Number.isFinite(parsedWelcome) && parsedWelcome > 0) setWelcomeBonusCup(parsedWelcome);
-      const parsedDriverBonus = driverBonusRaw != null ? parseInt(driverBonusRaw, 10) : NaN;
-      if (Number.isFinite(parsedDriverBonus) && parsedDriverBonus > 0) setDriverBonusCup(parsedDriverBonus);
+      const base = amount(bonusRaw);
+      setRewards({
+        rider: base,
+        driver: effective(amount(driverBonusRaw), base),
+        welcome: effective(amount(driverWelcomeRaw), amount(welcomeRaw)),
+      });
     } catch (err) {
       if (read !== latestRead.current) return;
       setHasBeenReferred(previous => previous === true ? true : null);
@@ -143,7 +163,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader
           title={t('profile.referral_title')}
@@ -172,14 +192,11 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
                   onPress={handleShare}
                   disabled={!myCode}
                 />
-                <Text variant="caption" color="primary" className="mt-3 text-center opacity-50">
-                  {driverBonusCup > 0
-                    ? t('profile.referral_share_help_driver', {
-                        bonusDriver: formatTriciCoinName(driverBonusCup),
-                        bonus: formatTriciCoinName(bonusCup),
-                      })
-                    : t('profile.referral_share_help', { bonus: formatTriciCoinName(bonusCup) })}
-                </Text>
+                {invitation && (
+                  <Text variant="caption" color="primary" className="mt-3 text-center opacity-50">
+                    {invitation}
+                  </Text>
+                )}
               </Card>
 
               {/* Apply Code Section */}
@@ -188,9 +205,9 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
                   <Text variant="body" color="primary" className="font-semibold mb-3">
                     {t('profile.referral_have_code')}
                   </Text>
-                  {welcomeBonusCup > 0 ? (
+                  {welcome > 0 ? (
                     <Text variant="caption" color="secondary" className="mb-3">
-                      {t('profile.referral_welcome_bonus_note_driver', { bonus: formatTriciCoinName(welcomeBonusCup) })}
+                      {t('profile.referral_welcome_bonus_note_driver', { bonus: formatTriciCoinName(welcome) })}
                     </Text>
                   ) : null}
                   <Input
