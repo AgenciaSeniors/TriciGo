@@ -1,11 +1,13 @@
 // ============================================================
 // driver-assistant (TG-38)
 //
-// Answers a driver's question as one of the four characters of La Piquera.
+// Answers a question of a driver, as one of the four characters of La Piquera, or of a passenger
+// (audience: 'rider'), with the one voice of their app. Each app has its pack: what the model can
+// read, say and offer (driver.ts, rider/pack.ts).
 //
-//   1. Session: verify_jwt, and auth.getUser() here. The driver is always the caller.
-//   2. assistant_begin_turn (00801, service key): the switch, the daily limit, the monthly cap and
-//      one question at a time. It reserves the worst-case cost before anything is asked.
+//   1. Session: verify_jwt, and auth.getUser() here. The account is always the caller's.
+//   2. assistant_begin_turn (00801, 00831; service key): the switch, the daily limit, the monthly cap
+//      of that app and one question at a time. It reserves the worst-case cost before anything is asked.
 //   3. runTurn (engine.ts): the model reads the caller's own account, with the caller's session, and
 //      chooses sentences of ours. The figures are drawn by code. It writes nothing.
 //   4. assistant_finish_turn: the answer and the real cost. A driver only reads what was stored.
@@ -17,15 +19,17 @@
 // Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, unavailable (it can be
 // tried again) and off: it will say the same to everybody until somebody in the team looks at it, or
 // until next month, so the app closes it.
-// 400, 401 and 403 are for a caller that is not the app of a driver.
+// 400, 401 and 403 are for a caller that is not one of the two apps.
 //
-// Nothing that the driver or the model wrote goes to the logs.
+// Nothing that the person or the model wrote goes to the logs.
 // ============================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { DRIVER } from './driver.ts';
 import { runTurn } from './engine.ts';
 import { MODELS, ONE_WORD_MICRO_USD, oneWord, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
-import { CHARACTERS, LOCALES, type AccountTool, type Character, type Locale, type PastTurn, type PublishedQuestion } from './types.ts';
+import { RIDER } from './rider/pack.ts';
+import { CHARACTERS, LOCALES, type AccountTool, type Audience, type Character, type Locale, type PastTurn, type PublishedQuestion, type Voice } from './types.ts';
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_QUESTION = 500;
@@ -33,11 +37,16 @@ const MAX_QUESTION = 500;
 const DEADLINE_MS = 25_000;
 const DATABASE_MS = 5_000;
 
-const ACCOUNT_FUNCTIONS: Record<AccountTool, string> = {
-  mi_aprobacion: 'assistant_my_approval',
-  mi_saldo: 'assistant_my_balance',
-  mis_viajes_y_ofertas: 'assistant_my_trips',
-  mi_reputacion: 'assistant_my_reputation',
+const PACKS = { driver: DRIVER, rider: RIDER };
+/** Each app reads its own: the balance of a driver is not the one of the passenger app. */
+const ACCOUNT_FUNCTIONS: Record<Audience, Partial<Record<AccountTool, string>>> = {
+  driver: {
+    mi_aprobacion: 'assistant_my_approval',
+    mi_saldo: 'assistant_my_balance',
+    mis_viajes_y_ofertas: 'assistant_my_trips',
+    mi_reputacion: 'assistant_my_reputation',
+  },
+  rider: { mis_viajes: 'assistant_my_rides', mi_saldo: 'assistant_my_wallet' },
 };
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
@@ -50,7 +59,8 @@ function getCorsHeaders(req: Request): Record<string, string> {
 }
 
 interface Question {
-  character: Character;
+  audience: Audience;
+  character: Voice;
   locale: Locale;
   text: string;
   conversationId: string | null;
@@ -92,9 +102,12 @@ async function readQuestion(req: Request): Promise<Question | null> {
   const text = typeof body.text === 'string' ? body.text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim() : '';
   const clientMessageId = uuid(body.client_message_id);
   const conversationId = body.conversation_id == null ? null : uuid(body.conversation_id);
-  if (!CHARACTERS.includes(body.character as Character) || !LOCALES.includes(body.locale as Locale)) return null;
+  // The driver app of before 00831 does not say which one it is.
+  const audience = body.audience === undefined ? 'driver' : body.audience;
+  if (audience !== 'driver' && audience !== 'rider') return null;
+  if ((audience === 'driver' && !CHARACTERS.includes(body.character as Character)) || !LOCALES.includes(body.locale as Locale)) return null;
   if (!text || text.length > MAX_QUESTION || !clientMessageId || (body.conversation_id != null && !conversationId)) return null;
-  return { character: body.character as Character, locale: body.locale as Locale, text, conversationId, clientMessageId };
+  return { audience, character: audience === 'rider' ? 'tricigo' : (body.character as Character), locale: body.locale as Locale, text, conversationId, clientMessageId };
 }
 
 Deno.serve(async (req: Request) => {
@@ -167,11 +180,12 @@ Deno.serve(async (req: Request) => {
   const begun = await rpc<Begun>(service, 'assistant_begin_turn', {
     p_user_id: auth.user.id, p_client_message_id: question.clientMessageId, p_character: question.character, p_locale: question.locale,
     p_question: question.text, p_conversation_id: question.conversationId, p_reserve_micro_usd: RESERVE_MICRO_USD,
+    ...(question.audience === 'rider' ? { p_audience: 'rider' } : null),
   });
   switch (begun?.status) {
     case 'ok': break;
     case 'replay': return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: null, answer: begun.answer, ...last(begun.closed) });
-    case 'not_driver': return json({ error: 'not_driver' }, 403);
+    case 'not_driver': case 'not_rider': return json({ error: begun.status }, 403);
     case 'busy': return json({ status: 'busy' });
     case 'daily_limit': return json({ status: 'daily_limit', limit: begun.limit });
     case 'off': case 'month_cap': case 'provider': return json({ status: 'off' });
@@ -188,7 +202,8 @@ Deno.serve(async (req: Request) => {
           character: question.character, locale: question.locale, question: question.text, model,
           approved: begun.approved === true, faqs: begun.faqs ?? [], history: begun.history ?? [],
         },
-        { complete: scaleway(key, model), readAccount: (tool) => rpc(caller, ACCOUNT_FUNCTIONS[tool]), timeLeft },
+        { complete: scaleway(key, model), readAccount: async (tool) => rpc(caller, ACCOUNT_FUNCTIONS[question.audience][tool] ?? ''), timeLeft },
+        PACKS[question.audience],
       );
     } catch (error) {
       console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);

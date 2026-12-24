@@ -86,7 +86,14 @@ SELECT rehearsal.fail('B8 and the team is told of whom, once', count(*) = 2 AND 
 SELECT rehearsal.ask(121, 'b8b');
 SELECT rehearsal.fail('B8 only once', count(*) = 2) FROM net.sent;
 UPDATE public.platform_config SET value = '30' WHERE key = 'rider_assistant_monthly_usd';
-SELECT rehearsal.fail('B9 the word that opens the provider again is paid by who can', public.assistant_reserve(100, 'rider') AND public.assistant_reserve(100));
+UPDATE public.platform_config SET value = '0' WHERE key = 'driver_assistant_monthly_usd';
+SELECT rehearsal.clean();
+SELECT rehearsal.fail('B9 the word that opens the provider again is paid by who can', public.assistant_reserve(100));
+SELECT rehearsal.fail('B9 which here are the passengers', (SELECT jsonb_object_agg(audience, micro_usd) FROM public.assistant_spend) = '{"driver": 0, "rider": 100}', (SELECT jsonb_object_agg(audience, micro_usd)::text FROM public.assistant_spend));
+SELECT rehearsal.rider_mode('"off"');
+SELECT rehearsal.fail('B9 and not when theirs is off', NOT public.assistant_reserve(100));
+SELECT rehearsal.rider_mode('"on"');
+UPDATE public.platform_config SET value = '30' WHERE key = 'driver_assistant_monthly_usd';
 
 -- 3. The conversation of each app -----------------------------------------------------------------
 SELECT rehearsal.clean();

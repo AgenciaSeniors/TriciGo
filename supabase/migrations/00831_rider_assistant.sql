@@ -432,11 +432,16 @@ BEGIN
   RETURN FOUND;
 END
 $function$;
+-- Without an app it is the word that opens the provider again, which is for the two: the drivers pay it
+-- and, when they cannot, the passengers, if they have it on.
 CREATE OR REPLACE FUNCTION public.assistant_reserve(p_micro_usd bigint)
-RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
+BEGIN
   -- 00831
-  SELECT public.assistant_reserve(p_micro_usd, 'driver')
+  RETURN public.assistant_reserve(p_micro_usd, 'driver')
+      OR (public._assistant_mode('rider') IN ('on', 'test') AND public.assistant_reserve(p_micro_usd, 'rider'));
+END
 $function$;
 
 -- status: ok | replay | busy | closed | off | provider | not_driver | not_rider | daily_limit | month_cap

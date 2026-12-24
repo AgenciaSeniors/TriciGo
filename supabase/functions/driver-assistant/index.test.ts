@@ -373,3 +373,48 @@ describe('whether a question would be answered', () => {
     expect(model).not.toHaveBeenCalled();
   });
 });
+
+describe('a passenger', () => {
+  const rider = (changes: Row = {}) => ({ audience: 'rider', locale: 'es', text: QUESTION, conversation_id: null, client_message_id: MESSAGE, ...changes });
+  beforeEach(() => {
+    db.replies.assistant_my_wallet = { data: { balanceTriciCoin: 1500, frozen: false, movements: [] } };
+    model.mockReset();
+    model.mockImplementationOnce(async () => completion('mi_saldo', {}))
+      .mockImplementationOnce(async () => completion('responder', { frases: ['C1'], accion: 'billetera' }));
+  });
+  it('is answered from the wallet of their app, with the words of that app', async () => {
+    const { status, body: reply } = await ask(rider());
+    expect(status).toBe(200);
+    expect(reply).toMatchObject({ status: 'ok', answer: { text: 'Abajo está tu saldo.', facts: [{ id: 'saldo', value: '1,500 TriciCoin' }], action: { type: 'navigate', screen: 'wallet' } } });
+    expect(db.calls.map((call) => [call.as, call.name])).toEqual([['service', 'assistant_begin_turn'], [`Bearer ${TOKEN}`, 'assistant_my_wallet'], ['service', 'assistant_finish_turn']]);
+    expect(db.calls[0]!.args).toMatchObject({ p_user_id: DRIVER, p_audience: 'rider', p_character: 'tricigo' });
+    const asked = JSON.parse(String(model.mock.calls[0]![1].body)) as { tools: Array<{ function: { name: string } }>; messages: Array<{ content: string }> };
+    expect(asked.tools.map((tool) => tool.function.name)).toEqual(['mis_viajes', 'mi_saldo', 'leer_guia', 'responder']);
+    expect(asked.messages[0]!.content).toContain('para los pasajeros');
+  });
+  it('reads their trips with their own session', async () => {
+    db.replies.assistant_my_rides = { data: { active: [], scheduled: [], finished: [] } };
+    model.mockReset();
+    model.mockImplementationOnce(async () => completion('mis_viajes', {})).mockImplementationOnce(async () => completion('responder', { frases: ['C1'], accion: 'ninguna' }));
+    expect((await ask(rider())).body).toMatchObject({ answer: { text: 'Todavía no tienes viajes.' } });
+    expect(db.calls[1]).toEqual({ as: `Bearer ${TOKEN}`, name: 'assistant_my_rides', args: {} });
+  });
+  it('chooses no character: the one that comes is ignored', async () => {
+    await ask(rider({ character: 'pancho' }));
+    expect(db.calls[0]!.args.p_character).toBe('tricigo');
+  });
+  it('with a blocked account gets a 403', async () => {
+    db.replies.assistant_begin_turn = { data: { status: 'not_rider' } };
+    expect(await ask(rider())).toMatchObject({ status: 403, body: { error: 'not_rider' } });
+    expect(model).not.toHaveBeenCalled();
+  });
+  it('and an app that nobody knows, a 400', async () => {
+    for (const audience of ['web', '', 7, null]) expect((await ask(rider({ audience }))).status).toBe(400);
+    expect(db.calls).toEqual([]);
+  });
+  it('a driver is asked for as always: the database is not told an app', async () => {
+    await ask(body({ audience: 'driver' }));
+    expect(db.calls[0]!.args).not.toHaveProperty('p_audience');
+    expect(db.calls[0]!.args.p_character).toBe('pancho');
+  });
+});
