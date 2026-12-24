@@ -64,6 +64,7 @@
     "apps/client/src/hooks/useUnreadChatCount.ts",
     "apps/client/src/hooks/useVehicleGlide.ts",
     "apps/client/src/hooks/useWeather.ts",
+    "apps/client/src/hooks/useWebMapStyle.ts",
     "apps/driver/src/hooks/useBicycleSupported.ts",
     "apps/driver/src/hooks/useDemandHotspots.ts",
     "apps/driver/src/hooks/useDriverPeakHours.ts",

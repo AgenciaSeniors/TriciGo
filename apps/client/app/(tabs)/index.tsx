@@ -15,7 +15,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -38,7 +38,8 @@ import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
 import { WebAddressInput } from '@/components/WebAddressInput';
 import { useNearbyVehicles } from '@/hooks/useNearbyVehicles';
-import { stopPoints, useRideStops } from '@/hooks/useRideStops';
+import { useRideStops, useStopPoints } from '@/hooks/useRideStops';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
@@ -235,14 +236,13 @@ function knownPoint(point: { latitude: number; longitude: number } | null | unde
 
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
-  pickup, dropoff, pickupAddress, dropoffAddress, routeCoords,
+  pickup, dropoff, pickupAddress, dropoffAddress,
   selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod,
 }: {
   pickup: LocationPreset | null;
   dropoff: LocationPreset | null;
   pickupAddress: string;
   dropoffAddress: string;
-  routeCoords: [number, number][];
   selectedEstimate: any;
   serviceType: string;
   onReset: () => void;
@@ -258,6 +258,16 @@ function WebSearchingState({
   const { shownAddress } = useShownAddress();
   const activeRideId = useRideStore((s) => s.activeRide?.id ?? null);
   const { searchingDrivers, acceptedDriver } = useSearchingDrivers(activeRideId);
+  // The map of the search is the phone's: the stops, the line through them and the vehicles around (TG-8).
+  const stops = useRideStops(activeRideId, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
+  const waypointLocations = useStopPoints(stops);
+  const { coordinates: routeCoordinates } = useRoutePolyline(pickup, dropoff, waypointLocations);
+  const lookAround = acceptedDriver ? null : pickup;
+  const nearbyVehicles = useNearbyVehicles(
+    lookAround?.latitude,
+    lookAround?.longitude,
+    serviceTypeToVehicleType(serviceType) === 'bicicleta' ? 'bicicleta' : null,
+  );
 
   // ── Dark mode: single palette object (mirrors cubanDark) ──
   // NativeWind `dark:` does not apply to inline styles, so the web
@@ -321,12 +331,17 @@ function WebSearchingState({
       {/* ═══ LEFT: Map ═══ */}
       <div style={{ flex: 1, position: 'relative', background: c.mapBg }}>
         {pickup && dropoff && (
-          <WebMapView
-            pickup={{ latitude: pickup.latitude, longitude: pickup.longitude }}
-            dropoff={{ latitude: dropoff.latitude, longitude: dropoff.longitude }}
-            routeCoords={routeCoords}
-            style={{ width: '100%', height: '100%' }}
-          />
+          <View style={{ width: '100%', height: '100%' }}>
+            <RideMapView
+              fullscreen
+              pickupLocation={pickup}
+              dropoffLocation={dropoff}
+              routeCoordinates={routeCoordinates}
+              waypointLocations={waypointLocations}
+              nearbyVehicles={nearbyVehicles}
+              rideStatus="searching"
+            />
+          </View>
         )}
 
         {/* ETA Badge floating on map */}
@@ -771,16 +786,14 @@ function WebHomeScreen() {
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
 
   // Route
-  const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
   /** The points and route of each ride booked from this form, by ride ID. The insert answer has no
    *  readable coordinates, and the form may hold another booking by the time its search is shown. */
   const bookedRoutesRef = useRef<Record<string, {
-    pickup: LocationPreset | null; dropoff: LocationPreset | null; routeCoords: [number, number][];
+    pickup: LocationPreset | null; dropoff: LocationPreset | null;
     guest: GuestRideContact | null;
   }>>({});
   // A fallback temporarily borrows the form; the booking paused there keeps its own state.
   const pausedWebBookingRef = useRef<(() => void) | null>(null);
-  const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
   // Promo
   const [promoCode, setPromoCode] = useState('');
@@ -847,7 +860,12 @@ function WebHomeScreen() {
   const geoAttemptedRef = useRef(false);
   const mapViewRef = useRef<WebMapViewRef>(null);
   const centerDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const centerGeoIdRef = useRef(0); // Race condition guard for reverse geocode
+  /** Stops asking for the address of the centre before this one. */
+  const stopCenterGeocode = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
+    stopCenterGeocode.current?.();
+  }, []);
 
   // Center pin reverse geocode state
   const [mapCenter, setMapCenter] = useState<{ lng: number; lat: number } | null>(null);
@@ -898,32 +916,18 @@ function WebHomeScreen() {
   const partnerDiscountAmount = partnerDiscount?.discount_cup ?? 0;
   const webDiscount = Math.max(promoDiscountAmount, partnerDiscountAmount);
 
-  // Load route when both locations set
-  useEffect(() => {
-    if (!pickup || !dropoff) {
-      setRouteCoords([]);
-      setRouteInfo(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        // QA 2026-05-13: fetchRoute moved from dynamic to static import (top of file).
-        // Workspace package dynamic imports hang silently in --no-dev --minify.
-        const result = await fetchRoute(
-          { lat: pickup.latitude, lng: pickup.longitude },
-          { lat: dropoff.latitude, lng: dropoff.longitude },
-        );
-        if (!cancelled && result) {
-          setRouteCoords(result.coordinates);
-          // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
-          const shown = plausibleRoute(result, [pickup, dropoff]);
-          setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
-        }
-      } catch { /* ignore */ }
-    })();
-    return () => { cancelled = true; };
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude]);
+  // The line and its figures are of these ends and these stops, and are asked again until they answer.
+  const bookedStops = useMemo(() => fallbackStops.map(({ location }) => location), [fallbackStops]);
+  const bookingRoute = useRoutePolyline(pickup, dropoff, bookedStops);
+  const routeCoords = useMemo(
+    () => (bookingRoute.coordinates ?? []).map((p) => [p.latitude, p.longitude] as [number, number]),
+    [bookingRoute.coordinates],
+  );
+
+  // The pickup of now, for a position of the browser that answers later: the effect below kept the one of
+  // the first render, which is always none, and the pickup the rider had chosen was replaced (TG-8).
+  const pickupNow = useRef(pickup);
+  pickupNow.current = pickup;
 
   // Auto-geolocation on first load
   useEffect(() => {
@@ -939,7 +943,7 @@ function WebHomeScreen() {
           if (result) address = result;
         } catch { /* fallback */ }
         // Only set if pickup hasn't been set by user in the meantime
-        if (!pickup) {
+        if (!pickupNow.current) {
           handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
           // Fly map to user's location at street-level zoom
           mapViewRef.current?.flyTo(loc.longitude, loc.latitude, 16);
@@ -959,20 +963,19 @@ function WebHomeScreen() {
       return;
     }
     setCenterAddressLoading(true);
-    const geoId = ++centerGeoIdRef.current;
     if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
-    centerDebounceRef.current = setTimeout(async () => {
-      try {
-        const addr = await reverseGeocode(center.lat, center.lng);
-        // Only update if this is still the latest request (race condition guard)
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(addr);
-      } catch {
-        if (geoId !== centerGeoIdRef.current) return;
-        setCenterAddress(null);
-      } finally {
-        if (geoId === centerGeoIdRef.current) setCenterAddressLoading(false);
-      }
+    stopCenterGeocode.current?.();
+    centerDebounceRef.current = setTimeout(() => {
+      const show = (address: string) => {
+        setCenterAddress(address);
+        setCenterAddressLoading(false);
+      };
+      stopCenterGeocode.current = askUntilAnswered(
+        () => reverseGeocode(center.lat, center.lng),
+        show,
+        // The point can be confirmed without its address, as on the phone; the address is asked again (TG-8).
+        () => show(`${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`),
+      );
     }, 400);
   }, [selectionStep]);
 
@@ -1272,7 +1275,7 @@ function WebHomeScreen() {
         return;
       }
       // The searching panel draws the route of the ride this form booked (TG-10 review v6, B1).
-      bookedRoutesRef.current[ride.id] = { pickup, dropoff, routeCoords, guest: contact };
+      bookedRoutesRef.current[ride.id] = { pickup, dropoff, guest: contact };
       useRideStore.getState().setActiveRide(ride);
       // The booking is sent: no paused form is left to resume, with guest rides on or with two rides
       // followed (TG-10 review v6, R1).
@@ -1376,8 +1379,6 @@ function WebHomeScreen() {
     setDropoffAddress('');
     setSelectionStep('pickup');
     setAllEstimates({});
-    setRouteCoords([]);
-    setRouteInfo(null);
     setError(null);
     setRequestSuccess(false);
   };
@@ -1496,7 +1497,7 @@ function WebHomeScreen() {
           setFallbackStops([]);
           setPickup(pickup); setDropoff(dropoff);
           setPickupAddress(pickupAddress); setDropoffAddress(dropoffAddress);
-          setRouteCoords(routeCoords); setRouteInfo(routeInfo); setSelectionStep(selectionStep);
+          setSelectionStep(selectionStep);
           setServiceType(serviceType); setAllEstimates(allEstimates); setGuest(guest);
           setPaymentMethod(paymentMethod); setIsScheduled(isScheduled); setScheduleDate(scheduleDate);
           restoredPromoRef.current = { serviceType, result: promoResult };
@@ -1507,8 +1508,6 @@ function WebHomeScreen() {
       setDropoff(knownPoint(displayed.dropoff_location) ?? booked?.dropoff ?? null);
       setPickupAddress(displayed.pickup_address ?? '');
       setDropoffAddress(displayed.dropoff_address ?? '');
-      setRouteCoords(booked?.routeCoords ?? []);
-      setRouteInfo(null);
       setSelectionStep('done');
       const forGuest = displayed.requester_rides_along === false;
       setFallbackGuestRequired(forGuest);
@@ -1535,6 +1534,7 @@ function WebHomeScreen() {
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) return;
+    const before = pickupNow.current;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
@@ -1543,6 +1543,8 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
+        // Another pickup was chosen while the browser answered.
+        if (pickupNow.current !== before) return;
         handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
       },
       () => setError(t('ride.location_error', { defaultValue: 'No se pudo obtener tu ubicación' })),
@@ -1559,6 +1561,8 @@ function WebHomeScreen() {
   const flowStep = useRideStore((s) => s.flowStep);
   const displayedRide = useRideStore((s) => s.activeRide);
   const activeRideId = displayedRide?.id;
+  // Released and taken by another driver, the ride starts its screen again, as on the phone.
+  const assignmentKey = `${activeRideId ?? ''}:${displayedRide?.driver_id ?? ''}`;
   const activeRideServiceType = useRideStore((s) => s.activeRide?.service_type);
 
   // Keep the search alive server-side.
@@ -1619,11 +1623,11 @@ function WebHomeScreen() {
         </ScrollView>
       );
     }
-    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
+    return <WebActiveRideView key={assignmentKey} onReset={handleReset} />;
   }
 
   if (flowStep === 'active') {
-    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
+    return <WebActiveRideView key={assignmentKey} onReset={handleReset} />;
   }
 
   // Success state — Premium searching UI
@@ -1636,7 +1640,6 @@ function WebHomeScreen() {
       dropoff={knownPoint(displayedRide.dropoff_location) ?? booked?.dropoff ?? null}
       pickupAddress={displayedRide.pickup_address ?? ''}
       dropoffAddress={displayedRide.dropoff_address ?? ''}
-      routeCoords={booked?.routeCoords ?? []}
       selectedEstimate={{
         estimated_fare_cup: displayedRide.estimated_fare_cup,
         estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
@@ -1656,7 +1659,6 @@ function WebHomeScreen() {
       dropoff={dropoff}
       pickupAddress={pickupAddress}
       dropoffAddress={dropoffAddress}
-      routeCoords={routeCoords}
       selectedEstimate={selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
       onReset={handleCancelWebSearch}
@@ -1787,10 +1789,10 @@ function WebHomeScreen() {
             )}
 
             {/* Route info */}
-            {routeInfo && (
+            {bookingRoute.distanceM !== null && bookingRoute.durationS !== null && (
               <div style={{ display: 'flex', gap: 16, fontSize: 13, color: c.textMuted, marginBottom: 16, padding: '10px 14px', backgroundColor: c.surface, borderRadius: 10 }}>
-                <span>📏 {(routeInfo.distance_m / 1000).toFixed(1)} km</span>
-                <span>⏱ {Math.round(routeInfo.duration_s / 60)} min</span>
+                <span>📏 {(bookingRoute.distanceM / 1000).toFixed(1)} km</span>
+                <span>⏱ {Math.round(bookingRoute.durationS / 60)} min</span>
               </div>
             )}
 
@@ -2299,6 +2301,7 @@ function WebHomeScreen() {
               interactive={true}
               pickup={pickup}
               dropoff={dropoff}
+              stops={bookedStops}
               routeCoords={routeCoords}
               showCenterPin={selectionStep !== 'done'}
               onCenterChanged={handleCenterChanged}
@@ -3762,6 +3765,8 @@ const VEHICLE_ICONS: Record<string, any> = {
 
 /** The fade over the end of the booking sheet's list: its last line clears it, scrolled to the end. */
 const SHEET_LIST_FADE = 20;
+// Over the list: the sheet's padding, its handle and the space under it.
+const SHEET_HANDLE_HEIGHT = 24;
 
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
@@ -3793,6 +3798,7 @@ function SelectingView({ openPicker }: {
     useCallback((lng: number, lat: number) => {
       mapRef.current?.flyTo(lng, lat);
     }, []),
+    useCallback(() => mapRef.current?.touches() ?? 0, []),
   );
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
@@ -3921,15 +3927,17 @@ function SelectingView({ openPicker }: {
   // Marker drag. The coordinate is committed the moment the finger lifts (the
   // pin stays put and the fare re-estimates); the label follows once the
   // reverse geocode lands, through setEndpointAddress so the estimate is not
-  // cleared a second time. A newer drag invalidates an older geocode.
+  // cleared a second time.
   const [adjusting, setAdjusting] = useState<'pickup' | 'dropoff' | null>(null);
   const adjustGenRef = useRef(0);
   const [showDragHint, setShowDragHint] = useState(false);
   const handleMarkerDragEnd = useCallback((target: 'pickup' | 'dropoff') => async (lng: number, lat: number) => {
     const loc = { latitude: lat, longitude: lng };
     const prev = useRideStore.getState().draft[target];
-    const prevAddress = prev?.address ?? '';
-    if (target === 'pickup') setPickup(prevAddress, loc, prev?.notes); else setDropoff(prevAddress, loc, prev?.notes);
+    // The address of the place before is not this one's, and a ride can be asked for before the new
+    // one is known: the point goes instead, which the server turns into the corner (00539).
+    const point = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    if (target === 'pickup') setPickup(point, loc, prev?.notes); else setDropoff(point, loc, prev?.notes);
     setShowDragHint(false);
     AsyncStorage.setItem('@tricigo/drag_hint_seen', '1').catch(() => {});
     const gen = ++adjustGenRef.current;
@@ -3941,16 +3949,25 @@ function SelectingView({ openPicker }: {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
       ]);
     } catch { /* fallback below */ }
-    if (gen !== adjustGenRef.current) return;
+    // Only the last drag on its way keeps the spinner.
+    if (gen === adjustGenRef.current) setAdjusting(null);
+    // The address is of the point the finger left, whichever end that point is now: the ends may have
+    // been swapped, or another place chosen, while it was looked up. Written on another point, the
+    // driver was sent to one place and read another (TG-8).
+    const { draft: now } = useRideStore.getState();
+    const end = ([target, target === 'pickup' ? 'dropoff' : 'pickup'] as const).find((one) => {
+      const at = now[one]?.location;
+      return !!at && coordsEqual(at, loc);
+    });
+    if (!end) return;
     // Same fallback ladder as ConfirmLocationScreen: never a placeholder.
     // "Cerca de X" and raw coordinates are sentinels the server backstop
     // (00539) upgrades with real intersection data at ride creation.
     if (!address || /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/.test(address)) {
       const preset = findNearestPreset(loc, 5000);
-      address = preset ? `Cerca de ${preset.label}` : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      address = preset ? `Cerca de ${preset.label}` : point;
     }
-    setEndpointAddress(target, address);
-    setAdjusting(null);
+    setEndpointAddress(end, address);
   }, [setPickup, setDropoff, setEndpointAddress]);
   const handlePickupDragEnd = useMemo(() => handleMarkerDragEnd('pickup'), [handleMarkerDragEnd]);
   const handleDropoffDragEnd = useMemo(() => handleMarkerDragEnd('dropoff'), [handleMarkerDragEnd]);
@@ -4522,6 +4539,9 @@ function SelectingView({ openPicker }: {
   const [mapHeight, setMapHeight] = useState<number | null>(null);
   const [topBarBottom, setTopBarBottom] = useState<number | null>(null);
   const [sheetTop, setSheetTop] = useState<number | null>(null);
+  // What stays under the list of the sheet: the button, and the notices over it. The button alone until it is measured.
+  const [sheetFooter, setSheetFooter] = useState(64);
+  const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
   const pinReach = tripPinReach({
@@ -4534,7 +4554,7 @@ function SelectingView({ openPicker }: {
   // (TG-8). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
     sheetBottom === 0 && mapHeight != null && topBarBottom != null
-      ? bookingSheetMaxHeight({ mapHeight, topReserved: topBarBottom, isDelivery })
+      ? bookingSheetMaxHeight({ mapHeight, topReserved: topBarBottom, isDelivery, fixed: SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom })
       : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
       ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
@@ -4944,7 +4964,7 @@ function SelectingView({ openPicker }: {
           ref={sheetRef}
           testID="booking-sheet"
           onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
-          style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
+          style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: sheetPaddingBottom, maxHeight: sheetMaxHeight }}
         >
           {/* Android says how tall the keyboard is as it opens, and the number pad ends up lower:
               the gap shows the sheet's colour, not a strip of the map. */}
@@ -5455,6 +5475,7 @@ function SelectingView({ openPicker }: {
               style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
             />
           </View>
+          <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
@@ -5499,6 +5520,7 @@ function SelectingView({ openPicker }: {
             loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
             disabled={!online || ctaState.disabled}
           />
+          </View>
         </View>
       )}
     </View>
@@ -5575,7 +5597,7 @@ function SearchingView() {
   const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
   // TG-8: the search drew a line straight past the stops, and no stop.
   const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
-  const waypointLocations = stopPoints(stops);
+  const waypointLocations = useStopPoints(stops);
   const { coordinates: routeCoordinates } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,

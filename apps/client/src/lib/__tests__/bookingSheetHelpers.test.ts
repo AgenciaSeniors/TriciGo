@@ -19,6 +19,9 @@ import { MAP_PICKUP_SIZE, maxSharedOccupied, shareRideDiscount, type GeoPoint } 
 import { bookingMapPadding, bookingSheetMaxHeight, keyboardSheetMaxHeight, MAP_STRIP, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
 
+/** What does not scroll in the sheet: the handle, "Solicitar viaje" and the padding, with no notice over the button. */
+const BUTTON_ONLY = 96;
+
 describe('pickDefaultService', () => {
   const prices = { moto_standard: 1787, triciclo_basico: 3242, auto_standard: 2900, auto_confort: 3770, moto_deportiva: 1587, mensajeria: 1000 };
 
@@ -229,7 +232,7 @@ describe('bookingMapPadding', () => {
   // On that phone the card covered half the head of the destination, and with a stop the map gave
   // up framing the trip: the line went under the card and nobody could see where it arrived.
   describe.each(CARDS)('360 x 800 with %i stops', (_stops, topReserved) => {
-    const sheetTop = 800 - bookingSheetMaxHeight({ mapHeight: 800, topReserved, isDelivery: false });
+    const sheetTop = 800 - bookingSheetMaxHeight({ mapHeight: 800, topReserved, isDelivery: false, fixed: BUTTON_ONLY });
     it.each(TRIPS)('both ends can be seen whole: %s', (_name, trip) => {
       const pad = bookingMapPadding({ mapHeight: 800, topReserved, sheetTop, reach: tripPinReach(trip) });
       if (pad === null || pad === 'hold') throw new Error(`the map does not frame the trip: ${pad}`);
@@ -252,7 +255,7 @@ describe('bookingMapPadding', () => {
 
   it('a phone of 569 points: no room for everything, so the distance goes over the trip before a pin goes under a card', () => {
     const topReserved = 214;
-    const sheetTop = 569 - bookingSheetMaxHeight({ mapHeight: 569, topReserved, isDelivery: false });
+    const sheetTop = 569 - bookingSheetMaxHeight({ mapHeight: 569, topReserved, isDelivery: false, fixed: BUTTON_ONLY });
     const trip = { pickup: SOUTH, dropoff: NORTH, stops: [] };
     const pad = bookingMapPadding({ mapHeight: 569, topReserved, sheetTop, reach: tripPinReach(trip) }) as { top: number; bottom: number };
     const { pickup, dropoff } = pinsOnScreen(trip, pad, 569);
@@ -278,17 +281,25 @@ describe('bookingMapPadding', () => {
 
   describe('how tall the sheet may be', () => {
     it('half the screen, unless the addresses leave the trip without its strip of map', () => {
-      expect(bookingSheetMaxHeight({ mapHeight: 844, topReserved: 175, isDelivery: false })).toBe(422);
-      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 304, isDelivery: false })).toBe(800 - 304 - MAP_STRIP);
+      expect(bookingSheetMaxHeight({ mapHeight: 844, topReserved: 175, isDelivery: false, fixed: BUTTON_ONLY })).toBe(422);
+      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 304, isDelivery: false, fixed: BUTTON_ONLY })).toBe(800 - 304 - MAP_STRIP);
     });
 
     it('a delivery has a long form: it may pass half the screen, and leaves the same strip', () => {
-      expect(bookingSheetMaxHeight({ mapHeight: 844, topReserved: 175, isDelivery: true })).toBe(844 - 175 - MAP_STRIP);
+      expect(bookingSheetMaxHeight({ mapHeight: 844, topReserved: 175, isDelivery: true, fixed: BUTTON_ONLY })).toBe(844 - 175 - MAP_STRIP);
     });
 
     it('never so low that the vehicles cannot be read: letters at 200 % make the card of the addresses tall', () => {
-      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false })).toBe(240);
-      expect(bookingSheetMaxHeight({ mapHeight: 400, topReserved: 300, isDelivery: true })).toBe(200);
+      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY })).toBe(240);
+      expect(bookingSheetMaxHeight({ mapHeight: 400, topReserved: 300, isDelivery: true, fixed: BUTTON_ONLY })).toBe(200);
+    });
+
+    // The notice of a balance that is too short stands over the button: 128 points tall, 272 at 200 %.
+    // It was not counted, so the vehicles were gone and "Solicitar viaje" was cut by the screen's edge.
+    it('a notice over the button does not take the room of the vehicles, and never sends the button off the screen', () => {
+      expect(bookingSheetMaxHeight({ mapHeight: 640, topReserved: 330, isDelivery: false, fixed: BUTTON_ONLY + 128 })).toBe(320);
+      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY + 128 })).toBe(368);
+      expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY + 272 + 48 })).toBe(416);
     });
   });
 

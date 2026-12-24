@@ -8,6 +8,8 @@ import {
   logger, mapBasePaint, MAP_PICKUP_SIZE, MAP_STYLE_FIRST_LABEL_LAYER_ID, type GeoPoint, type MapThemeName, type MapThemeTokens,
 } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
+import { MAP_MARKER_IMAGES, MOTO_DEPORTIVA_GLOW_IMAGE } from '@/components/mapMarkerImages';
+import type { VehicleMarker } from '@/components/map/vehicleMarker';
 import { dropSvg } from './dropShape';
 import type { RouteLine } from './routeLines';
 
@@ -81,6 +83,9 @@ export function drawLine(map: GlMap, source: string, points: readonly GeoPoint[]
   }
 }
 
+/** Metro gives an image of the app as an object with its address. */
+const assetUrl = (asset: unknown): string => String((asset as { uri?: string } | null)?.uri ?? asset);
+
 function element(css: Partial<CSSStyleDeclaration>, text = ''): HTMLDivElement {
   const el = document.createElement('div');
   Object.assign(el.style, css);
@@ -106,9 +111,25 @@ export const webPins = {
     el.innerHTML = dropSvg(dropoff);
     return el;
   },
-  stop({ route, pickup }: MapThemeTokens, number: number): HTMLElement {
+  stop({ route, pickup, self }: MapThemeTokens, { number, done }: { number: number; done: boolean }): HTMLElement {
     // Black on the orange (6.3:1): white is 3.3:1.
-    return disc(31, route.center, pickup.rim, 2.5, colors.brand.black, String(number));
+    return done
+      ? disc(31, self.fill, pickup.rim, 2.5, self.ring, String(number))
+      : disc(31, route.center, pickup.rim, 2.5, colors.brand.black, String(number));
+  },
+  /** The same drawing as on the phone, as long as there. The marker turns it. */
+  vehicle({ image, iconSize, glow }: VehicleMarker, opacity: number): HTMLElement {
+    const el = element({ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: String(opacity), pointerEvents: 'none' });
+    const draw = (name: string, css: Partial<CSSStyleDeclaration>) => {
+      const img = document.createElement('img');
+      img.src = assetUrl(MAP_MARKER_IMAGES[name as keyof typeof MAP_MARKER_IMAGES]);
+      img.alt = '';
+      Object.assign(img.style, { transform: `scale(${iconSize})`, maxWidth: 'none', ...css });
+      el.append(img);
+    };
+    if (glow) draw(MOTO_DEPORTIVA_GLOW_IMAGE, { position: 'absolute' });
+    draw(image, { position: 'relative' });
+    return el;
   },
   /** A saved place, with its initial. The chosen one is the orange one. */
   place({ route, pickup }: MapThemeTokens, initial: string, chosen: boolean): HTMLElement {

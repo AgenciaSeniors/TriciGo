@@ -7,17 +7,28 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
-import { mapStyleFor, MAP_ROUTE, MAP_THEME, type GeoPoint, type MapThemeName } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
+import { Text } from '@tricigo/ui/Text';
+import { MAP_ROUTE, type GeoPoint } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
-import { useThemeStore } from '@/stores/theme.store';
 import { DROP_SIZE } from '@/lib/dropShape';
 import { computeBounds } from '@/lib/mapBounds';
 import { isFinitePoint } from '@/lib/mapGeometry';
 import { approachLines, tripLines } from '@/lib/routeLines';
 import { drawLine, ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
+import { useWebMapStyle } from '@/hooks/useWebMapStyle';
+import { MapVeil } from './map/mapStyle';
+import type { VehicleMarker } from './map/vehicleMarker';
 
-type WebStop = GeoPoint & { number?: number };
+type WebStop = GeoPoint & { number?: number; done?: boolean };
+
+export interface WebVehicle extends GeoPoint {
+  marker: VehicleMarker;
+  heading: number | null;
+  /** Under 1, the position is the one kept in the browser. */
+  opacity?: number;
+}
 
 interface WebMapViewProps {
   center?: [number, number]; // [lng, lat]
@@ -30,6 +41,14 @@ interface WebMapViewProps {
   routeCoords?: [number, number][];
   /** The driver's way to the pickup, also [lat, lng]. */
   driverRoute?: [number, number][] | null;
+  /** The passenger is on board: the trip is the wide line. */
+  travelling?: boolean;
+  /** The vehicle of the ride, or the ones around the pickup. */
+  vehicles?: readonly WebVehicle[];
+  /** Where to look, when the ride is followed. Without it the trip is framed when it changes. */
+  camera?: { centerCoordinate: [number, number]; zoomLevel: number } | null;
+  /** The rider moved the map with their hand. */
+  onGesture?: () => void;
   style?: StyleProp<ViewStyle> | Record<string, unknown>;
   interactive?: boolean;
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
@@ -44,6 +63,7 @@ if (Platform.OS === 'web') ensureMapboxCSS();
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
 
 const NO_STOPS: readonly WebStop[] = [];
+const NO_VEHICLES: readonly WebVehicle[] = [];
 /** The room of the drop above its point, and of a disc around it. */
 const PADDING = { top: DROP_SIZE.height + 9, bottom: 30, left: 30, right: 30 };
 
@@ -64,6 +84,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   stops = NO_STOPS,
   routeCoords,
   driverRoute,
+  travelling = false,
+  vehicles = NO_VEHICLES,
+  camera = null,
+  onGesture,
   style: containerStyle,
   interactive = true,
   onMapClick,
@@ -71,8 +95,9 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   showCenterPin = false,
 }: WebMapViewProps, ref) {
   const gl = getWebMapbox();
-  const theme: MapThemeName = useThemeStore((s) => s.resolvedScheme) === 'dark' ? 'dark' : 'light';
-  const tokens = MAP_THEME[theme];
+  const { t } = useTranslation('rider');
+  const look = useWebMapStyle();
+  const { theme, tokens, styleURL, attempt, onLoaded } = look;
   const reducedMotion = useReducedMotion();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import('mapbox-gl').Map | null>(null);
@@ -85,7 +110,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
     paintBase(map, theme);
-    drawLine(map, 'route', toPoints(routeCoords), tripLines(MAP_ROUTE.preview, tokens));
+    drawLine(map, 'route', toPoints(routeCoords), tripLines(travelling ? MAP_ROUTE.active : MAP_ROUTE.preview, tokens));
     drawLine(map, 'driver-to-pickup-route', toPoints(driverRoute), approachLines(MAP_ROUTE.approach, tokens));
   };
 
@@ -93,7 +118,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     if (!gl || !mapContainerRef.current) return;
     const map = new gl.Map({
       container: mapContainerRef.current,
-      style: mapStyleFor(theme),
+      style: styleURL,
       center,
       zoom,
       interactive,
@@ -104,6 +129,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     map.on('style.load', () => {
       loadedRef.current = true;
       drawRef.current();
+      onLoaded();
     });
     // The container gets its size after the first layout.
     map.on('load', () => map.resize());
@@ -114,21 +140,23 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
       mapRef.current = null;
       loadedRef.current = false;
     };
-    // One map: what changes afterwards has its own effect below.
+    // One map, and another one to try again: what changes afterwards has its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gl]);
+  }, [gl, attempt]);
 
-  const shownTheme = useRef(theme);
+  const shownStyle = useRef({ styleURL, attempt });
   useEffect(() => {
-    if (shownTheme.current === theme) return;
-    shownTheme.current = theme;
+    const before = shownStyle.current;
+    shownStyle.current = { styleURL, attempt };
+    // A map that was just built has it already.
+    if (before.styleURL === styleURL || before.attempt !== attempt) return;
     loadedRef.current = false;
     // With `diff` Mapbox would keep the layers and their old paint, and say nothing.
-    mapRef.current?.setStyle(mapStyleFor(theme), { diff: false } as never);
-  }, [theme]);
+    mapRef.current?.setStyle(styleURL, { diff: false } as never);
+  }, [styleURL, attempt]);
 
   // By value: the callers build the lists again on every render.
-  const lines = JSON.stringify([routeCoords ?? null, driverRoute ?? null]);
+  const lines = JSON.stringify([travelling, routeCoords ?? null, driverRoute ?? null]);
   useEffect(() => { drawRef.current(); }, [lines]);
 
   // Expose imperative methods (flyTo, getCenter)
@@ -152,7 +180,14 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     };
     map.on('click', handler);
     return () => { map.off('click', handler); };
-  }, [onMapClick]);
+  }, [onMapClick, attempt]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onGesture) return;
+    map.on('dragstart', onGesture);
+    return () => { map.off('dragstart', onGesture); };
+  }, [onGesture, attempt]);
 
   // Map center changed handler (on moveend)
   useEffect(() => {
@@ -164,10 +199,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     };
     map.on('moveend', handler);
     return () => { map.off('moveend', handler); };
-  }, [onCenterChanged]);
+  }, [onCenterChanged, attempt]);
 
   const places = JSON.stringify([pickup ?? null, dropoff ?? null, stops].map((p) => p && (Array.isArray(p) ? p : [p]).filter(isFinitePoint).map((q) => lngLat(q as GeoPoint))));
-  const stopNumbers = stops.flatMap((stop) => (isFinitePoint(stop) ? [stop.number] : [])).map((number, i) => number ?? i + 1).join();
+  const stopLooks = JSON.stringify(stops.filter((stop) => isFinitePoint(stop)).map(({ number, done }, i) => ({ number: number ?? i + 1, done: !!done })));
   const pins = useMemo(() => {
     const [from, to, between] = JSON.parse(places) as ([number, number][] | null)[];
     return { from: from?.[0], to: to?.[0], between: between ?? [] };
@@ -176,25 +211,54 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   useEffect(() => {
     const map = mapRef.current;
     if (!gl || !map) return;
+    const looks = JSON.parse(stopLooks) as { number: number; done: boolean }[];
     const put = (element: HTMLElement, at: [number, number], anchor: 'center' | 'bottom') =>
       new gl.Marker({ element, anchor }).setLngLat(at).addTo(map);
     const markers = [
       ...(pins.from ? [put(webPins.pickup(tokens), pins.from, 'center')] : []),
-      ...pins.between.map((at, i) => put(webPins.stop(tokens, Number(stopNumbers.split(',')[i])), at, 'center')),
+      ...pins.between.map((at, i) => put(webPins.stop(tokens, looks[i]!), at, 'center')),
       ...(pins.to ? [put(webPins.dropoff(tokens), pins.to, 'bottom')] : []),
     ];
     return () => markers.forEach((marker) => marker.remove());
-  }, [gl, pins, stopNumbers, tokens]);
+  }, [gl, pins, stopLooks, tokens, attempt]);
+
+  // After the pins, so they are on top of them.
+  const cars = JSON.stringify(vehicles.filter(isFinitePoint));
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!gl || !map) return;
+    const markers = (JSON.parse(cars) as WebVehicle[]).map(({ marker, heading, opacity = 1, ...at }) =>
+      new gl.Marker({
+        element: webPins.vehicle(marker, opacity),
+        rotation: marker.turnBy === null ? 0 : ((heading ?? 0) + marker.turnBy + 360) % 360,
+        rotationAlignment: 'map',
+      }).setLngLat(lngLat(at)).addTo(map));
+    return () => markers.forEach((marker) => marker.remove());
+  }, [gl, cars, attempt]);
+
+  const followed = camera !== null;
+  useEffect(() => {
+    if (!camera) return;
+    mapRef.current?.easeTo({ center: camera.centerCoordinate, zoom: camera.zoomLevel, duration: reducedMotion || !loadedRef.current ? 0 : 900 });
+    // The setting says how to move, not when.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera, attempt]);
 
   // The trip in view, when it changes and only then: a new route does not move it (BUG-286).
   useEffect(() => {
-    if (!pins.from || !pins.to) return;
+    if (followed || !pins.from || !pins.to) return;
     const box = computeBounds([pins.from, ...pins.between, pins.to]);
     if (box) mapRef.current?.fitBounds([box.sw, box.ne], { padding: PADDING, duration: reducedMotion ? 0 : 500 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pins]);
+  }, [pins, attempt]);
 
-  if (!gl) return <View style={[{ flex: 1, backgroundColor: tokens.base.land }, containerStyle as ViewStyle]} />;
+  if (!gl) {
+    return (
+      <View style={[{ flex: 1, backgroundColor: tokens.base.land, alignItems: 'center', justifyContent: 'center', padding: 16 }, containerStyle as ViewStyle]}>
+        <Text accessibilityRole="alert" style={{ color: tokens.base.label, textAlign: 'center' }}>{t('map.unavailable')}</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={[{ flex: 1, position: 'relative', backgroundColor: tokens.base.land }, containerStyle as ViewStyle]}>
@@ -202,6 +266,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
         ref={mapContainerRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
+      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
       {showCenterPin && (
         <div
           data-testid="web-center-pin"

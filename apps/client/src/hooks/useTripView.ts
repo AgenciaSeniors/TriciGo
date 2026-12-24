@@ -72,7 +72,7 @@ function corners(points: readonly GeoPoint[]): FrameItem[] {
 }
 
 /** The part of the line the driver still has ahead. */
-function ahead(path: RoutePath | null, track: VehicleTrack | null): GeoPoint[] {
+export function ahead(path: RoutePath | null, track: VehicleTrack | null): GeoPoint[] {
   if (!path) return [];
   const from = track?.path === path ? track.behindM : 0;
   return [pointAt(path, from), ...path.points.filter((_, i) => path.at[i]! > from)];

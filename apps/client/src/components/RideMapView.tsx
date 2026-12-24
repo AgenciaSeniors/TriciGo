@@ -13,14 +13,14 @@
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Text, TouchableOpacity, useWindowDimensions, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import {
   coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
-  triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint,
+  triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint, type MapThemeName,
 } from '@tricigo/utils';
 import type { SearchingDriverPresence } from '@tricigo/types';
 import { useThemeStore } from '@/stores/theme.store';
@@ -31,7 +31,7 @@ import { computeBounds } from '@/lib/mapBounds';
 import { isFinitePoint } from '@/lib/mapGeometry';
 import { square, type FrameItem } from '@/lib/tripCamera';
 import { routePath } from '@/lib/vehicleTrack';
-import { ridePhase, useTripView } from '@/hooks/useTripView';
+import { ahead, ridePhase, useTripView } from '@/hooks/useTripView';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, pinBodies, selfPuck, type MapStop } from './map/mapPins';
 import { FLOOR, MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { NearbyVehicles, type NearbyVehicleMarker } from './map/NearbyVehicles';
@@ -187,6 +187,8 @@ function useSame<T>(value: T, key: string): T {
  *  else drives the camera declaratively through props. */
 export interface RideMapViewHandle {
   flyTo: (lng: number, lat: number, zoom?: number) => void;
+  /** How many times a finger landed on the map. */
+  touches: () => number;
 }
 
 /** What the screens can move: the parts of the native Camera this file uses. */
@@ -238,7 +240,9 @@ function RideMapViewInner({
   const cameraRef = useRef<MapCamera | null>(null);
   // Native MapView ref — needed to query rendered features (places layer taps) at a screen point.
   const mapRef = useRef<any>(null);
+  const touches = useRef(0);
   React.useImperativeHandle(ref, () => ({
+    touches: () => touches.current,
     flyTo: (lng: number, lat: number, zoom = 16) => {
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
       cameraRef.current?.setCamera({
@@ -330,6 +334,10 @@ function RideMapViewInner({
   const aroundPickup = useSame(vehiclesAround, vehiclesAround.map((v) => pointKey(v.point)).join('|'));
   const around = lookingAround ? aroundPickup : null;
   const following = phase !== null || lookingAround;
+  const handleTouch = useCallback(() => {
+    touches.current += 1;
+    if (following) handleUserGesture();
+  }, [following, handleUserGesture]);
   useEffect(() => {
     if (!following) resume();
   }, [following, resume]);
@@ -357,14 +365,22 @@ function RideMapViewInner({
   // The trip a dropped pin produced: the map is already where the finger left it.
   const droppedFitKey = useRef('');
   const bounds = useMemo(() => {
-    const line = trip?.points ?? [pickup, dropoff].filter(isFinitePoint);
-    return computeBounds([...line, ...stops.map((s) => s.point)].map(toCoord));
+    // The line may still be the one of the trip before: its ends are in the box whatever it says.
+    const ends = [pickup, dropoff].filter(isFinitePoint);
+    return computeBounds([...ends, ...(trip?.points ?? []), ...stops.map((s) => s.point)].map(toCoord));
   }, [trip, pickup, dropoff, stops]);
   const fitPaddingRef = useRef<{ top: number; bottom: number }>(DEFAULT_FIT_PADDING);
   fitPaddingRef.current = nextFitPadding(fitPadding, fitPaddingRef.current);
   const { top: padTop, bottom: padBottom } = fitPaddingRef.current;
   const padSide = fitPadding ? BOOKING_SIDE_PADDING : SIDE_PADDING;
   const hasBounds = bounds !== null;
+  // BUG-282: where the map opens with no trip to fit. The phone may find the rider some seconds later: the
+  // map goes there while there is nothing on it and nobody touched it. Another camera mounts for that, and
+  // with a trip on the map, or moved by the rider, it took them away from what they were looking at (TG-8).
+  const userCenter = initialUserCenter && initialUserCenter.every(Number.isFinite) ? initialUserCenter : null;
+  const openingRef = useRef(userCenter);
+  if (userCenter && !hasBounds && touches.current === 0) openingRef.current = userCenter;
+  const opening = openingRef.current;
   // TG-150: the box stays in the camera's props while the ride is the same. iOS builds the map after the
   // first render, and a box that was there for one render never framed the trip. Mapbox only moves when
   // the values change, so the rider can still pan. BUG-231: no zoom limits here, they would stay on the
@@ -486,36 +502,50 @@ function RideMapViewInner({
     [etaText, view.side, t],
   );
 
+  const frame: ViewProps = {
+    style: fullscreen ? { flex: 1 } : { height, alignSelf: 'stretch', borderRadius: 12, overflow: 'hidden' },
+    accessibilityLabel: t('map.ride_map'),
+    onLayout: (e: LayoutChangeEvent) => {
+      const { width: w, height: h } = e.nativeEvent.layout;
+      setLaidOut((last) => (last && last.width === w && last.height === h ? last : { width: w, height: h }));
+    },
+  };
+
   if (!MapboxGL) {
-    if (Platform.OS === 'web') {
-      return (
+    if (Platform.OS !== 'web') return <MapUnavailable height={height} />;
+    // [lat, lng], the order the routes come in from fetchRoute.
+    const pairs = (points: readonly GeoPoint[]) => points.map((c) => [c.latitude, c.longitude] as [number, number]);
+    const { track } = view;
+    return (
+      // The app's build for the web. What is on the map, and where it looks, is the same as on the phone.
+      <View {...frame} role="region">
         <WebMapView
-          pickup={pickup}
+          pickup={travelling ? null : pickup}
           dropoff={dropoff}
-          stops={stops.map(({ point, number }) => ({ ...point, number }))}
-          // [lat, lng], the order the routes come in from fetchRoute.
-          routeCoords={trip?.points.map((c) => [c.latitude, c.longitude] as [number, number])}
-          driverRoute={approach?.points.map((c) => [c.latitude, c.longitude] as [number, number])}
-          style={{ height, borderRadius: 12, overflow: 'hidden' }}
+          stops={stops.map(({ point, number, done: isDone }) => ({ ...point, number, done: isDone }))}
+          routeCoords={trip ? pairs(travelling ? ahead(trip, track) : trip.points) : undefined}
+          driverRoute={approach && !travelling ? pairs(ahead(approach, track)) : null}
+          travelling={travelling}
+          vehicles={[
+            ...(nearbyVehicles ?? []).map((v) => ({
+              latitude: v.latitude, longitude: v.longitude, heading: v.heading ?? null, marker: vehicleMarker(v.vehicle_type || 'auto', 'nearby'),
+            })),
+            ...(track ? [{ ...track.position, heading: track.heading, marker, opacity: driverMarkerOpacity }] : []),
+          ]}
+          camera={paused ? null : stop}
+          onGesture={handleTouch}
+          style={{ flex: 1 }}
         />
-      );
-    }
-    return <MapUnavailable height={height} />;
+        {following && paused && <Recentre onPress={resume} bottom={14 + bottomOverlay} theme={theme} ink={tokens.base.labelStrong} />}
+      </View>
+    );
   }
 
   // Half the height of the earth at this latitude in points: how much one point of the screen is.
   const metresPerPoint = (40_075_016.7 * Math.cos(((vehicleAt?.latitude ?? HAVANA_CENTER[1]) * Math.PI) / 180)) / (512 * 2 ** view.zoom);
-  const userCenter = initialUserCenter && initialUserCenter.every(Number.isFinite) ? initialUserCenter : null;
 
   return (
-    <View
-      style={fullscreen ? { flex: 1 } : { height, alignSelf: 'stretch', borderRadius: 12, overflow: 'hidden' }}
-      accessibilityLabel={t('map.ride_map')}
-      onLayout={(e) => {
-        const { width: w, height: h } = e.nativeEvent.layout;
-        setLaidOut((last) => (last && last.width === w && last.height === h ? last : { width: w, height: h }));
-      }}
-    >
+    <View {...frame}>
       <MapboxGL.MapView
         // "Reintentar" builds the map again.
         key={map.attempt}
@@ -532,7 +562,7 @@ function RideMapViewInner({
         pitchEnabled={true}
         rotateEnabled={true}
         // Any touch pauses the follow, so the camera does not fight the finger.
-        onTouchStart={following ? handleUserGesture : undefined}
+        onTouchStart={handleTouch}
         onDidFinishLoadingStyle={map.onLoaded}
         // Only to space the pins. Without the prop the native side sends nothing.
         onCameraChanged={pins.length > 0 ? handleCameraChanged : undefined}
@@ -541,11 +571,11 @@ function RideMapViewInner({
       >
         {/* `defaultSettings` only applies on first mount. The user's cached position is read
             asynchronously, so the first render has none: when it resolves the key changes and the
-            camera mounts again there (BUG-282). */}
+            camera mounts again there (`opening`). */}
         <MapboxGL.Camera
           ref={cameraRef}
-          key={`cam-${userCenter ? userCenter.map((n) => n.toFixed(4)).join(',') : 'fallback'}`}
-          defaultSettings={{ centerCoordinate: userCenter ?? (pickup ? toCoord(pickup) : HAVANA_CENTER), zoomLevel: 14 }}
+          key={`cam-${opening ? opening.map((n) => n.toFixed(4)).join(',') : 'fallback'}`}
+          defaultSettings={{ centerCoordinate: opening ?? (pickup ? toCoord(pickup) : HAVANA_CENTER), zoomLevel: 14 }}
           {...cameraStop}
         />
 
@@ -639,33 +669,38 @@ function RideMapViewInner({
       <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
 
       {/* Only while the rider paused the follow (after touching the map during the search or a ride). */}
-      {following && paused && (
-        <TouchableOpacity
-          onPress={resume}
-          accessibilityLabel={t('home.recenter_fab', { defaultValue: 'Recentrar mapa' })}
-          accessibilityRole="button"
-          activeOpacity={0.85}
-          style={{
-            position: 'absolute',
-            right: 14,
-            bottom: 14 + bottomOverlay,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: theme === 'dark' ? darkColors.card : colors.brand.white,
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.18,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 3 },
-            elevation: 4,
-          }}
-        >
-          <Ionicons name="navigate" size={20} color={tokens.base.labelStrong} />
-        </TouchableOpacity>
-      )}
+      {following && paused && <Recentre onPress={resume} bottom={14 + bottomOverlay} theme={theme} ink={tokens.base.labelStrong} />}
     </View>
+  );
+}
+
+function Recentre({ onPress, bottom, theme, ink }: { onPress: () => void; bottom: number; theme: MapThemeName; ink: string }) {
+  const { t } = useTranslation('rider');
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityLabel={t('home.recenter_fab', { defaultValue: 'Recentrar mapa' })}
+      accessibilityRole="button"
+      activeOpacity={0.85}
+      style={{
+        position: 'absolute',
+        right: 14,
+        bottom,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: theme === 'dark' ? darkColors.card : colors.brand.white,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: '#000',
+        shadowOpacity: 0.18,
+        shadowRadius: 6,
+        shadowOffset: { width: 0, height: 3 },
+        elevation: 4,
+      }}
+    >
+      <Ionicons name="navigate" size={20} color={ink} />
+    </TouchableOpacity>
   );
 }
 

@@ -67,7 +67,18 @@ function DriverMarker({
 
   // Somebody accepted: that one stays, and the others leave.
   useEffect(() => {
-    if (!hasAcceptedDriver || exitRan.current) return;
+    if (!hasAcceptedDriver) {
+      // That accept was lost (another one had the ride, or nobody): they are looking at it again.
+      if (exitRan.current) {
+        exitRan.current = false;
+        Animated.parallel([
+          Animated.timing(fadeAnim, { toValue: 1, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
+          Animated.timing(scaleAnim, { toValue: 1, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
+        ]).start();
+      }
+      return;
+    }
+    if (exitRan.current) return;
     exitRan.current = true;
     if (isAccepted) {
       if (reducedMotion) return;

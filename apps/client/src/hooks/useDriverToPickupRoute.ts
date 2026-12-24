@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useReducer, useState, useRef } from 'react';
+import { onDeviceReconnect } from '@tricigo/api';
 import { fetchRoute, fetchMultiStopRoute, haversineDistance, distanceToPolyline } from '@tricigo/utils';
 import type { GeoPoint, TripRoute } from '@tricigo/utils';
 
@@ -36,6 +37,8 @@ const DEVIATION_M = 35;
 const MIN_INTERVAL_MS = 3_000;
 /** Skip route fetch if driver is very close to the target. */
 const NEAR_TARGET_M = 50;
+/** The longest wait before a route that failed is asked again with the driver in the same place. */
+const MAX_RETRY_MS = 30_000;
 
 /**
  * Live OSRM route from the driver to a target (pickup or dropoff),
@@ -66,13 +69,24 @@ export function useLiveDriverRoute(
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
-  const wpKeyRef = useRef<string>('');
+  /** The line the last request was for, and how many failed since the last answer. */
+  const askedKeyRef = useRef<string>('');
+  const failuresRef = useRef(0);
+  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Looks again whether a route is needed. Without it only a new position did, and a driver who
+  // waits at a light says the same one for a minute (TG-8).
+  const [looked, lookAgain] = useReducer((n: number) => n + 1, 0);
   /** The line the map needs now: this target through these stops. '' when it needs none. */
   const wantedRef = useRef<string>('');
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    const forgetReconnect = onDeviceReconnect(lookAgain);
+    return () => {
+      mountedRef.current = false;
+      forgetReconnect();
+      if (retryRef.current) clearTimeout(retryRef.current);
+    };
   }, []);
 
   // Clear route when disabled
@@ -92,11 +106,12 @@ export function useLiveDriverRoute(
     // a fresh fetch so the route re-threads through it immediately (the
     // driver may still be "on" the old polyline, so deviation alone wouldn't
     // trigger a refetch).
-    const wpKey = (waypoints ?? []).map(w => `${w.latitude},${w.longitude}`).join('|');
-    if (wpKey !== wpKeyRef.current) {
-      wpKeyRef.current = wpKey;
+    const wanted = [target, ...(waypoints ?? [])].map(w => `${w.latitude},${w.longitude}`).join('|');
+    if (wanted !== askedKeyRef.current) {
+      askedKeyRef.current = wanted;
       currentRouteRef.current = null;
       lastFetchTimeRef.current = 0;
+      failuresRef.current = 0;
     }
 
     // Skip if already very close to target
@@ -107,7 +122,6 @@ export function useLiveDriverRoute(
       return;
     }
 
-    const wanted = `${target.latitude},${target.longitude}|${wpKey}`;
     wantedRef.current = wanted;
 
     // Skip if a fetch is already in flight (avoid duplicate concurrent OSRM calls)
@@ -158,6 +172,7 @@ export function useLiveDriverRoute(
     }
 
     inFlightRef.current = true;
+    if (retryRef.current) clearTimeout(retryRef.current);
 
     (async () => {
       const result = (waypoints && waypoints.length > 0)
@@ -173,25 +188,27 @@ export function useLiveDriverRoute(
 
       // TG-8: an answer is dropped when the ride asks for another line, not when the driver moved
       // meanwhile. Positions come once a second: on a slower network no answer was ever used.
-      if (wantedRef.current !== wanted || !mountedRef.current) {
-        inFlightRef.current = false;
+      inFlightRef.current = false;
+      if (!mountedRef.current) return;
+      if (wantedRef.current !== wanted) {
+        // The other line was not asked while this one was on its way.
+        if (wantedRef.current) lookAgain();
         return;
       }
 
       lastFetchTimeRef.current = Date.now();
-      inFlightRef.current = false;
-
-      if (result) {
-        const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        currentRouteRef.current = coords;
-        setRoute({ coordinates: coords, stops: waypoints ?? [] });
-        if (__DEV__) {
-          // eslint-disable-next-line no-console
-          console.log('[useLiveDriverRoute] route updated', {
-            points: coords.length,
-            distance_m: result.distance_m,
-          });
-        }
+      if (!result) {
+        retryRef.current = setTimeout(lookAgain, Math.min(MAX_RETRY_MS, MIN_INTERVAL_MS * 2 ** failuresRef.current));
+        failuresRef.current += 1;
+        return;
+      }
+      failuresRef.current = 0;
+      const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
+      currentRouteRef.current = coords;
+      setRoute({ coordinates: coords, stops: waypoints ?? [] });
+      if (__DEV__) {
+        // eslint-disable-next-line no-console
+        console.log('[useLiveDriverRoute] route updated', { points: coords.length, distance_m: result.distance_m });
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,6 +220,7 @@ export function useLiveDriverRoute(
     target?.longitude,
     // Re-thread the live route when the rider's stop list changes (by value).
     JSON.stringify(waypoints),
+    looked,
   ]);
 
   return route;

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { View } from 'react-native';
-import { HAVANA_CENTER, mapStyleFor, MAP_THEME, reverseGeocode, type MapThemeName } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
+import { Text } from '@tricigo/ui/Text';
+import { HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { useThemeStore } from '@/stores/theme.store';
+import { useWebMapStyle } from '@/hooks/useWebMapStyle';
 import { ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
+import { MapVeil } from './map/mapStyle';
 
 interface SavedLocation {
   label: string;
@@ -23,8 +26,9 @@ interface Props {
 export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick, selectedIndex, height = 260 }: Props) {
   const mapboxgl = getWebMapbox();
   // The app's theme, followed while the map is open (TG-8).
-  const theme: MapThemeName = useThemeStore((st) => st.resolvedScheme) === 'dark' ? 'dark' : 'light';
-  const tokens = MAP_THEME[theme];
+  const { t } = useTranslation('rider');
+  const look = useWebMapStyle();
+  const { theme, tokens, styleURL, attempt, onLoaded } = look;
   const reducedMotion = useReducedMotion();
   const themeRef = useRef(theme);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -38,7 +42,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     ensureMapboxCSS();
     const map = new mapboxgl.Map({
       container: containerRef.current,
-      style: mapStyleFor(themeRef.current),
+      style: styleURL,
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
       attributionControl: false,
@@ -46,17 +50,26 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
     // Also after the theme changes: the new style brings Mapbox's own colours.
-    map.on('style.load', () => paintBase(map, themeRef.current));
+    map.on('style.load', () => {
+      paintBase(map, themeRef.current);
+      onLoaded();
+    });
     mapRef.current = map;
 
     return () => { map.remove(); mapRef.current = null; };
-  }, [mapboxgl]);
+    // One map, and another one to try again: the theme has its own effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapboxgl, attempt]);
 
+  const shownStyle = useRef({ styleURL, attempt });
   useEffect(() => {
-    if (themeRef.current === theme) return;
+    const before = shownStyle.current;
+    shownStyle.current = { styleURL, attempt };
     themeRef.current = theme;
-    mapRef.current?.setStyle(mapStyleFor(theme), { diff: false } as never);
-  }, [theme]);
+    // A map that was just built has it already.
+    if (before.styleURL === styleURL || before.attempt !== attempt) return;
+    mapRef.current?.setStyle(styleURL, { diff: false } as never);
+  }, [styleURL, attempt, theme]);
 
   // Handle map clicks in select mode
   const handleMapClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
@@ -93,7 +106,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
       }
     }
     return () => { map.off('click', handleMapClick); };
-  }, [selectMode, handleMapClick]);
+  }, [selectMode, handleMapClick, attempt]);
 
   // Update markers when locations change
   useEffect(() => {
@@ -127,15 +140,20 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     }
     // Only the places move the map; the setting says how.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locations, selectedIndex, tokens, mapboxgl]);
+  }, [locations, selectedIndex, tokens, mapboxgl, attempt]);
 
   if (!mapboxgl) {
-    return <View style={{ height, backgroundColor: tokens.base.land, borderRadius: 16 }} />;
+    return (
+      <View style={{ height, backgroundColor: tokens.base.land, borderRadius: 16, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+        <Text accessibilityRole="alert" style={{ color: tokens.base.label, textAlign: 'center' }}>{t('map.unavailable')}</Text>
+      </View>
+    );
   }
 
   return (
     <View style={{ height, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: selectMode ? 2 : 1, borderColor: selectMode ? tokens.route.center : tokens.base.roadEdge }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
     </View>
   );
 }

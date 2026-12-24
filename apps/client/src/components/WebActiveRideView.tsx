@@ -5,12 +5,12 @@ import { useRideStore } from '@/stores/ride.store';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
-import { useRoutePolyline } from '@/hooks/useRoutePolyline';
-import { useDriverToPickupRoute } from '@/hooks/useDriverToPickupRoute';
+import { useRideActiveStops } from '@/hooks/useRideActiveStops';
+import { useRideLines } from '@/hooks/useRideLines';
 import { useETA } from '@/hooks/useETA';
 import { rideService } from '@tricigo/api/services/ride';
-import { WebMapView } from './WebMapView';
-import { buildShareUrl } from '@tricigo/utils';
+import { RideMapView } from './RideMapView';
+import { buildShareUrl, serviceMarkerType } from '@tricigo/utils';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -64,28 +64,11 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const driverPosState = useDriverPositionWithCache(activeRideId);
   const driverPosition = driverPosState.position;
 
-  // Route polylines
-  const routeData = useRoutePolyline(
-    pickupLocation,
-    dropoffLocation,
-  );
-  const routeGeoPoints = routeData.coordinates;
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView
-  const routeCoords = routeGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
-
-  const driverToPickupGeoPoints = useDriverToPickupRoute(
-    driverPosition,
-    pickupLocation,
-    activeRide?.status ?? null,
-  );
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView driverRoute prop
-  const driverRoute = driverToPickupGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
+  // The same stops and lines as on the phone.
+  const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
+  const { trip, approach } = useRideLines({
+    pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
+  });
 
   // ETA
   const { etaMinutes } = useETA({
@@ -93,6 +76,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     pickupLocation: pickupLocation,
     dropoffLocation: dropoffLocation,
     rideStatus: activeRide?.status ?? null,
+    pendingStops,
     // TG-107: the vehicle's minutes, as at booking.
     serviceType: activeRide?.service_type ?? null,
   });
@@ -168,13 +152,21 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
 
         {/* ═══ LEFT: Map ═══ */}
         <div style={{ flex: 1, position: 'relative', background: c.bg }}>
-          <WebMapView
-            pickup={pickupLocation}
-            dropoff={dropoffLocation}
-            routeCoords={routeCoords}
-            driverRoute={driverRoute}
-            style={{ width: '100%', height: '100%' }}
-          />
+          <View style={{ width: '100%', height: '100%' }}>
+            <RideMapView
+              fullscreen
+              pickupLocation={pickupLocation}
+              dropoffLocation={dropoffLocation}
+              driverLocation={driverPosition}
+              driverHeading={driverPosition?.heading ?? null}
+              driverMarkerOpacity={driverPosState.isCached ? 0.6 : 1}
+              routeCoordinates={trip?.coordinates ?? null}
+              driverToPickupRoute={approach}
+              {...stopsOnMap}
+              rideStatus={activeRide?.status ?? null}
+              vehicleType={serviceMarkerType(activeRide?.service_type)}
+            />
+          </View>
 
           {/* ETA floating badge on map */}
           {etaMinutes !== null && etaMinutes > 0 && (

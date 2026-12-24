@@ -140,6 +140,8 @@ export function ConfirmLocationScreen({
   const placedRef = useRef(given !== null);
   // Counts the camera moves: an answer of getCenter asked before the last one is not about the point under the pin.
   const cameraMoveRef = useRef(0);
+  /** How many times a finger landed on the map. */
+  const touchesRef = useRef(0);
   /** Where the pin was when the map last stopped: stopping somewhere else is felt. */
   const stoppedAtRef = useRef<GeoPoint>(centerRef.current);
   /** The point `display` is the address of. */
@@ -312,6 +314,7 @@ export function ConfirmLocationScreen({
         animationMode: reducedMotion ? 'none' : 'flyTo',
       });
     }, [reducedMotion]),
+    useCallback(() => touchesRef.current, []),
   );
 
   // Nobody confirms a point they cannot see: without the map there is no pin, and what was sent was
@@ -403,6 +406,16 @@ export function ConfirmLocationScreen({
   // BUG-282 (revised) — cache-then-GPS centering, skipped entirely when the
   // caller already handed us a valid initialLocation.
   const cachedFallback = useTwoStageUserCenter(!initialLocation);
+  // Where the map opens. The phone may find the rider some seconds later, and another camera mounts there:
+  // only while the map is still where it opened. Moved by the rider, it stays under the pin they left (TG-8).
+  const [opening, setOpening] = useState<[number, number]>(given ? [given.longitude, given.latitude] : HAVANA_CENTER);
+  useEffect(() => {
+    if (!cachedFallback) return;
+    setOpening((at) => {
+      const moved = placedRef.current && haversineDistance(centerRef.current, { latitude: at[1], longitude: at[0] }) > 20;
+      return moved ? at : cachedFallback;
+    });
+  }, [cachedFallback]);
 
   if (!MapboxGL) {
     return (
@@ -414,8 +427,6 @@ export function ConfirmLocationScreen({
       </View>
     );
   }
-
-  const initialCenter: [number, number] = given ? [given.longitude, given.latitude] : (cachedFallback ?? HAVANA_CENTER);
 
   const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const confirmNeedsMap = t('ride.confirm_needs_map');
@@ -439,6 +450,7 @@ export function ConfirmLocationScreen({
           mapLayoutRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         }}
         onDidFinishLoadingStyle={map.onLoaded}
+        onTouchStart={() => { touchesRef.current += 1; }}
         onPress={async (feature: any) => {
           const x = feature?.properties?.screenPointX;
           const y = feature?.properties?.screenPointY;
@@ -494,15 +506,15 @@ export function ConfirmLocationScreen({
         }}
         onMapIdle={handleMapIdle}
       >
-        {/* BUG-282 — key forces Camera remount when initialCenter resolves
+        {/* BUG-282 — key forces Camera remount when the rider's position resolves
             asynchronously (cachedFallback). defaultSettings only applies
             on first mount, so without the key change the camera would
             stay glued to HAVANA_CENTER for the entire picker session. */}
         <MapboxGL.Camera
           ref={cameraRef}
-          key={`cam-${initialCenter[0].toFixed(4)},${initialCenter[1].toFixed(4)}`}
+          key={`cam-${opening[0].toFixed(4)},${opening[1].toFixed(4)}`}
           defaultSettings={{
-            centerCoordinate: initialCenter,
+            centerCoordinate: opening,
             zoomLevel: pickerZoomFor(!!seeded),
           }}
         />

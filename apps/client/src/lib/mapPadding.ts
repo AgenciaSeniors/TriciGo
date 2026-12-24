@@ -28,8 +28,8 @@ const DISC = MAP_PICKUP_SIZE.disc / 2;
  * drop under the card, the trip, and the disc of the pickup over the distance.
  */
 export const MAP_STRIP = Math.ceil(PIN_AIR + DROP_SIZE.height + TRIP_MIN + DISC + OVER_SHEET);
-/** The least a sheet shows: the button, and a vehicle and a half over it. */
-const SHEET_MIN = 240;
+/** The least a sheet shows over what is fixed at its bottom: a vehicle and a half. */
+const SHEET_LIST_MIN = 144;
 
 /** How far the pins of a trip reach past its points, north and south. */
 export interface PinReach { top: number; bottom: number }
@@ -91,11 +91,13 @@ export function bookingMapPadding(m: {
 /**
  * The tallest the sheet may be and still leave the trip its strip of map: half the screen, or all
  * there is for the long form of a delivery. With stops, or large letters, the address card is tall
- * and the sheet gives way.
+ * and the sheet gives way, down to a vehicle and a half over what does not scroll in it (`fixed`: the
+ * handle, the button and the notices over it). The notice of a balance that is too short is up to 272
+ * points tall: counted as a button alone, the list was gone and "Solicitar viaje" off the screen.
  */
-export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery }: { mapHeight: number; topReserved: number; isDelivery: boolean }): number {
+export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number }): number {
   const room = mapHeight - topReserved - MAP_STRIP;
-  return Math.max(isDelivery ? room : Math.min(room, mapHeight / 2), Math.min(SHEET_MIN, mapHeight / 2));
+  return Math.max(isDelivery ? room : Math.min(room, mapHeight / 2), Math.min(SHEET_LIST_MIN + fixed, Math.max(mapHeight / 2, fixed)));
 }
 
 /**

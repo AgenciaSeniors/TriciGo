@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { rideService } from '@tricigo/api';
 import type { GeoPoint } from '@tricigo/utils';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { isFinitePoint } from '@/lib/mapGeometry';
 import { stopsForSummary, type RideStop } from '@/lib/rideStops';
 import { useShownAddress } from '@/lib/useShownAddress';
 
 type StopRow = { sort_order: number; address: string | null; location?: GeoPoint };
 
-/** A read that failed is tried again: a cut of the signal left the search without its stops (TG-8). */
-const RETRY_MS = { first: 3000, most: 30_000 };
-
-/** Where the map draws the stops, in order. */
-export const stopPoints = (stops: readonly RideStop[]): GeoPoint[] => stops.map((stop) => stop.location).filter(isFinitePoint);
+/** Where the map draws the stops, in order: the same array while they are the same places, so the map does not draw again. */
+export function useStopPoints(stops: readonly RideStop[]): GeoPoint[] {
+  const points = stops.map((stop) => stop.location).filter(isFinitePoint);
+  const key = points.map((p) => `${p.latitude},${p.longitude}`).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key says what is in the array
+  return useMemo(() => points, [key]);
+}
 
 /**
  * The stops of a ride, for the finished-ride screen and the ride detail
@@ -28,16 +31,7 @@ export function useRideStops(
   const [loaded, setLoaded] = useState<{ rideId: string; rows: StopRow[] } | null>(null);
   useEffect(() => {
     if (!rideId) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = (retryMs: number) => {
-      rideService.getRideWaypoints(rideId)
-        .then((rows) => { if (!cancelled) setLoaded({ rideId, rows }); })
-        // In the background the phone holds the timer and fires it on the way back.
-        .catch(() => { if (!cancelled) timer = setTimeout(() => read(Math.min(retryMs * 2, RETRY_MS.most)), retryMs); });
-    };
-    read(RETRY_MS.first);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return askUntilAnswered(() => rideService.getRideWaypoints(rideId), (rows) => setLoaded({ rideId, rows }));
   }, [rideId]);
   const rows = rideId && loaded?.rideId === rideId ? loaded.rows : [];
   return stopsForSummary(rows, label).map((stop) => ({ ...stop, address: shownAddress(stop.address) }));

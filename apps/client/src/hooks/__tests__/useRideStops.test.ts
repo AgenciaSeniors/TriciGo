@@ -6,13 +6,15 @@ import { createRoot, type Root } from 'react-dom/client';
 // Cross-review R1-03 (round 6): the stops of ride A must not show for ride B.
 
 const calls: Array<{ rideId: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+const reconnect = vi.hoisted(() => new Set<() => void>());
 vi.mock('@tricigo/api', () => ({
+  onDeviceReconnect: (listener: () => void) => { reconnect.add(listener); return () => { reconnect.delete(listener); }; },
   rideService: {
     getRideWaypoints: vi.fn((rideId: string) => new Promise((resolve, reject) => calls.push({ rideId, resolve, reject }))),
   },
 }));
 
-import { useRideStops } from '../useRideStops';
+import { useRideStops, useStopPoints } from '../useRideStops';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,5 +77,21 @@ describe('useRideStops', () => {
     act(() => root.render(React.createElement(Probe, { rideId: 'ride-B' })));
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(calls.map(({ rideId }) => rideId)).toEqual(['ride-A', 'ride-B']);
+  });
+});
+
+describe('useStopPoints', () => {
+  // The search counts seconds: with a new list every time, the whole map was drawn again twice a second.
+  it('is the same list while the places are the same, and leaves out a stop without one', () => {
+    const at = (latitude: number) => ({ id: String(latitude), label: '', address: '', location: { latitude, longitude: -82.37 } });
+    const lists: unknown[] = [];
+    function Points(props: { stops: ReturnType<typeof at>[] }) { lists.push(useStopPoints(props.stops as never)); return null; }
+    const show = (...stops: ReturnType<typeof at>[]) => act(() => root.render(React.createElement(Points, { stops })));
+    show(at(23.13), at(NaN));
+    show(at(23.13), at(NaN));
+    expect(lists[0]).toEqual([{ latitude: 23.13, longitude: -82.37 }]);
+    expect(lists[1]).toBe(lists[0]);
+    show(at(23.13), at(23.14));
+    expect(lists[2]).toHaveLength(2);
   });
 });

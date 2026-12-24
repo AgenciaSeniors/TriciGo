@@ -198,6 +198,30 @@ describe('the trip on the booking map', () => {
   }, 30_000);
 });
 
+describe('what is fixed at the bottom of the booking sheet', () => {
+  // 360 x 640 with letters at 130 %: the sheet was 240 points and the notice of a short balance takes
+  // 128, so there was no vehicle to see and "Solicitar viaje" ended under the edge of the screen.
+  it('is counted: a notice over "Solicitar viaje" leaves the vehicles their room and the button on the screen', async () => {
+    const { bar, sheet, screen } = await openBooking();
+    await layOut(screen, { width: 360, height: 640, x: 0, y: 0 });
+    await layOut(bar, { width: 336, height: 290, x: 12, y: 36 });
+    const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+    const button = document.querySelector('[data-testid="booking-request-button"]')!;
+    // Everything that is under the list and does not scroll is in it, and nothing squeezes it.
+    expect(footer.contains(button)).toBe(true);
+    expect(footer.parentElement).toBe(sheet);
+    expect(css(footer).flexShrink).toBe('0');
+    const height = () => Number.parseFloat(css(sheet).maxHeight);
+    await layOut(footer, { width: 328, height: 64, x: 16, y: 0 });
+    expect(height()).toBe(240);
+    await layOut(footer, { width: 328, height: 192, x: 16, y: 0 });
+    expect(height()).toBe(320);
+    // Letters at 200 %: more than half the screen, or the button is off it.
+    await layOut(footer, { width: 328, height: 336, x: 16, y: 0 });
+    expect(height()).toBe(336 + 24 + 8);
+  }, 30_000);
+});
+
 describe('how to move a pin', () => {
   it('is said over the sheet, where no pin is', async () => {
     const draft = useRideStore.getState().draft;
