@@ -74,7 +74,7 @@
 
 **What happens today — the good parts:**
 - Connectivity detection via NetInfo; **"Sin conexión" banner** in both apps.
-- **GPS buffering**: up to 500 points persisted to AsyncStorage, flushed on reconnect (`locationBuffer.ts`), with dedup so reconnect doesn't double-post.
+- **GPS buffering**: up to 500 points for each driver persisted to AsyncStorage, sent on reconnect with the session of the driver who recorded them (`locationBuffer.ts`), with dedup so reconnect doesn't double-post.
 - **Driver chat** queues outgoing messages and drains on reconnect.
 
 **The remaining gap (G2):**

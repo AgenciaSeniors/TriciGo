@@ -7,6 +7,8 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { isAccountDeletionRefusal } from '@tricigo/api';
 import { deleteAccountWithApple } from '@/lib/appleDeletion';
+import { forgetBufferedLocations } from '@/services/locationBuffer';
+import { useDriverStore } from '@/stores/driver.store';
 
 /** The same word in every language: each text says which one to type. */
 const WORD = 'ELIMINAR';
@@ -38,8 +40,11 @@ export function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onC
     sent.current = true;
     setDeleting(true);
     setError(null);
+    // Read now: the deletion signs out, which clears the store.
+    const driverId = useDriverStore.getState().profile?.id;
     try {
       if (!(await deleteAccountWithApple())) return;
+      if (driverId) void forgetBufferedLocations(driverId);
       onClose();
       router.replace('/(auth)/login');
     } catch (err) {

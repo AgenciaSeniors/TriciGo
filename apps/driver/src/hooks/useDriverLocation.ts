@@ -3,7 +3,7 @@ import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import i18next from 'i18next';
-import { driverService, locationService, getOnlineStatus } from '@tricigo/api';
+import { driverService, getOnlineStatus } from '@tricigo/api';
 import { smoothHeading, mapLogger } from '@tricigo/utils';
 import {
   initLocationBuffer,
@@ -11,7 +11,6 @@ import {
   flushBuffer,
   newClientEventId,
 } from '@/services/locationBuffer';
-import type { BufferedLocation } from '@/services/locationBuffer';
 import {
   startBgLocationTracking,
   stopBgLocationTracking,
@@ -603,29 +602,9 @@ export function useDriverLocationTracking(
   // would freeze. The 5-second periodic flush retries the buffer
   // unconditionally — if the network is healthy now, samples drain.
   useEffect(() => {
-    const flushFn = (batch: BufferedLocation[]) => {
-      const rideLocations = batch.filter((b) => b.rideId != null);
-      if (rideLocations.length === 0) return Promise.resolve();
-      return locationService.bulkRecordRideLocations(
-        rideLocations.map((b) => ({
-          ride_id: b.rideId!,
-          driver_id: b.driverId,
-          latitude: b.latitude,
-          longitude: b.longitude,
-          heading: b.heading ?? undefined,
-          speed: b.speed ?? undefined,
-          accuracy: b.accuracy,
-          recorded_at: new Date(b.timestamp).toISOString(),
-          // 00537: id minted at capture; entries persisted by older builds
-          // may not have one — mint at flush so the row still carries an id.
-          client_event_id: b.clientEventId ?? newClientEventId(),
-        })),
-      );
-    };
-
     const tryFlush = () => {
       if (!driverIdRef.current) return;
-      flushBuffer(flushFn).catch(() => { /* best effort */ });
+      flushBuffer(driverIdRef.current).catch(() => { /* best effort */ });
     };
 
     const netUnsubscribe = NetInfo.addEventListener((state) => {
