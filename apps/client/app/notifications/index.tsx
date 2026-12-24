@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { View, FlatList, Pressable, RefreshControl, useColorScheme } from 'react-native';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { View, FlatList, Pressable, RefreshControl } from 'react-native';
+import { useColorScheme } from 'nativewind';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -8,10 +9,10 @@ import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
+import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors, spacing } from '@tricigo/theme';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -23,71 +24,6 @@ import { useNotificationStore } from '@/stores/notification.store';
 import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
-
-// Keyed by the real notification categories send-push writes to
-// notifications.type (ride, ride_offer, announcement, blog, promo…), NOT
-// the legacy NotificationType enum — otherwise every real notification fell
-// back to the generic 'system' icon. Unknown types still fall back below.
-// Ride notifications use a neutral ride icon, not a car (TG-84): most rides
-// are a triciclo or a moto, and a status notification's data carries no
-// vehicle type (notify_ride_status_change writes type, ride_id and status
-// only). When the data names the service (an offer: notify_driver_new_offer,
-// 00356), rideVehicleIcon draws that vehicle instead, from the payload alone.
-function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> {
-  return {
-    ride: { name: 'map', color: colors.brand.orange },
-    ride_offer: { name: 'map', color: colors.brand.orange },
-    ride_matching: { name: 'search', color: colors.brand.orange },
-    proximity: { name: 'navigate', color: isDark ? '#60A5FA' : '#2563eb' },
-    chat: { name: 'chatbubble', color: isDark ? '#60A5FA' : '#2563eb' },
-    payment: { name: 'card', color: isDark ? '#4ADE80' : '#16a34a' },
-    wallet_recharge: { name: 'arrow-down-circle', color: isDark ? '#4ADE80' : '#16a34a' },
-    wallet_recharge_refund: { name: 'arrow-undo', color: colors.brand.orange },
-    wallet_credit: { name: 'arrow-down-circle', color: isDark ? '#4ADE80' : '#16a34a' },
-    wallet_debit: { name: 'arrow-up-circle', color: isDark ? '#F87171' : '#dc2626' },
-    lost_item: { name: 'search', color: colors.brand.orange },
-    dispute_update: { name: 'alert-circle', color: isDark ? '#FB923C' : '#ea580c' },
-    scheduled_ride: { name: 'calendar', color: isDark ? '#60A5FA' : '#2563eb' },
-    sos: { name: 'warning', color: isDark ? '#F87171' : '#dc2626' },
-    delivery: { name: 'cube', color: colors.brand.orange },
-    announcement: { name: 'megaphone', color: isDark ? '#A78BFA' : '#7c3aed' },
-    blog: { name: 'newspaper', color: isDark ? '#60A5FA' : '#2563eb' },
-    news: { name: 'newspaper', color: isDark ? '#60A5FA' : '#2563eb' },
-    promo: { name: 'gift', color: isDark ? '#A78BFA' : '#7c3aed' },
-    campaign: { name: 'megaphone', color: isDark ? '#A78BFA' : '#7c3aed' },
-    system: { name: 'information-circle', color: isDark ? '#9CA3AF' : '#6b7280' },
-  };
-}
-
-type RowIcon =
-  | { family: 'ionicons'; name: keyof typeof Ionicons.glyphMap; color: string }
-  | { family: 'mci'; name: keyof typeof MaterialCommunityIcons.glyphMap; color: string };
-
-/** Categories whose icon can name the vehicle, when their data says which one. */
-const VEHICLE_ICON_CATEGORIES = new Set(['ride', 'ride_offer']);
-
-/**
- * The vehicle a notification's own data names, or null to keep the neutral
- * icon. Reads only `data.service_type`: no request per row. `mensajeria`
- * goes to every vehicle type, so it names none.
- */
-function rideVehicleIcon(item: AppNotification): RowIcon | null {
-  if (!VEHICLE_ICON_CATEGORIES.has(item.type)) return null;
-  const service = item.data?.service_type;
-  if (typeof service !== 'string') return null;
-  const color = colors.brand.orange;
-  if (service.startsWith('triciclo_')) return { family: 'mci', name: 'rickshaw', color };
-  if (service.startsWith('moto_')) return { family: 'mci', name: 'motorbike', color };
-  if (service === 'auto_standard' || service === 'auto_confort') return { family: 'ionicons', name: 'car', color };
-  return null;
-}
-
-// Defensive fallback for any category not in the map above (tsconfig has
-// noUncheckedIndexedAccess, so the lookup is T | undefined).
-const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
-  name: 'information-circle',
-  color: '#6b7280',
-};
 
 /** The side margin of the page and the space above its header (TG-104, D26). The rows run edge to edge; what they say does not. */
 const GUTTER = spacing[5];
@@ -104,9 +40,8 @@ const isSignedIn = (userId: string) => useAuthStore.getState().user?.id === user
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const ICON_MAP = useMemo(() => buildIconMap(isDark), [isDark]);
+  // NativeWind's, as the page's own classes: react-native's can answer differently (TG-358).
+  const scheme = useColorScheme().colorScheme === 'dark' ? 'dark' : 'light';
   const user = useAuthStore((s) => s.user);
   const {
     notifications, isLoading, setNotifications, appendNotifications,
@@ -337,8 +272,6 @@ export default function NotificationsScreen() {
   // date separators ship, wire them through a SectionList instead.
 
   const renderItem = ({ item }: { item: AppNotification }) => {
-    const icon: RowIcon = rideVehicleIcon(item)
-      ?? { family: 'ionicons', ...(ICON_MAP[item.type] ?? FALLBACK_ICON) };
     return (
       <Pressable
         onPress={() => handleTap(item)}
@@ -350,13 +283,16 @@ export default function NotificationsScreen() {
         // text, Android keeps saying «No leída» on a row that was read.
         aria-valuetext={item.read ? '' : t('notifications.unread_one')}
       >
-        <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
-          {icon.family === 'mci'
-            ? <MaterialCommunityIcons name={icon.name} size={20} color={icon.color} />
-            : <Ionicons name={icon.name} size={20} color={icon.color} />}
+        <View className="mr-3">
+          <NotificationIcon notification={item} scheme={scheme} />
         </View>
         <View className="flex-1 mr-2">
-          <Text variant="bodySmall" className={`font-semibold ${!item.read ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400'}`}>
+          {/* An unread notice is heavier and has a dot: its colour alone does not say it. */}
+          <Text
+            variant="bodySmall"
+            className={!item.read ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400'}
+            style={{ fontWeight: item.read ? '400' : '600' }}
+          >
             {item.title}
           </Text>
           <Text variant="caption" color="secondary" numberOfLines={2}>
@@ -366,7 +302,7 @@ export default function NotificationsScreen() {
         <View className="items-end">
           <Text variant="caption" color="tertiary">{timeAgo(item.created_at)}</Text>
           {!item.read && (
-            <View className="w-2 h-2 rounded-full bg-primary-500 mt-1" />
+            <View testID="unread-dot" className="w-2 h-2 rounded-full bg-primary-500 mt-1" />
           )}
         </View>
       </Pressable>

@@ -7,11 +7,12 @@
 //   said it in an alert() and the field showed nothing.
 // - FieldError / FormMessage: an error under a field, or a message under a
 //   whole form (a save that failed), read by screen readers when it appears.
-// - FormButton: a button whose disabled state is still readable (the text
-//   stays at 4.5:1 or more; opacity 0.6-0.7 left it at about 1.1:1, V08) and
-//   that can say why it is disabled, below it.
+// - FormButton: the button of ui/Button, whose disabled state is still readable
+//   (the text stays at 4.5:1 or more; opacity 0.6-0.7 left it at about 1.1:1,
+//   V08), and that can say why it is disabled, below it.
 
 import type { CSSProperties, ReactNode } from 'react';
+import { Button } from './ui/Button';
 
 export interface FieldControlProps {
   id: string;
@@ -92,15 +93,6 @@ export function FormMessage({ tone, children, id }: { tone: 'error' | 'success';
   );
 }
 
-/** The colors of a disabled button: readable, not faded (see disabledButtonContrast.test.ts). */
-export const DISABLED_BUTTON_STYLE: CSSProperties = {
-  background: 'var(--border)',
-  color: 'var(--text-secondary)',
-  border: '1px solid var(--border)',
-  cursor: 'not-allowed',
-  opacity: 1,
-};
-
 interface FormButtonProps {
   children: ReactNode;
   onClick?: () => void;
@@ -110,41 +102,17 @@ interface FormButtonProps {
   missing?: string | null;
   /** Used to tie the "missing" text to the button. */
   id?: string;
-  variant?: 'primary' | 'secondary';
-  style?: CSSProperties;
   busy?: boolean;
 }
 
-export function FormButton({ children, onClick, type = 'button', disabled, missing, id, variant = 'primary', style, busy }: FormButtonProps) {
+/** The button that sends a form. While it cannot be pressed it says what is missing. */
+export function FormButton({ children, onClick, type = 'button', disabled, missing, id, busy }: FormButtonProps) {
   const missingId = id && missing ? `${id}-missing` : undefined;
-  const base: CSSProperties = {
-    width: '100%',
-    minHeight: 44,
-    padding: '0.8rem 1rem',
-    borderRadius: '0.75rem',
-    fontSize: '0.95rem',
-    fontWeight: 600,
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-  };
-  const look: CSSProperties = disabled
-    ? DISABLED_BUTTON_STYLE
-    : variant === 'primary'
-      ? { background: 'var(--primary)', color: 'var(--on-primary)', border: '1px solid var(--primary)' }
-      : { background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border)' };
   return (
-    <div style={{ width: '100%' }}>
-      <button
-        id={id}
-        type={type}
-        onClick={onClick}
-        disabled={disabled}
-        aria-busy={busy || undefined}
-        aria-describedby={missingId}
-        style={{ ...base, ...look, ...(busy ? { cursor: 'wait' } : {}), ...style }}
-      >
+    <div>
+      <Button id={id} type={type} look="primary" wide onClick={onClick} disabled={disabled} busy={busy} aria-describedby={missingId}>
         {children}
-      </button>
+      </Button>
       {disabled && missing && (
         <p id={missingId} style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
           {missing}
@@ -153,17 +121,3 @@ export function FormButton({ children, onClick, type = 'button', disabled, missi
     </div>
   );
 }
-
-/**
- * A time field that fits its card (V13): in a flex row, a time input
- * keeps its own minimum width and spilled out of the card, and some browsers
- * draw it in a monospace font.
- */
-export const TIME_INPUT_STYLE: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  width: '100%',
-  boxSizing: 'border-box',
-  fontFamily: 'inherit',
-  fontVariantNumeric: 'tabular-nums',
-};

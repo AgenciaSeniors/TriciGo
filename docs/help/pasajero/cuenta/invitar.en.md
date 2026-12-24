@@ -18,7 +18,7 @@
 ---
 
 1. In your profile, open **Referrals**. On the website it is called **Referral program**.
-2. In the app, tap **Share code** and choose how to send it. On the website, tap **Copy** under **Share link** and send the link. Ask the person to use it before taking their first ride. If they are new, they can also enter it when signing up, under **Invite code (optional)**.
+2. In the app, tap **Share code** and choose how to send it. On the website, tap **Share** if it appears, or **Copy link** and send it. Ask the person to use it before taking their first ride. If they are new, they can also enter it when signing up, under **Invite code (optional)**.
 3. To see how it is going, look at **My referrals** in the app or **People you invited** on the website. While it says **Pending**, the bonus is not in your balance yet.
 
 The invitation counts when that person completes their first ride. A ride you drive does not count, and neither does a phone already used in another invitation.

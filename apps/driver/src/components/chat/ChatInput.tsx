@@ -114,7 +114,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             accessibilityRole="button"
             accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
-            <Ionicons name="send" size={18} color={text.trim() ? '#fff' : '#6B7280'} />
+            <Ionicons name="send" size={18} color={text.trim() ? midnightEmberScreen.text.onAccent : '#6B7280'} />
           </Pressable>
         </Animated.View>
       </View>
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnActive: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
   },
   sendBtnInactive: {
     backgroundColor: 'transparent',

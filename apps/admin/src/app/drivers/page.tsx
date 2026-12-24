@@ -374,7 +374,7 @@ export default function DriversPage() {
           aria-label={t('filters.rating_min')}
           className={SELECT}
         >
-          <option value="">{t('filters.any_rating', { defaultValue: 'Cualquier rating' })}</option>
+          <option value="">{t('filters.any_rating', { defaultValue: 'Cualquier calificación' })}</option>
           <option value="3.0">3.0+</option>
           <option value="4.0">4.0+</option>
           <option value="4.5">4.5+</option>
@@ -415,7 +415,7 @@ export default function DriversPage() {
                   className="text-left px-4 py-3 text-xs font-medium text-ink-muted uppercase tracking-wider"
                 />
                 <SortableHeader
-                  label={t('drivers.col_rating', { defaultValue: 'Rating' })}
+                  label={t('drivers.col_rating', { defaultValue: 'Calificación' })}
                   sortKey="rating_avg"
                   currentSortKey={sortKey}
                   sortDirection={sortDirection}
