@@ -74,12 +74,17 @@ export function SupportWaitingBanner() {
 
   // Any click on the panel unlocks the audio the browser keeps locked until then.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const unlock = () => {
       unlockChime();
-      setTimeout(() => setSoundOn(chimeReady()), 100);
+      clearTimeout(timer);
+      timer = setTimeout(() => setSoundOn(chimeReady()), 100);
     };
     window.addEventListener('pointerdown', unlock);
-    return () => window.removeEventListener('pointerdown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      clearTimeout(timer);
+    };
   }, []);
 
   const failNotice = loadFailed ? (
@@ -115,7 +120,7 @@ export function SupportWaitingBanner() {
               lying down: there it would take the banner and leave no room for the rides. */}
           <div className={`z-10 flex items-center gap-2 pb-1.5 pt-2.5 top-0 [@media(min-height:560px)]:[@container(min-width:20rem)]:sticky ${help ? 'bg-red-700' : 'bg-amber-700'}`}>
             <LifeBuoy className="h-4 w-4 shrink-0" strokeWidth={2.4} aria-hidden="true" />
-            <p className="min-w-0 flex-1 font-display text-[0.8125rem] font-bold uppercase tracking-wide [overflow-wrap:anywhere]">
+            <p className="min-w-0 flex-1 font-display text-title-xs font-bold uppercase tracking-wide [overflow-wrap:anywhere]">
               {[
                 help && (asking.length === 1
                   ? t('ride_assist.banner_help', { defaultValue: 'Un pasajero pidió ayuda' })

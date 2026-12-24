@@ -675,7 +675,7 @@ function NativeTripsScreen() {
   });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: 16 }}>
         {/* Header — title + CSV export */}
         <Animated.View

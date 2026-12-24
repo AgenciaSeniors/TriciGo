@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -31,9 +31,15 @@ beforeEach(() => {
     backend.onPath(`/rest/v1/${table}`, (req) => req.method === 'GET'
       ? restRowsResponse(req, [{ id: 'row-1', slug: 'moto_standard', service_type: 'moto_standard',
         name_es: 'Moto de prueba', name_en: 'Test motorcycle', max_passengers: 1, is_active: true, ...prices }])
-      : json(null));
+      : json([{ id: 'row-1' }]));
   }
 });
+
+/** The list draws each row twice, as a table and as a phone card: the first button is enough. */
+async function openEdit() {
+  await waitFor(() => expect(queryAllButtons(a('common.edit')).length).toBeGreaterThan(0));
+  await press(queryAllButtons(a('common.edit'))[0]!);
+}
 
 const mutations = () => backend.requests.filter((r) => ['PATCH', 'POST'].includes(r.method)
   && /^\/rest\/v1\/(pricing_rules|service_type_configs)(\?|$)/.test(r.path));
@@ -43,8 +49,7 @@ describe('TG-167 price drafts require confirmed FX', () => {
     ['service types', ServiceTypesPage, 'service_types.col_base'], ['pricing rules', PricingPage, 'pricing.col_base'],
   ] as const)('retains the edited draft and retries only on an explicit save (%s)', async (_name, Page, label) => {
     await renderScreen(() => <AdminToastProvider><Page /></AdminToastProvider>);
-    await waitFor(() => getButton(a('common.edit')));
-    await press(getButton(a('common.edit')));
+    await openEdit();
     await typeInto(getField(a(label)), '3880');
     await press(getButton(a('common.save')));
     await waitFor(() => expect(screenText()).toContain(UNAVAILABLE));
@@ -60,9 +65,8 @@ describe('TG-167 price drafts require confirmed FX', () => {
 
   it('a name-only edit with FX down sends no price fields or FX request', async () => {
     await renderScreen(() => <AdminToastProvider><ServiceTypesPage /></AdminToastProvider>);
-    await waitFor(() => getButton(a('common.edit')));
-    await press(getButton(a('common.edit')));
-    await typeInto(getField(a('service_types.col_name_es')), 'Nombre nuevo');
+    await openEdit();
+    await typeInto(getField(a('service_types.col_name')), 'Nombre nuevo');
     await press(getButton(a('common.save')));
     await waitFor(() => expect(mutations()).toHaveLength(1));
     expect(mutations()[0]?.body).toMatchObject({ name_es: 'Nombre nuevo' });
