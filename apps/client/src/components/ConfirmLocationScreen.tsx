@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { View, Pressable, Animated, ActivityIndicator } from 'react-native';
+import { View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -400,6 +400,8 @@ export function ConfirmLocationScreen({
 
   return (
     <View style={{ flex: 1 }}>
+      {/* The map reaches the top edge of the phone. Without this the clock stayed white on it (1.24:1). */}
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       {/* Map */}
       <MapboxGL.MapView
         // "Reintentar" builds the map again.

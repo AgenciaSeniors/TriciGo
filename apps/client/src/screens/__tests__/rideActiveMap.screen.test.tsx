@@ -32,7 +32,7 @@ vi.mock('@/components/RideMapView', () => ({
 }));
 // The colours of the arrival time are classes, which are not painted here: its variant decides them.
 vi.mock('@tricigo/ui/ETABadge', () => ({
-  ETABadge: ({ label, variant }: { label: string; variant?: string }) => { pill.variant = variant; return createElement('span', null, label); },
+  ETABadge: ({ label, variant }: { label: string; variant?: string }) => { pill.variant = variant; return createElement('span', { 'data-testid': 'eta' }, label); },
 }));
 vi.mock('@/hooks/useDriverPosition', () => ({
   useDriverPositionWithCache: () => ({ position: driver.current, isCached: false, cachedAt: null, isStale: false }),
@@ -133,6 +133,18 @@ describe('the arrival time under the map', () => {
     themeStore.setState({ resolvedScheme: theme });
     await open();
     await waitFor(() => expect(pill.variant).toBe(theme), 3000);
+  });
+
+  // With letters at 200 % it is as wide as the screen, and under three minutes it beats 5 % wider:
+  // twice, once here and once in the badge. Both of its ends were cut.
+  it('has a margin for its beat, and beats once', async () => {
+    await open();
+    await waitFor(() => expect(document.querySelector('[data-testid="eta"]')).not.toBeNull(), 3000);
+    const row = document.querySelector<HTMLElement>('[data-testid="eta"]')!.parentElement!;
+    expect(css(row).transform).toMatch(/^(none)?$/);
+    const [left, right] = [css(row).paddingLeft, css(row).paddingRight].map(Number.parseFloat);
+    // 360 points, the narrowest phone of our riders.
+    expect((360 - left! - right!) * 1.05).toBeLessThanOrEqual(360);
   });
 });
 

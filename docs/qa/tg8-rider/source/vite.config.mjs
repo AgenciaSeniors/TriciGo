@@ -105,7 +105,9 @@ function tailwind() {
         darkMode: 'class', important: 'html', corePlugins: { preflight: false }, presets: [preset], plugins: [],
         content: ['app/**/*.tsx', 'src/**/*.tsx'].map((g) => join(client, g)).concat(join(TREE, 'packages/ui/src/**/*.tsx')),
       })]).process('@tailwind base;@tailwind components;@tailwind utilities;', { from: undefined });
-      return `export default ${JSON.stringify(css)}`;
+      // The phone's font size (?letters=2) reaches the classes through a variable each text sets.
+      const letters = css.replace(/(font-size|line-height):\s*([\d.]+(?:rem|px))/g, '$1: calc($2 * var(--letters, 1))');
+      return `export default ${JSON.stringify(letters)}`;
     },
   };
 }

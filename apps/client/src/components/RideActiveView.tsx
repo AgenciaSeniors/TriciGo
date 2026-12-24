@@ -35,7 +35,6 @@ import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToP
 import { useETA } from '@/hooks/useETA';
 import { useTripProgress } from '@/hooks/useTripProgress';
 import { TripProgressBar } from '@tricigo/ui/TripProgressBar';
-import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { ArrivalBanner } from '@/components/ArrivalBanner';
 import { ArrivalRequestCard } from '@/components/ArrivalRequestCard';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
@@ -378,37 +377,8 @@ export function RideActiveView() {
   // X3.2: Dynamic map height — 40% of screen
   const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
 
-  // X3.3: ETA pulse animation when < 3 minutes
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const pulseLoopRef = useRef<Animated.CompositeAnimation | null>(null);
-
   // I2: Green arrival banner scale animation
   const bannerScaleAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (displayEtaMinutes !== null && displayEtaMinutes > 0 && displayEtaMinutes < 3) {
-      const loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.05, duration: 800, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-        ]),
-      );
-      pulseLoopRef.current = loop;
-      loop.start();
-    } else {
-      if (pulseLoopRef.current) {
-        pulseLoopRef.current.stop();
-        pulseLoopRef.current = null;
-      }
-      pulseAnim.setValue(1);
-    }
-    return () => {
-      if (pulseLoopRef.current) {
-        pulseLoopRef.current.stop();
-        pulseLoopRef.current = null;
-      }
-    };
-  }, [displayEtaMinutes, pulseAnim]);
 
   // I2: Trigger green banner animation on arrived_at_pickup
   useEffect(() => {
@@ -778,7 +748,6 @@ export function RideActiveView() {
 
   // Phase 6: Arrival card dismissed state
   const [arrivalCardDismissed, setArrivalCardDismissed] = useState(false);
-  const reducedMotion = useReducedMotion();
 
   // Reset arrival card when status changes away from arrived
   useEffect(() => {
@@ -1526,27 +1495,25 @@ export function RideActiveView() {
 
       {/* ETA Badge — pre-pickup statuses (accepted, driver_en_route, arrived_at_pickup) */}
       {!tripProgress.isActive && shownEtaMinutes !== null && (
-        <View className="items-center mb-4">
-          <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-            <ETABadge
-              label={
-                activeRide.status === 'arrived_at_pickup'
-                  ? t('ride.eta_driver_arrived')
-                  : activeRide.status === 'driver_en_route' && driverPosition && activeRide.pickup_location
-                    ? t('ride.distance_eta_clock', {
-                        distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
-                        eta: shownEtaMinutes,
-                        time: formatArrivalTime(shownEtaMinutes),
-                      })
-                    : t('ride.eta_driver_arriving', { minutes: shownEtaMinutes })
-              }
-              isCalculating={isCalculating}
-              urgent={shownEtaMinutes > 0 && shownEtaMinutes <= 3}
-              // The app's theme, not the phone's: 'auto' asks the phone, and with the dark
-              // theme chosen in Ajustes on a light phone it was white on white.
-              variant={isDark ? 'dark' : 'light'}
-            />
-          </Animated.View>
+        <View className="items-center mb-4" style={{ paddingHorizontal: 12 }}>
+          <ETABadge
+            label={
+              activeRide.status === 'arrived_at_pickup'
+                ? t('ride.eta_driver_arrived')
+                : activeRide.status === 'driver_en_route' && driverPosition && activeRide.pickup_location
+                  ? t('ride.distance_eta_clock', {
+                      distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
+                      eta: shownEtaMinutes,
+                      time: formatArrivalTime(shownEtaMinutes),
+                    })
+                  : t('ride.eta_driver_arriving', { minutes: shownEtaMinutes })
+            }
+            isCalculating={isCalculating}
+            urgent={shownEtaMinutes > 0 && shownEtaMinutes <= 3}
+            // The app's theme, not the phone's: 'auto' asks the phone, and with the dark
+            // theme chosen in Ajustes on a light phone it was white on white.
+            variant={isDark ? 'dark' : 'light'}
+          />
         </View>
       )}
 
@@ -1936,7 +1903,7 @@ export function RideActiveView() {
            the card and only its last line could be seen (TG-8). */}
       {activeRide.status === 'arrived_at_pickup' && !arrivalCardDismissed && (
         <>
-          {!reducedMotion && <ConfettiOverlay />}
+          <ConfettiOverlay />
           <ArrivalCard
             driverName={rideWithDriver?.driver_name ?? ''}
             driverAvatarUrl={rideWithDriver?.driver_avatar_url}

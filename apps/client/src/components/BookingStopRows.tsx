@@ -3,6 +3,7 @@ import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
+import { useOverMap } from '@/lib/overMap';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { colors } from '@tricigo/theme';
 import { RIDE_CONFIG } from '@tricigo/utils';
@@ -15,7 +16,7 @@ import type { GeoPoint } from '@tricigo/utils';
  * and the passenger counter, so the card read pickup → destination and the
  * only sign of a stop was its pin on the map.
  *
- * The card is white in both themes, as the pickup and destination rows are.
+ * Its colours are the ones of what floats over the map (useOverMap), as the pickup and destination rows are.
  */
 
 /** A draft stop: the search adds an empty one and fills it with the pick. */
@@ -49,7 +50,7 @@ export function canAddStop(waypoints: ReadonlyArray<DraftStop>): boolean {
   return namedStops(waypoints).length < RIDE_CONFIG.MAX_WAYPOINTS;
 }
 
-const divider = <View style={{ height: 1, backgroundColor: colors.neutral[100], marginHorizontal: 12 }} />;
+const Divider = () => <View style={{ height: 1, backgroundColor: useOverMap().divider, marginHorizontal: 12 }} />;
 
 /** One row per stop, each followed by the card's divider. */
 export function BookingStopRows({
@@ -62,6 +63,7 @@ export function BookingStopRows({
 }) {
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
+  const overMap = useOverMap();
   return (
     <>
       {namedStops(waypoints).map((stop, i) => {
@@ -79,9 +81,9 @@ export function BookingStopRows({
               >
                 {/* Numbered, like the stop's pin on the map: the destination keeps the plain dot. */}
                 <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: colors.brand.orange, alignItems: 'center', justifyContent: 'center', marginLeft: -4, marginRight: 6 }}>
-                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700', lineHeight: 13 }}>{i + 1}</Text>
+                  <Text style={{ color: colors.brand.black, fontSize: 11, fontWeight: '700', lineHeight: 13 }}>{i + 1}</Text>
                 </View>
-                <Text variant="body" numberOfLines={1} style={{ flex: 1, color: colors.neutral[900] }}>
+                <Text variant="body" numberOfLines={1} style={{ flex: 1, color: overMap.ink }}>
                   {shownAddress(stop.address)}
                 </Text>
               </View>
@@ -92,10 +94,10 @@ export function BookingStopRows({
                 hitSlop={4}
                 style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
-                <Ionicons name="close" size={18} color={colors.neutral[500]} />
+                <Ionicons name="close" size={18} color={overMap.quiet} />
               </Pressable>
             </View>
-            {divider}
+            <Divider />
           </React.Fragment>
         );
       })}
@@ -106,18 +108,19 @@ export function BookingStopRows({
 /** "Agregar parada" under the destination, the "+" on the same line as the words. */
 export function AddStopRow({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation('rider');
+  const overMap = useOverMap();
   return (
     <>
-      {divider}
+      <Divider />
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={t('ride.add_stop', { defaultValue: 'Agregar parada' })}
       >
         {({ pressed }) => (
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, minHeight: 44, backgroundColor: pressed ? '#FFF5F0' : '#fff' }}>
-            <Ionicons name="add" size={16} color={colors.brand.orange} style={{ marginLeft: -3, marginRight: 7 }} />
-            <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, minHeight: 44, backgroundColor: pressed ? overMap.tint : undefined }}>
+            <Ionicons name="add" size={16} color={overMap.link} style={{ marginLeft: -3, marginRight: 7 }} />
+            <Text variant="bodySmall" style={{ color: overMap.link, fontWeight: '600' }}>
               {t('ride.add_stop', { defaultValue: 'Agregar parada' })}
             </Text>
           </View>

@@ -20,6 +20,13 @@ import { finishStyle, hasLayer, mapStandIn, paintOf, reduceMotion, resetMapStand
 vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
 
+/** The clock and the icons of the phone, over the map. */
+const statusBar = vi.hoisted(() => ({ style: undefined as string | undefined }));
+vi.mock('react-native', async (original) => ({
+  ...(await original<typeof import('react-native')>()),
+  StatusBar: ({ barStyle }: { barStyle?: string }) => { statusBar.style = barStyle; return null; },
+}));
+
 /** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
 const geocoder = vi.hoisted(() => ({ source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>) }));
 vi.mock('@tricigo/utils', async (original) => ({
@@ -79,6 +86,14 @@ describe.each<MapThemeName>(['light', 'dark'])('in %s', (scheme) => {
       expect({ id: layer.id, paint: paintOf(layer.id) }).toEqual({ id: layer.id, paint: expect.objectContaining(camelPaint(layer.paint)) });
     }
     expect(mapStandIn.puck).toMatchObject({ topImage: `self-${scheme}`, pulsing: { isEnabled: false } });
+  });
+
+  // The map reaches the top edge of the phone. Without saying it, the clock stayed white: 1.24:1 on the light map.
+  it('the clock and the icons of the phone can be read on the map', async () => {
+    statusBar.style = undefined;
+    await open();
+    expect(statusBar.style).toBe(scheme === 'dark' ? 'light-content' : 'dark-content');
+    expect(contrast(statusBar.style === 'light-content' ? '#FFFFFF' : '#000000', tokens.base.water)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('the pickup is the disc of every other map, and nothing on the screen is green or blue', async () => {

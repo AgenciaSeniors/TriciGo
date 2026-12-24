@@ -12,16 +12,24 @@ import { MAP_PICKUP_SIZE, type GeoPoint } from '@tricigo/utils';
 import { DROP_SIZE } from './dropShape';
 import { isFinitePoint } from './mapGeometry';
 
-/** The smallest band (after the paddings) worth framing the trip in. */
-export const MAP_BAND_MIN = 120;
-/** Space between the fitted trip and the address card or the sheet. */
-export const MAP_PAD = 16;
-/** What the points of the trip keep of that band when its pins ask for room too. */
-const TRIP_BAND_MIN = 88;
+/** What the points of the trip keep between them once its pins have their room. */
+const TRIP_MIN = 56;
+/** On a phone with no room for everything, how small the trip may get before its pins give way. */
+const TRIP_FLOOR = 24;
+/** Less than this between the card and the sheet is no map at all: the sheet is on the keyboard. */
+const STRIP_FLOOR = 64;
 /** Air between a pin and the address card. */
 const PIN_AIR = 8;
 /** The distance of the trip, or the hint about moving a pin, floats over the sheet up to here. */
 export const OVER_SHEET = 40;
+const DISC = MAP_PICKUP_SIZE.disc / 2;
+/**
+ * The map a trip needs between the address card and the sheet to show both of its ends whole: the
+ * drop under the card, the trip, and the disc of the pickup over the distance.
+ */
+export const MAP_STRIP = Math.ceil(PIN_AIR + DROP_SIZE.height + TRIP_MIN + DISC + OVER_SHEET);
+/** The least a sheet shows: the button, and a vehicle and a half over it. */
+const SHEET_MIN = 240;
 
 /** How far the pins of a trip reach past its points, north and south. */
 export interface PinReach { top: number; bottom: number }
@@ -29,13 +37,12 @@ export interface PinReach { top: number; bottom: number }
 /**
  * The drop of the destination stands 51 points over its point and the disc of the pickup is
  * around it. A pin that is not the farthest one counts with what it sticks out from its place
- * in the smallest band.
+ * in the smallest trip.
  */
 export function tripPinReach({ pickup, dropoff, stops }: { pickup: GeoPoint | null; dropoff: GeoPoint | null; stops: readonly GeoPoint[] }): PinReach {
-  const disc = MAP_PICKUP_SIZE.disc / 2;
   const pins = [
-    { at: pickup, up: disc, down: disc },
-    ...stops.map((at) => ({ at, up: disc, down: disc })),
+    { at: pickup, up: DISC, down: DISC },
+    ...stops.map((at) => ({ at, up: DISC, down: DISC })),
     { at: dropoff, up: DROP_SIZE.height, down: 0 },
   ].filter((pin): pin is { at: GeoPoint; up: number; down: number } => isFinitePoint(pin.at));
   if (pins.length === 0) return { top: 0, bottom: 0 };
@@ -45,9 +52,9 @@ export function tripPinReach({ pickup, dropoff, stops }: { pickup: GeoPoint | nu
   let top = 0;
   let bottom = 0;
   for (const { at, up, down } of pins) {
-    const fromTop = span > 0 ? ((north - at.latitude) / span) * TRIP_BAND_MIN : 0;
+    const fromTop = span > 0 ? ((north - at.latitude) / span) * TRIP_MIN : 0;
     top = Math.max(top, up - fromTop);
-    bottom = Math.max(bottom, down - (span > 0 ? TRIP_BAND_MIN - fromTop : 0));
+    bottom = Math.max(bottom, down - (span > 0 ? TRIP_MIN - fromTop : 0));
   }
   return { top, bottom };
 }
@@ -55,36 +62,40 @@ export function tripPinReach({ pickup, dropoff, stops }: { pickup: GeoPoint | nu
 export type MapFitPadding = { top: number; bottom: number } | 'hold';
 
 /**
- * `{ top, bottom }`: fit the trip between them. `'hold'`: the band is too small
- * (the keyboard is open, a very short screen); keep the last framing.
+ * `{ top, bottom }`: fit the trip between them, with its pins in full view.
+ * `'hold'`: there is no map between the card and the sheet; keep the last framing.
  * `null`: not measured yet; the map keeps its own padding.
  */
 export function bookingMapPadding(m: {
   mapHeight: number | null | undefined;
   topReserved: number | null | undefined;
   sheetTop: number | null | undefined;
-  /** Without it only the points of the trip are fitted. */
-  reach?: PinReach;
+  reach: PinReach;
 }): MapFitPadding | null {
   const { mapHeight, topReserved, sheetTop, reach } = m;
   if (![mapHeight, topReserved, sheetTop].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) {
     return null;
   }
-  const top = (topReserved as number) + MAP_PAD;
-  const bottom = (mapHeight as number) - (sheetTop as number) + MAP_PAD;
-  const band = (mapHeight as number) - top - bottom;
-  if (band < MAP_BAND_MIN) return 'hold';
-  if (!reach) return { top: Math.round(top), bottom: Math.round(bottom) };
-  // The pins ask for the rest; on a small screen they share what there is.
-  const forTop = Math.max(0, reach.top + PIN_AIR - MAP_PAD);
-  const forBottom = Math.max(0, reach.bottom + OVER_SHEET - MAP_PAD);
-  const share = Math.min(1, (band - TRIP_BAND_MIN) / (forTop + forBottom || 1));
-  return { top: Math.round(top + forTop * share), bottom: Math.round(bottom + forBottom * share) };
+  const strip = (sheetTop as number) - (topReserved as number);
+  if (strip < STRIP_FLOOR) return 'hold';
+  const above = reach.top + PIN_AIR;
+  // On a phone with no room for everything the distance goes over the trip first; then the pins share.
+  const below = Math.max(reach.bottom + PIN_AIR, Math.min(reach.bottom + OVER_SHEET, strip - TRIP_FLOOR - above));
+  const share = Math.min(1, (strip - TRIP_FLOOR) / (above + below));
+  return {
+    top: Math.round((topReserved as number) + above * share),
+    bottom: Math.round((mapHeight as number) - (sheetTop as number) + below * share),
+  };
 }
 
-/** The tallest a delivery sheet may be and still leave the band for the trip. */
-export function deliverySheetMaxHeight(mapHeight: number, topReserved: number): number {
-  return Math.max(0, mapHeight - topReserved - (MAP_BAND_MIN + 2 * MAP_PAD));
+/**
+ * The tallest the sheet may be and still leave the trip its strip of map: half the screen, or all
+ * there is for the long form of a delivery. With stops, or large letters, the address card is tall
+ * and the sheet gives way.
+ */
+export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery }: { mapHeight: number; topReserved: number; isDelivery: boolean }): number {
+  const room = mapHeight - topReserved - MAP_STRIP;
+  return Math.max(isDelivery ? room : Math.min(room, mapHeight / 2), Math.min(SHEET_MIN, mapHeight / 2));
 }
 
 /**

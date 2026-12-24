@@ -96,8 +96,10 @@ export function ETABadge({
       accessibilityRole="timer"
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
-      style={{ transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
-      className={`flex-row items-center rounded-full px-4 py-2.5 ${bgClass} ${className ?? ''}`}
+      // With letters at 200 % the label is wider than the phone: it goes on to a second line
+      // instead of losing both ends (TG-8). The corners are a pill's on one line.
+      style={{ maxWidth: '100%', transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
+      className={`flex-row items-center rounded-3xl px-4 py-2.5 ${bgClass} ${className ?? ''}`}
     >
       <Ionicons
         name={isCalculating ? 'hourglass-outline' : 'time-outline'}
@@ -108,6 +110,7 @@ export function ETABadge({
         variant="body"
         color={textColorProp}
         className="ml-2 font-semibold"
+        style={{ flexShrink: 1 }}
       >
         {label}
       </Text>

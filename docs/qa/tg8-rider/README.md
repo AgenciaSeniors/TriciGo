@@ -27,6 +27,6 @@ OUT=/tmp/tg8-after npx vite build --config docs/qa/tg8-rider/source/vite.config.
 node docs/qa/tg8-rider/source/capture.mjs /tmp/tg8-after /tmp/shots ask,search,trip light,dark 2
 ```
 
-`TREE=<another checkout>` builds the screens of that checkout. `CHROMIUM=<path>` uses that browser. `node source/make-route.mjs` works out the ride again from the tiles; it asks no routing service.
+`ask1`, `ask2` and `ask3` are the booking with that many stops, and `LETTERS=2` is the phone's font size at 200 %. `TREE=<another checkout>` builds the screens of that checkout. `CHROMIUM=<path>` uses that browser. `node source/make-route.mjs` works out the ride again from the tiles; it asks no routing service.
 
 `live.js` is generated, and carries the public Mapbox token of `apps/client/eas.json`.

@@ -19,6 +19,10 @@ const PICKUP = TRIP[0]!;
 const DROPOFF = TRIP.at(-1)!;
 export const SELF: [number, number] = [PICKUP.longitude, PICKUP.latitude];
 export const STOPS: unknown[] = [];
+/** The stops a rider adds while booking, on the way. */
+export const BOOKING_STOPS = [
+  { address: 'Galiano y Zanja', location: TRIP[16]! }, { address: 'San Lázaro y Belascoaín', location: TRIP[32]! }, { address: '23 y Malecón', location: TRIP[44]! },
+];
 
 /** What the driver's phone sent during the trip. */
 export const TRAIL = TRIP.map((p, i) => ({ id: `e${i}`, ...p, recorded_at: new Date(Date.parse('2026-12-23T15:05:00Z') + i * 15_000).toISOString() }));

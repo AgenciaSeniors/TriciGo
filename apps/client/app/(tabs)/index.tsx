@@ -110,7 +110,8 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, tripPinReach, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetMaxHeight, tripPinReach, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -3799,6 +3800,7 @@ function SelectingView({ openPicker }: {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
+  const overMap = useOverMap();
   const {
     draft,
     prefetchedPickup,
@@ -4521,18 +4523,18 @@ function SelectingView({ openPicker }: {
   const [topBarBottom, setTopBarBottom] = useState<number | null>(null);
   const [sheetTop, setSheetTop] = useState<number | null>(null);
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
-  // While the sheet is not on screen (searching an address) the last framing stays.
+  // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
   const pinReach = tripPinReach({
     pickup: draft.pickup?.location ?? null,
     dropoff: draft.dropoff?.location ?? null,
     stops: draft.waypoints.flatMap((wp) => (wp.location ? [wp.location] : [])),
   });
-  const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
-  // A delivery's form is long: its sheet may grow, as long as the band for the
-  // trip stays (deliverySheetMaxHeight). On the keyboard it is half the screen at most.
+  const mapFitPadding = sheetShown && sheetBottom === 0 ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
+  // The trip keeps its strip of map: with stops the address card is tall and the sheet gives way
+  // (TG-8). On the keyboard it is half the screen at most.
   const sheetMaxHeight: number | `${number}%` =
-    isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
-      ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+    sheetBottom === 0 && mapHeight != null && topBarBottom != null
+      ? bookingSheetMaxHeight({ mapHeight, topReserved: topBarBottom, isDelivery })
       : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
       ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
@@ -4618,9 +4620,7 @@ function SelectingView({ openPicker }: {
           top: topInset + 80 + 44 + 12,
           right: 12,
           width: 44, height: 44, borderRadius: 22,
-          backgroundColor: mode === 'dark' ? tokens.bg.elev1 : 'rgba(255,255,255,0.95)',
-          borderWidth: 1,
-          borderColor: mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
+          ...overMap.surface,
           alignItems: 'center', justifyContent: 'center',
           shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
           elevation: 4,
@@ -4679,39 +4679,39 @@ function SelectingView({ openPicker }: {
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
-          <Pressable onPress={closeBooking} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
-            <Ionicons name="close" size={22} color={colors.neutral[700]} />
+          <Pressable onPress={closeBooking} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, ...overMap.surface, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
+            <Ionicons name="close" size={22} color={overMap.secondary} />
           </Pressable>
 
           {/* Two compact address rows — tap to open fullscreen search; the
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
-          <View style={{ flex: 1, backgroundColor: '#fff', borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? '#FFF5F0' : undefined }}>
+          <View style={{ flex: 1, ...overMap.surface, borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? overMap.tint : undefined }}>
               <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
-                {/* This card is white in both themes, so its dot is the disc of the light map. */}
-                <View testID="address-pickup-dot" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_THEME.light.pickup.disc, marginRight: 10 }} />
+                {/* The disc of its pin on the map. */}
+                <View testID="address-pickup-dot" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_THEME[mode].pickup.disc, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? colors.neutral[900] : pickupMissing ? colors.primary[700] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? overMap.ink : pickupMissing ? overMap.link : overMap.quiet }}>
                     {shownAddress(draft.pickup?.address) || (pickupMissing
                       ? choosePickupText
                       : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
                   </Text>
                   {adjusting === 'pickup' && (
-                    <Text variant="caption" style={{ color: colors.brand.orange }}>
+                    <Text variant="caption" style={{ color: overMap.link }}>
                       {t('ride.adjusting', { defaultValue: 'Ajustando…' })}
                     </Text>
                   )}
                   {draft.pickup && (
                     <Pressable onPress={() => setDetailsTarget('pickup')} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-                      <Ionicons name={draft.pickup.notes ? 'document-text' : 'add-circle-outline'} size={12} color={colors.brand.orange} />
-                      <Text variant="caption" numberOfLines={1} style={{ color: draft.pickup.notes ? colors.neutral[700] : colors.brand.orange, marginLeft: 4, flex: 1 }}>
+                      <Ionicons name={draft.pickup.notes ? 'document-text' : 'add-circle-outline'} size={12} color={overMap.link} />
+                      <Text variant="caption" numberOfLines={1} style={{ color: draft.pickup.notes ? overMap.secondary : overMap.link, marginLeft: 4, flex: 1 }}>
                         {draft.pickup.notes || t('ride.add_details', { defaultValue: 'Agregar detalles (apto, edificio, timbre)' })}
                       </Text>
                     </Pressable>
                   )}
                 </View>
-                <Ionicons name="pencil-outline" size={14} color={colors.neutral[400]} />
+                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} />
               </Pressable>
               {draft.pickup && (
                 <Pressable
@@ -4725,31 +4725,31 @@ function SelectingView({ openPicker }: {
                 </Pressable>
               )}
             </View>
-            <View style={{ height: 1, backgroundColor: colors.neutral[100], marginHorizontal: 12 }} />
+            <View style={{ height: 1, backgroundColor: overMap.divider, marginHorizontal: 12 }} />
             {/* TG-87: the stops, in order, between the pickup and the destination. */}
             <BookingStopRows waypoints={draft.waypoints} onRemove={removeWaypoint} />
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? colors.neutral[900] : colors.neutral[400] }}>
+                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? overMap.ink : overMap.quiet }}>
                     {shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
                   </Text>
                   {adjusting === 'dropoff' && (
-                    <Text variant="caption" style={{ color: colors.brand.orange }}>
+                    <Text variant="caption" style={{ color: overMap.link }}>
                       {t('ride.adjusting', { defaultValue: 'Ajustando…' })}
                     </Text>
                   )}
                   {draft.dropoff && (
                     <Pressable onPress={() => setDetailsTarget('dropoff')} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-                      <Ionicons name={draft.dropoff.notes ? 'document-text' : 'add-circle-outline'} size={12} color={colors.brand.orange} />
-                      <Text variant="caption" numberOfLines={1} style={{ color: draft.dropoff.notes ? colors.neutral[700] : colors.brand.orange, marginLeft: 4, flex: 1 }}>
+                      <Ionicons name={draft.dropoff.notes ? 'document-text' : 'add-circle-outline'} size={12} color={overMap.link} />
+                      <Text variant="caption" numberOfLines={1} style={{ color: draft.dropoff.notes ? overMap.secondary : overMap.link, marginLeft: 4, flex: 1 }}>
                         {draft.dropoff.notes || t('ride.add_details', { defaultValue: 'Agregar detalles (apto, edificio, timbre)' })}
                       </Text>
                     </Pressable>
                   )}
                 </View>
-                <Ionicons name="pencil-outline" size={14} color={colors.neutral[400]} />
+                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} />
               </Pressable>
               {draft.dropoff && (
                 <Pressable
@@ -4776,8 +4776,8 @@ function SelectingView({ openPicker }: {
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}
           {draft.pickup && draft.dropoff && (
-            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
-              <Ionicons name="swap-vertical" size={18} color={colors.neutral[500]} />
+            <Pressable onPress={() => { triggerHaptic('light'); swapPickupDropoff(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('ride.swap_locations_a11y', { defaultValue: 'Intercambiar recogida y destino' })} style={{ width: 40, height: 40, borderRadius: 20, ...overMap.surface, alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, marginTop: 14 }}>
+              <Ionicons name="swap-vertical" size={18} color={overMap.quiet} />
             </Pressable>
           )}
         </View>

@@ -9,9 +9,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { tr } from '@tricigo/screen-test/i18n';
+import { MAP_THEME } from '@tricigo/utils';
+import { contrast, over, parseColour, sameColour } from './colour';
 
 const map = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
 vi.mock('@/components/RideMapView', () => ({
@@ -103,46 +106,95 @@ describe('while a driver is looked for', () => {
   }, 30_000);
 });
 
+/** The booking of a trip to the Hotel Nacional, with its card of addresses on screen. */
+async function openBooking(waypoints: Array<{ address: string; location: typeof STOP }> = []) {
+  const draft = useRideStore.getState().draft;
+  useRideStore.setState({
+    flowStep: 'selecting',
+    draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF }, waypoints },
+  } as never);
+  await renderScreen(HomeScreen);
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  await waitFor(() => { if (!byId('address-bar') || !byId('booking-sheet')) throw new Error('the booking is not on screen'); }, 5000);
+  return { bar: byId('address-bar')!, sheet: byId('booking-sheet')!, screen: byId('booking-sheet')!.parentElement! };
+}
+const css = (el: Element) => getComputedStyle(el);
+const stopAt = (address: string) => ({ address, location: STOP });
+
 describe('the addresses over the booking map', () => {
-  it.each(['light', 'dark'] as const)('the dot of the pickup can be seen on their white card (%s)', async (theme) => {
+  // In the dark theme the card, its X and the button that swaps the ends stayed white, over a dark
+  // map and next to "Centrar en mi ubicación", which was dark.
+  it.each(['light', 'dark'] as const)('have the colours of the button next to them (%s)', async (theme) => {
     themeStore.setState({ resolvedScheme: theme });
-    const draft = useRideStore.getState().draft;
-    useRideStore.setState({
-      flowStep: 'selecting',
-      draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
-    });
-    await renderScreen(HomeScreen);
-    const dot = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('[data-testid="address-pickup-dot"]');
-      if (!found) throw new Error('the booking has no address card');
-      return found;
-    }, 5000);
-    // The same disc as the pin under the card: it was green, a colour the brand does not have.
-    expect(getComputedStyle(dot).backgroundColor).toBe('rgb(17, 17, 17)');
+    const { bar } = await openBooking([stopAt('Neptuno y Galiano')]);
+    const locate = css(getButton(tr('ride.center_on_me', { ns: 'rider' })));
+    const surface = parseColour(locate.backgroundColor);
+    expect(surface[0] < 128).toBe(theme === 'dark');
+    const close = getButton(tr('close'));
+    const swap = getButton(tr('ride.swap_locations_a11y', { ns: 'rider' }));
+    const card = close.nextElementSibling!;
+    expect(bar.contains(card)).toBe(true);
+    for (const el of [close, swap, card]) {
+      const { backgroundColor, borderTopColor } = css(el);
+      expect({ backgroundColor, borderTopColor }).toEqual({ backgroundColor: locate.backgroundColor, borderTopColor: locate.borderTopColor });
+    }
+    // Nothing with words in it paints itself white again, as "Agregar parada" did. The number of a stop is on orange.
+    const painted = Array.from(card.querySelectorAll('*')).filter((el) => el.textContent).map((el) => css(el).backgroundColor)
+      .filter((c) => c && parseColour(c)[3] === 1 && !sameColour(c, MAP_THEME[theme].route.center));
+    expect(painted.filter((c) => !sameColour(c, locate.backgroundColor))).toEqual([]);
+  }, 30_000);
+
+  it.each(['light', 'dark'] as const)('can be read: every text at 4.5:1 or more (%s)', async (theme) => {
+    themeStore.setState({ resolvedScheme: theme });
+    const { bar } = await openBooking([stopAt('Neptuno y Galiano')]);
+    const card = over(css(getButton(tr('close')).nextElementSibling!).backgroundColor, '#FFFFFF');
+    const texts = Array.from(bar.querySelectorAll<HTMLElement>('[dir="auto"]')).filter((el) => el.textContent && !el.querySelector('[dir="auto"]'));
+    expect(texts.map((el) => el.textContent)).toEqual(expect.arrayContaining([
+      'Prado e/ Dragones y San José', 'Neptuno y Galiano', 'Hotel Nacional', tr('ride.add_details', { ns: 'rider' }), tr('ride.add_stop', { ns: 'rider' }),
+    ]));
+    for (const el of texts) {
+      // The number of a stop is on its own disc.
+      const own = css(el.parentElement!).backgroundColor;
+      const behind = own && parseColour(own)[3] === 1 ? own : card;
+      expect({ text: el.textContent, ratio: contrast(over(css(el).color, behind), behind) >= 4.5 }).toEqual({ text: el.textContent, ratio: true });
+    }
+  }, 30_000);
+
+  it.each(['light', 'dark'] as const)('the dot of the pickup is the disc of its pin (%s)', async (theme) => {
+    themeStore.setState({ resolvedScheme: theme });
+    await openBooking();
+    // It was green, a colour the brand does not have.
+    const dot = document.querySelector<HTMLElement>('[data-testid="address-pickup-dot"]')!;
+    expect(sameColour(css(dot).backgroundColor, MAP_THEME[theme].pickup.disc)).toBe(true);
   }, 30_000);
 });
 
 describe('the trip on the booking map', () => {
   it('has room for its pins between the addresses and the sheet, and for the distance', async () => {
-    const draft = useRideStore.getState().draft;
-    useRideStore.setState({
-      flowStep: 'selecting',
-      draft: { ...draft, pickup: { address: 'Prado e/ Dragones y San José', location: PICKUP }, dropoff: { address: 'Hotel Nacional', location: DROPOFF } },
-    });
-    await renderScreen(HomeScreen);
-    const sheet = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]');
-      if (!found) throw new Error('no sheet');
-      return found;
-    }, 5000);
-    await layOut(sheet.parentElement, { width: 390, height: 844, x: 0, y: 0 });
-    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 366, height: 139, x: 12, y: 36 });
+    const { bar, sheet, screen } = await openBooking();
+    await layOut(screen, { width: 390, height: 844, x: 0, y: 0 });
+    await layOut(bar, { width: 366, height: 139, x: 12, y: 36 });
     await layOut(sheet, { width: 390, height: 374, x: 0, y: 470 });
     // The Hotel Nacional is north of the Capitolio: its drop is 51 points tall, over its point.
     const { top, bottom } = map.props!.fitPadding as { top: number; bottom: number };
     expect(top).toBeGreaterThanOrEqual(175 + 51);
     // The distance is 8 points over the sheet and 27 tall; the disc of the pickup reaches down to it.
     expect(bottom).toBeGreaterThanOrEqual(374 + 35 + 16);
+  }, 30_000);
+
+  // 360 x 800, the phone most riders have: with a stop the sheet left 141 points of map and with three
+  // 96, so the map stopped framing the trip and the destination was under the card.
+  it.each([[0, 178], [1, 223], [3, 268]])('360 x 800 with %i stops: the sheet gives way and the map frames the trip', async (count, cardHeight) => {
+    const { bar, sheet, screen } = await openBooking(['Neptuno y Galiano', 'San Lázaro y Belascoaín', '23 y Malecón'].slice(0, count).map(stopAt));
+    await layOut(screen, { width: 360, height: 800, x: 0, y: 0 });
+    await layOut(bar, { width: 336, height: cardHeight, x: 12, y: 36 });
+    const tall = Number.parseFloat(css(sheet).maxHeight);
+    expect(css(sheet).maxHeight).toBe(`${tall}px`);
+    await layOut(sheet, { width: 360, height: tall, x: 0, y: 800 - tall });
+    const { top, bottom } = map.props!.fitPadding as { top: number; bottom: number };
+    expect(top - 51).toBeGreaterThanOrEqual(36 + cardHeight);
+    expect(800 - bottom + 19).toBeLessThanOrEqual(800 - tall - 38);
+    expect(800 - top - bottom).toBeGreaterThanOrEqual(50);
   }, 30_000);
 });
 

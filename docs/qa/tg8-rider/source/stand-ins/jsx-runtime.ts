@@ -9,8 +9,21 @@ const NATIVE = new Set<unknown>([
   RNW.Animated.View, RNW.Animated.Text, RNW.Animated.Image, RNW.Animated.ScrollView, RNW.KeyboardAvoidingView, SafeAreaView,
 ]);
 
+/** ?letters=2: the phone's font size. The classes of Tailwind grow in vite.config.mjs; what a screen writes by hand, here. */
+const LETTERS = Number(new URLSearchParams(location.search).get('letters') ?? 1);
+const TEXTS = new Set<unknown>([RNW.Text, RNW.Animated.Text, RNW.TextInput]);
+const grown = (props: Record<string, unknown>) => {
+  const { fontSize, lineHeight } = (RNW.StyleSheet.flatten(props.style as never) ?? {}) as { fontSize?: number; lineHeight?: number };
+  const by = Math.min(LETTERS, Number(props.maxFontSizeMultiplier ?? LETTERS));
+  return {
+    ...props,
+    style: [props.style, fontSize != null && { fontSize: fontSize * by }, lineHeight != null && { lineHeight: lineHeight * by }, { '--letters': String(by) }],
+  };
+};
+
 type Factory = (type: unknown, props: Record<string, unknown>, key?: unknown) => unknown;
-const styled = (factory: Factory): Factory => (type, props, key) => {
+const styled = (factory: Factory): Factory => (type, given, key) => {
+  const props = LETTERS !== 1 && TEXTS.has(type) ? grown(given) : given;
   if (typeof props?.className !== 'string' || !NATIVE.has(type)) return factory(type, props, key);
   const { className, style, ...rest } = props as Record<string, unknown> & { className: string };
   const classes = { $$css: true, [className]: className };

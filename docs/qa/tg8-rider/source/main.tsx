@@ -1,4 +1,5 @@
 // The rider's screens with a ride in them, one state per page: ?state=trip&theme=dark
+// ?state=ask3 is the booking with three stops.
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import tailwind from 'virtual:tailwind';
@@ -12,7 +13,7 @@ import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL } from '@tricigo/screen-test/network';
 import { liveMaps } from './mapbox-native';
 import { scene } from './stand-ins/scene';
-import { NEARBY, SERVICES, TRAIL, rideOf, sceneOf, STOPS, SELF, type State } from './states';
+import { BOOKING_STOPS, NEARBY, SERVICES, TRAIL, rideOf, sceneOf, STOPS, SELF, type State } from './states';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
@@ -22,7 +23,7 @@ import HomeScreen from 'screen:(tabs)/index.tsx';
 import RideDetailScreen from 'screen:ride/[id].tsx';
 
 const params = new URLSearchParams(location.search);
-const state = (params.get('state') ?? 'trip') as State;
+const [, state, stops] = /^([a-z]+)(\d?)$/.exec(params.get('state') ?? 'trip') as unknown as [string, State, string];
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
 
 // The street under a pin is asked for with a plain fetch, not through the client. Only that
@@ -54,8 +55,13 @@ async function start() {
   (window as never as { __self: unknown }).__self = SELF;
 
   // ?ride={"driver_gps_status":"unavailable"} looks at a ride with something else going on.
-  const ride = { ...rideOf(state), ...JSON.parse(params.get('ride') ?? '{}') };
+  const other = JSON.parse(params.get('ride') ?? '{}');
+  const ride = { ...rideOf(state), ...other };
   scene.now = sceneOf(state);
+  // Between other ends there is no route here: a straight line.
+  if (other.pickup_location) scene.now.trip = [ride.pickup_location, ...BOOKING_STOPS.slice(0, Number(stops)).map((s) => s.location), ride.dropoff_location];
+  // Where each end of the booking is drawn can be measured from the outside.
+  Object.assign(window, { __maps: () => liveMaps, __draft: () => useRideStore.getState().draft });
   const rider = { id: ride.customer_id, phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null };
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -80,12 +86,14 @@ async function start() {
   } else if (state === 'detail') {
     screen = createElement(RideDetailScreen);
   } else if (state === 'ask') {
+    // The distance of the trip, not the hint about moving a pin that takes its place the first time.
+    await AsyncStorage.setItem('@tricigo/drag_hint_seen', '1');
     await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
     await AsyncStorage.setItem(`@tricigo/last_service:${rider.id}`, 'triciclo_basico');
     const { draft } = useRideStore.getState();
     useRideStore.setState({
       flowStep: 'selecting',
-      draft: { ...draft, pickup: { address: ride.pickup_address, location: ride.pickup_location }, dropoff: { address: ride.dropoff_address, location: ride.dropoff_location } },
+      draft: { ...draft, pickup: { address: ride.pickup_address, location: ride.pickup_location }, dropoff: { address: ride.dropoff_address, location: ride.dropoff_location }, waypoints: BOOKING_STOPS.slice(0, Number(stops)) },
     } as never);
     screen = createElement(HomeScreen);
   } else if (state === 'search') {
