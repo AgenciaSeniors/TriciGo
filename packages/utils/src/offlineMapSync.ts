@@ -268,6 +268,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   const handles = new Map<string, OfflinePackHandle>();
   /** The most each pack has ever had on the phone, to know if a new try got any further. */
   const reached = new Map<string, number>();
+  /** When a failure that nobody explained counted against a half pack (`brokenAttempts`): it can still turn out to be the signal. */
+  const unexplainedAt = new Map<string, number[]>();
   /** Packs deleted because finishing them got nowhere. If that did not help, doing it again only costs more data. */
   const startedOver = new Set<string>();
   /** Styles that a map has drawn without signal. */
@@ -316,6 +318,13 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
       logger.info('[OfflineMap] that failure was the signal', { reason: failure.reason, attempt: failure.attempts });
       if (failure.download) void save(key);
     }
+    for (const [name, times] of unexplainedAt) {
+      const wereTheSignal = times.filter((at) => now - at <= NOTICED_LATE_MS).length;
+      const pack = find(name);
+      if (pack) pack.brokenAttempts = Math.max(0, (pack.brokenAttempts ?? 0) - wereTheSignal);
+    }
+    // The older ones stay counted: they were not this cut, and no later one can explain them.
+    unexplainedAt.clear();
   }
 
   // ── Time ──
@@ -435,6 +444,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
     const partial = !mine.whole && !isWhole(mine.completed, mine.required);
     if (pack && partial && mine.resumed && !mine.gained && (reason === 'stalled' || reason === 'other') && !startedOver.has(mine.name)) {
       pack.brokenAttempts = (pack.brokenAttempts ?? 0) + 1;
+      if (reason === 'other') unexplainedAt.set(mine.name, [...(unexplainedAt.get(mine.name) ?? []), now]);
     }
     fail(mine.name, 'pack failed', reason, mine.gained, {
       theme: themeOf(mine.styleURL),

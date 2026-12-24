@@ -661,6 +661,47 @@ describe('a failure because the signal went, which the SDK does not say', () => 
     expect(remembered()[LIGHT_PACK]).not.toHaveProperty('failure');
   });
 
+  describe('with words that nobody knows, noticed late', () => {
+    const fails = (words: string) => { phone.failLoads.set(LIGHT_PACK, words); };
+    /** The next try fails, and only two seconds later the phone sees that there is no signal. */
+    const cutSeenLate = async () => {
+      const before = said('pack failed').length;
+      while (said('pack failed').length === before) await pass(500);
+      await pass(2_000);
+      signal(false);
+      await pass(28_000);
+      signal(true);
+      await pass(100);
+    };
+
+    it('time after time, it does not throw the half pack away', async () => {
+      halfPack();
+      fails('Se agotó el tiempo');
+      const app = openBelieving();
+      for (let i = 0; i < 3; i++) await cutSeenLate();
+      expect(said('that failure was the signal')).toHaveLength(3);
+      phone.failLoads.clear();
+      await pass(60 * MIN);
+      expect(asked('deletePack')).toEqual([]);
+      expect(app.ready()).toEqual(['light']);
+      expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+    });
+
+    it('does not excuse the failures that were not the signal', async () => {
+      halfPack();
+      fails('Unexpected response');
+      openBelieving();
+      // One with signal all the time. Then one of the signal. Then another with signal, and that makes two.
+      while (!said('pack failed').length) await pass(500);
+      vi.setSystemTime(Date.now() + 2 * MIN);
+      await cutSeenLate();
+      expect(asked('deletePack')).toEqual([]);
+      for (let i = 0; i < 60 && !asked('deletePack').length; i++) await pass(MIN);
+      expect(asked('deletePack')).toEqual([LIGHT_PACK]);
+      expect(said('pack failed')).toHaveLength(3);
+    });
+  });
+
   it('nobody notices, and the half pack is not thrown away all the same', async () => {
     halfPack();
     const app = openBelieving();
