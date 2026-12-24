@@ -55,6 +55,10 @@ const merged = (base: PanelSupportFaq, draft: Draft, saved: PanelSupportFaq): Dr
   const mine = (Object.keys(draft) as Array<keyof Draft>).filter((field) => !same(draft[field], before[field]));
   return { ...now, ...Object.fromEntries(mine.map((field) => [field, draft[field]])) };
 };
+/** As the server stores it: without the spaces around. */
+const stored = (draft: Draft): Draft => ({
+  ...draft, ...Object.fromEntries(TEXTS.map((field) => [field, draft[field].trim()])), alternates: draft.alternates.map((one) => one.trim()).filter(Boolean),
+});
 const missingTexts = (faq: SupportFaqDraft) => TEXTS.filter((field) => !faq[field].trim());
 
 const label = 'text-[12.5px] font-medium text-ink';
@@ -138,24 +142,25 @@ export default function DriverFaqsPage() {
     const { topic, ...faq } = editing.draft;
     setSaving(true);
     setProblem(null);
+    const now = async () => (await load().catch(() => null))?.find((row) => row.topic === topic);
+    const done = (saved: PanelSupportFaq | undefined) => {
+      show(saved ? { base: saved, draft: toDraft(saved) } : null);
+      showToast('success', t(faq.is_active ? 'driver_faqs.saved_published' : 'driver_faqs.saved_withdrawn'));
+    };
     try {
       await supportFaqService.save(topic, over?.revision ?? 0, faq);
       // Saved: a list that cannot be read again is not a save that failed.
-      const rows = await load().catch(() => null);
-      const saved = rows?.find((row) => row.topic === topic);
-      show(saved ? { base: saved, draft: toDraft(saved) } : null);
-      showToast('success', t(faq.is_active ? 'driver_faqs.saved_published' : 'driver_faqs.saved_withdrawn'));
+      done(await now());
     } catch (err) {
       if (err instanceof AppError && err.code === 'faq_changed') {
-        if (!over) {
-          setProblem(t('driver_faqs.topic_taken'));
-        } else {
-          const other = (await load().catch(() => null))?.find((row) => row.topic === topic);
-          if (other) {
-            setTheirs(other);
-            setEditing({ ...editing, base: other, draft: merged(over, editing.draft, other) });
-          } else setProblem(message(err));
-        }
+        const other = await now();
+        // The answer to a save can be lost: the one that is there is this one.
+        if (other && same(toDraft(other), stored(editing.draft))) done(other);
+        else if (!over) setProblem(t('driver_faqs.topic_taken'));
+        else if (other) {
+          setTheirs(other);
+          setEditing({ ...editing, base: other, draft: merged(over, editing.draft, other) });
+        } else setProblem(message(err));
       } else {
         setProblem(message(err));
       }

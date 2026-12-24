@@ -1504,7 +1504,7 @@
     "card_confirm": "Confirmar e enviar",
     "card_cancel": "Agora não",
     "card_sending": "Enviando…",
-    "card_failed": "Não foi enviado. Verifique a conexão e tente de novo.",
+    "card_failed": "Não conseguimos confirmar que chegou. Verifique a conexão e tente de novo: não é enviado duas vezes.",
     "sent_ticket": "Ticket enviado",
     "sent_ticket_body": "A resposta chega em Ajuda e avisamos com uma notificação.",
     "sent_review": "Pedido enviado",

@@ -458,6 +458,11 @@ SELECT rehearsal.fail('V2 not outside the review', rehearsal.review(101) = '{"er
 INSERT INTO public.driver_documents (driver_id, document_type) VALUES (rehearsal.id(203), 'vehicle_photo'), (rehearsal.id(203), 'vehicle_registration');
 SELECT rehearsal.fail('V3 with everything sent, it can', rehearsal.approval(103) ->> 'canRequestReview' = 'true' AND rehearsal.review(103) ->> 'success' = 'true');
 SELECT rehearsal.fail('V4 one ticket, open, of theirs', count(*) = 1 AND bool_and(user_id = rehearsal.id(103) AND status = 'open' AND category = 'account_issue'), count(*)::text) FROM public.support_tickets;
+-- The answer to the first tap can be lost: the second one is told the same, and nothing is written again.
+SELECT rehearsal.fail('V4 a second tap is the same request', rehearsal.review(103) = (SELECT jsonb_build_object('success', true, 'ticketId', t.id) FROM public.support_tickets t), rehearsal.review(103)::text);
+SELECT rehearsal.fail('V4 written once', (SELECT count(*) FROM public.support_tickets) = 1 AND NOT EXISTS (SELECT 1 FROM public.ticket_messages));
+UPDATE public.assistant_review_requests SET requested_at = now() - interval '10 minutes 1 second';
+SELECT rehearsal.fail('V4 later it says that it was asked', rehearsal.review(103) = '{"error": "too_soon"}');
 UPDATE public.assistant_review_requests SET requested_at = now() - interval '23 hours 59 minutes';
 SELECT rehearsal.fail('V5 not twice in 24 hours', rehearsal.review(103) = '{"error": "too_soon"}' AND rehearsal.approval(103) @> '{"lastRequestHoursAgo": 23, "canRequestReview": false}', rehearsal.approval(103)::text);
 UPDATE public.assistant_review_requests SET requested_at = now() - interval '24 hours';

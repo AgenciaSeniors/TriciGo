@@ -194,6 +194,27 @@ describe('the questions of Help', () => {
     expect(isDisabled(getButton(tr('save')))).toBe(true);
     getByText(tr('error_faq_incomplete'));
   });
+  it('a save whose answer was lost is found done, not taken for somebody else', async () => {
+    await open();
+    await typeInto(area('Paga la comisión.'), 'La mía ');
+    backend.onPath('/rest/v1/rpc/admin_save_support_faq', () => { throw new TypeError('Failed to fetch'); });
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(isDisabled(getButton(tr('save')))).toBe(false));
+    rows = [faq({ answer_es: 'La mía', revision: 4, editor: 'Yo' })];
+    backend.onPath('/rest/v1/rpc/admin_save_support_faq', () => json({ error: 'faq_changed', revision: 4 }));
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(screenText()).toContain(tr('saved_published')));
+    expect(screenText()).not.toContain(tr('conflict', { editor: 'Yo' }));
+    // Nothing is left to save, and what comes next goes over what is there.
+    expect(isDisabled(getButton(tr('save')))).toBe(true);
+    // Also a new one: nobody took its key.
+    await press(getButton(tr('new')));
+    await typeInto(document.querySelector<HTMLInputElement>('input[placeholder="recargas"]')!, 'recargas');
+    rows = [...rows, faq({ topic: 'recargas', question_es: '', answer_es: '', question_en: '', answer_en: '', question_pt: '', answer_pt: '', alternates: [], is_active: false, sort_order: 20, revision: 1 })];
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(screenText()).toContain(tr('saved_withdrawn')));
+    expect(screenText()).not.toContain(tr('topic_taken'));
+  });
   it('a new one needs a key that nobody uses', async () => {
     await open();
     await press(getButton(tr('new')));

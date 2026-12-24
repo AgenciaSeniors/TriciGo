@@ -608,8 +608,9 @@ $function$;
 -- What the driver confirmed in a card, once. When the answer to one is lost nobody knows whether it
 -- arrived, and they can open another card with the same words, or close the app and open it again. So the
 -- server is the one that knows: the same words within ten minutes are the one that is already there, its id
--- comes back, and a card keeps for good the one it ended up in (assistant_sent_cards). They run as who calls them (SECURITY INVOKER), so the policies and
--- the guards of the two tables (00653) look at the driver as when the app writes them itself.
+-- comes back, and a card keeps for good the one it ended up in (assistant_sent_cards). They run as who
+-- calls them (SECURITY INVOKER), so the policies and the guards of the two tables (00653) look at the
+-- driver as when the app writes them itself.
 CREATE OR REPLACE FUNCTION public.send_assistant_ticket(p_id uuid, p_category text, p_subject text, p_text text)
 RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
 AS $function$
@@ -701,7 +702,11 @@ BEGIN
   ON CONFLICT (driver_profile_id) DO UPDATE SET requested_at = now() WHERE q.requested_at <= now() - interval '24 hours'
   RETURNING q.ticket_id INTO v_ticket;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('error', 'too_soon');
+    -- One of a moment ago is the same tap: the answer to it was lost, and this is it.
+    SELECT q.ticket_id INTO v_ticket FROM public.assistant_review_requests q
+     WHERE q.driver_profile_id = v_driver AND q.requested_at > now() - interval '10 minutes';
+    RETURN CASE WHEN v_ticket IS NULL THEN jsonb_build_object('error', 'too_soon')
+                ELSE jsonb_build_object('success', true, 'ticketId', v_ticket) END;
   END IF;
   IF EXISTS (SELECT 1 FROM public.support_tickets t WHERE t.id = v_ticket AND t.user_id = v_uid AND t.status NOT IN ('resolved', 'closed')) THEN
     INSERT INTO public.ticket_messages (ticket_id, sender_id, message, is_admin)

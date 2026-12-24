@@ -209,7 +209,9 @@ Deno.serve(async (req: Request) => {
   const finished = (await finish()) ?? (await finish());
   if (!result?.answer || finished?.status !== 'ok') {
     console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
-    return json({ status: result?.keyRefused || !MODELS[model] || finished?.closed ? 'off' : 'unavailable' });
+    if (result?.keyRefused || !MODELS[model] || finished?.closed) return json({ status: 'off' });
+    // Nobody knows whether this one was stored. busy: the app asks with the same id, which brings it if it was.
+    return json({ status: result?.answer && !finished ? 'busy' : 'unavailable' });
   }
   // The last one: there is no money left for another, or the key was turned away (somebody in danger is answered all the same).
   return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused || finished.closed) });

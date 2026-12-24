@@ -530,8 +530,19 @@ other two a case that needs two lost answers in a row. Both are fixed, with thei
 | F02 a question that was paid and failed, whose first word of the database was lost, with no money left: "try again" | a turn that already ended says `closed` too, when it is finished again and when it is asked again |
 | F04 a second card that found the first one by its words forgot it: trying again when the ten minutes were over wrote another | each card keeps the one it ended up in (`assistant_sent_cards`, only its driver reads and adds) |
 
+Before asking for the fourth review, everything else that is written was read again for the same kind of case, an answer that is
+lost, and the branch was joined with master (`1776e0ec6`):
+
+- Asking for the review of the application twice in ten minutes, because the first answer was lost, is the same request.
+- An answer whose first and second "it was stored" were lost: the app asks again with the same id, and is not charged for another.
+- A question of Help that was saved and whose answer was lost: Save again finds it done, and does not say that somebody else changed it.
+- A card that failed does not say that it was not sent, because nobody knows.
+- master hides the documents of a vehicle that was deleted: the card of the assistant goes next to the first rejected one that shows.
+
 **New or changed sentences, for Eduardo to approve** (Spanish; the other two languages are next to them):
 
+- A card that failed, before the fourth review: "No pudimos confirmar que llegó. Revisa la conexión y prueba otra vez: no se envía
+  dos veces." (it said "No se envió…").
 - `facts.ts`, after the third review:
   - The last request: "A unos 62 km de donde estás ahora" and "El último pedido quedaba lejos de donde estás ahora."
   - "No hay registro de que ayer estuvieras en línea." and, as its figure, "Ayer, en línea: Sin registro".

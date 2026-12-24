@@ -270,10 +270,13 @@ describe('when it does not answer', () => {
     db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'ok' } }];
     expect((await ask()).body.status).toBe('ok');
     model.mockImplementation(async () => completion('responder', { frases: ['no_se'], accion: 'ninguna' }));
-    for (const reply of [{ error: { code: '08006' } }, { data: { status: 'late' } }]) {
-      db.replies.assistant_finish_turn = reply;
-      expect((await ask()).body).toEqual({ status: 'unavailable' });
-    }
+    db.replies.assistant_finish_turn = { data: { status: 'late' } };
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    // Nobody knows whether this one was: the app asks again with the same id, and is not charged for another.
+    db.replies.assistant_finish_turn = { error: { code: '08006' } };
+    expect((await ask()).body).toEqual({ status: 'busy' });
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
   });
 });
 
