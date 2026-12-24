@@ -91,20 +91,30 @@ async function search(query: string) {
 const release = (query: string) => act(async () => { held[query]!.splice(0).forEach((go) => go()); });
 
 describe('the first search after a quiet while (P33)', () => {
-  it('that the server cuts short is asked again as the person, and never blames the connection', async () => {
-    let cuts = 1;
-    backend.onPath(`${RPC}search_pois_smart`, () => (cuts-- > 0
-      ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
-      : json(rows(['Coppelia']))));
-    backend.onPath(`${RPC}search_streets`, () => json([]));
+  const ours = () => backend.requests.filter((r) => /search_pois_smart|search_streets/.test(r.path));
+
+  it('is asked as the person, who has 8 s and not the 3 s of the public key', async () => {
+    places = { coppelia: ['Coppelia'] };
     await openSearch();
     await search('coppelia');
     await waitFor(() => getByText('Coppelia'), 4000);
-    expect(screenText()).not.toMatch(/No pudimos buscar|Revisa tu conexión/);
-    const asked = backend.requests.filter((r) => /search_pois_smart|search_streets/.test(r.path));
-    expect(asked.filter((r) => r.path.includes('pois'))).toHaveLength(2);
+    expect(ours().length).toBeGreaterThanOrEqual(2);
     // The token of the session and not the public key, which goes in its own header.
-    for (const { headers } of asked) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+    for (const { headers } of ours()) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+  });
+
+  it('that not even that is enough for is not asked again on its own, and Reintentar brings it', async () => {
+    let cut = true;
+    backend.onPath(`${RPC}search_pois_smart`, () => (cut
+      ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+      : json(rows(['Coppelia']))));
+    await openSearch();
+    await search('coppelia');
+    await waitFor(() => expect(screenText()).toMatch(/No pudimos buscar/), 4000);
+    expect(ours().filter((r) => r.path.includes('pois'))).toHaveLength(1);
+    cut = false;
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Coppelia'), 4000);
   });
 });
 
