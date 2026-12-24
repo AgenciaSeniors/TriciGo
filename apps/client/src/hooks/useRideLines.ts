@@ -6,8 +6,8 @@
 
 import { useMemo } from 'react';
 import { pickTripRoute, sameStops, type GeoPoint, type TripRoute } from '@tricigo/utils';
-import { useDriverToPickupRoute, useLiveDriverRoute } from './useDriverToPickupRoute';
-import { useRoutePolyline } from './useRoutePolyline';
+import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToPickupRoute';
+import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 
 interface RideLinesInput {
   pickup: GeoPoint | null;

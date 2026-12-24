@@ -102,7 +102,7 @@ async function start() {
     screen = createElement(HomeScreen);
   } else {
     useRideStore.getState().setActiveRide(ride as never);
-    useRideStore.getState().setRideWithDriver({ ...ride, driver_name: 'Yoel M.', driver_rating: 4.9, vehicle_type: ride.service_type.startsWith('moto') ? 'moto' : 'triciclo', vehicle_make: 'Triciclo', vehicle_model: 'Eléctrico', vehicle_color: 'Rojo', vehicle_plate: 'P 045 812', driver_phone: '+5350000002', driver_total_rides: 214 } as never);
+    useRideStore.getState().setRideWithDriver({ ...ride, driver_name: 'Yoel M.', driver_rating: 4.9, vehicle_type: ride.service_type.startsWith('moto') ? 'moto' : 'triciclo', vehicle_make: 'Triciclo', vehicle_model: 'Eléctrico', vehicle_color: 'Rojo', vehicle_plate: 'QA-0141', driver_phone: '+5350000002', driver_total_rides: 214 } as never);
     useRideStore.getState().setFlowStep('active' as never);
     screen = createElement(RideActiveView);
   }
