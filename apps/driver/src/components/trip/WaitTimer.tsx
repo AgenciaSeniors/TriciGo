@@ -46,7 +46,7 @@ interface WaitTimerProps {
   /** The server's wait rules for the ride's service (useWaitRules). */
   rules: WaitRules;
   /** How the passenger pays: the rate is said in that currency. */
-  paymentMethod?: string | null;
+  paymentMethod: string | null | undefined;
 }
 
 export function WaitTimer({ startsAt, rules, paymentMethod }: WaitTimerProps) {

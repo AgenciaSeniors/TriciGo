@@ -92,6 +92,14 @@ it('a TriciCoin ride nobody charged: its estimate, in TriciCoin', async () => {
   expect(said()).not.toContain('6,384 CUP');
 });
 
+it('the detail of a TriciCoin ride with the old cancellation fee: in TriciCoin', async () => {
+  const c = FARE_RIDES.find((r) => r.name === 'canceled before a driver took it')!;
+  show({ ...c, ride: { ...c.ride, payment_method: 'tricicoin', cancellation_fee_cup: 300 } });
+  await renderScreen(TripDetailScreen);
+  await waitFor(() => expect(said()).toContain('300 TriciCoin'));
+  expect(units()).toEqual(new Set(['TriciCoin']));
+});
+
 describe('"Ya terminé el viaje"', () => {
   const props = {
     visible: true, busy: false, cashAvailable: true, cashAllowed: true, fromCancel: false, pickupAddress: 'El Capitolio',
