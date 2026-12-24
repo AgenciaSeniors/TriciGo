@@ -221,11 +221,15 @@ it('TG-208: a filter that loads clears an earlier error', async () => {
 
 // ── TG-209: more trips after pages that overlap ──
 
+// The API answers with 1,000 rows at most (max_rows), whatever the limit asked for.
+const MAX_ROWS = 1000;
+const answerLimit = (query: URLSearchParams) => Math.min(Number(query.get('limit')), MAX_ROWS);
+
 function servePages(rows: ReturnType<typeof trip>[]) {
   backend.onPath(path, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
     const offset = Number(query.get('offset'));
-    return json(rows.slice(offset, offset + Number(query.get('limit'))));
+    return json(rows.slice(offset, offset + answerLimit(query)));
   });
 }
 
@@ -266,7 +270,7 @@ function servePagesHolding(rows: ReturnType<typeof trip>[], held: number[]) {
   backend.onPath(path, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
     const offset = Number(query.get('offset'));
-    const answer = () => json(rows.slice(offset, offset + Number(query.get('limit'))));
+    const answer = () => json(rows.slice(offset, offset + answerLimit(query)));
     if (!held.includes(offset)) return answer();
     return new Promise<Response>(resolve => { pending.set(offset, () => resolve(answer())); });
   });
@@ -574,6 +578,57 @@ describe('coming back to the tab', () => {
     checkRead(paid, 60);
     expect(shown()).toEqual([...upTo(-1, -25), ...upTo(55)]);
   });
+
+  /** The driver read `count` pages, one "Cargar más" at a time. */
+  async function readPages(all: ReturnType<typeof trip>[], count: number) {
+    servePages(all);
+    await renderScreen(TripsScreen);
+    await waitFor(() => getButton(label('load_more')));
+    for (let i = 1; i < count; i++) await press(getButton(label('load_more')));
+    checkRead(paid, (count - 1) * 20);
+  }
+  /** The trips the CSV exports, in order: the whole list, also the cards the list did not draw yet. */
+  async function csvTrips() {
+    vi.mocked(writeAsStringAsync).mockClear();
+    await press(getButton(label('export_csv')));
+    await waitFor(() => expect(writeAsStringAsync).toHaveBeenCalledTimes(1));
+    const csv = vi.mocked(writeAsStringAsync).mock.calls[0]!.at(1) as unknown as string;
+    return [...csv.matchAll(/Origen (\d+)/g)].map((match) => Number(match[1]));
+  }
+  const reads = (from: number) => history().slice(from).map((query) => [Number(query.get('offset')), Number(query.get('limit'))]);
+
+  // TG-390 R1: the API cuts an answer at 1,000 rows. One read of 1,020 trips kept 1,000 of them.
+  it('reads more than 1,000 trips on screen again in parts, and keeps all of them', async () => {
+    const all = Array.from({ length: 1100 }, (_, i) => trip(i + 1));
+    await readPages(all, 51);
+    const before = history().length;
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(reads(before)).toEqual([[0, 1000], [1000, 1000]]));
+    for (let i = 0; i < 10; i++) await flush();
+    expect(await csvTrips()).toEqual(upTo(1020));
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 1020);
+    expect(await csvTrips()).toEqual(upTo(1040));
+  }, 120_000);
+
+  it('past 1,000 trips, "Cargar más" after a failed read on return brings a trip that entered in the middle', async () => {
+    const all = Array.from({ length: 1100 }, (_, i) => trip(i + 1));
+    await readPages(all, 50);
+    backend.onPath(path, schemaCache);
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(screenText()).not.toContain(label('error_title'));
+    all.splice(21, 0, lateTrip());
+    servePages(all);
+    const before = history().length;
+    await press(getButton(label('load_more')));
+    await waitFor(() => expect(reads(before)).toEqual([[0, 1000], [1000, 1000]]));
+    for (let i = 0; i < 10; i++) await flush();
+    expect(await csvTrips()).toEqual([...upTo(21), 500, ...upTo(1019, 22)]);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 1020);
+  }, 120_000);
 
   it('keeps the subsidy it already read when the new read cannot get it', async () => {
     const discounted = { ...trip(1), discount_amount_cup: 120, shared_ride_discount_cup: 0 };

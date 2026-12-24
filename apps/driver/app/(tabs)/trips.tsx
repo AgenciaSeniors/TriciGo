@@ -196,8 +196,8 @@ function NativeTripsScreen() {
   acceptedRef.current = accepted;
 
   /**
-   * `quiet` is the read of coming back to the tab: it asks again for every page on screen, in one request,
-   * and only the whole answer replaces them, together with the page that comes next. The trips stay on
+   * `quiet` is the read of coming back to the tab: it asks again for every page on screen, in one request
+   * (in parts of MAX_ROWS past that), and only the whole answer replaces them, together with the page that comes next. The trips stay on
    * screen while it is on its way, also when it fails. As `replace` it drew the loading rows again and lost
    * the place of a driver who had only opened one of the trips.
    * A "Cargar más" that arrives before that read ended asks for those pages and the next one together.
@@ -244,18 +244,39 @@ function NativeTripsScreen() {
       dateTo: filters.dateTo,
     });
 
+    type TripRows = Awaited<ReturnType<typeof read>>;
+    // The first `size` trips. The API cuts every answer at MAX_ROWS, so a longer window comes in parts of
+    // MAX_ROWS, and nothing is published before the last part is here (TG-390 R1). Null: a newer read started.
+    const readWindow = async (size: number): Promise<TripRows | null> => {
+      if (size <= MAX_ROWS) return read(0, size);
+      const rows: TripRows = [];
+      const seen = new Set<string>();
+      for (let part = 0; rows.length < size; part += 1) {
+        const chunk = await read(part, MAX_ROWS);
+        if (!isCurrent()) return null;
+        // A trip that arrived between two parts pushes the last one of a part into the next: one card per trip.
+        for (const trip of chunk) {
+          if (seen.has(trip.id)) continue;
+          seen.add(trip.id);
+          rows.push(trip);
+        }
+        if (chunk.length < MAX_ROWS) break;
+      }
+      return rows.slice(0, size);
+    };
+
     try {
       const pages = mode === 'append' ? page + 1 : nextPageRef.current;
-      if (mode === 'quiet' || (mode === 'append' && staleRef.current && pages * PAGE_SIZE <= MAX_ROWS)) {
-        let size = Math.min(pages * PAGE_SIZE, MAX_ROWS);
-        let rows = await read(0, size);
-        if (!isCurrent()) return;
+      if (mode === 'quiet' || (mode === 'append' && staleRef.current)) {
+        let size = pages * PAGE_SIZE;
+        let rows = await readWindow(size);
+        if (!rows || !isCurrent()) return;
         // New trips on top push the last ones out: one page more, so none of those on screen leaves.
         const last = acceptedRef.current.rows.at(-1);
-        if (last && rows.length === size && size < MAX_ROWS && !rows.some((trip) => trip.id === last.id)) {
+        if (last && rows.length === size && !rows.some((trip) => trip.id === last.id)) {
           size += PAGE_SIZE;
-          rows = await read(0, size);
-          if (!isCurrent()) return;
+          rows = await readWindow(size);
+          if (!rows || !isCurrent()) return;
         }
         setAccepted((prev) => ({ key, rows: keepReadSubsidies(rows, prev.key === key ? prev.rows : NO_TRIPS) }));
         nextPageRef.current = size / PAGE_SIZE;
