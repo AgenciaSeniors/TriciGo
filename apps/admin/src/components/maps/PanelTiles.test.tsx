@@ -1,17 +1,19 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { act } from 'react';
+import L from 'leaflet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import PartnerPlacePicker from '@/components/PartnerPlacePicker';
-import RideRecordMapCanvas from '@/components/panel/RideRecordMapCanvas';
 import { ThemeProvider, useTheme } from '@/components/layout/ThemeProvider';
 
 // The real Leaflet, in a box with a size: jsdom gives every element 0 × 0 and
 // Leaflet asks for no tile there. The tiles are the <img> it creates.
 const TOKEN = 'pk.panel-test';
 const onChange = vi.fn();
+let map!: L.Map;
+L.Map.addInitHook(function (this: L.Map) { map = this; });
 
 function Toggle() {
   const { toggle } = useTheme();
@@ -33,6 +35,17 @@ const clickAt = (element: Element) => act(async () => {
     element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 200, clientY: 100 }));
   }
 });
+
+function expectOpenStreetMap() {
+  expect(tiles().length).toBeGreaterThan(0);
+  for (const tile of tiles()) {
+    expect(tile.src).toMatch(/^https:\/\/[abc]\.tile\.openstreetmap\.org\/16\/\d+\/\d+\.png$/);
+    expect(tile.style.width).toBe('256px');
+  }
+  const credits = [...document.querySelectorAll<HTMLAnchorElement>('.leaflet-control-attribution a')].map((a) => a.href);
+  expect(credits).toEqual(['https://www.openstreetmap.org/copyright']);
+  expect(document.querySelector('.panel-map-logo')).toBeNull();
+}
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', TOKEN);
@@ -93,13 +106,44 @@ describe('the ground of the maps of the panel', () => {
     expect(document.querySelector('.leaflet-bottom.leaflet-left a')?.getAttribute('aria-label')).toBe(tr('admin:panel_map.logo'));
   });
 
-  it('without a token says the map is not configured, asks for no tile and keeps the points', async () => {
+  it('without a token draws OpenStreetMap with its credit, as before Mapbox', async () => {
     vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', '  ');
-    const point = { latitude: 23.1136, longitude: -82.3666 };
-    await renderScreen(() => <RideRecordMapCanvas endpoints={{ pickup: point, dropoff: null }} segments={[]} />);
-    expect(screenText()).toContain(tr('admin:panel_map.not_configured'));
-    expect(tiles()).toHaveLength(0);
-    expect(document.querySelectorAll('path.leaflet-interactive')).toHaveLength(1);
+    await renderScreen(Picker);
+    expectOpenStreetMap();
+    await press(getButton('theme'));
+    expectOpenStreetMap();
+    await clickAt(document.querySelector('.leaflet-container')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws OpenStreetMap when Mapbox gives no tile at all: a token it rejects, a style that is not there', async () => {
+    await renderScreen(Picker);
+    await settle(() => 'error');
+    expectOpenStreetMap();
+    expect(screenText()).not.toContain(tr('admin:panel_map.incomplete'));
+    await settle(() => 'load');
+    expect(screenText()).not.toContain(tr('admin:panel_map.incomplete'));
+  });
+
+  it('without signal says so, and the button starts again with Mapbox', async () => {
+    await renderScreen(Picker);
+    await settle(() => 'error');
+    await settle(() => 'error');
+    expect(screenText()).toContain(tr('admin:panel_map.incomplete'));
+    await press(getButton(tr('admin:records.retry')));
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) expect(tile.src).toContain('https://api.mapbox.com/');
+    await settle(() => 'load');
+    expect(screenText()).not.toContain(tr('admin:panel_map.incomplete'));
+  });
+
+  it('a Mapbox that stops answering with the map open gives way when it is asked again', async () => {
+    await renderScreen(Picker);
+    await settle((index) => (index === 0 ? 'error' : 'load'));
+    expect(screenText()).toContain(tr('admin:panel_map.incomplete'));
+    await press(getButton(tr('admin:records.retry')));
+    await settle(() => 'error');
+    expectOpenStreetMap();
   });
 
   it('says when part of the ground did not load, and asks again', async () => {
@@ -118,9 +162,42 @@ describe('the ground of the maps of the panel', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('the notice stays while a tile that failed is on screen, wherever the map is moved', async () => {
+    await renderScreen(Picker);
+    const pan = (x: number) => act(async () => { map.panBy([x, 0], { animate: false }); });
+    const answered = new Set<HTMLImageElement>();
+    const answer = (outcome: (tile: HTMLImageElement) => 'load' | 'error') => act(async () => {
+      for (const tile of tiles()) if (!answered.has(tile)) { answered.add(tile); tile.dispatchEvent(new Event(outcome(tile))); }
+    });
+    const incomplete = () => screenText().includes(tr('admin:panel_map.incomplete'));
+    const left = () => Math.min(...tiles().map((tile) => L.DomUtil.getPosition(tile).x));
+
+    // The tiles of the first column fail.
+    const column = left();
+    await answer((tile) => (L.DomUtil.getPosition(tile).x === column ? 'error' : 'load'));
+    expect(incomplete()).toBe(true);
+    const missing = tiles().filter((tile) => L.DomUtil.getPosition(tile).x === column);
+    // Moved, with the new ones well loaded, and some of that column still on screen.
+    await pan(-40);
+    await answer(() => 'load');
+    expect(missing.some((tile) => tile.isConnected)).toBe(true);
+    expect(incomplete()).toBe(true);
+    // Out of the screen, though Leaflet keeps it at hand: nothing is missing here.
+    await pan(560);
+    await answer(() => 'load');
+    expect(missing.some((tile) => tile.isConnected)).toBe(true);
+    expect(incomplete()).toBe(false);
+    // And back over it, without a new tile to wait for.
+    await pan(-560);
+    expect(incomplete()).toBe(true);
+    await press(getButton(tr('admin:records.retry')));
+    await settle(() => 'load');
+    expect(incomplete()).toBe(false);
+  });
+
   it('a click on the logo or on the notice does not move the pin of the picker', async () => {
     await renderScreen(Picker);
-    await settle(() => 'error');
+    await settle((index) => (index === 0 ? 'error' : 'load'));
     const logo = document.querySelector('.panel-map-logo')!;
     logo.addEventListener('click', (event) => event.preventDefault());
     await clickAt(logo);
@@ -153,7 +230,7 @@ describe('guards', () => {
 
   it('no map of the panel brings its own tiles', () => {
     const own = files.filter((name) => /\bTileLayer\b|tile\.openstreetmap|tiles\/(256|512)/.test(readFileSync(join(src, name), 'utf8')));
-    expect(own.sort()).toEqual(['components/maps/PanelTiles.tsx']);
+    expect(own.sort()).toEqual(['components/maps/PanelTiles.tsx', 'components/maps/panelTileConfig.ts']);
   });
 
   it('every page with a map draws the common ground', () => {

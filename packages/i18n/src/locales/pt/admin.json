@@ -4298,8 +4298,6 @@
     "fit_points": "Enquadrar pontos"
   },
   "panel_map": {
-    "not_configured": "O mapa não está configurado",
-    "not_configured_hint": "Faltam as ruas. Avise quem administra o painel.",
     "incomplete": "Faltam partes do mapa: não foi possível carregá-las.",
     "improve": "Melhorar este mapa",
     "logo": "Mapbox (abre o site deles)"
