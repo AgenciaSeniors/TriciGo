@@ -28,6 +28,7 @@ import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
   getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
@@ -310,7 +311,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         <Input
           label={t('corporate.form_estimated_rides_label', { defaultValue: 'Viajes estimados por mes' })}
           value={estimatedRides}
-          onChangeText={setEstimatedRides}
+          onChangeText={(text) => setEstimatedRides(corporateRequestRidesText(text))}
           keyboardType="numeric"
           placeholder={t('corporate.form_estimated_rides_placeholder', { defaultValue: 'Ej: 200' })}
         />
