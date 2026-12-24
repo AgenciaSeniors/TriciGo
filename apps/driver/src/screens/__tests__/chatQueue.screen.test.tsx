@@ -250,6 +250,7 @@ describe('chat queue drains once per connection burst (TG-402)', () => {
     await renderScreen(Probe);
     await saveQueue([item()]);
     sendSpy.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    vi.spyOn(chatService, 'getChatState').mockResolvedValueOnce('over');
     await reconnect(3);
     await vi.waitFor(async () => expect(await loadQueue()).toEqual([]));
     await flush();
