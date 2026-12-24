@@ -21,4 +21,4 @@ Para darlos todos por leídos, toca **Marcar todo leído** en la app o **Marcar 
 
 ## Si no te llegan al teléfono
 
-Abre **Configuración** en tu perfil. Si dice que tu teléfono tiene las notificaciones desactivadas, toca **Activar notificaciones** o **Abrir Ajustes**, lo que aparezca.
+Abre **Configuración** en tu perfil. Si dice que tu teléfono tiene las notificaciones desactivadas, toca **Activar notificaciones** o **Abrir Configuración**, lo que aparezca.
