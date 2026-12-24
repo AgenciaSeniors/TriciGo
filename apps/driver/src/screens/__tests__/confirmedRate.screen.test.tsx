@@ -73,11 +73,11 @@ describe('TG-167 driver optional FX', () => {
     expect(screenText()).not.toContain('10.33');
   });
 
-  it.each([null, 0, -970])('a non-paid trip with stored rate %s keeps only its original CUP', async (rate) => {
+  it.each([null, 0, -970])('a canceled trip with a fee and stored rate %s keeps only its original CUP', async (rate) => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
       id: '44444444-4444-4444-8444-444444444444', driver_id: PROFILE, status: 'canceled',
       pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', payment_method: 'cash',
-      estimated_fare_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+      estimated_fare_cup: 2000, cancellation_fee_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
     }]));
     await renderScreen(TripsScreen);
     await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
@@ -88,9 +88,23 @@ describe('TG-167 driver optional FX', () => {
 // TG-102: one rate per screen. Each trip card used its ride's stored rate, so the list mixed
 // rates (980, 1,336 in QA). Every card now uses one read of today's rate.
 describe('TG-102 driver trips list: one rate', () => {
+  // The detail already said it (TG-123): the list showed the estimate as if it had been charged.
+  it('a canceled trip says its fee, or that nothing was charged', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...trip('44444444-4444-4444-8444-444444444444', 970), cancellation_fee_cup: 200 },
+      { ...trip('55555555-5555-4555-8555-555555555555', 970), cancellation_fee_cup: 0 },
+    ]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText()).toContain('Tarifa de cancelación: 200 CUP'));
+    expect(screenText()).toContain('No se cobró nada');
+    expect(screenText()).not.toContain('2,000 CUP');
+    expect(screenText().match(/≈/g)).toHaveLength(1);
+  });
+
   const trip = (id: string, rate: number) => ({
     id, driver_id: PROFILE, status: 'canceled', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba',
-    payment_method: 'cash', estimated_fare_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+    payment_method: 'cash', estimated_fare_cup: 2000, cancellation_fee_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
   });
 
   it('converts every card at today\'s rate, not at each ride\'s stored one', async () => {

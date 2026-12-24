@@ -1467,10 +1467,13 @@ function NativeWalletScreen() {
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
   // With no rate read the line is left out rather than priced at the constant.
+  // While the figure counts up after a recharge, its protected part is not said: that one is of the
+  // final balance, and could be more dollars than the figure next to it.
+  const counting = displayBalance !== balance.available;
   const usd = isUsableUsdCupRate(exchangeRate)
     ? walletUsdBreakdown({
       balanceCup: displayBalance, usdCupRate: exchangeRate,
-      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+      anchorUsdCents: counting ? null : balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
     })
     : null;
   // "≈ $0.00" says nothing (D34).

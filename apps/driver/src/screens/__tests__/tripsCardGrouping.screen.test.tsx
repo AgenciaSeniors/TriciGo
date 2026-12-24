@@ -104,7 +104,8 @@ beforeEach(() => {
 });
 
 it('labels the dollar equivalent of a canceled trip', async () => {
-  const canceled = { ...TRIPS[0]!, status: 'canceled' };
+  // The dollars are of its cancellation fee, what was charged (TG-123): 1,540 CUP.
+  const canceled = { ...TRIPS[0]!, status: 'canceled', final_fare_cup: null, cancellation_fee_cup: 1540 };
   // TG-102: the card converts at today's rate, read once for the whole list.
   exchangeRateService.invalidateCache();
   backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 695 }]));

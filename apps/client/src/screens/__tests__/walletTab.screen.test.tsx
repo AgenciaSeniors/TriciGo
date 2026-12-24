@@ -677,6 +677,35 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     expect(screenText()).not.toContain('1,450 CUP');
     expect(screenText()).not.toContain('740 CUP');
   });
+
+  // The figure counts up for a second after a recharge: «4,900 TriciCoin ≈ $5.00 · $20.00 con valor protegido».
+  it('while the balance counts up, no protected part larger than it is said', async () => {
+    const row = (balance: number, anchor_usd_cents: number) => backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [
+      { ...ACCOUNT, balance, held_balance: 0, balance_usd_cents: anchor_usd_cents, migration_rate: 980, anchor_usd_cents, unbacked_cup: 980 },
+    ]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980 }]));
+    row(980, 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('980 TriciCoin'));
+    row(20580, 2000);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const reads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/wallet_accounts')).length;
+      const before = reads();
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await flush();
+      await act(async () => { vi.advanceTimersByTime(250); });
+      expect(screenText()).toContain('5,880 TriciCoin');
+      expect(screenText()).toContain('≈ $6.00');
+      expect(screenText()).not.toContain('con valor protegido');
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      expect(screenText()).toContain('20,580 TriciCoin');
+      expect(screenText()).toContain('$20.00 con valor protegido');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // ============================================================

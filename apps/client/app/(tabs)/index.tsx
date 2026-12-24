@@ -15,7 +15,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
+import { formatTRC, formatCUP, rideAmountFormatter, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -234,7 +234,7 @@ function knownPoint(point: { latitude: number; longitude: number } | null | unde
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
   pickup, dropoff, pickupAddress, dropoffAddress, routeCoords,
-  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod,
+  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod, isSplit,
 }: {
   pickup: LocationPreset | null;
   dropoff: LocationPreset | null;
@@ -247,6 +247,7 @@ function WebSearchingState({
   onSwitchToMoto: () => void;
   font: { fontFamily: string };
   paymentMethod: string;
+  isSplit?: boolean;
 }) {
   const { t } = useTranslation('rider');
   const [searchPhase, setSearchPhase] = useState(0);
@@ -308,9 +309,8 @@ function WebSearchingState({
 
   const searchEntry = WEB_SEARCH_MESSAGES[searchPhase] ?? WEB_SEARCH_MESSAGES[0];
   const searchMessage = searchEntry ? t(searchEntry.msgKey, { defaultValue: searchEntry.defaultMsg }) : '';
-  const fmtCUP = (v: number) => `${Math.round(v).toLocaleString('es-CU')} CUP`;
-  const fmtPrice = (cupAmount: number, trcAmount?: number) =>
-    paymentMethod === 'tricicoin' ? formatTRC(trcAmount ?? cupAmount) : fmtCUP(cupAmount);
+  // The ride's own unit (TG-102).
+  const money = rideAmountFormatter({ payment_method: paymentMethod, is_split: isSplit });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'row', height: '100vh', ...font }}>
@@ -627,7 +627,7 @@ function WebSearchingState({
               )}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
-              {fmtPrice(selectedEstimate.estimated_fare_cup, selectedEstimate.estimated_fare_trc)}
+              {money(selectedEstimate.estimated_fare_cup)}
             </div>
           </div>
         )}
@@ -1646,6 +1646,7 @@ function WebHomeScreen() {
       onSwitchToMoto={handleSwitchToMoto}
       font={font}
       paymentMethod={displayedRide.payment_method}
+      isSplit={!!displayedRide.is_split}
     />;
   }
   if ((trackingSlots || guestRidesEnabled) ? flowStep === 'searching' : requestSuccess) {
@@ -5868,22 +5869,15 @@ function SearchingView() {
       {/* Interactive driver presence mini-card — now carries pickup/
            dropoff/fare so the rider has useful context while waiting. */}
       {!acceptedDriver && activeRide && (() => {
-        // BUG-293: replicate the showTrc/showCup fare display pattern from
-        // RideActiveView so the badge inside the card respects payment
-        // method (cash → CUP, tricicoin → TRC).
-        const showTrc = activeRide.payment_method === 'tricicoin';
+        // The ride's own unit, as every other screen of this ride (TG-102): a split one that
+        // goes back to the search stays in CUP.
+        const money = rideAmountFormatter(activeRide);
         // The fare the rider will pay, with the discount (promo, apology
         // coupon, shared ride) taken off, as the booking screen showed it.
         // The pre-discount fare goes struck through next to it.
-        const fareTrc = riderExpectedFareTrc(activeRide);
-        const fareDisplay =
-          showTrc && fareTrc != null
-            ? formatTRC(fareTrc)
-            : formatCUP(riderExpectedFareCup(activeRide));
+        const fareDisplay = money(riderExpectedFareCup(activeRide));
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
-          ? (showTrc && activeRide.estimated_fare_trc != null
-              ? formatTRC(activeRide.estimated_fare_trc)
-              : formatCUP(activeRide.estimated_fare_cup ?? 0))
+          ? money(activeRide.estimated_fare_cup ?? 0)
           : null;
         const serviceSlug = activeRide.service_type;
         const serviceTypeLabel = serviceSlug
@@ -5937,6 +5931,7 @@ function SearchingView() {
               <ServiceProposalCard
                 proposal={proposal}
                 paymentMethod={activeRide?.payment_method}
+                isSplit={!!activeRide?.is_split}
                 sharedRide={!!activeRide?.shared_ride}
                 onDone={(accepted) => void onProposalDone(proposal.id, accepted)}
               />

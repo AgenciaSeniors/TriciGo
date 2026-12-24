@@ -115,6 +115,25 @@ function scrollingAncestor(el: HTMLElement): HTMLElement | null {
 const HELP = '¿No aparece conductor? Pide ayuda';
 
 describe('the rider waits for a driver', () => {
+  // TG-102: a driver who cancels sends the ride back to the search, split and all (00753). It said
+  // TriciCoin here and CUP on the active ride a moment before.
+  it.each([
+    ['split', { payment_method: 'tricicoin', is_split: true }, 'CUP'],
+    ['paid in full with TriciCoin', { payment_method: 'tricicoin', is_split: false }, 'TriciCoin'],
+    ['in cash', { payment_method: 'cash', is_split: false }, 'CUP'],
+  ])('a ride %s keeps its unit, also in what support proposes', async (_, pays, unit) => {
+    backend.onPath('/rest/v1/rpc/get_my_ride_service_proposal', () => json({
+      id: '99999999-9999-4999-8999-999999999999', ride_id: RIDE.id, from_service_type: 'moto_standard', to_service_type: 'triciclo_basico',
+      from_fare_cup: 4568, to_fare_cup: 5100, expires_at: new Date(Date.now() + 150_000).toISOString(), expires_in_s: 150,
+    }));
+    useRideStore.setState({ activeRide: { ...searchingRide(), ...pays, estimated_fare_cup: 4568, estimated_fare_trc: 4568, discount_amount_cup: 300 } as never });
+    await renderScreen(HomeScreen);
+    await waitSeconds(4);
+    const other = unit === 'CUP' ? 'TriciCoin' : 'CUP';
+    for (const amount of ['4,268', '4,568', '5,100']) expect.soft(screenText()).toContain(`${amount} ${unit}`);
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+  }, 30000);
+
   it('calls the cancel action Cancelar envío when searching for a delivery', async () => {
     useRideStore.setState({ activeRide: { ...searchingRide(), ride_mode: 'cargo' } as never });
     await renderScreen(HomeScreen);

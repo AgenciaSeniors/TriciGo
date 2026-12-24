@@ -37,6 +37,7 @@ import {
   getRelativeDay,
   formatTime,
   riderChargedTotal,
+  rideCharge,
   rideAmountFormatter,
   getErrorMessage,
   useWalletExchangeRate,
@@ -362,12 +363,20 @@ function NativeTripsScreen() {
     const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : null;
-    const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
+    // What a trip that was not paid says is rideCharge's, as its detail (TG-123): its cancellation fee,
+    // or that nothing was charged, never the estimate as if it had been.
+    const charge = rideCharge(item);
+    const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail:
     // TriciCoin for a trip paid in full with TriciCoin, CUP for cash, mixed, corporate and split.
     const fmtAmount = rideAmountFormatter(item);
+    const unpaidText = charge.kind === 'not_charged'
+      ? t('common:ride_charge.not_charged')
+      : charge.kind === 'cancellation_fee'
+        ? `${t('common:ride_charge.cancellation_fee')}: ${fmtAmount(charge.cup)}`
+        : fmtAmount(charge.cup);
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
@@ -381,7 +390,7 @@ function NativeTripsScreen() {
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : fmtAmount(netEarningsCup))
-            : fmtAmount(chargedCup)
+            : unpaidText
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -523,9 +532,9 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {fmtAmount(chargedCup)}
+                  {unpaidText}
                 </Text>
-                {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+                {primaryUsd !== null && charge.kind !== 'not_charged' && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
                 </Text>}
               </>

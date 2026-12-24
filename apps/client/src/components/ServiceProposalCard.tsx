@@ -13,6 +13,8 @@ interface ServiceProposalCardProps {
   proposal: ServiceProposal;
   /** 'tricicoin' shows TRC, anything else CUP, like the rest of SearchingView. */
   paymentMethod: string | null | undefined;
+  /** A divided ride shows CUP, whoever pays with TriciCoin. */
+  isSplit?: boolean;
   sharedRide: boolean;
   /** The card should go: answered, or no longer acceptable. `accepted` says whether the type changed. */
   onDone: (accepted: boolean) => void;
@@ -37,7 +39,7 @@ function secondsLeft(proposal: ServiceProposal, nowMs: number): number {
  * admin_change_ride_service). Accepting switches it at once and the search goes on with drivers
  * of the new type; rejecting it, or letting it expire, changes nothing.
  */
-export function ServiceProposalCard({ proposal, paymentMethod, sharedRide, onDone }: ServiceProposalCardProps) {
+export function ServiceProposalCard({ proposal, paymentMethod, isSplit, sharedRide, onDone }: ServiceProposalCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -52,7 +54,7 @@ export function ServiceProposalCard({ proposal, paymentMethod, sharedRide, onDon
   if (left === 0) return null;
 
   // TG-102: the ride's unit (formatRideAmount): TriciCoin for a ride paid with TriciCoin, CUP for the rest.
-  const money = (n: number) => formatRideAmount({ payment_method: paymentMethod }, n);
+  const money = (n: number) => formatRideAmount({ payment_method: paymentMethod, is_split: isSplit }, n);
   const typeName = (slug: string) => t(`service_type.${slug}`, { defaultValue: slug });
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
