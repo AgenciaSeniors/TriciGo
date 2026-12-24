@@ -8,7 +8,8 @@ What it does not know loses its signs or tags and keeps its words, and
 nothing in a body can run. A link opens only `https://`. A path of the
 site opens on tricigo.com, or inside the rider app when the home
 announcements already open it (`articleLink`). Images load only by
-`https://`. The web page shares the rules for titles and lists in plain
+`https://`. A link with a `%` that cannot be decoded is plain text. A table
+with only a header shows it, and an empty cell keeps its place. The web page shares the rules for titles and lists in plain
 text (`@tricigo/utils/textBlocks`), and shows quotes, italic and images
 only from HTML.
 

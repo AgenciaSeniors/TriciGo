@@ -93,6 +93,23 @@ describe('HTML', () => {
       'h1: Título', 'paragraph: Hola <b>uno</b> <b>dos</b>', '• a', 'paragraph: Y <b>tres</b>']);
   });
 
+  it('a table with only a header shows it as its content', () => {
+    expect(read('<table><tr><th>Precio</th><th>580 CUP</th></tr></table>')).toEqual(['-=Precio; -=580 CUP']);
+    expect(read('| Precio | **580** |\n|---|---|')).toEqual(['-=Precio; -=<b>580</b>']);
+    expect(read('<table><tr><th>Precio</th></tr><tr><td> </td></tr></table>')).toEqual(['-=Precio']);
+    expect(read('<table><tr><th></th></tr></table>')).toEqual([]);
+  });
+
+  it('an empty cell keeps its place, so each value stays under its column', () => {
+    expect(read('<table><tr><th>Viaje</th><th>Precio</th></tr><tr><td></td><td>580</td></tr><tr><td></td><td></td></tr></table>')).toEqual(['Viaje=; Precio=580']);
+    expect(read('| Viaje | Precio | Nota |\n|---|---|---|\n| | 580 | |\n| Auto | | de día |')).toEqual(['Viaje=; Precio=580; Nota=\nViaje=Auto; Precio=; Nota=de día']);
+  });
+
+  it('a table with a caption and without closing tags loses no words', () => {
+    expect(read('<table><caption>Tarifas</caption><tr><th>Viaje<th>Precio<tr><td>Moto<td>580<tr><td>Auto<td>1450')).toEqual([
+      'paragraph: Tarifas', 'Viaje=Moto; Precio=580\nViaje=Auto; Precio=1450']);
+  });
+
   it('badly closed tags lose no words', () => {
     expect(allText('<p>uno<p>dos <b>tres</p><li>cuatro<div>cinco</div></ul><td>seis')).toBe('uno\ndos tres\ncuatro\ncinco\nseis');
   });
@@ -105,7 +122,8 @@ describe('nothing of a body can run or shows its code', () => {
   ])('%s', (body) => { expect(allText(body)).toBe('Hola'); });
 
   it.each(['javascript:alert(1)', 'http://x.co', 'data:text/html,x', 'tricigo://auth/callback', 'mailto:a@b.co', 'tel:+53', '//x.co', '/\\x.co', 'file:///etc',
-    'https://tricigo.com/#access_token=a', '/book#refresh_token=a', ' ', undefined])('%s is not a link', (href) => {
+    'https://tricigo.com/#access_token=a', '/book#refresh_token=a', ' ', undefined,
+    '/book?service=%', '/(tabs)?service=%zz', '/profile/blog?p=100%', '/blog/%E0%A4%A', 'https://tricigo.com/book?service=%'])('%s is not a link', (href) => {
     expect(articleLink(href)).toBeNull();
     expect(articleLink(href, true)).toBeNull();
   });

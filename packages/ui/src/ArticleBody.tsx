@@ -117,7 +117,7 @@ export function ArticleBody({ body, onAppRoute }: ArticleBodyProps) {
           <View key={i} className="mb-4">
             {block.rows.map((row, j) => (
               <View key={j} className="py-2 border-b border-neutral-300 dark:border-neutral-700">
-                {row.map((cell, k) => (
+                {row.map((cell, k) => cell.spans.length > 0 && (
                   <Text key={k} variant="body" color={k ? 'secondary' : 'primary'} style={k ? undefined : { fontWeight: '700' }}>
                     {cell.label && k ? `${cell.label}: ` : ''}{spans(cell.spans)}
                   </Text>

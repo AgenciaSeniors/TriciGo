@@ -7,7 +7,7 @@
 // a frame goes with its content.
 //
 // What is a title or a list in plain text is decided by textBlocks.ts, the same rules as the web page.
-import { announcementCtaWebHref, resolveAnnouncementCta } from './announcementCta';
+import { announcementCtaWebHref, isWellEncoded, resolveAnnouncementCta } from './announcementCta';
 import { decodeEntities, parseTextBlocks } from './textBlocks';
 
 /** A stretch of text of one style. A "\n" inside it is a line break. */
@@ -27,7 +27,7 @@ export interface ArticleListItem {
   spans: ArticleSpan[];
 }
 
-/** One cell under the name of its column, if the table has a header. */
+/** One cell under the name of its column, if the table has a header. An empty one keeps its place, without spans. */
 export interface ArticleCell {
   label: string | null;
   spans: ArticleSpan[];
@@ -208,9 +208,11 @@ const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 function tableOf(header: string[], body: string[][]): ArticleBlock | null {
   const labels = header.map(words);
   const rows = body
-    .map((row) => row.map((cell, i) => ({ label: labels[i] || null, spans: inline(cell) })).filter((cell) => cell.spans.length))
-    .filter((row) => row.length);
-  return rows.length ? { type: 'table', rows } : null;
+    .map((row) => row.map((cell, i): ArticleCell => ({ label: labels[i] || null, spans: inline(cell) })))
+    .filter((row) => row.some((cell) => cell.spans.length));
+  if (rows.length) return { type: 'table', rows };
+  // A header with nothing under it names no column: it is the content.
+  return labels.some(Boolean) ? { type: 'table', rows: [header.map((cell) => ({ label: null, spans: inline(cell) }))] } : null;
 }
 
 const cellsOf = (line: string): string[] => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
@@ -370,7 +372,16 @@ function htmlBlocks(html: string): ArticleBlock[] {
         for (const block of imageOf(attribute(attributes, 'src'), alt)) push(block);
         return;
       }
-      case 'th': case 'td': if (table?.row) { cell = ''; if (name === 'th') table.heads++; } return;
+      // Rows and cells may come without their closing tag: the next one closes them.
+      case 'tr':
+        if (!table) break;
+        close('tr');
+        flush();
+        holder = 'none';
+        table.row = [];
+        table.heads = 0;
+        return;
+      case 'th': case 'td': close('td'); if (table?.row) { cell = ''; if (name === 'th') table.heads++; } return;
     }
     if (INLINE_ELEMENTS.has(name)) return;
     if (cell !== null) { add('\n'); return; }
@@ -392,7 +403,6 @@ function htmlBlocks(html: string): ArticleBlock[] {
         break;
       }
       case 'table': table = { header: [], rows: [], row: null, heads: 0 }; break;
-      case 'tr': if (table) { table.row = []; table.heads = 0; } break;
     }
   };
 
@@ -404,6 +414,7 @@ function htmlBlocks(html: string): ArticleBlock[] {
       case 'q': add('»'); return;
       case 'th': case 'td': if (table?.row && cell !== null) table.row.push(cell); cell = null; return;
       case 'tr':
+        close('td');
         if (table?.row?.length) {
           if (!table.header.length && !table.rows.length && table.heads === table.row.length) table.header = table.row;
           else table.rows.push(table.row);
@@ -411,6 +422,7 @@ function htmlBlocks(html: string): ArticleBlock[] {
         if (table) table.row = null;
         return;
       case 'table': {
+        close('tr');
         const read = table && tableOf(table.header, table.rows);
         table = null;
         cell = null;
@@ -430,7 +442,7 @@ function htmlBlocks(html: string): ArticleBlock[] {
   let at = 0;
   const read = (piece: string) => {
     const said = decodeEntities(piece).replace(PRIVATE, '');
-    if (cell === null && table) return;
+    if (cell === null && table && holder !== 'caption') return;
     // The lines of the source are not lines of the page, except in <pre> and in text with no element.
     add(isLoose() || holder === 'pre' ? said : said.replace(/\s+/g, ' '));
   };
@@ -442,6 +454,7 @@ function htmlBlocks(html: string): ArticleBlock[] {
     else open(tag[2]!.toLowerCase(), tag[3]!);
   }
   read(html.slice(at));
+  if (table) close('table');
   flush();
   return out;
 }
@@ -465,10 +478,12 @@ export type ArticleLinkTarget = { kind: 'web'; url: string } | { kind: 'app'; pa
 /**
  * Where a link of a post goes, or null: then it is plain text. Only https, and a path of our own site.
  * With `appRoutes` (the rider app) a path the announcements already open goes inside the app, by their
- * rules; any other opens on tricigo.com. A link that carries a session never opens (announcementCta.ts).
+ * rules; any other opens on tricigo.com. A link that carries a session never opens (announcementCta.ts),
+ * nor one with a «%» that cannot be decoded.
  */
 export function articleLink(href: string | undefined, appRoutes = false): ArticleLinkTarget | null {
   const to = href?.trim() ?? '';
+  if (!isWellEncoded(to)) return null;
   if (/^https:\/\/[^\s/]/i.test(to)) return resolveAnnouncementCta(to).kind === 'external' ? { kind: 'web', url: to } : null;
   if (!/^\/(?![/\\])/.test(to) || resolveAnnouncementCta(`https://tricigo.com${to}`).kind !== 'external') return null;
   const action = resolveAnnouncementCta(to);

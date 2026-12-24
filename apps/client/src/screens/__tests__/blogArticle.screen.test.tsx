@@ -68,3 +68,21 @@ it.each([['Markdown', MARKDOWN], ['HTML', HTML]])('%s: a link opens where it is 
   expect(router.push).toHaveBeenCalledWith('/(tabs)/wallet');
   expect(open).toHaveBeenCalledTimes(1);
 });
+
+// Codex, #2079: a «%» that cannot be decoded threw while the article was being drawn.
+it.each([
+  ['Markdown', '[Reservar](/book?service=%) y **sigue** el texto.'],
+  ['HTML', '<p><a href="/book?service=%">Reservar</a> y <strong>sigue</strong> el texto.</p>'],
+])('%s: a link that is badly written is text, and the article still opens', async (_kind, body) => {
+  await read(body);
+  expect(document.body.textContent).toContain('Reservar y sigue el texto.');
+  expect(link('Reservar')).toBeUndefined();
+});
+
+it('a table: a header alone is shown, and a value keeps the name of its column after an empty cell', async () => {
+  await read('<table><tr><th>Horario</th><th>24 horas</th></tr></table>'
+    + '<table><tr><th>Viaje</th><th>Precio</th></tr><tr><td></td><td>580 CUP</td></tr></table>');
+  expect(document.body.textContent).toContain('Horario24 horas');
+  expect(document.body.textContent).toContain('Precio: 580 CUP');
+  expect(document.body.textContent).not.toContain('Viaje');
+});
