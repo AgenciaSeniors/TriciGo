@@ -8,7 +8,6 @@ const map = vi.hoisted(() => ({ fitBounds: vi.fn(), setView: vi.fn() }));
 vi.mock('react-leaflet', () => ({
   useMap: () => map,
   MapContainer: ({ children }: { children: ReactNode }) => <div data-testid="map">{children}</div>,
-  TileLayer: () => null,
   CircleMarker: ({ center, children }: { center: number[]; children: ReactNode }) => <div data-point={center.join(',')}>{children}</div>,
   Popup: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
