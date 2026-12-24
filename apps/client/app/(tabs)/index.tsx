@@ -2,7 +2,7 @@ import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
 import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
-import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
+import { AccessibilityInfo, View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
@@ -111,7 +111,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -4523,6 +4523,7 @@ function SelectingView({ openPicker }: {
     process.env.EXPO_PUBLIC_DEMO_MODE !== 'true' && !!p && !isLocationInCuba(p.latitude, p.longitude);
   const pickupOutOfArea = outsideCuba(draft.pickup?.location);
   const dropoffOutOfArea = outsideCuba(draft.dropoff?.location);
+  const deliveryComplete = isDeliveryDraftComplete(draft.delivery);
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
@@ -4533,15 +4534,25 @@ function SelectingView({ openPicker }: {
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
     isDelivery,
-    deliveryComplete: isDeliveryDraftComplete(draft.delivery),
+    deliveryComplete,
     deliveryVehicleChosen,
   });
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
-  // It stays while the price on screen is asked for again, every minute: the sheet must not move for that.
+  // It stays while the price on screen is asked for again, every minute: the sheet must not move for
+  // that. Nor does it come then to a delivery that is not filled in yet.
+  const canRequest = ctaState.kind === 'request' || (ctaState.kind === 'updating' && (!isDelivery || deliveryComplete));
   const walletShort =
-    (ctaState.kind === 'request' || ctaState.kind === 'updating') && draft.paymentMethod === 'tricicoin' && walletBalance !== null
+    canRequest && draft.paymentMethod === 'tricicoin' && walletBalance !== null
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
+  const walletShortText = t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' });
+
+  // What a tap said about the balance was about the vehicle chosen then: another one may be covered.
+  const fareSlug = selectedFareSlug(draft);
+  useEffect(() => {
+    const { error: said, setError } = useRideStore.getState();
+    if (said === walletShortText) setError(null);
+  }, [fareSlug, walletShortText]);
 
   // TG-106: where the trip is framed, measured in this screen's coordinates:
   // its height, the bottom of the address card and the top of the sheet.
@@ -4549,7 +4560,7 @@ function SelectingView({ openPicker }: {
   const [topBarBottom, setTopBarBottom] = useState<number | null>(null);
   const [sheetTop, setSheetTop] = useState<number | null>(null);
   // What stays under the list of the sheet: the button, and the line over it. The button alone until it is measured.
-  const [sheetFooter, setSheetFooter] = useState(64);
+  const [sheetFooter, setSheetFooter] = useState(SHEET_BUTTON);
   // The notice of a short balance is measured on its own: it is over the button or in the list.
   const [walletNoticeHeight, setWalletNoticeHeight] = useState(0);
   const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
@@ -4566,7 +4577,8 @@ function SelectingView({ openPicker }: {
   const sheetLayout = mapHeight != null && topBarBottom != null
     ? bookingSheetLayout({
       mapHeight, topReserved: topBarBottom, isDelivery,
-      fixed: SHEET_HANDLE_HEIGHT + sheetFooter + insets.bottom + 8, notice: walletShort ? walletNoticeHeight : 0,
+      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: Math.max(0, sheetFooter - SHEET_BUTTON),
+      notice: walletShort ? walletNoticeHeight : 0,
     })
     : null;
   const sheetMaxHeight: number | `${number}%` =
@@ -4576,12 +4588,19 @@ function SelectingView({ openPicker }: {
       ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
   const noticeInList = sheetLayout?.noticeInList ?? false;
-  // The ways to pay are at the end of the list and the notice is at its start.
+  // The notice comes in at the start of the list, and the ways to pay are at its end: it is brought
+  // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
+  const onKeyboard = sheetBottom > 0;
+  const noticeSeen = useRef(false);
   useEffect(() => {
-    if (noticeInList && sheetBottom === 0) sheetListRef.current?.scrollTo({ y: 0, animated: true });
-    // Only when the notice comes in: afterwards the list is the rider's to move.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noticeInList]);
+    if (!noticeInList) { noticeSeen.current = false; return; }
+    if (onKeyboard || noticeSeen.current) return;
+    noticeSeen.current = true;
+    sheetListRef.current?.scrollTo({ y: 0, animated: true });
+    sheetListRef.current?.flashScrollIndicators();
+    // Android reads the notice as it appears. VoiceOver goes from the ways to pay to the button without passing it.
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(walletShortText, { queue: true });
+  }, [noticeInList, onKeyboard, sheetListRef, walletShortText]);
   const walletNotice = walletShort ? (
     <View testID="booking-sheet-notice" onLayout={(e) => setWalletNoticeHeight(e.nativeEvent.layout.height)} style={{ flexShrink: 0, marginBottom: noticeInList ? 8 : 0 }}>
       <WalletShortNotice
@@ -5005,8 +5024,8 @@ function SelectingView({ openPicker }: {
           )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. With the notice in it
-              the list may show nothing else, so its bar says that there is more. */}
-          <ScrollView ref={sheetListRef} testID="booking-sheet-list" onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+              the list may show nothing else, so its bar stays and says that there is more. */}
+          <ScrollView ref={sheetListRef} testID="booking-sheet-list" onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {noticeInList && walletNotice}
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
@@ -5529,7 +5548,7 @@ function SelectingView({ openPicker }: {
               {fareProblem}
             </Text>
           ) : ctaState.kind === 'request' && error
-            && !(walletShort && !noticeInList && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
+            && !(walletShort && !noticeInList && error === walletShortText) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>

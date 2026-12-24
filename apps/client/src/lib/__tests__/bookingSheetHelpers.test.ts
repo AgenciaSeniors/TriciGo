@@ -314,16 +314,22 @@ describe('bookingMapPadding', () => {
       [640, 332, 280, true, 320],
       [800, 480, 280, true, 400], // 200 % and stops
     ])('%i tall, addresses to %i and a notice of %i: in the list %s, a sheet of %i', (mapHeight, topReserved, notice, noticeInList, maxHeight) => {
-      expect(bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 24, notice })).toEqual({ maxHeight, noticeInList });
+      expect(bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 24, line: 0, notice })).toEqual({ maxHeight, noticeInList });
     });
 
     it('without a notice the sheet is what it was', () => {
-      expect(bookingSheetLayout({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY, notice: 0 })).toEqual({ maxHeight: 240, noticeInList: false });
+      expect(bookingSheetLayout({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY, line: 0, notice: 0 })).toEqual({ maxHeight: 240, noticeInList: false });
     });
 
-    it('once in the list the notice stays: the line of an error under it takes more room, not less', () => {
-      for (const extra of [0, 24, 64, 96]) {
-        expect(bookingSheetLayout({ mapHeight: 800, topReserved: 332, isDelivery: false, fixed: BUTTON_ONLY + extra, notice: 280 }).noticeInList).toBe(true);
+    // The line says that there is no connection, or why a tap failed: it comes and goes.
+    it('the line over the button does not choose the place of the notice, and the sheet makes room for it', () => {
+      const at = (mapHeight: number, topReserved: number, notice: number, line: number) =>
+        bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 48, line, notice });
+      for (const line of [0, 24, 64, 96]) {
+        expect(at(740, 216, 136, line).noticeInList).toBe(false);
+        expect(at(800, 332, 280, line).noticeInList).toBe(true);
+        // The button and the line are always on the screen, with something of the list.
+        expect(at(800, 332, 280, line).maxHeight).toBeGreaterThanOrEqual(BUTTON_ONLY + 48 + line + 72);
       }
     });
   });

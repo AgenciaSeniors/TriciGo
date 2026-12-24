@@ -103,19 +103,23 @@ export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixe
   return Math.max(isDelivery ? room : Math.min(room, mapHeight / 2), Math.min(SHEET_LIST_MIN + fixed, Math.max(mapHeight / 2, fixed)));
 }
 
+/** The request button with its margin, whatever the size of the letters. */
+export const SHEET_BUTTON = 64;
+
 /**
  * The sheet when it says that the balance is too short, in a notice of `notice` points (0: it does
  * not). It is fixed over the button, where it is always seen, while the list keeps room for a
  * vehicle. Large letters or a short phone leave none, and what is in the list (the vehicles, the
  * ways to pay, the promo code) could not be reached: then the notice goes first in the list, and the
- * sheet is as tall as before up to half the screen. `fixed`: the handle, the button and the lines
- * over it, without the notice.
+ * sheet is as tall as before up to half the screen. `fixed`: the handle, the button and the bottom of
+ * the phone. `line`: what is said between the notice and the button; it comes and goes, with the
+ * connection for one, so it does not choose the place of the notice.
  */
-export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, notice }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; notice: number }): { maxHeight: number; noticeInList: boolean } {
-  const maxHeight = bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed: fixed + notice });
-  if (notice === 0 || maxHeight - fixed - notice >= SHEET_LIST_FLOOR) return { maxHeight, noticeInList: false };
-  const alone = bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed });
-  return { maxHeight: Math.min(maxHeight, Math.max(mapHeight / 2, alone)), noticeInList: true };
+export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, line, notice }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; line: number; notice: number }): { maxHeight: number; noticeInList: boolean } {
+  const tallest = (under: number) => bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed: under });
+  const noticeInList = notice > 0 && tallest(fixed + notice) - fixed - notice < SHEET_LIST_FLOOR;
+  const maxHeight = tallest(fixed + line + notice);
+  return { maxHeight: noticeInList ? Math.min(maxHeight, Math.max(mapHeight / 2, tallest(fixed + line))) : maxHeight, noticeInList };
 }
 
 /**
