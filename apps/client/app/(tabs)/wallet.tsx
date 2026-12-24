@@ -1538,7 +1538,7 @@ function NativeWalletScreen() {
             "RECIENTES" / "SERVICIOS" mono labels of the home. */}
         <View className="flex-row items-center justify-between mb-4">
           <View className="flex-row items-center gap-2">
-            <Image source={tricoinLogo} style={{ width: 26, height: 26 }} resizeMode="contain" />
+            <Image source={tricoinSmall} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
               {t('wallet.title', { defaultValue: 'TriciCoin' })}
             </Text>

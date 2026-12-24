@@ -282,6 +282,15 @@ describe('TG-450 returning to a mounted wallet', { timeout: 30_000 }, () => {
   });
 });
 
+// Seen on an iPhone 17: the large coin has «TriciCoin» written on it, and nobody can read that at 26 points.
+it('the header draws the coin without letters: the name is beside it', async () => {
+  await renderScreen(WalletScreen);
+  await waitFor(() => {
+    const title = queryAllByText('TriciCoin').find((el) => getComputedStyle(el).fontSize === '28px');
+    expect(title?.parentElement?.querySelector('img')?.getAttribute('src')).toMatch(/tricoin-small\.png$/);
+  });
+});
+
 describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {
     await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 2251, anchorUsdCents: null }));
