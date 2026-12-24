@@ -241,3 +241,24 @@ EXECUTE on the three functions.
 the import line of `apps/web/src/app/track/[id]/page.tsx` (master's line plus `addedTripMinutes`).
 Master changed `ride.service.ts` and that page too, so the review line went stale and a new round
 (r9) reviews the merged result.
+
+## Extra rounds 7 to 9 (Codex, work-ids tg353-stop-duration-r9, -r10, -r11)
+
+- r9, on the merged result (281c485c5): APPROVED_WITH_RESERVATIONS. R1 (P2): after a support service
+  change the trip keeps its stored minutes, but the web's preview counted from the new vehicle's, so
+  a car trip of 6000 m (914 s) moved to a triciclo showed +4 for a 1 km stop instead of +10. Fixed
+  in 96ce39e4e: `addedTripMinutes` takes the minutes the trip shows as its base.
+- r10 (96ce39e4e): APPROVED_WITH_RESERVATIONS. R1 (P2), a regression of that fix: a stop with no
+  detour showed the vehicle's difference (+6), while the server keeps the minutes when the distance
+  does not change. Fixed in e48fef83b: no detour adds 0.
+- r11 (e48fef83b): APPROVED_WITH_RESERVATIONS, accepted:
+  - R1: a first stop with no detour on a trip booked under the straight line through the stops: the
+    server lifts the distance to that line and the minutes with it, the preview says +0.
+  - R2: the preview RPC rounds the detour to 0.01 km, so 1 to 4 m reads as none, and at the edge of
+    a minute a larger detour can be one short.
+  - R3: the pre-existing CRLF mirror test.
+
+  R1 and R2 only touch the preview before confirming, never the fare. A precise preview needs the
+  preview RPC (`estimate_waypoint_surcharge_preview`) to return the resulting duration, in a new
+  migration.
+
