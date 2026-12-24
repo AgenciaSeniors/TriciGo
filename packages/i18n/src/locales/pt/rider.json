@@ -323,6 +323,7 @@
     "location_off_body": "Ative a permissão de localização para centralizar o mapa onde você está.",
     "request": "Solicitar viagem",
     "request_offline": "Você precisa de conexão para solicitar uma viagem.",
+    "changed_confirm_again": "Você mudou a viagem. Revise e confirme de novo.",
     "searching_driver": "Buscando motorista...",
     "search_expired_title": "Nenhum motorista encontrado",
     "search_expired_msg": "Ninguém aceitou sua viagem desta vez. Você pode pedir novamente.",

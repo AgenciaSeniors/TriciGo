@@ -323,6 +323,7 @@
     "location_off_body": "Turn on the location permission to center the map on where you are.",
     "request": "Request ride",
     "request_offline": "You need a connection to request a ride.",
+    "changed_confirm_again": "You changed the ride. Check it and confirm again.",
     "searching_driver": "Searching for a driver...",
     "search_expired_title": "No driver found",
     "search_expired_msg": "Nobody took your ride this time. You can request it again.",

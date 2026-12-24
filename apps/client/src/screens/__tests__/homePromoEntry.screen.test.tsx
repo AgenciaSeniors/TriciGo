@@ -577,6 +577,75 @@ describe('c3 B5: only a refusal of the code takes the home code out', { timeout:
   });
 });
 
+describe('c4 R1: the refusal of a sign-up code survives a visit to the deliveries', { timeout: 60_000 }, () => {
+  beforeEach(async () => { await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico'); });
+
+  it('it is not said on the delivery, and it is again on the ride, with no new check', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([{
+      code: 'SIGN10', type: 'percentage', discount_percent: 10, discount_fixed_cup: null,
+      first_ride_only: false, valid_until: null, signup_code: 'VIGO',
+    }]));
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'expired' }));
+    await openPromoField();
+    await press(getButton('Aplicar'));
+    await waitFor(() => getByText('Código expirado'));
+    expect(checks()).toBe(2);
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    expect(screenText()).not.toContain('Código expirado');
+    await press(card('Triciclo'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    getByText('Código expirado');
+    expect(useRideStore.getState().promoCode).toBe('SIGN10');
+    expect(checks()).toBe(2);
+  });
+});
+
+describe('c4 B1: a ride is asked for as it was on screen', { timeout: 60_000 }, () => {
+  beforeEach(async () => { await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico'); });
+
+  /** Tap «Solicitar viaje» and hold what createRide waits for before it writes. */
+  async function tapAndHold() {
+    await showHomePromos('HOME10');
+    const button = await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/auth/v1/user', async () => { await gate; return json({ id: RIDER.id, aud: 'authenticated', role: 'authenticated' }); });
+    await press(button);
+    return async () => { await act(async () => { release(); }); await settled(); };
+  }
+  const AGAIN = 'Cambiaste el viaje. Revisa y confirma de nuevo.';
+
+  it('sends it when nothing changed', async () => {
+    await (await tapAndHold())();
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
+    expect(sentPromo()).toBe(PROMO_ID);
+  });
+
+  it('a booking closed meanwhile sends nothing, and says nothing', async () => {
+    const go = await tapAndHold();
+    await press(queryAllButtons('Cerrar')[0]!);
+    await go();
+    expect(rideInserts()).toHaveLength(0);
+    expect(useRideStore.getState().flowStep).toBe('idle');
+    expect(useRideStore.getState().error).toBeNull();
+  });
+
+  it.each([
+    ['the code is removed', () => useRideStore.getState().setPromoCode('')],
+    ['another vehicle is chosen', () => useRideStore.getState().setServiceType('auto_standard')],
+    ['the payment changes', () => useRideStore.getState().setPaymentMethod('tricicoin')],
+  ])('%s meanwhile: nothing goes and the rider confirms again', async (_, change) => {
+    const go = await tapAndHold();
+    await act(async () => { change(); });
+    await go();
+    expect(rideInserts()).toHaveLength(0);
+    expect(useRideStore.getState().error).toBe(AGAIN);
+  });
+});
+
 describe('c3 B6: one decision between the code and the partner place', { timeout: 60_000 }, () => {
   beforeEach(async () => { await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico'); });
 
@@ -603,32 +672,40 @@ describe('c3 B6: one decision between the code and the partner place', { timeout
     expect(sentPromo()).toBe(promoId);
   });
 
-  // Round 2 of the same review: the tap came while the place's answer was on its way.
+  // Cycle 4: the price waits for the place's answer, so nothing can be asked for before it.
+  const PARTNER = '/rest/v1/rpc/get_partner_discount_for_dropoff';
   it.each([
-    ['larger', 150, null],
-    ['equal', 125, PROMO_ID],
-    ['smaller', 100, PROMO_ID],
-  ] as const)('the place\'s answer comes after the tap, with a %s discount: only a code that wins goes', async (_, cup, promoId) => {
+    ['larger', 150, 'Solicitar viaje Triciclo · 1,100 CUP', null],
+    ['equal', 125, 'Solicitar viaje Triciclo · 1,125 CUP', PROMO_ID],
+    ['smaller', 100, 'Solicitar viaje Triciclo · 1,125 CUP', PROMO_ID],
+  ] as const)('the button waits for the place, which gives a %s discount', async (_, cup, request, promoId) => {
     const waiting: Array<(r: Response) => void> = [];
-    const PARTNER = '/rest/v1/rpc/get_partner_discount_for_dropoff';
     backend.onPath(PARTNER, () => new Promise<Response>((resolve) => { waiting.push(resolve); }));
     await showHomePromos('HOME10');
-    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
-    await settled();
-    expect(rideInserts()).toHaveLength(0);
+    await waitFor(() => expect(checks()).toBe(1));
+    const button = await waitFor(() => getButton('Actualizando tarifa…'));
+    expect(isDisabled(button)).toBe(true);
     await act(async () => { for (const answer of waiting.splice(0)) answer(json({ found: true, place_name: 'Paladar Prueba', discount_cup: cup })); });
+    await press(await waitFor(() => getButton(request)));
     await waitFor(() => expect(rideInserts()).toHaveLength(1));
     expect(sentPromo()).toBe(promoId);
   });
 
-  it('no answer from the place in five seconds: the ride goes with the price on the button', async () => {
-    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => new Promise<Response>(() => {}));
+  it('no answer from the place in five seconds: the button comes back and the code goes', async () => {
+    backend.onPath(PARTNER, () => new Promise<Response>(() => {}));
     await showHomePromos('HOME10');
-    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
-    await settled();
-    expect(rideInserts()).toHaveLength(0);
-    await waitFor(() => expect(rideInserts()).toHaveLength(1), 8000);
+    await waitFor(() => getButton('Actualizando tarifa…'));
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'), 8000));
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
     expect(sentPromo()).toBe(PROMO_ID);
+  });
+
+  it('a code the rider typed does not wait for the place', async () => {
+    backend.onPath(PARTNER, () => new Promise<Response>(() => {}));
+    await chooseHotelNacional();
+    await typeInto(await openPromoField(), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
   });
 
   it('a home code that was not sent is not carried when the ride is canceled', async () => {

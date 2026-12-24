@@ -18,7 +18,14 @@ export function usePartnerDiscount(...args: Parameters<typeof usePartnerDiscount
   return usePartnerDiscountRead(...args).discount;
 }
 
-/** The same, telling «there is none» from «the answer is still on its way» (TG-84). */
+/** How long the price waits for the partner place before going on without it. */
+const PARTNER_WAIT_MS = 5000;
+
+/**
+ * The same, telling «there is none» from «the answer is still on its way» (TG-84). `pending` lasts
+ * PARTNER_WAIT_MS at most: a line that does not answer must not hold the booking. A later answer
+ * still counts.
+ */
 export function usePartnerDiscountRead(
   dropoff: { latitude: number; longitude: number } | null | undefined,
   fareCup: number,
@@ -34,7 +41,10 @@ export function usePartnerDiscountRead(
     partnerPlaceService.getDiscountForDropoff(dropoff.latitude, dropoff.longitude, fareCup, rideMode)
       .catch((): PartnerDiscount => ({ found: false }))
       .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null }); });
-    return () => { current = false; };
+    const giveUp = setTimeout(() => {
+      if (current) setRead((read) => (read?.key === key && read.quote === quote ? read : { key, quote, discount: null }));
+    }, PARTNER_WAIT_MS);
+    return () => { current = false; clearTimeout(giveUp); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
   }, [key, quote]);
 

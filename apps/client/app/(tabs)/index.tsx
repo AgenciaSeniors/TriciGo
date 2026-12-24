@@ -3923,7 +3923,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide({ partnerDiscountCup: partnerPending ? undefined : partnerDiscountCup });
+    void confirmRide({ partnerDiscountCup });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4045,7 +4045,8 @@ function SelectingView({ openPicker, homePromoCode }: {
       eligible: signupPromoEligible,
     });
     if (action === 'validate') void validatePromo({ auto: true });
-    else if (action === 'clear') setPromoResult(null);
+    // Only the discount goes: a refusal is about the code, and says why again on a ride it applies to.
+    else if (action === 'clear') useRideStore.getState().dropPromoDiscount();
   }, [promoCode, signupPromo?.code, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo, setPromoResult]);
   // TG-106: a code that was applied to a ride the rider cancelled comes back to
   // the next booking (cancelling released its use on the server) and is checked
@@ -4095,11 +4096,15 @@ function SelectingView({ openPicker, homePromoCode }: {
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
   const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  const homeCodeInField = useRideStore((s) => s.promoEntry.origin === 'home');
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
   const { discount: partnerDiscount, pending: partnerPending } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
+  // The home's code loses to a larger discount of the place and is not sent then, so the price
+  // waits for that answer (TG-84). A code the rider brought goes either way.
+  const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;
   const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
   const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
@@ -4464,7 +4469,7 @@ function SelectingView({ openPicker, homePromoCode }: {
     tooFar: tooFar !== null,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
-    estimating: isFareEstimating || defaultSelection === 'wait',
+    estimating: isFareEstimating || defaultSelection === 'wait' || waitsForPlace,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
     deliveryVehicleChosen,
@@ -5340,7 +5345,7 @@ function SelectingView({ openPicker, homePromoCode }: {
               </View>
             )}
             {/* QA R5-08: an invalid code used to leave no message here. */}
-            {promoResult && !promoResult.valid && (
+            {promoResult && !promoResult.valid && !signupPromoBlocked && (
               <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
                 {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
               </Text>

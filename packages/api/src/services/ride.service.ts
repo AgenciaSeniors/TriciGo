@@ -78,7 +78,7 @@ import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
-import { validate, createRideSchema } from '../schemas';
+import { validate, createRideSchema, uuidSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
@@ -2982,11 +2982,11 @@ export const rideService = {
     if (!rpcError) {
       const result = (rpcData ?? {}) as Record<string, unknown>;
       const { promotion_id: id, discount_amount: discount, error: reason } = result;
-      if (result.valid === true && typeof id === 'string' && id !== '' && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
+      if (result.valid === true && uuidSchema.safeParse(id).success && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
         return {
           valid: true,
           // Minimal Promotion stub — callers only need id + code + type.
-          promotion: { id, code: result.code, type: result.type } as Promotion,
+          promotion: { id: id as string, code: result.code, type: result.type } as Promotion,
           discountAmount: discount,
         };
       }
@@ -3062,13 +3062,14 @@ export const rideService = {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('get_my_signup_promotion');
     if (error) {
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '')) return null;
+      // This function missing, and no other one: a helper it calls that is missing is a failed read.
+      if (error.code === 'PGRST202' || /could not find the function (public\.)?get_my_signup_promotion\b/i.test(error.message ?? '')) return null;
       logger.warn('get_my_signup_promotion_failed', { error: error.message });
       throw error;
     }
     if (Array.isArray(data) && data.length === 0) return null;
     const row = (Array.isArray(data) ? data[0] : null) as {
-      code?: string;
+      code?: unknown;
       type: Promotion['type'];
       discount_percent: number | string | null;
       discount_fixed_cup: number | string | null;
@@ -3076,7 +3077,7 @@ export const rideService = {
       valid_until: string | null;
       signup_code: string;
     } | null;
-    if (!row?.code) throw new Error('get_my_signup_promotion: unexpected answer');
+    if (typeof row?.code !== 'string' || !row.code.trim()) throw new Error('get_my_signup_promotion: unexpected answer');
     return {
       code: row.code,
       type: row.type,

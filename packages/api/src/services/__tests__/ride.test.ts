@@ -2681,7 +2681,7 @@ describe('rideService.validatePromoCode', () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         valid: true,
-        promotion_id: 'promo-rpc-1',
+        promotion_id: '44444444-4444-4444-8444-444444444444',
         code: 'SAVE20',
         type: 'percentage_discount',
         discount_amount: 1000,
@@ -2702,7 +2702,7 @@ describe('rideService.validatePromoCode', () => {
     });
     expect(result.valid).toBe(true);
     expect(result.discountAmount).toBe(1000);
-    expect(result.promotion?.id).toBe('promo-rpc-1');
+    expect(result.promotion?.id).toBe('44444444-4444-4444-8444-444444444444');
     expect(result.promotion?.code).toBe('SAVE20');
   });
 
@@ -2736,11 +2736,13 @@ describe('rideService.validatePromoCode', () => {
     ['a blank reason', { valid: false, error: '   ' }],
     ['a reason the contract does not have', { valid: false, error: 'internal_error' }],
     ['valid as a text', { valid: 'false', error: 'expired' }],
-    ['valid as a text, with a discount', { valid: 'false', promotion_id: 'promo-1', discount_amount: 125 }],
+    ['valid as a text, with a discount', { valid: 'false', promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: 125 }],
     ['accepted without its promotion', { valid: true, discount_amount: 125 }],
-    ['accepted without its discount', { valid: true, promotion_id: 'promo-1' }],
-    ['accepted with a negative discount', { valid: true, promotion_id: 'promo-1', discount_amount: -5 }],
-    ['accepted with a discount that is a text', { valid: true, promotion_id: 'promo-1', discount_amount: '125' }],
+    ['accepted without its discount', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444' }],
+    ['accepted with a negative discount', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: -5 }],
+    ['accepted with a discount that is a text', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: '125' }],
+    ['accepted with an id that createRide refuses', { valid: true, promotion_id: 'promo-1', discount_amount: 125 }],
+    ['accepted with a blank id', { valid: true, promotion_id: '   ', discount_amount: 125 }],
   ])('throws when the answer is not about the code: %s', async (_, data) => {
     mockRpc.mockResolvedValueOnce({ data, error: null });
     await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('validate_promo_code');
@@ -4182,6 +4184,10 @@ describe('rideService.readMySignupPromotion', () => {
     ['no body', { data: null, error: null }],
     ['an answer that is no list', { data: {}, error: null }],
     ['a row without its code', { data: [{ type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a blank code', { data: [{ code: '   ', type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a code that is a number', { data: [{ code: 12, type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a code that is an object', { data: [{ code: { a: 1 }, type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['another function missing', { data: null, error: { code: 'XX000', message: 'Could not find the function public.other()' } }],
   ])('throws when it could not be read: %s', async (_, answer) => {
     mockRpc.mockResolvedValueOnce(answer);
     await expect(rideService.readMySignupPromotion()).rejects.toBeTruthy();
