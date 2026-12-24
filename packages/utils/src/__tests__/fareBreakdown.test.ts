@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FARE_RIDES, PAID_FARE_RIDES, readCup, sumRead } from '../../../screen-test/src/fareRides';
 import {
   driverExpectedFare,
-  offerAmount,
+  driverRideAmount,
   driverFare,
   driverFareRows,
   fareLineAmount,
@@ -206,11 +206,11 @@ describe("the driver's side of a charged ride", () => {
   });
 });
 
-describe('offerAmount: an amount of the offer, in the currency the passenger pays with', () => {
+describe('driverRideAmount: an amount of a ride for its driver, in the currency the passenger pays with', () => {
   it.each([
     ['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 CUP'], [undefined, '2,500 CUP'],
   ])('%s', (payment_method, said) => {
-    expect(offerAmount({ payment_method }, 2500)).toBe(said);
+    expect(driverRideAmount({ payment_method }, 2500)).toBe(said);
   });
 });
 
@@ -232,7 +232,7 @@ describe('driverExpectedFare: what a ride should leave, before it is charged', (
   });
 
   // complete_ride_and_pay (00560) pays the driver back only for a code or a partner place. The card used to
-  // promise any discount: a promotion deleted while the ride searches leaves one with neither.
+  // promise any discount: a super admin deleting the promotion while the ride searches leaves one with neither.
   it.each([
     ['a promotion code', { promo_code_id: 'promo-1' }, { keepsCup: 1700, coveredCup: 500 }],
     ['a partner place', { partner_discount_cup: 500 }, { keepsCup: 1700, coveredCup: 500 }],

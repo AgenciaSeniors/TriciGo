@@ -90,6 +90,27 @@ if [ "$MIG" != none ]; then
     left=$(db -c "SELECT count(*) FROM pg_proc WHERE proname = '_offer_push_fare'")
     [ "$left" = 0 ] || fails+=$'\n'"unknown body: the migration left _offer_push_fare behind"
   fi
+  # The same with the assignment, which is patched second.
+  fresh
+  db -c "SET ROLE postgres; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure),
+         'Abre la app.', 'Abre TriciGo.'); END \$x\$;" >/dev/null || { echo "could not change the assignment"; exit 2; }
+  if apply "$MIG"; then
+    fails+=$'\n'"unknown assignment: the migration ran"
+  else
+    left=$(db -c "SELECT count(*) FROM pg_proc WHERE proname = '_offer_push_fare' OR position('-- 00821' IN prosrc) > 0")
+    [ "$left" = 0 ] || fails+=$'\n'"unknown assignment: the migration left $left functions behind"
+  fi
+  # What the checks at the end look at: each one, broken after the first run, stops the second.
+  for broken in "ALTER FUNCTION public.notify_driver_new_offer() SECURITY INVOKER" \
+                "ALTER FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) OWNER TO service_role" \
+                "GRANT EXECUTE ON FUNCTION public.notify_driver_new_offer() TO authenticated" \
+                "GRANT EXECUTE ON FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) TO anon" \
+                "REVOKE EXECUTE ON FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) FROM authenticated"; do
+    fresh
+    apply "$MIG" || { fails+=$'\n'"checks: the migration failed"; break; }
+    db -c "$broken" >/dev/null || { echo "could not run: $broken"; exit 2; }
+    ! apply "$MIG" || fails+=$'\n'"checks: the migration accepted: $broken"
+  done
   # Another setting of the function is kept; a search_path that is not public, pg_catalog stops it.
   fresh
   db -c "ALTER FUNCTION public.notify_driver_new_offer() SET statement_timeout = '5s'" >/dev/null || { echo "could not set a setting"; exit 2; }
@@ -108,6 +129,14 @@ if [ "$MIG" != none ]; then
   db -c "ALTER FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) SET search_path = pg_catalog, public" >/dev/null || { echo "could not set search_path"; exit 2; }
   if apply "$MIG"; then
     fails+=$'\n'"search_path: the migration accepted another order on the assignment"
+  fi
+  # Applied by a role that is not postgres, the pushes could not call the helpers: it stops, whole.
+  fresh
+  if db -1 -f "$MIG" >/dev/null 2>&1; then
+    fails+=$'\n'"another role: the migration ran as a role whose helpers postgres cannot execute"
+  else
+    left=$(db -c "SELECT count(*) FROM pg_proc WHERE proname = '_offer_push_fare'")
+    [ "$left" = 0 ] || fails+=$'\n'"another role: the migration left _offer_push_fare behind"
   fi
   rm -rf "$TMP"
 fi

@@ -18,6 +18,9 @@ passenger|cash|f|2500|400|0|0|f|2,100 CUP|
 passenger|tricicoin|f|2500|700|300|0|f|1,800 TriciCoin|
 passenger|tricicoin|f|2500|300|300|0|f|2,200 TriciCoin|
 passenger|tricicoin|f|2500|800|300|0|t|1,700 TriciCoin|500 TriciCoin
+passenger|cash|f|2500|550|300|250|f|1,950 CUP|250 CUP
+passenger|cash|f|500|900|0|0|t|0 CUP|500 CUP
+passenger|stripe|f|2500|0|0|0|f|2,500 CUP|
 passenger|cash|f|2500|2500|0|0|t|0 CUP|2,500 CUP
 passenger|tricicoin|f|850|0|0|0|f|850 TriciCoin|
 passenger|cash|f|1234567|0|0|0|f|1,234,567 CUP|

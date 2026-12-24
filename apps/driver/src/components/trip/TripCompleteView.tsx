@@ -27,7 +27,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
-  driverFare, driverFareRows, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic, TRICICOIN_NAME,
+  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
@@ -173,11 +173,11 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
   // RideCompleteView (showTrc = payment_method === 'tricicoin').
   const isTrc = activeTrip.payment_method === 'tricicoin';
-  const fmtMoney = (cup: number) => (isTrc ? formatTRC(cup) : formatCUP(cup));
+  const fmtMoney = (cup: number) => driverRideAmount(activeTrip, cup);
   // TG-36: the lines of the trip's detail, the PDF and the e-mail. The commission and the subsidy
   // are the ones the server recorded; until they are read, neither they nor what stays is worked
   // out here: the general rate gave a wrong commission on a company ride.
-  const unit = isTrc ? TRICICOIN_NAME : undefined;
+  const unit = driverRideUnit(activeTrip);
   const income = driverFare(
     { ...activeTrip, final_fare_cup: fare },
     money ?? { commissionCup: null, commissionRate: null, subsidyCup: null },

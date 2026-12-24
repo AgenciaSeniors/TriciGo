@@ -1689,4 +1689,19 @@ describe('what the trip should leave the driver', () => {
     const label = `${tr('trip.earned', D)}: ${keeps} CUP`;
     await waitFor(() => expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull(), WAIT_MS);
   });
+
+  // TG-102: a ride has one currency. In cash, the TriciCoin line under the amount stays.
+  it.each([
+    ['tricicoin', '2,125 TriciCoin', false],
+    ['cash', '2,125 CUP', true],
+  ])('paid with %s: %s', async (payment_method, amount, equivalent) => {
+    useDriverRideStore.setState({ activeTrip: { ...ride('accepted'), payment_method, estimated_fare_trc: 2500 } as unknown as Ride });
+    await renderScreen(DriverTripView);
+    const box = await waitFor(() => {
+      const el = document.querySelector(`[aria-label="${tr('trip.earned', D)}: ${amount}"]`);
+      expect(el).not.toBeNull();
+      return el!;
+    }, WAIT_MS);
+    expect(box.textContent!.includes('~2,125 TriciCoin')).toBe(equivalent);
+  });
 });

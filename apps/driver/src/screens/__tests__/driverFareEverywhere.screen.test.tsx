@@ -46,6 +46,8 @@ import { useDriverRideStore } from '@/stores/ride.store';
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
+/** An amount of the ride as the driver's trip screens say it (TG-102): in TriciCoin on a TriciCoin ride. */
+const ofRide = (c: FareRideCase, cup: string) => (c.ride.payment_method === 'tricicoin' ? cup.replace(/CUP$/, 'TriciCoin') : cup);
 
 /** The amount next to a line's words, without its TriciCoin equivalent. Undefined when the line is not shown. */
 function amountOf(label: string): number | undefined {
@@ -133,8 +135,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     show(c);
     const keeps = c.driver!.keeps;
     const list = await renderScreen(TripsScreen);
-    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${keeps}`));
-    const subsidy = `Subsidio de la promoción: +${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`;
+    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${ofRide(c, keeps)}`));
+    const subsidy = `Subsidio de la promoción: +${ofRide(c, `${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`)}`;
     if (c.driver!.subsidyCup) expect(screenText()).toContain(subsidy);
     else expect(screenText()).not.toContain('Subsidio');
     await list.unmount();
@@ -144,9 +146,10 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
 
   // Codex R1-02: a fare of 800 with 120 of commission said 680, and the 170 TriciGo paid made it 850.
   it.each([
-    ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' })],
-    ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' })],
-  ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label) => {
+    // The list says the ride's currency; Ganancias adds up rides of every kind, in CUP.
+    ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' }), 'TriciCoin'],
+    ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' }), 'CUP'],
+  ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label, unit) => {
     const promo = named('with a promotion, in TriciCoin');
     const paid = { estimated_fare_cup: 1000, final_fare_cup: 800, discount_amount_cup: 200, wallet_amount_cup: 800 };
     show({
@@ -167,8 +170,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
 
     fails = false;
     await press(getButton('Reintentar'));
-    await waitFor(() => expect(screenText()).toContain(`${label}850 CUP`));
-    expect(screenText()).toContain('+170 CUP');
+    await waitFor(() => expect(screenText()).toContain(`${label}850 ${unit}`));
+    expect(screenText()).toContain(`+170 ${unit}`);
     expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
   });
 

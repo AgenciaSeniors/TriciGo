@@ -55,7 +55,7 @@ SELECT pg_temp.check(format('S%s support, %s %s%s, %s less %s', n, ride_mode, pa
   pg_temp.assign_body(pg_temp.ride('Calle 23', estimated, discount, shared, partner, promo_code, payment_method, is_split, 3200, ride_mode)),
   'Recogida: Calle 23 · ' || fare || COALESCE(' · +' || paid_back || ' de promoción, los paga TriciGo', '') || '. Abre la app.')
 FROM rehearsal.card_case ORDER BY n;
-SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 22)::text FROM rehearsal.card_case), 'true');
+SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 25)::text FROM rehearsal.card_case), 'true');
 
 -- 1. No discount: the fare as the card writes it.
 SELECT pg_temp.check('T01 new offer, no discount, cash',
@@ -71,7 +71,7 @@ SELECT pg_temp.check('T04 new offer, no discount, long address keeps the 50-char
   pg_temp.offer_body(pg_temp.ride(repeat('Calle Obispo ', 6), 2500, 0, 0, 0, false)),
   'Recogida: ' || left(repeat('Calle Obispo ', 6), 50) || '… · Viaje 3.2 km · 2,500 CUP');
 
--- 2. A promo TriciGo pays back: the fare after the discount and the card's words.
+-- 2. A promo TriciGo pays back: the fare after the discount, and the amount the card says.
 SELECT pg_temp.check('T05 new offer, promo 500, cash',
   pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
   'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
@@ -96,6 +96,28 @@ SELECT pg_temp.check('T11 new offer, a free ride',
 SELECT pg_temp.check('T12 new offer, promo, no trip distance',
   pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true, 'cash', false, 0)),
   'Recogida: Calle 23 y L, Vedado · 2,000 CUP · +500 CUP de promoción, los paga TriciGo');
+
+-- 2b. A re-armed offer (00524) rings once more, with the same text; raised by the rider (00708), with its
+-- title; withdrawn or taken, never.
+CREATE FUNCTION pg_temp.rearm(p_raise boolean, p_set text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_id bigint; v_ride uuid := pg_temp.ride('Calle 23 y L', 2500, 500, 0, 0, true, 'tricicoin');
+BEGIN
+  PERFORM pg_temp.offer_body(v_ride);
+  UPDATE public.ride_offers SET status = 'expired' WHERE ride_id = v_ride;
+  UPDATE public.rides SET estimated_fare_cup = 2750 WHERE id = v_ride;
+  SELECT max(id) INTO v_id FROM public.test_http_calls;
+  PERFORM set_config('app.ride_fare_raise', CASE WHEN p_raise THEN '1' ELSE '' END, false);
+  EXECUTE format('UPDATE public.ride_offers SET %s WHERE ride_id = %L', p_set, v_ride);
+  PERFORM set_config('app.ride_fare_raise', '', false);
+  RETURN (SELECT count(*) || ' ' || COALESCE(string_agg((body->>'title') || ' / ' || (body->>'body'), ' | '), '')
+          FROM public.test_http_calls WHERE id > v_id);
+END $$;
+SELECT pg_temp.check('T34 a re-armed offer', pg_temp.rearm(false, $q$status = 'pending'$q$),
+  '1 Viaje disponible cerca / Recogida: Calle 23 y L · Viaje 3.2 km · 2,250 TriciCoin · +500 TriciCoin de promoción, los paga TriciGo');
+SELECT pg_temp.check('T35 a re-armed offer the rider raised', pg_temp.rearm(true, $q$status = 'pending'$q$),
+  '1 El pasajero subió la oferta / Recogida: Calle 23 y L · Viaje 3.2 km · 2,250 TriciCoin · +500 TriciCoin de promoción, los paga TriciGo');
+SELECT pg_temp.check('T36 a withdrawn offer', pg_temp.rearm(false, $q$status = 'pending', withdrawn_at = now()$q$), '0 ');
+SELECT pg_temp.check('T37 an offer that was taken', pg_temp.rearm(false, $q$status = 'superseded'$q$), '0 ');
 
 -- 3. A discount nobody pays back: the fare after it, and no promise.
 SELECT pg_temp.check('T13 new offer, shared ride only',
@@ -180,7 +202,7 @@ SELECT pg_temp.check('T28 the six helpers exist',
                        '_offer_push_body', '_assign_push_body'))::text,
   '6');
 
--- 6. A text that fails keeps today's text, and never stops the offer or the assignment.
+-- 6. A text that fails keeps the text it had, and never stops the offer or the assignment.
 DO $broken$
 BEGIN
   -- Only to prove the fallback: a helper that raises.
@@ -189,10 +211,10 @@ BEGIN
 EXCEPTION WHEN undefined_function OR invalid_function_definition THEN NULL;
 END
 $broken$;
-SELECT pg_temp.check('T23 new offer, broken text: today''s text',
+SELECT pg_temp.check('T23 new offer, broken text: the text it had',
   pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
   'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
-SELECT pg_temp.check('T24 support, broken text: today''s text',
+SELECT pg_temp.check('T24 support, broken text: the text it had',
   pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
   'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');
 SELECT pg_temp.check('T25 offers made with the broken text',
@@ -204,9 +226,9 @@ BEGIN
   CREATE OR REPLACE FUNCTION public._offer_push_fare(p_ride public.rides) RETURNS text LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''broken''; END';
 END
 $broken$;
-SELECT pg_temp.check('T31 new offer, broken fare: today''s text',
+SELECT pg_temp.check('T31 new offer, broken fare: the text it had',
   pg_temp.offer_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
   'Recogida: Calle 23 y L, Vedado · Viaje 3.2 km · 2500 CUP');
-SELECT pg_temp.check('T32 support, broken fare: today''s text',
+SELECT pg_temp.check('T32 support, broken fare: the text it had',
   pg_temp.assign_body(pg_temp.ride('Calle 23 y L, Vedado', 2500, 500, 0, 0, true)),
   'Recogida: Calle 23 y L, Vedado · 2500 CUP. Abre la app.');

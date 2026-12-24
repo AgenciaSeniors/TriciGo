@@ -12,7 +12,7 @@
 -- Eduardo, 2026-12-24: the push and the card name the same currency, TriciCoin on a TriciCoin ride:
 --   "Recogida: <dirección> · Viaje 3.2 km · 2,500 TriciCoin"
 -- Until now both said CUP on every ride, and the push without commas ("2500 CUP"). The card changes in
--- the same PR (offerAmount, packages/utils/src/farePresentation.ts), and one table of cases,
+-- the same PR (driverRideAmount, packages/utils/src/farePresentation.ts), and one table of cases,
 -- supabase/tests/00821/card-cases.psv, is read by the rehearsal (this push) and by
 -- offerCardCurrency.screen.test.tsx (the card), so neither changes its currency, its fare or what
 -- TriciGo adds alone.
@@ -25,14 +25,15 @@
 -- (promo_code_id IS NOT NULL OR partner_discount_cup > 0): a promo code (typed, the signup code's
 -- promotion of 00665, the apology coupon of 00674) or a partner place's discount (00559/00560). The
 -- shared-ride discount (00347) is never paid back: the driver's side of it is the street cash of the
--- extra riders. There is no level, referral or corporate fare discount: the referral pays a wallet
+-- extra riders. The amount is the discount itself, as on the card; the commission comes off the whole
+-- fare, so 500 leaves 425 in the driver's wallet at 15 %. There is no level, referral or corporate fare discount: the referral pays a wallet
 -- bonus, the level is a badge, a company pays a lower commission, not a lower fare. All of these
 -- columns are written by the BEFORE INSERT triggers of rides, before dispatch inserts the offer, so
 -- the ride already says it when the push goes out.
 --
 -- To keep the words on the phone's screen the body aims at 100 characters: the pickup address gives way
 -- (never under 15 characters), with "…" where it is cut. With no discount there is room for the 50
--- characters the offer has today.
+-- characters the offer had. "Para las 3:22 p. m. (hora de Cuba)." of 00739 goes before, and is not counted.
 --
 -- Two functions, patched in place from the live body, each behind its md5:
 --   notify_driver_new_offer()                       568cb4184bc590ad7be287fcf4372b69 (00781)
@@ -41,17 +42,21 @@
 --     -> 17722138b4f9ba344776dfef4355a249
 --   the same one after 00816                        76058720386155402c9f2786ad449202
 --     => 350bdb450f679d0a55b9d0fd172f6e6d
--- 00816 (a service turned off keeps the rides already requested) goes in before this one, or is not in
--- at all: if this one went first, 00816 would find a body it does not know and stop.
--- The two bodies of today were read in production on 2026-12-23 (read only). They are what 00356 + 00708 + 00781
--- leave for the push, and 00628 + 00671 + 00677 + 00683 + 00753 + 00781 + 00739 for the assignment.
--- With any other body this migration stops with nothing applied. To read them again:
+-- 00816 (a service turned off keeps the rides already requested) goes in before this one: if this one
+-- went first, 00816 would find a body it does not know and stop. The body before 00816 is accepted too,
+-- for a database without it.
+-- Production, read on 2026-12-24 after 00816 (read only): 568cb418… and 76058720…, so there the
+-- assignment ends on 350bdb45…. They are what 00708 + 00781 leave over the push of production
+-- (00356 with fewer comments, supabase/tests/00708/live-bodies.sql), and 00628 + 00671 + 00677 + 00683 +
+-- 00753 + 00781 + 00739 + 00816 for the assignment.
+-- With any other body it stops with nothing applied, when it runs as one transaction (apply_migration,
+-- db push, the SQL Editor, psql -1). To read the bodies again:
 --   SELECT p.oid::regprocedure, md5(replace(p.prosrc, chr(13), '')), p.proconfig
 --   FROM pg_proc p WHERE p.oid IN ('public.notify_driver_new_offer()'::regprocedure,
 --                                  'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure);
 --
 -- A failing text never stops the offer nor the assignment: the new text is built by _offer_push_body /
--- _assign_push_body, which return NULL on any error, and the push then keeps today's text. The patched
+-- _assign_push_body, which return NULL on any error, and the push then keeps the text it had. The patched
 -- functions keep their owner, grants, SECURITY DEFINER, search_path and their own exception handling.
 -- A second run finds the new bodies and changes nothing. A later migration that redefines one of the
 -- two functions starts from the body this one leaves and keeps its "-- 00821" line.
@@ -61,22 +66,21 @@ SET LOCAL lock_timeout = '5s';
 
 -- 1. The texts ----------------------------------------------------------------------------------
 
--- What TriciGo adds to the driver's pay for this ride's discount, in CUP; 0 when nothing.
+-- The part of the discount TriciGo pays, in CUP, before the commission; 0 when nothing. The same as
+-- coveredCup of driverExpectedFare, which the card reads.
 CREATE OR REPLACE FUNCTION public._offer_paid_back_discount_cup(p_ride public.rides)
 RETURNS integer
 LANGUAGE sql
 STABLE
 SET search_path = public, pg_catalog
 AS $fn$
-  SELECT CASE
-    WHEN GREATEST(COALESCE(p_ride.discount_amount_cup, 0) - COALESCE(p_ride.shared_ride_discount_cup, 0), 0) > 0
-     AND (p_ride.promo_code_id IS NOT NULL OR COALESCE(p_ride.partner_discount_cup, 0) > 0)
-    THEN GREATEST(COALESCE(p_ride.discount_amount_cup, 0) - COALESCE(p_ride.shared_ride_discount_cup, 0), 0)
-    ELSE 0
-  END
+  SELECT CASE WHEN p_ride.promo_code_id IS NOT NULL OR COALESCE(p_ride.partner_discount_cup, 0) > 0
+    THEN GREATEST(LEAST(COALESCE(p_ride.discount_amount_cup, 0), COALESCE(p_ride.estimated_fare_cup, 0))
+                  - COALESCE(p_ride.shared_ride_discount_cup, 0), 0)
+    ELSE 0 END
 $fn$;
 
--- An amount of the ride in the currency the rider pays with, as offerAmount writes it on the card:
+-- An amount of the ride in the currency the rider pays with, as driverRideAmount writes it on the card:
 -- "2,000 CUP", "2,000 TriciCoin".
 CREATE OR REPLACE FUNCTION public._ride_amount_text(p_ride public.rides, p_cup integer)
 RETURNS text
@@ -268,6 +272,15 @@ BEGIN
                AND (has_function_privilege('anon', p.oid, 'EXECUTE')
                     OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))) THEN
     RAISE EXCEPTION '00821: a client can execute a text helper';
+  END IF;
+  -- The pushes run as postgres. A helper it cannot call fails outside the helper, where the old text is
+  -- not used and the push is lost: the migration was applied by another role.
+  IF (SELECT count(*) FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace
+        AND p.proname IN ('_offer_paid_back_discount_cup', '_ride_amount_text', '_offer_push_fare', '_push_fit',
+                          '_offer_push_body', '_assign_push_body')
+        AND has_function_privilege('postgres', p.oid, 'EXECUTE')) <> 6 THEN
+    RAISE EXCEPTION '00821: postgres cannot execute the six text helpers: apply this as postgres';
   END IF;
 END
 $check$;

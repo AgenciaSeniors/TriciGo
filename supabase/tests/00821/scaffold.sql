@@ -1,5 +1,5 @@
 -- Scaffold of the rehearsal of 00821 (the offer push says the discounted fare, TG-102): the columns
--- the two patched functions read, stubs of what they call, and the two functions as production has them
+-- the two patched functions read, stubs of what they call, and the two functions as 00739 leaves them
 -- (live-bodies.sql, checked by md5 at the end). No PostGIS: the patched code never reads a location.
 SET client_min_messages = warning;
 
@@ -87,6 +87,9 @@ REVOKE ALL ON FUNCTION public.notify_driver_new_offer() FROM PUBLIC, anon, authe
 REVOKE ALL ON FUNCTION public.admin_assign_ride_to_driver(uuid, uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_assign_ride_to_driver(uuid, uuid, text) TO authenticated, service_role;
 CREATE TRIGGER trg_notify_driver_new_offer AFTER INSERT ON public.ride_offers FOR EACH ROW EXECUTE FUNCTION public.notify_driver_new_offer();
+-- 00524: an offer that expired rings again when it is re-armed, with the same function.
+CREATE TRIGGER trg_notify_driver_reoffer AFTER UPDATE OF status ON public.ride_offers FOR EACH ROW
+  WHEN (OLD.status = 'expired' AND NEW.status = 'pending') EXECUTE FUNCTION public.notify_driver_new_offer();
 
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO authenticated;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO authenticated;
@@ -103,7 +106,7 @@ DO $md5$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_driver_new_offer()'::regprocedure) <> '568cb4184bc590ad7be287fcf4372b69'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure) <> '71499ed45801a9d1fa7f3140ef9b4691' THEN
-    RAISE EXCEPTION 'scaffold: a live body is not the one of production';
+    RAISE EXCEPTION 'scaffold: a body is not the one 00821 starts from';
   END IF;
 END
 $md5$;

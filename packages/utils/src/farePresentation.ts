@@ -774,12 +774,17 @@ export function driverExpectedFare(ride: DriverExpectedFareRide, commissionRate:
 }
 
 /**
- * An amount of an offer in the currency the passenger pays with: "2,500 TriciCoin" on a TriciCoin
- * ride, "2,500 CUP" on any other. The end of the trip says it the same way. The push of the offer
- * says it too, from the database (_ride_amount_text, 00821): change the two together.
+ * The currency a driver reads a ride's amounts in: the one the passenger pays with. TriciCoin on a
+ * TriciCoin ride, CUP on any other. Cash to collect is always CUP. The push of the offer says it too,
+ * from the database (_ride_amount_text, 00821): change the two together.
  */
-export function offerAmount(ride: { payment_method?: string | null }, cup: number): string {
-  return fareAmount(cup, ride.payment_method === 'tricicoin' ? TRICICOIN_NAME : undefined);
+export function driverRideUnit(ride: { payment_method?: string | null }): string {
+  return ride.payment_method === 'tricicoin' ? TRICICOIN_NAME : 'CUP';
+}
+
+/** "2,500 TriciCoin" on a TriciCoin ride, "2,500 CUP" on any other. */
+export function driverRideAmount(ride: { payment_method?: string | null }, cup: number): string {
+  return fareAmount(cup, driverRideUnit(ride));
 }
 
 // ──────────────────────────────────────────────
