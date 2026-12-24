@@ -3052,7 +3052,7 @@ WHERE bucket_id = 'driver-documents'
 
 **Estado:**
 - **Los 135 huérfanos se borraron el 2026-10-15 (01:43 UTC), con autorización del dueño.** Eran 39 de 6 cuentas del borrado previo al lanzamiento (el 2026-06-07; su fila sigue en `zzz_backup_prelaunch_driver_profiles`) y 96 de 16 cuentas eliminadas en julio. Se borraron con la API de Storage: `net.http_delete` a `/storage/v1/object/driver-documents` con `{prefixes}` y `get_service_role_key()` dentro de la consulta, en tandas de 100 y 35. La consulta solo disparaba el borrado si el conjunto seguía siendo exactamente el listado (mismo conteo y md5 de los nombres ordenados). Storage respondió 200 en las dos, quedaron 0 huérfanos y siguen los 996 archivos de conductores vivos.
-- **Funciones: desplegadas el 2026-10-15**, antes del merge de #1159: `delete-account` v20 y `admin-delete-pending-account` v11, con `verify_jwt=false` como antes. Se desplegaron con la CLI desde una exportación LF del árbol de git (`git -c core.autocrlf=false archive`; el worktree tenía los `.ts` en CRLF). Bajadas con `functions download`, los 4 archivos de cada una (`index.ts`, `service-key.ts`, `account-deletion.ts` y `account-storage-cleanup.ts`) son idénticos a master. Un POST sin `Authorization` responde 401 desde la propia función: arranca. Un redespliegue por MCP tiene que mandar los 4 archivos.
+- **Funciones: desplegadas el 2026-10-15**, antes del merge de #1159: `delete-account` v20 y `admin-delete-pending-account` v11, con `verify_jwt=false` como antes. Se desplegaron con la CLI desde una exportación LF del árbol de git (`git -c core.autocrlf=false archive`; el worktree tenía los `.ts` en CRLF). Bajadas con `functions download`, los 4 archivos de cada una (`index.ts`, `service-key.ts`, `account-deletion.ts` y `account-storage-cleanup.ts`) son idénticos a master. Un POST sin `Authorization` responde 401 desde la propia función: arranca. Un redespliegue por MCP tiene que mandar los 4 archivos. **Desde #2083 (24/12), `delete-account` son 5:** suma `_shared/apple-revocation.ts`, que quita el acceso de Apple con los secrets `APPLE_TEAM_ID`, `APPLE_KEY_ID` y `APPLE_PRIVATE_KEY`.
 - **No hubo prueba con una cuenta real** (decisión del dueño). La confirmación es la próxima eliminación de un conductor: su log tiene que mostrar `removed N of M driver document file(s)` con N igual a M, y la consulta de huérfanos tiene que seguir en 0.
 
 ### Bonos de una vez por persona: van atados al teléfono confirmado (00658, 2026-10-12)
@@ -3987,10 +3987,11 @@ Para que un agente pruebe las dos apps sin teléfono, contra prod. Se apoya en 0
 | María Pérez, +5355550100 | `f2b1564e-c0b3-44e5-86e7-7b2c5a0ff7ad` | Pasajera demo de las tiendas. Su sesión está guardada en el emulador. |
 | Carlos Hernández, +5355550101 | `feccfe1f-…` / `70fda82e-3fe3-4129-99fe-c6f5042e4f70` | Conductor demo de las tiendas, triciclo. |
 | QA Pasajero, +12025550140 | `ebdf285e-5016-4a86-9d52-013da2eadb25` | Pasajero que se maneja por SQL. |
-| QA Moto, +12025550141 | `defc7431-e647-4f66-972d-468416624750` / `2cde9fb0-8d2c-4a4d-9d3f-5310a3771a3f` | Moto `QA-0141`. |
-| QA Auto, +12025550142 | `49d106b1-a128-4a3f-821d-7017a8d93e80` / `2d148ee0-9080-4df2-a45e-d8938ef070c8` | Auto `QA-0142`. |
-| QA Confort, +12025550143 | `c657f1d9-40a6-4560-8b70-2cce4c1b8bf6` / `ac85d5e2-a073-477e-99cb-ed6a167892c4` | Confort `QA-0143`. |
+| QA Moto («Jorge Valdés»), +12025550141 | `defc7431-e647-4f66-972d-468416624750` / `2cde9fb0-8d2c-4a4d-9d3f-5310a3771a3f` | Moto `QA-0141`. |
+| QA Auto («Luis Herrera»), +12025550142 | `49d106b1-a128-4a3f-821d-7017a8d93e80` / `2d148ee0-9080-4df2-a45e-d8938ef070c8` | Auto `QA-0142`. |
+| QA Confort («Miguel Torres»), +12025550143 | `c657f1d9-40a6-4560-8b70-2cce4c1b8bf6` / `ac85d5e2-a073-477e-99cb-ed6a167892c4` | Confort `QA-0143`. |
 
+- **Los conductores QA tienen un nombre corriente desde el 24/12 (TG-75):** los revisores de las tiendas los ven en los viajes de la cuenta demo.
 - **Las QA usan números de ficción de Estados Unidos** (el rango 555-01xx está reservado para ficción): nadie recibe su código, así que nadie puede entrar con ellas desde una app. Se manejan solo por SQL. Se crearon con la API admin de GoTrue: `net.http_post` a `/auth/v1/admin/users` con `phone_confirm`, y `get_service_role_key()` dentro de la consulta.
 - **Los choferes QA quedaron aprobados y desconectados**, cada uno con 5000 en `tricicoin`. Se los cargó `admin_adjust_wallet`, actuando como la cuenta de plataforma, porque `accept_ride_v2` exige saldo para cubrir el 15 % de comisión.
 - **María y Carlos son las cuentas que usan los revisores de las tiendas.** No cambiarles el vehículo, el estado ni nada que un revisor vea.
