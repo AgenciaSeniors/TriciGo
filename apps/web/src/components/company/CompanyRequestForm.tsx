@@ -7,7 +7,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { CorporateRequestOutcome } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import { CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
 import { FormButton, FormMessage } from '@/components/FormField';
 import { Choices } from '@/components/ui/Choice';
 import { CheckField, FieldPair, Fields, TextArea, TextField } from '@/components/ui/Field';
@@ -60,9 +60,8 @@ export function CompanyRequestForm({ draft, session, onSubmitted, children }: {
   const emailInvalid = !!form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(form.comments);
-  // The server keeps whole rides, up to the size of its integer (00796).
-  const rides = form.rides.trim() ? Number(form.rides) : undefined;
-  const ridesInvalid = rides !== undefined && (!Number.isInteger(rides) || rides < 0 || rides > 2147483647);
+  // Whole rides, as the server keeps them (00796): the field keeps only the digits, so «1.500» is 1500 (TG-251).
+  const rides = form.rides ? Number(form.rides) : undefined;
   // What the form still needs, said below the disabled button (TG-135).
   const missing = !form.name.trim()
     ? t('corporate_request.missing_name')
@@ -76,11 +75,9 @@ export function CompanyRequestForm({ draft, session, onSubmitted, children }: {
             ? t('corporate_request.phone_invalid')
             : emailInvalid
               ? t('common:web.invalid_email')
-              : ridesInvalid
-                ? t('corporate_request.rides_invalid')
-                : commentTooLong
-                  ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
-                  : null;
+              : commentTooLong
+                ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
+                : null;
   const canSubmit = missing === null && !draft.corrupt;
 
   const submit = async (e: FormEvent) => {
@@ -179,7 +176,7 @@ export function CompanyRequestForm({ draft, session, onSubmitted, children }: {
       <Group title={t('corporate_form.section_operation')}>
         <Card padded>
           <Fields>
-            <TextField id="rides" label={t('company_signup.rides_label')} type="number" inputMode="numeric" min={0} value={form.rides} onChange={(e) => set({ rides: e.target.value })} placeholder={t('company_signup.rides_placeholder')} error={ridesInvalid ? t('corporate_request.rides_invalid') : null} />
+            <TextField id="rides" label={t('company_signup.rides_label')} type="text" inputMode="numeric" value={form.rides} onChange={(e) => set({ rides: corporateRequestRidesText(e.target.value) })} placeholder={t('company_signup.rides_placeholder')} />
             <FieldPair>
               <TextField id="hstart" label={t('company_signup.hours_start_label')} type="time" value={form.hoursStart} onChange={(e) => set({ hoursStart: e.target.value })} />
               <TextField id="hend" label={t('company_signup.hours_end_label')} type="time" value={form.hoursEnd} onChange={(e) => set({ hoursEnd: e.target.value })} />

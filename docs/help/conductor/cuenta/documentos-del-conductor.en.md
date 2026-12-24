@@ -23,7 +23,7 @@ Once your driver account is approved, go to **Profile** and tap **Documents**. Y
 2. For your ID, driver's license, vehicle registration or operating license, choose **Photo / Gallery** or **Document (PDF)**. For the selfie or the vehicle photo, choose **Take photo** or **Pick from gallery**.
 3. Wait for the upload to finish and check the status. If an iCloud photo does not open, open it in Photos first so it downloads, and choose it again.
 
-If you see **Could not confirm the vehicle. Check My vehicles.** instead of the name, correct the document in [My vehicles](vehiculos.en.md).
+If you see **Check My vehicles and try again.** instead of the name, correct the document in [My vehicles](vehiculos.en.md). If you see **We could not load your vehicle details.**, check your connection and open the screen again.
 
 If the link in the email opens a web page, tap **Open in TriciGo Driver** on your phone. Documents are uploaded in the app.
 
