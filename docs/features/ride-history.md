@@ -49,6 +49,8 @@ status and role-specific amounts match. Never include real exports in a PR.
 The detail of a ride (`apps/client/app/ride/[id].tsx` and
 `apps/driver/app/trip/[id].tsx`) tells a failed read from a ride that does not
 exist. "Ride not found" is only for an answer without that ride, or for an id
-that is not one: `rideService.getRideWithDriver` returns null there. A read that
-failed shows `errors.ride_load_failed` with a retry, and it is asked again on
-returning to the screen and when the connection comes back.
+that is not one: `rideService.getRideWithDriver` returns null there, and throws
+`AuthError` without a session, when the server shows no ride to anybody. A read
+that failed shows `errors.ride_load_failed` with a retry until everything is
+read, and it is asked again on returning to the screen and when the connection
+comes back.
