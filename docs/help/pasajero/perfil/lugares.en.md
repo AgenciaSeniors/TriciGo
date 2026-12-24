@@ -13,7 +13,7 @@
 }
 ---
 
-1. Open **Profile**, then **Saved locations**. Choose **Add location** in the app or **+ Add location** on the website.
+1. Open **Profile**, then **Saved locations**. Choose **Add location**.
 2. Give it a name you will recognize, like “Grandma’s house”. Choose **Home**, **Work** or **Other**.
 3. Search for the address and pick a result, or mark the spot on the map. Typing it without picking a result is not enough. Check that the pin is at the right entrance.
 4. If you like, add directions for the driver, such as “Use the side entrance”. Tap **Save** and check that the place appears on the list. If the button is off, the name is missing or the address has not been picked.

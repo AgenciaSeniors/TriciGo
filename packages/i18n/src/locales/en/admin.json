@@ -1533,7 +1533,7 @@
     "error_amount_high": "That is too high: the maximum is {{max}}.",
     "error_passengers": "Enter a whole number from 0 to {{max}}.",
     "deactivate_title": "Deactivate {{name}}?",
-    "deactivate_confirm": "The app and the web stop quoting it, so nobody can request it. Rides of this service that were already requested cannot be accepted or charged until you turn it back on: wait for them to finish.",
+    "deactivate_confirm": "The app and the web stop quoting it and nobody can request it. Rides of this service that were already requested continue: they can be accepted and charged.",
     "activate_title": "Activate {{name}}?",
     "activate_confirm": "The app and the web quote it again. If the service has other conditions, such as a pilot being online, they still apply."
   },
