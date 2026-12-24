@@ -89,6 +89,7 @@ const bonus: Formatter = (v, t) => {
   return Object.keys(v).some(key => key !== 'status' && key !== 'amount_cup') ? { text, withheld: true } : text;
 };
 
+const flagKey: Simple = v => typeof v === 'string' && /^[a-z0-9_]{1,80}$/.test(v) ? v : undefined;
 const driver = status('driver');
 const ride = status('ride');
 const incident = status('incident');
@@ -167,6 +168,10 @@ const fields: Partial<Record<Action, Record<string, Formatter>>> = {
   moto_deportiva_remove_pilot: { pilot: flag },
   moto_deportiva_remove_subscriber: { subscribed: flag },
   update_signup_driver_bonus: { driver_bonus_cup: cup },
+  insert_feature_flag: { value: flag },
+  // The key only comes with a rename, and only in what it was before.
+  update_feature_flag: { value: flag, key: flagKey },
+  delete_feature_flag: { value: flag },
 };
 
 function safeSide(row: AdminAction, side: unknown, t: Translate) {

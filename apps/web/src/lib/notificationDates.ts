@@ -7,6 +7,11 @@ function havanaDayKey(d: Date): string {
   return d.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(d) });
 }
 
+/** The calendar day before a YYYY-MM-DD. 24 hours less is another day when Cuba changes its clock. */
+function dayBefore(key: string): string {
+  return new Date(Date.parse(`${key}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+}
+
 function capitalizeFirst(text: string): string {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
@@ -38,7 +43,7 @@ export function notificationDayLabel(dateStr: string, t: Translate, lang: string
   const date = new Date(dateStr);
   const notifKey = havanaDayKey(date);
   if (notifKey === havanaDayKey(new Date(now))) return t('web:notifications.date_today');
-  if (notifKey === havanaDayKey(new Date(now - 86400000))) return t('web:notifications.date_yesterday');
+  if (notifKey === dayBefore(havanaDayKey(new Date(now)))) return t('web:notifications.date_yesterday');
   return capitalizeFirst(
     date.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: cubaTimeZone(date) }),
   );
