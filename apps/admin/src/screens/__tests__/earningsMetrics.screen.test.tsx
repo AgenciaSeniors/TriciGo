@@ -96,26 +96,34 @@ describe('coherent Earnings metrics', () => {
   // Eduardo, 23/12: the screen reader announces only the page's error. With
   // every read down, the page's notice is read and the ranking's box is not;
   // with only the ranking down, its box is the one notice and is read.
+  // Both say the same since TG-390 (the server's words are not shown), so the heading of the ranking
+  // tells which one is which.
+  const DOWN = 'Error del servidor. Intenta más tarde.';
+  const rankingHeading = () => Array.from(document.querySelectorAll('h2')).find((h) => h.textContent === i18n.t('admin:earnings.top_drivers_title'))!;
+  const afterRanking = (el: Element) => Boolean(rankingHeading().compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const rankingSaysIt = () => screenText().slice(screenText().indexOf(rankingHeading().textContent!)).includes(DOWN);
+
   it('announces an outage once: the page notice, not the ranking box too', async () => {
     const down = () => json({ code: '57014', message: 'Servicio caído' }, { status: 500 });
     backend.onPath('/rest/v1/rpc/get_platform_earnings', down);
     backend.onPath('/rest/v1/rpc/get_admin_dashboard_metrics', down);
     rankFailure = true;
     await renderScreen(Earnings);
-    await waitFor(() => expect(screenText()).toContain('Ranking unavailable'), 20_000);
+    await waitFor(() => expect(rankingSaysIt()).toBe(true), 20_000);
     await waitFor(() => expect(document.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0), 20_000);
     const alerts = Array.from(document.querySelectorAll('[role="alert"]'));
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.textContent).not.toContain('Ranking unavailable');
+    expect(afterRanking(alerts[0]!)).toBe(false);
   });
 
   it('still announces the ranking box when it is the only error', async () => {
     rankFailure = true;
     await renderScreen(Earnings);
-    await waitFor(() => expect(screenText()).toContain('Ranking unavailable'), 20_000);
+    await waitFor(() => expect(rankingSaysIt()).toBe(true), 20_000);
     const alerts = Array.from(document.querySelectorAll('[role="alert"]'));
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.textContent).toContain('Ranking unavailable');
+    expect(alerts[0]!.textContent).toContain(DOWN);
+    expect(afterRanking(alerts[0]!)).toBe(true);
   });
 
   it.each([null, 'operator', 'marketing'])('does not start admin money reads for role %s', async (role) => {
