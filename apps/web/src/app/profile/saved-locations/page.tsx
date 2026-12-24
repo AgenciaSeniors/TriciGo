@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -117,16 +117,26 @@ function SavedLocations({ userId }: { userId: string | null }) {
   const formAddressRef = useRef(formAddress);
   formAddressRef.current = formAddress;
   const [addressEditing, setAddressEditing] = useState(false);
+  // The point tapped on the map since it was asked for: its address is on its way, or already in the form.
+  const [mapPoint, setMapPoint] = useState<'looking' | 'found' | null>(null);
+  const pointHintId = useId();
+
+  /** Whatever the form had on its way no longer counts. */
+  function newPick(): number {
+    setMapPoint(null);
+    formLineRef.current = Promise.resolve(null);
+    return ++formGenRef.current;
+  }
 
   /** A new place for the form: saved as its name and address, completed by its street line. */
   function pickFormPlace(place: LocationPreset) {
-    const gen = ++formGenRef.current;
+    const gen = newPick();
     const base = presetLabel(place);
     setFormAddress(base);
     setFormLat(place.latitude);
     setFormLng(place.longitude);
     setAddressEditing(false);
-    if (saysItsBlock(place)) { formLineRef.current = Promise.resolve(null); return; }
+    if (saysItsBlock(place)) return;
     const pending = completeLine(place.latitude, place.longitude);
     formLineRef.current = pending.then((line) => {
       const full = presetLabel(place, line);
@@ -137,8 +147,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
 
   /** The form has no place: its point and pending lookup go (an edit, a clear, a cancel). */
   function dropFormPlace(keepText = false) {
-    ++formGenRef.current;
-    formLineRef.current = Promise.resolve(null);
+    newPick();
     if (!keepText) setFormAddress('');
     setFormLat(0);
     setFormLng(0);
@@ -150,14 +159,24 @@ function SavedLocations({ userId }: { userId: string | null }) {
   const listRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
-  const [scrollTo, setScrollTo] = useState<'list' | 'form' | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const addressRef = useRef<HTMLDivElement>(null);
+  const pickButtonRef = useRef<HTMLButtonElement>(null);
+  const [scrollTo, setScrollTo] = useState<'list' | 'form' | 'map' | 'address' | null>(null);
 
   // After saving, the view went to the list: it stayed at the bottom of the page,
-  // where the form had been. Opening the form scrolls to it the same way.
+  // where the form had been. Opening the form scrolls to it the same way, and so
+  // does the map when a point is asked for, and the address when there is one.
   useEffect(() => {
     if (!scrollTo) return;
-    const target = scrollTo === 'list' ? messageRef.current ?? listRef.current : formRef.current;
-    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const target = {
+      list: messageRef.current ?? listRef.current,
+      form: formRef.current,
+      map: mapRef.current,
+      address: addressRef.current,
+    }[scrollTo];
+    // Smooth or not is what globals.css says for whoever asked for less motion.
+    target?.scrollIntoView?.({ block: scrollTo === 'address' ? 'center' : 'start' });
     setScrollTo(null);
   }, [scrollTo]);
 
@@ -189,11 +208,14 @@ function SavedLocations({ userId }: { userId: string | null }) {
   // Save stayed enabled, said nothing and sent nothing.
   const saveMissing = !formLabel.trim()
     ? t('web.location_missing_name')
-    : !formAddress.trim()
-      ? t('web.location_missing_address')
-      : addressEditing || !usablePosition(formLat, formLng)
-        ? t('web.location_pick_address_again')
-        : null;
+    // The form still has the place of before: saving now would lose the point just tapped.
+    : mapPoint === 'looking'
+      ? t('web:track.stop_picker_resolving')
+      : !formAddress.trim()
+        ? t('web.location_missing_address')
+        : addressEditing || !usablePosition(formLat, formLng)
+          ? t('web.location_pick_address_again')
+          : null;
 
   async function handleSave() {
     // A place without a point (an edited text not picked again) is never saved.
@@ -288,8 +310,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
   }
 
   function handleEdit(loc: SavedLocation) {
-    ++formGenRef.current;
-    formLineRef.current = Promise.resolve(null);
+    newPick();
     setAddressEditing(false);
     setEditing(loc);
     setFormLabel(loc.label);
@@ -339,9 +360,9 @@ function SavedLocations({ userId }: { userId: string | null }) {
    */
   const mapClickGenRef = useRef(-1);
   function handleMapClick(lat: number, lng: number) {
-    const gen = ++formGenRef.current;
+    const gen = newPick();
     mapClickGenRef.current = gen;
-    formLineRef.current = Promise.resolve(null);
+    setMapPoint('looking');
     const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     void reverseGeocode(lat, lng)
       .catch(() => null)
@@ -351,14 +372,29 @@ function SavedLocations({ userId }: { userId: string | null }) {
         setFormLat(lat);
         setFormLng(lng);
         setFormAddress(found || fallback);
+        setMapPoint('found');
       });
   }
 
   /** Leaving the map mode ends the lookup of a click still in flight (B11). */
   function toggleSelectMode() {
-    // Only a click still waiting for its address: a search pick keeps its line.
-    if (selectMode && mapClickGenRef.current === formGenRef.current) ++formGenRef.current;
-    setSelectMode(!selectMode);
+    if (selectMode) {
+      // Only a click still waiting for its address: a search pick keeps its line.
+      if (mapClickGenRef.current === formGenRef.current) newPick();
+      setSelectMode(false);
+      return;
+    }
+    // The map is over the list: from the form, on a phone, it is out of the screen (TG-17).
+    setMapPoint(null);
+    setSelectMode(true);
+    setScrollTo('map');
+  }
+
+  /** From the map to the form, that already has the point if there is one. */
+  function backToForm() {
+    setSelectMode(false);
+    pickButtonRef.current?.focus({ preventScroll: true });
+    setScrollTo('address');
   }
 
   return (
@@ -375,14 +411,27 @@ function SavedLocations({ userId }: { userId: string | null }) {
         <div className={styles.stack}>
           {/* Without a place to show or to pick, a map says nothing. */}
           {(locations.length > 0 || showForm) && (
-            <div>
+            <div ref={mapRef}>
               <SavedLocationsMap
                 locations={locations}
                 selectedIndex={selected ? locations.indexOf(selected) : null}
                 selectMode={selectMode}
                 onMapClick={selectMode ? handleMapClick : undefined}
+                hintId={pointHintId}
               />
-              {selectMode && <p role="status" className={styles.groupNote}>{t('web.tap_map_to_select')}</p>}
+              {selectMode && (
+                <div className={styles.mapPick}>
+                  <p role="status">
+                    {mapPoint === 'looking' ? t('web:track.stop_picker_resolving')
+                      : mapPoint === 'found' ? shownAddress(formAddress)
+                      : t('web.tap_map_to_select')}
+                  </p>
+                  <span id={pointHintId} className="sr-only">{t('web:map.pick_with_keys')}</span>
+                  <Button look={mapPoint ? 'primary' : 'secondary'} busy={mapPoint === 'looking'} onClick={backToForm}>
+                    {t(mapPoint ? 'web:account.use_point' : 'web:account.back_to_form')}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -454,7 +503,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
                       if (kind !== 'other' && !formLabel.trim()) setFormLabel(t(`web.location_kind_${kind}`));
                     }}
                   />
-                  <div className={styles.address}>
+                  <div ref={addressRef} className={styles.address}>
                     <AddressAutocomplete
                       label={t('web.address')}
                       placeholder={t('web.address_placeholder')}
@@ -476,7 +525,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
                       <p className={styles.picked}><Icon name="check" size={18} /><span>{shownAddress(formAddress)}</span></p>
                     )}
                   </div>
-                  <Button wide aria-pressed={selectMode} onClick={toggleSelectMode}>
+                  <Button ref={pickButtonRef} wide aria-pressed={selectMode} onClick={toggleSelectMode}>
                     <Icon name="pin" size={18} />
                     {t(selectMode ? 'web.selecting_on_map' : 'web.pick_from_map')}
                   </Button>

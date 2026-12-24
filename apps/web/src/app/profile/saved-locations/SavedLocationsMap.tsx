@@ -39,13 +39,15 @@ interface SavedLocationsMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
+  /** The words that say how to choose a point with the keyboard. */
+  hintId?: string;
 }
 
 const MOVE_MS = 800;
 /** The zoom buttons (44 px and their margin) are over the map at the right, and half a pin beside them. */
 const ZOOM_BUTTONS_ROOM = 86;
 
-export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
+export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, hintId }: SavedLocationsMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const [picked, setPicked] = useState<GeoPoint | null>(null);
@@ -112,6 +114,19 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
   useEffect(() => {
     if (!selectMode) setPicked(null);
   }, [selectMode]);
+  // The keys of the map work as soon as it is asked for. One that comes late does
+  // not take the focus from whoever went on to something else.
+  const askedFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    askedFrom.current = selectMode ? document.activeElement : null;
+  }, [selectMode]);
+  useEffect(() => {
+    if (!map || !selectMode) return;
+    const canvas = map.getCanvas();
+    if (hintId) canvas.setAttribute('aria-describedby', hintId);
+    if (document.activeElement === askedFrom.current) canvas.focus({ preventScroll: true });
+    return () => canvas.removeAttribute('aria-describedby');
+  }, [map, selectMode, hintId]);
   const pickedName = t('map.picked_point', { defaultValue: 'Punto elegido' });
   useEffect(() => {
     if (!map || !picked) return;

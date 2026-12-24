@@ -965,6 +965,24 @@
   margin-bottom: 0.5rem !important;
 }
 
+/* Under a map where a point is being chosen: what it says, and the way back to the form. */
+.mapPick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.mapPick > p {
+  flex: 1 1 14rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
 /* The place a field ended with. */
 .picked {
   display: flex;

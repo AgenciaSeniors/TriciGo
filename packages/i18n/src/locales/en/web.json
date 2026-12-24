@@ -957,6 +957,8 @@
     "locations_load_error": "We couldn't load your saved places",
     "devices_load_error": "We couldn't load your devices",
     "location_kind": "Kind of place",
+    "use_point": "Use this point",
+    "back_to_form": "Back to the form",
     "every_day": "Every day",
     "referral_load_error": "We couldn't load your code or the people you invited",
     "referral_applied_error": "We couldn't check whether you already used a code.",

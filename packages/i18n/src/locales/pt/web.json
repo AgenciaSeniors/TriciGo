@@ -957,6 +957,8 @@
     "locations_load_error": "Não conseguimos carregar seus lugares salvos",
     "devices_load_error": "Não conseguimos carregar seus dispositivos",
     "location_kind": "Tipo de lugar",
+    "use_point": "Usar este ponto",
+    "back_to_form": "Voltar ao formulário",
     "every_day": "Todos os dias",
     "referral_load_error": "Não conseguimos carregar seu código nem seus convidados",
     "referral_applied_error": "Não conseguimos verificar se você já usou um código.",
