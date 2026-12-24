@@ -1489,3 +1489,17 @@ describe('deciding a request that is not pending any more (00812 erases on the d
     expect(db.admin_actions).toEqual([expect.objectContaining({ action: 'reject_corporate', target_id: ACCOUNT_A, reason: 'Faltan papeles' })]);
   });
 });
+
+describe('the refusal of the database on a request already decided (00812)', () => {
+  it.each([
+    ['approveAccount', () => corporateService.approveAccount(ACCOUNT_A, ADMIN)],
+    ['rejectAccount', () => corporateService.rejectAccount(ACCOUNT_A, ADMIN, 'Motivo')],
+    ['suspendAccount', () => corporateService.suspendAccount(ACCOUNT_A, ADMIN, 'Motivo')],
+    ['reactivateAccount', () => corporateService.reactivateAccount(ACCOUNT_A, ADMIN)],
+  ])('%s gives its code to the panel, and logs nothing', async (_name, act) => {
+    seed('corporate_accounts', account({}));
+    writeFailures.corporate_accounts = queryError('P0001', 'Esta solicitud ya se resolvió.', 'corporate_request_decided');
+    await expect(act()).rejects.toMatchObject({ code: 'CORPORATE_REQUEST_DECIDED', message: 'Esta solicitud ya se resolvió.' });
+    expect(db.admin_actions).toEqual([]);
+  });
+});

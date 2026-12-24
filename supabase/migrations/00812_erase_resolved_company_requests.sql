@@ -11,8 +11,11 @@
 --     are the company's contact (invoice, "Mi empresa", the panel).
 --   - rejected: the form data, the phone and the email are erased.
 --   - What stays is the history: approved or rejected, when and by whom.
---   - Only the first decision counts. A company that is suspended, reactivated or closed later is
---     not a request any more, so its contact is not touched.
+--   - A request is decided once, whoever writes: a rejected account stays rejected, and an approved
+--     one is only suspended and reactivated, which erases nothing. The panel of before writes the
+--     status by id alone, so a tab left open could approve a company that has no contact left, or
+--     two people could decide at the same time. The second one is refused with DETAIL
+--     corporate_request_decided and a text the old panel can show.
 --   - Fleets (driver_fleets or is_fleet_owner) keep their contact, as before.
 --   - A rejected company that applies again gets a new account (00793) and stores new data.
 --
@@ -35,7 +38,7 @@ DECLARE v_md5 text;
 BEGIN
   SELECT pg_catalog.md5(pg_catalog.replace(p.prosrc, pg_catalog.chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p
    WHERE p.oid = pg_catalog.to_regprocedure('public.get_corporate_request_details(uuid)');
-  IF v_md5 IS NULL OR v_md5 NOT IN ('0a65b1e396a93c3b8b65ab12a795efde', 'c92f6ea087ad9c9517290ce78fa986b8') THEN
+  IF v_md5 IS NULL OR v_md5 NOT IN ('0a65b1e396a93c3b8b65ab12a795efde', 'ef8278cf6e53df8dfd4bfc453205d213') THEN
     RAISE EXCEPTION '00812: unexpected body of get_corporate_request_details (%). Start from the live one.', v_md5;
   END IF;
 END
@@ -45,7 +48,9 @@ ALTER TABLE public.corporate_request_details
   ADD COLUMN IF NOT EXISTS resolution  text,
   ADD COLUMN IF NOT EXISTS resolved_at timestamptz,
   -- No foreign key on purpose: the history outlives the account of whoever decided.
-  ADD COLUMN IF NOT EXISTS resolved_by uuid;
+  ADD COLUMN IF NOT EXISTS resolved_by uuid,
+  -- The decision erased the phone and the email. A blank contact alone does not say that.
+  ADD COLUMN IF NOT EXISTS contact_erased boolean NOT NULL DEFAULT false;
 
 COMMENT ON TABLE public.corporate_request_details IS
   '00796/00812: what a company wrote in its request, only while it is pending. Once resolved, only the decision, its time and its author.';
@@ -60,6 +65,7 @@ DECLARE
   -- ARRAY['rejected', 'approved'].
   c_erase_contact_on CONSTANT text[] := ARRAY['rejected'];
   v_fleet boolean;
+  v_erase boolean;
 BEGIN
   SELECT a.is_fleet_owner OR EXISTS (SELECT FROM public.driver_fleets f WHERE f.corporate_account_id = a.id)
     INTO STRICT v_fleet
@@ -70,18 +76,20 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO public.corporate_request_details AS d (account_id, resolution, resolved_at, resolved_by)
-  VALUES (p_account_id, p_resolution, p_resolved_at, p_resolved_by)
+  v_erase := NOT v_fleet AND p_resolution = ANY (c_erase_contact_on);
+  INSERT INTO public.corporate_request_details AS d (account_id, resolution, resolved_at, resolved_by, contact_erased)
+  VALUES (p_account_id, p_resolution, p_resolved_at, p_resolved_by, v_erase)
   ON CONFLICT (account_id) DO UPDATE
      SET contact_name = NULL, sector = NULL, employees_count_range = NULL, estimated_rides_per_month = NULL,
          preferred_payment = NULL, requires_invoice = NULL, comments = NULL,
-         resolution = EXCLUDED.resolution, resolved_at = EXCLUDED.resolved_at, resolved_by = EXCLUDED.resolved_by
+         resolution = EXCLUDED.resolution, resolved_at = EXCLUDED.resolved_at, resolved_by = EXCLUDED.resolved_by,
+         contact_erased = EXCLUDED.contact_erased
    WHERE d.resolution IS NULL;
   IF NOT FOUND THEN
-    RETURN; -- resolved before: a later change of status is not the decision of the request
+    RETURN; -- resolved before: a reactivation is not the decision of the request
   END IF;
 
-  IF NOT v_fleet AND p_resolution = ANY (c_erase_contact_on) THEN
+  IF v_erase THEN
     -- contact_phone is NOT NULL and the installed apps expect a text.
     UPDATE public.corporate_accounts SET contact_phone = '', contact_email = NULL WHERE id = p_account_id;
   END IF;
@@ -90,12 +98,28 @@ $function$;
 REVOKE ALL ON FUNCTION public._close_corporate_request(uuid, text, timestamptz, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- AFTER, so it sees the status that was stored: trg_corporate_accounts_protect_admin_fields puts
--- back the one a client is not allowed to write.
+-- back the one a client is not allowed to write, without an error. Of two decisions at the same time
+-- the second waits for the row, and then finds here what the first one left.
 CREATE OR REPLACE FUNCTION public.tg_corporate_accounts_close_request()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
+DECLARE
+  v_first text;
 BEGIN
-  PERFORM public._close_corporate_request(NEW.id, NEW.status, pg_catalog.now(), auth.uid());
+  SELECT d.resolution INTO v_first FROM public.corporate_request_details d WHERE d.account_id = NEW.id;
+  -- Without a private row (a fleet, or the company of a deleted account), the account says it.
+  v_first := COALESCE(v_first, CASE
+    WHEN OLD.status = 'rejected' THEN 'rejected'
+    WHEN OLD.status = 'approved' OR (OLD.status = 'suspended' AND OLD.approved_at IS NOT NULL) THEN 'approved' END);
+
+  IF v_first = 'rejected' OR (v_first = 'approved' AND NEW.status NOT IN ('approved', 'suspended')) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'corporate_request_decided',
+      MESSAGE = 'Esta solicitud ya se resolvió. Recarga la página para ver la decisión.';
+  END IF;
+
+  IF NEW.status IN ('approved', 'rejected') THEN
+    PERFORM public._close_corporate_request(NEW.id, NEW.status, pg_catalog.now(), auth.uid());
+  END IF;
   RETURN NULL;
 END;
 $function$;
@@ -103,10 +127,11 @@ REVOKE ALL ON FUNCTION public.tg_corporate_accounts_close_request() FROM PUBLIC,
 
 CREATE OR REPLACE TRIGGER corporate_accounts_close_request
 AFTER UPDATE ON public.corporate_accounts
-FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status AND NEW.status IN ('approved', 'rejected'))
+FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
 EXECUTE FUNCTION public.tg_corporate_accounts_close_request();
 
--- Pending: the form data, as in 00796. Resolved: the decision, never the data.
+-- Pending: the form data, as in 00796, and that deciding erases it (the panel promises nothing
+-- without erased_on_decision). Resolved: the decision, never the data.
 CREATE OR REPLACE FUNCTION public.get_corporate_request_details(p_account_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $function$
@@ -119,16 +144,17 @@ BEGIN
       WHEN d.resolution IS NOT NULL THEN pg_catalog.jsonb_build_object(
         'resolution', d.resolution, 'resolved_at', d.resolved_at,
         'resolved_by_name', NULLIF(pg_catalog.btrim(u.full_name), ''),
-        'contact_erased', a.contact_phone = '' AND a.contact_email IS NULL)
-      WHEN a.status = 'pending' THEN pg_catalog.jsonb_build_object(
+        'contact_erased', d.contact_erased)
+      WHEN a.status = 'pending' THEN '{"erased_on_decision": true}'::jsonb
+        || CASE WHEN d.account_id IS NULL THEN '{}'::jsonb ELSE pg_catalog.jsonb_build_object(
         'contact_name', d.contact_name, 'sector', d.sector,
         'employees_count_range', d.employees_count_range,
         'estimated_rides_per_month', d.estimated_rides_per_month,
         'preferred_payment', d.preferred_payment, 'requires_invoice', d.requires_invoice,
-        'comments', d.comments)
+        'comments', d.comments) END
       END
-    FROM public.corporate_request_details d
-    JOIN public.corporate_accounts a ON a.id = d.account_id
+    FROM public.corporate_accounts a
+    LEFT JOIN public.corporate_request_details d ON d.account_id = a.id
     LEFT JOIN public.users u ON u.id = d.resolved_by
     WHERE a.id = p_account_id AND a.is_fleet_owner IS FALSE
       AND NOT EXISTS (SELECT FROM public.driver_fleets f WHERE f.corporate_account_id = a.id)
@@ -170,7 +196,7 @@ BEGIN
                     AND conname = 'corporate_request_details_resolved_is_empty') THEN
     ALTER TABLE public.corporate_request_details
       ADD CONSTRAINT corporate_request_details_resolved_is_empty CHECK (
-        (resolution IS NULL AND resolved_at IS NULL AND resolved_by IS NULL)
+        (resolution IS NULL AND resolved_at IS NULL AND resolved_by IS NULL AND NOT contact_erased)
         OR (resolution IS NOT NULL AND resolution IN ('approved', 'rejected') AND resolved_at IS NOT NULL
             AND pg_catalog.num_nonnulls(contact_name, sector, employees_count_range, estimated_rides_per_month,
                                         preferred_payment, requires_invoice, comments) = 0));
@@ -183,7 +209,7 @@ DECLARE v_n integer; v_md5 text;
 BEGIN
   SELECT pg_catalog.md5(pg_catalog.replace(prosrc, pg_catalog.chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc
    WHERE oid = 'public.get_corporate_request_details(uuid)'::regprocedure;
-  IF v_md5 <> 'c92f6ea087ad9c9517290ce78fa986b8' THEN
+  IF v_md5 <> 'ef8278cf6e53df8dfd4bfc453205d213' THEN
     RAISE EXCEPTION '00812: get_corporate_request_details did not arrive as written (%)', v_md5;
   END IF;
 

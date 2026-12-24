@@ -36,7 +36,7 @@ import { isCorporateRequestId } from './corporate-request-key';
 export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
 
 type DirectoryAccount = Pick<CorporateAccount,
-  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'status' |
+  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'contact_email' | 'status' |
   'current_month_spent' | 'monthly_budget_trc' | 'created_at'>;
 
 const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
@@ -82,6 +82,14 @@ interface CorporateRequestDetails {
   requires_invoice: boolean | null;
   comments: string | null;
 }
+
+/**
+ * A pending request. `erased_on_decision` comes from 00812: without it the server still keeps the
+ * data, and the panel must not say otherwise. A request sent before 00796 has no form.
+ */
+export type CorporateRequestPending =
+  | (CorporateRequestDetails & { erased_on_decision?: true })
+  | { erased_on_decision: true };
 
 /** What is left of a request once it is approved or rejected: 00812 erases the rest. */
 export interface CorporateRequestDecision {
@@ -288,7 +296,8 @@ export const corporateService = {
    * account only to its active fleet drivers, once it has one (00336/00337).
    * An account with no fleet keeps whatever flag it had. Throws, approving
    * nothing, when the fleet lookup fails or the request is not pending any more
-   * ('account_changed').
+   * ('account_changed'). 00812 also refuses a second decision in the database,
+   * whoever writes it: 'CORPORATE_REQUEST_DECIDED'.
    */
   async approveAccount(accountId: string, adminId: string): Promise<void> {
     const supabase = getSupabaseClient();
@@ -303,7 +312,7 @@ export const corporateService = {
       .eq('id', accountId)
       .eq('status', 'pending')
       .select('id');
-    if (error) throw error;
+    if (error) throw corporateServerRejection(error) ?? error;
     if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
@@ -323,7 +332,7 @@ export const corporateService = {
       .eq('id', accountId)
       .eq('status', 'pending')
       .select('id');
-    if (error) throw error;
+    if (error) throw corporateServerRejection(error) ?? error;
     if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
@@ -345,7 +354,7 @@ export const corporateService = {
         suspended_reason: reason,
       })
       .eq('id', accountId);
-    if (error) throw error;
+    if (error) throw corporateServerRejection(error) ?? error;
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -366,7 +375,7 @@ export const corporateService = {
         suspended_reason: null,
       })
       .eq('id', accountId);
-    if (error) throw error;
+    if (error) throw corporateServerRejection(error) ?? error;
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -703,7 +712,7 @@ export const corporateService = {
 
   async listDirectoryPage(status: CorporateAccount['status'] | undefined, page: number): Promise<PanelPageResult<DirectoryAccount>> {
     let query = getSupabaseClient().from('corporate_accounts')
-      .select('id,name,is_fleet_owner,contact_phone,status,current_month_spent,monthly_budget_trc,created_at');
+      .select('id,name,is_fleet_owner,contact_phone,contact_email,status,current_month_spent,monthly_budget_trc,created_at');
     if (status) query = query.eq('status', status);
     return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
@@ -740,12 +749,12 @@ export const corporateService = {
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
 
   /** Corporate clients only: what a pending request says (00796), or how it was decided (00812). */
-  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | CorporateRequestDecision | null> {
+  async getRequestDetails(accountId: string): Promise<CorporateRequestPending | CorporateRequestDecision | null> {
     const { data, error } = await getSupabaseClient().rpc('get_corporate_request_details', {
       p_account_id: accountId,
     });
     if (error) throw error;
-    return data as CorporateRequestDetails | CorporateRequestDecision | null;
+    return data as CorporateRequestPending | CorporateRequestDecision | null;
   },
 
   /**

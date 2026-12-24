@@ -2,7 +2,8 @@
 # 00812: a company request loses its contact data when it is approved or rejected (TG-251).
 #   supabase/tests/00812/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/00812/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS,
-#                                                               then the negative cases below
+#                                                               then the negative cases and two decisions
+#                                                               at the same time, below
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -84,6 +85,40 @@ ONE=$(printf '%s\n' "$SQL" | sed "s/c_erase_contact_on CONSTANT text\[\] := ARRA
 try "X3 changing the one line erases the contact of an approved company too" "" "$ONE" "$GONE"
 try "X4 a reader that did not arrive as written stops it" "" \
   "$(printf '%s\n' "$SQL" | sed "s/'comments', d.comments)/'comments', d.comments, 'more', 1)/")" stops "did not arrive as written"
+
+# Two people decide at the same time, each in a session and with the UPDATE of the panel of before
+# 00812 (by id only). The first keeps its transaction open until the second waits for the row.
+# $1 name, $2 what the first writes, $3 what the second writes, $4 the query that must answer t.
+decide() { # $1 the user, $2 what to write, $3 run before as pgtest, $4 run after, before the commit
+  printf "BEGIN;\n%s\nSET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '%s', true);\nUPDATE public.corporate_accounts SET %s WHERE id = '00000000-0000-4000-8000-000000000004';\nRESET ROLE;\n%s\nCOMMIT;\n" "$3" "$1" "$2" "$4"
+}
+until_true() { # a DO that waits, 20 seconds at most
+  printf 'DO $w$ BEGIN FOR i IN 1..400 LOOP PERFORM pg_stat_clear_snapshot(); IF %s THEN RETURN; END IF; PERFORM pg_sleep(0.05); END LOOP; RAISE EXCEPTION $m$the other session never came$m$; END $w$;' "$1"
+}
+race() {
+  local got said first_pid first_rc=0
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+  db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null || { echo "FAIL $1: the migration"; bad=1; return; }
+  decide cccccccc-cccc-4ccc-8ccc-cccccccccccc "$2" "" \
+    "$(until_true "EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'second' AND wait_event_type = 'Lock')")" \
+    | PGAPPNAME=first db -f - >/dev/null & first_pid=$!
+  said=$(decide eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee "$3" \
+    "$(until_true "EXISTS (SELECT FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'first' AND l.relation = 'public.corporate_accounts'::regclass AND l.mode = 'RowExclusiveLock')")" "" \
+    | PGAPPNAME=second db -f - 2>&1 >/dev/null)
+  wait "$first_pid" || first_rc=$?
+  [ "$first_rc" = 0 ] && [[ "$said" != *"never came"* ]] || { echo "the race could not run: $1 ($first_rc, ${said:0:200})" >&2; exit 2; }
+  [[ "$said" == *"corporate_request_decided"* ]] || { echo "FAIL $1: the second was not refused, ${said:-it wrote}"; bad=1; }
+  got=$(db -c "$4") || exit 2
+  [ "${got//$'\r'/}" = t ] || { echo "FAIL $1: the first decision did not stay"; bad=1; }
+}
+BOTH="SELECT a.status = d.resolution AND d.resolved_by = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' AND a.contact_phone"
+WHICH="FROM corporate_accounts a JOIN corporate_request_details d ON d.account_id = a.id WHERE a.id = '00000000-0000-4000-8000-000000000004' AND d.contact_name IS NULL"
+race "Y1 rejected and approved at the same time" "status = 'rejected', suspended_reason = 'No'" "status = 'approved', approved_at = now()" \
+  "$BOTH = '' AND a.status = 'rejected' AND a.approved_at IS NULL $WHICH"
+race "Y2 approved and rejected at the same time" "status = 'approved', approved_at = now()" "status = 'rejected', suspended_reason = 'No'" \
+  "$BOTH = '+5351111104' AND a.status = 'approved' AND a.suspended_reason IS NULL $WHICH"
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 [ "$bad" = 0 ] || exit 1
 echo "PASS"
