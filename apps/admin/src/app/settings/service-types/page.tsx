@@ -155,6 +155,9 @@ export default function ServiceTypesPage() {
   async function toggleActive(config: ServiceTypeConfig) {
     try {
       await adminService.updateServiceTypeConfig(config.id, { is_active: !config.is_active });
+      // A read still on its way is from before this change.
+      beginRequest();
+      setLoading(false);
       setConfigs((prev) => prev.map((c) => c.id === config.id ? { ...c, is_active: !config.is_active } : c));
       setPendingToggle(null);
     } catch (err) {

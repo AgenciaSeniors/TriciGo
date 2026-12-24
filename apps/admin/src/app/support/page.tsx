@@ -413,7 +413,9 @@ export default function SupportPage() {
               />
             </div>
           ) : (
-            <div className="flex h-[calc(100dvh-11rem)] min-h-[420px] flex-col lg:h-[660px]">
+            // On a phone the ticket is as tall as it is and the page scrolls: in a fixed height, text at
+            // 200 % left the conversation without room.
+            <div className="flex flex-col lg:h-[660px]">
               <button
                 type="button"
                 onClick={() => selectTicket(null)}
@@ -469,7 +471,7 @@ export default function SupportPage() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-4">
+              <div data-testid="ticket-messages" className="flex-1 px-5 py-4 lg:overflow-y-auto">
                 <div className="flex flex-col gap-3">
                   {history.status === 'loading' && (
                     <p className="py-6 text-center text-[12.5px] text-ink-subtle">

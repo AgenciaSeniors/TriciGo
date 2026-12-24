@@ -50,6 +50,17 @@ describe('live map counts during the first read (R4)', () => {
     expect(ariaLabels().filter((l) => /: 0$/.test(l) && /Buscando|Aceptado|En camino|En punto|En progreso|En destino/.test(l))).toEqual([]);
   });
 
+  it('a fleet that could not be read is not 0 drivers, with its layer shown or hidden', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
+    backend.onPath('/rest/v1/rpc/admin_get_online_fleet', () => json({ message: 'La base no respondió.' }, { status: 500 }));
+    await renderScreen(LiveMap);
+    await waitFor(() => expect(screenText()).toContain('Capa de conductores no disponible'));
+    expect(screenText()).not.toMatch(/en línea \(0\)|(Disponible|En viaje): 0/);
+    expect(ariaLabels().filter((l) => /^(Disponible|En viaje).*: 0$/.test(l))).toEqual([]);
+    await press(getButton(/^Viajes \(0\)$/));
+    expect(panel().textContent).toContain('Conductores: —');
+  });
+
   it('shows the real zeros once the read answers empty', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, []));
     await renderScreen(LiveMap);

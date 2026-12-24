@@ -94,6 +94,9 @@ export default function ZonesPage() {
   async function toggleActive(zone: ZoneRow) {
     try {
       await adminService.updateZone(zone.id, { is_active: !zone.is_active });
+      // A read still on its way is from before this change.
+      beginRequest();
+      setLoading(false);
       setZones((prev) => prev.map((z) => z.id === zone.id ? { ...z, is_active: !zone.is_active } : z));
       setPendingToggle(null);
     } catch (err) {

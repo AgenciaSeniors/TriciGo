@@ -1,6 +1,6 @@
 // Tipos de servicio and Zonas operativas on the shared table and window (TG-15): what is typed is
 // checked before it is saved, turning something off asks first, and an answer that fails loses nothing.
-import type { ComponentType } from 'react';
+import { act, type ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -186,6 +186,27 @@ describe('service types', () => {
     await waitFor(() => expect(dialog()).toBeNull());
     expect(writes[1]!.body).toMatchObject({ is_active: false });
     expect(queryAllButtons('Activar Moto').length).toBeGreaterThan(0);
+    expect(queryAllButtons('Desactivar Moto')).toEqual([]);
+  });
+
+  // The table stays live while it is read again after a save.
+  it('a read that started before the change does not turn it on again', async () => {
+    await open(ServiceTypesPage);
+    await pressRow('Editar Moto');
+    await typeInto(getField(a('service_types.col_base')), '350');
+    let late!: (answer: Response) => void;
+    let req!: FakeRequest;
+    backend.onPath('/rest/v1/service_type_configs', (asked) => {
+      if (asked.method !== 'GET') return saved();
+      req = asked;
+      return new Promise<Response>((resolve) => { late = resolve; });
+    });
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(late).toBeTypeOf('function'));
+    await pressRow('Desactivar Moto');
+    await press(inDialog(a('common.deactivate')));
+    await waitFor(() => expect(queryAllButtons('Activar Moto').length).toBeGreaterThan(0));
+    await act(async () => { late(restRowsResponse(req, [moto])); await new Promise((r) => setTimeout(r, 20)); });
     expect(queryAllButtons('Desactivar Moto')).toEqual([]);
   });
 

@@ -150,6 +150,8 @@ export default function LiveMapPage() {
   // Flips once, after the first fleet read settles (data or error), so the
   // initial framing also covers a fleet answer that arrives after the rides.
   const [fleetSettled, setFleetSettled] = useState(false);
+  // Without a fleet that was read there is no count: a failed read is not 0 drivers.
+  const fleetKnown = fleetSettled && !fleetUnavailable;
 
   // Layer toggles (both on by default)
   const [showDrivers, setShowDrivers] = useState(true);
@@ -375,7 +377,7 @@ export default function LiveMapPage() {
               }`}
             >
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm" />
-              {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })}{fleetSettled ? ` (${onlineCount})` : ''}
+              {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })}{fleetKnown ? ` (${onlineCount})` : ''}
             </button>
             {/* Rides layer toggle — hollow ring icon doubles as legend */}
             <button
@@ -399,11 +401,11 @@ export default function LiveMapPage() {
                 key={`d-${s}`}
                 onClick={() => setDriverFilter(driverFilter === s ? 'all' : s)}
                 aria-pressed={driverFilter === s}
-                aria-label={fleetSettled ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
+                aria-label={fleetKnown ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
                 className={`${chipClass} ${driverFilter === s ? CHIP_ON : CHIP_OFF}`}
               >
                 <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
-                {fleetSettled ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
+                {fleetKnown ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
               </button>
             ))}
             {showRides && ACTIVE_STATUSES.map((s) => (
@@ -523,7 +525,7 @@ export default function LiveMapPage() {
           <p className="text-xs font-semibold text-ink-muted">
             {showRides
               ? `${t('live_map.active_rides', { defaultValue: 'Viajes activos' })}: ${shownRidesCountKnown ? filteredRides.length : '—'}`
-              : `${t('live_map.layer_drivers', { defaultValue: 'Conductores' })}: ${filteredDrivers.length}`}
+              : `${t('live_map.layer_drivers', { defaultValue: 'Conductores' })}: ${fleetKnown ? filteredDrivers.length : '—'}`}
           </p>
         </div>
         {showRides && someRidesFailed && !filterFailed && (
