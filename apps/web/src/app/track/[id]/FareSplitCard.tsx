@@ -137,7 +137,7 @@ export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, ca
         </button>
       </div>
       </>}
-      {error && <p style={{ margin: 0, fontSize: '0.78rem', color: '#dc2626' }}>{error}</p>}
+      {error && <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--ride-canceled-text)' }}>{error}</p>}
     </div>
   );
 }
