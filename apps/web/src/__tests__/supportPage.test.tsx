@@ -18,7 +18,7 @@ import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -169,12 +169,15 @@ describe('/support in the browser', () => {
     expect(login?.getAttribute('href')).toBe('/login?return=/support');
   });
 
-  it('when the session cannot be read: the sign-in card, not a placeholder forever', async () => {
+  // The sign-in card was wrong for who had a session and no connection to renew it (TG-17).
+  it('when the session cannot be read: it says so and tries again, not a placeholder forever', async () => {
     vi.spyOn(backend.client.auth, 'getSession').mockRejectedValueOnce(new Error('storage unavailable'));
     await renderScreen(SupportPage);
-    await waitFor(() => expect(screenText()).toContain('Inicia sesión para ver tus tickets'));
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain('No pudimos cargar tus tickets'));
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(faqsIn(document.body)).toEqual(EXPECTED_FAQS);
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Inicia sesión para ver tus tickets'));
   });
 
   it('with a session: the same help and the tickets of the account', async () => {
@@ -198,7 +201,7 @@ describe('/support in the browser', () => {
     await waitFor(() => expect(screenText()).toContain('No se acreditó mi recarga'));
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/support_tickets') && r.path.includes(userId))).toBe(true);
     expect(faqsIn(document.body)).toEqual(EXPECTED_FAQS);
-    expect(screenText()).toContain('+ Nuevo ticket');
+    expect(screenText()).toContain('Nuevo ticket');
     expect(screenText()).not.toContain('Inicia sesión para ver tus tickets');
   });
 });

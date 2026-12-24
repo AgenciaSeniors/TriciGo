@@ -49,7 +49,7 @@ export function DataEmptyState({
         <Icon className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
       </span>
       <div className="flex max-w-full flex-col items-center [overflow-wrap:anywhere]">
-        <p className="font-display text-[0.9375rem] font-semibold text-ink">{title}</p>
+        <p className="font-display text-title font-semibold text-ink">{title}</p>
         {/* Centered as a block too: under a title longer than 32 characters it leaned to the left. */}
         {body && <p className="mt-1 max-w-[32ch] text-xs text-ink-muted">{body}</p>}
       </div>
