@@ -12,7 +12,7 @@ import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
-import { contactWasErased } from '@/lib/companyContact';
+import { contactWasErased } from '../contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
 import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';

@@ -9,7 +9,7 @@ import type { CorporateAccountStatus } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
-import { contactWasErased } from '@/lib/companyContact';
+import { contactWasErased } from './contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
