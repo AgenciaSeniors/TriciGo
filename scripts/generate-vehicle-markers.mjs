@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // ============================================================
-// Exports the vehicle markers of the two apps from their drawings (TG-8).
+// Exports the vehicle markers of every map from their drawings (TG-8).
 //
 //   node scripts/generate-vehicle-markers.mjs
-//     Every PNG the maps of the two apps load, from the drawings in
+//     Every PNG the two apps, the web and the panel load, from the drawings in
 //     design/vehicle-markers/, and the Moto Deportiva's glow.
 //
 //   node scripts/generate-vehicle-markers.mjs --sheet <folder>
@@ -31,7 +31,9 @@ import { emptySides, findDrawing, renderMarker } from './lib/vehicle-markers.mjs
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAP_BRAND = 'packages/utils/src/mapBrand.ts';
 
-/** PNG name → drawing. */
+/** PNG name → drawing. The apps load the almendrón as `auto_clasico` (BUG-218);
+ *  the web and the panel, as `auto`. `auto` in the apps is the same drawing, so
+ *  no file is left with the modern sedan it used to be. */
 const VEHICLES = {
   triciclo: 'triciclo',
   moto: 'moto',
@@ -40,14 +42,16 @@ const VEHICLES = {
   mensajeria: 'mensajeria',
   bicicleta: 'bicicleta',
 };
-/** The apps load the almendrón as `auto_clasico` (BUG-218). `auto` is the same
- *  drawing, so no file is left with the modern sedan it used to be. */
 const APP_VEHICLES = { ...VEHICLES, auto_clasico: 'auto' };
+const { mensajeria: _parcel, ...PANEL_VEHICLES } = VEHICLES;
 
 const ALL_DENSITIES = { '': 1, '@2x': 2, '@3x': 3 };
 const SURFACES = [
   { dir: 'apps/client/assets/vehicles/markers', vehicles: APP_VEHICLES, densities: ALL_DENSITIES },
   { dir: 'apps/driver/assets/vehicles/markers', vehicles: APP_VEHICLES, densities: ALL_DENSITIES },
+  { dir: 'apps/web/public/images/vehicles/markers', vehicles: VEHICLES, densities: ALL_DENSITIES },
+  // The panel draws a vehicle at 30 px or less from one file with no suffix: the 2x one.
+  { dir: 'apps/admin/public/vehicles', vehicles: PANEL_VEHICLES, densities: { '': 2 } },
 ];
 const SHEET = [{ dir: 'docs/qa/tg8-vehicles/other', vehicles: VEHICLES, densities: { '@2x': 2, '@3x': 3 } }];
 
