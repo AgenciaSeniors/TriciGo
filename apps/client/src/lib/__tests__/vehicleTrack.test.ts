@@ -61,9 +61,6 @@ describe('on the line', () => {
     const there = drive([{ position: pointAt(PATH, 300) }]);
     const noisy = drive([{ position: pointAt(PATH, 270) }], PATH, there);
     expect(noisy.behindM).toBeCloseTo(there.behindM, 3);
-    // Going back for real, further than any noise, is followed.
-    const back = drive([{ position: pointAt(PATH, 150) }], PATH, there);
-    expect(back.behindM).toBeCloseTo(150, 0);
   });
 
   it('on a street driven out and back, the trip bar says which pass this is', () => {
@@ -101,6 +98,115 @@ describe('on the line', () => {
     // Also when the line changes and there is no new sample.
     const same = trackVehicle(before, null, live)!;
     expect(same.behindM).toBeCloseTo(10, 0);
+  });
+});
+
+// Cross-review of #2074 (rider-map-v4, B1): going back up to 100 metres was always taken for GPS noise, so a
+// driver who turned around left the vehicle standing where it was, looking the other way.
+describe('going back along the street', () => {
+  /** One position a second at these metres of the line, from a vehicle that came driving to the first of them. */
+  function ride(metres: number[], { heading = null as number | null, side = 0, from = null as VehicleTrack | null } = {}) {
+    const seen: VehicleTrack[] = [];
+    let track = from ?? drive([{ position: pointAt(PATH, metres[0]! - 30) }, { position: pointAt(PATH, metres[0]!) }]);
+    let at = track.at;
+    for (const m of metres.slice(from ? 0 : 1)) {
+      at += 1_000;
+      track = trackVehicle(track, { position: east(pointAt(PATH, m), side), heading, at, now: at }, PATH)!;
+      seen.push(track);
+    }
+    return seen;
+  }
+  const every = (from: number, to: number, step: number) =>
+    Array.from({ length: Math.floor(Math.abs(to - from) / step) + 1 }, (_, i) => from + Math.sign(to - from) * i * step);
+  const stay = (m: number, seconds: number) => Array.from({ length: seconds }, () => m);
+  // 500 metres is on the first street, that goes north.
+  const STEPS = [4, 10, 15, 25];
+
+  it.each(STEPS)('90 metres back in steps of %i: the vehicle goes back with the driver and looks where it goes', (step) => {
+    const back = every(500, 410, step);
+    const end = back.at(-1)!;
+    const seen = ride([...back, ...stay(end, 60)]);
+    // It is not a second late more than it takes to know it is not a jump.
+    back.slice(1).forEach((m, i) => expect(seen[i]!.alongM! - m).toBeLessThanOrEqual(30 + 2 * step + 0.5));
+    const last = seen.at(-1)!;
+    expect(last.behindM).toBeCloseTo(end, 0);
+    expect(haversineDistance(last.position, pointAt(PATH, end))).toBeLessThan(1);
+    expect(last.heading).toBeCloseTo(180, 0);
+  });
+
+  it.each(STEPS)('when the phone says it looks the other way, it goes back sooner (steps of %i)', (step) => {
+    const back = every(500, 410, step);
+    const seen = ride(back, { heading: 180 });
+    back.slice(1).forEach((m, i) => expect(seen[i]!.alongM! - m).toBeLessThanOrEqual(8 + 2 * step + 0.5));
+    expect(seen.at(-1)!.behindM).toBeCloseTo(back.at(-1)!, 0);
+    expect(seen.at(-1)!.heading).toBeCloseTo(180, 0);
+  });
+
+  it.each(STEPS)('and once it goes on again, it follows and looks ahead again (steps of %i)', (step) => {
+    const back = ride([...every(500, 410, step)]).at(-1)!;
+    const on = ride([...every(back.behindM + step, 560, step), ...stay(560, 3)], { from: back }).at(-1)!;
+    expect(on.behindM).toBeCloseTo(560, 0);
+    expect(on.heading).toBeCloseTo(0, 0);
+  });
+
+  it.each([40, 70, 99, 120])('one position %i metres back, taken back by the next one, is a jump of the GPS', (jump) => {
+    for (const heading of [null, 0, 180]) {
+      const [there, after] = ride([500, 500 - jump, 506], { heading });
+      expect(there!.behindM).toBeCloseTo(500, 0);
+      expect(there!.heading).toBeCloseTo(0, 0);
+      expect(after!.behindM).toBeCloseTo(506, 0);
+      expect(after!.heading).toBeCloseTo(0, 0);
+    }
+  });
+
+  it('nor do two of them, with a good one in between', () => {
+    const seen = ride([500, 430, 505, 440, 510, 450, 515]);
+    for (const track of seen) expect(track.behindM).toBeGreaterThanOrEqual(499.5);
+    expect(seen.at(-1)!.behindM).toBeCloseTo(515, 0);
+  });
+
+  it('one position back and nothing else for a while: that is where the driver is', () => {
+    const [one] = ride([500, 430]);
+    const position = pointAt(PATH, 430);
+    // The map looks at it again by itself, because the same position is not sent twice.
+    const held = trackVehicle(one!, { position: one!.fix, heading: null, at: one!.at, now: one!.at + 1_000 }, PATH)!;
+    expect(held.behindM).toBeCloseTo(500, 0);
+    const later = trackVehicle(held, { position: one!.fix, heading: null, at: one!.at, now: one!.at + DOUBT_MS }, PATH)!;
+    expect(haversineDistance(later.position, position)).toBeLessThan(1);
+    // One position does not say that it turned around.
+    expect(later.heading).toBeCloseTo(0, 0);
+  });
+
+  it('looking at the same position again is not another position', () => {
+    let [track] = ride([500, 450]);
+    for (let i = 1; i <= 6; i++) track = trackVehicle(track!, { position: track!.fix, heading: null, at: track!.at, now: track!.at + i * 100 }, PATH)!;
+    expect(track!.behindM).toBeCloseTo(500, 0);
+  });
+
+  it('a few metres back that last are followed too, without turning the vehicle around', () => {
+    const last = ride([...every(500, 480, 4), ...stay(480, 30)]).at(-1)!;
+    // Nearer than what counts as a movement.
+    expect(Math.abs(last.behindM - 480)).toBeLessThan(8.5);
+    expect(last.heading).toBeCloseTo(0, 0);
+  });
+
+  it('while it waits at a light the phone wanders 15 metres up and down, and the vehicle stands still', () => {
+    // Two minutes, slow and quick at once, as a phone does between buildings.
+    const wander = Array.from({ length: 120 }, (_, i) => 500 + 9 * Math.sin(i / 9) + 6 * Math.sin(i * 1.9));
+    const seen = ride([500, ...wander], { side: 10 });
+    for (const track of seen) {
+      expect(Math.abs(track.behindM - 500)).toBeLessThan(16);
+      expect(track.heading).toBeCloseTo(0, 0);
+    }
+    const moves = seen.filter((track, i) => i > 0 && Math.abs(track.behindM - seen[i - 1]!.behindM) > 1).length;
+    expect(moves).toBeLessThanOrEqual(12);
+  });
+
+  it('the way back is driven along the street, looking back', () => {
+    const [before, after] = ride(every(500, 410, 15)).slice(-2);
+    const glide = glideTo(before!, after!)!;
+    expect(glide(0.5).behindM).toBeCloseTo((before!.behindM + after!.behindM) / 2, 0);
+    expect(glide(0.5).heading).toBeCloseTo(180, 0);
   });
 });
 

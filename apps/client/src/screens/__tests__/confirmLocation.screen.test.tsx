@@ -28,10 +28,10 @@ vi.mock('react-native', async (original) => ({
 }));
 
 /** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
-const geocoder = vi.hoisted(() => ({ source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>) }));
+const geocoder = vi.hoisted(() => ({ string: 'Calle 23 e/ L y M, Vedado' as string | null, source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>) }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
-  reverseGeocode: async () => 'Calle 23 e/ L y M, Vedado',
+  reverseGeocode: async () => geocoder.string,
   reverseGeocodeStructured: async (lat: number) => ({ street: await geocoder.answer?.(lat) ?? 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
 }));
 
@@ -62,6 +62,7 @@ const isGreenOrBlue = (colour: string) => {
 
 beforeEach(() => {
   resetMapStandIn();
+  geocoder.string = 'Calle 23 e/ L y M, Vedado';
   geocoder.source = 'cross_streets';
   geocoder.answer = null;
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -109,6 +110,7 @@ describe.each<MapThemeName>(['light', 'dark'])('in %s', (scheme) => {
   it('the button is black on the orange of the brand, for the pickup and for the destination', async () => {
     for (const mode of ['pickup', 'dropoff'] as const) {
       const screen = await open({ mode });
+      await finishStyle();
       const button = confirmButton();
       expect(parseColour(css(button).backgroundColor)).toEqual([255, 77, 0, 1]);
       const text = Array.from(button.querySelectorAll('*')).find((el) => el.children.length === 0 && el.textContent)!;
@@ -244,6 +246,28 @@ describe('the address under the pin', () => {
   });
 });
 
+describe('"Confirmar" while the map is still loading its streets', () => {
+  // Mapbox says it is idle once every tile is down. On a slow network the rider had moved the pin, tapped, and the
+  // point sent was the one from before moving, with its address.
+  it('sends the point under the pin, not the one from before moving it', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(1_000);
+    expect(screenText()).toContain('Calle 23 e/ L y M');
+    geocoder.string = null;
+    mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    const [address, at] = onConfirm.mock.calls[0]!;
+    expect(at).toEqual(HOTEL_NACIONAL);
+    // No answer from the geocoder: the nearest place we know, never the street of the other point.
+    expect(address).not.toContain('Calle 23 e/ L y M');
+    expect(address).toMatch(/^Cerca de /);
+  });
+});
+
 describe('without a map', () => {
   it('says so, does not leave a pin over the message, and asks again', async () => {
     await open();
@@ -257,5 +281,51 @@ describe('without a map', () => {
     await wait(1000);
     expect(screenText()).not.toContain(tr('map.load_failed', { ns: 'rider' }));
     expect(pin()).not.toBeNull();
+  });
+
+  // Cross-review of #2074 (rider-map-v4, B2): the pin was gone, and "Confirmar" still sent the middle of a map
+  // nobody could see: the Capitolio, for who opened it without a point.
+  it.each([['no point to start from', null], ['a point to start from', HOTEL_NACIONAL]])('the button is off and says why, with %s', async (_name, initialLocation) => {
+    const onConfirm = vi.fn();
+    await open({ mode: 'dropoff', initialLocation, onConfirm });
+    await wait(11_000);
+    const button = confirmButton();
+    const why = tr('ride.confirm_needs_map', { ns: 'rider' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(screenText()).toContain(why);
+    // Grey, not the orange of a button that works; both texts can be read.
+    expect(parseColour(css(button).backgroundColor)).not.toEqual([255, 77, 0, 1]);
+    const texts = [button, document.querySelector('[data-testid="confirm-reason"]')!].map((el) => [el, ...Array.from(el.querySelectorAll('*'))].find((x) => x.children.length === 0 && x.textContent)!);
+    expect(contrast(css(texts[0]!).color, css(button).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(css(texts[1]!).color, MAP_THEME.light.base.land)).toBeGreaterThanOrEqual(4.5);
+    await press(button);
+    await act(async () => { button.click(); });
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // "Reintentar" brings the map, the pin and the button.
+    if (!initialLocation) mapStandIn.center = [CAPITOLIO.longitude, CAPITOLIO.latitude];
+    await press(getButton(tr('retry', { ns: 'common' })));
+    await finishStyle();
+    expect(screenText()).not.toContain(why);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0]![1]).toEqual(initialLocation ?? CAPITOLIO);
+  });
+
+  it('nor can a point be confirmed before the map is there, or before the map says where its middle is', async () => {
+    const onConfirm = vi.fn();
+    await open({ mode: 'dropoff', initialLocation: null, onConfirm });
+    expect(confirmButton().getAttribute('aria-disabled')).toBe('true');
+    await finishStyle();
+    // The map opens where the rider was last seen. If it does not say where, this screen only has its own first guess.
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([HOTEL_NACIONAL]);
   });
 });

@@ -489,6 +489,50 @@ describe('what is behind the driver is not drawn', () => {
     expect(gap('routeLine')).toBeLessThan(8);
   });
 
+  it('the driver goes back along the street: the vehicle goes with them, looks back, and that part is drawn again', async () => {
+    // Cross-review rider-map-v4 of #2074, B1: 90 metres back in 10 metre steps, and there it stops.
+    const metre = 1 / lengthOf(ROUTE);
+    await renderMap({ ...base, ...travelling(0.45).props });
+    await finishStyle();
+    await settle();
+    const looking = () => shapeOf('driver-marker-src').properties!.heading as number;
+    const forward = looking();
+    const back = (m: number) => ({ ...travelling(0.45 - m * metre).props, driverHeading: 0 });
+    for (let m = 10; m <= 90; m += 10) {
+      await setProps(back(m));
+      await settle(1000);
+      // It waits for the first ones to be sure, and is never far behind.
+      expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.45 - m * metre))).toBeLessThanOrEqual(61);
+    }
+    await settle(3000);
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.45 - 90 * metre))).toBeLessThan(5);
+    for (const id of ['routeLine', 'routeCasing', 'routeShadow']) expect(gap(id)).toBeLessThan(8);
+    expect(Math.abs(((looking() - forward + 540) % 360) - 180)).toBeGreaterThan(170);
+    // And on again, to the destination.
+    for (let m = 80; m >= -100; m -= 10) {
+      await setProps({ ...back(m), driverHeading: forward });
+      await settle(1000);
+    }
+    await settle(3000);
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.45 + 100 * metre))).toBeLessThan(5);
+    expect(Math.abs(((looking() - forward + 540) % 360) - 180)).toBeLessThan(5);
+    expect(gap('routeLine')).toBeLessThan(8);
+  });
+
+  it('one position back along the street moves nothing', async () => {
+    const metre = 1 / lengthOf(ROUTE);
+    await renderMap({ ...base, ...travelling(0.45).props });
+    await finishStyle();
+    await settle();
+    const before = { vehicle: vehicleAt(), trim: styleOf('routeLine').lineTrimOffset };
+    await setProps(travelling(0.45 - 90 * metre).props);
+    await settle(1000);
+    expect({ vehicle: vehicleAt(), trim: styleOf('routeLine').lineTrimOffset }).toEqual(before);
+    await setProps(travelling(0.45 + 20 * metre).props);
+    await settle();
+    expect(haversineDistance(vehiclePoint(), along(ROUTE, 0.45 + 20 * metre))).toBeLessThan(5);
+  });
+
   it('nor after the driver waited at a light: the last position heard is the one of one second ago, not the last that moved', async () => {
     // Cross-review of #2074, B1: 20 positions a metre around the same place, and then one 667 metres away.
     await renderMap({ ...base, ...travelling(0.4).props });

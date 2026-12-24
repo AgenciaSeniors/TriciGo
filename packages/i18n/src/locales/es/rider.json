@@ -317,6 +317,7 @@
     "rate_stars_other": "{{count}} estrellas",
     "move_map": "Mueve el mapa para seleccionar",
     "confirm_location": "Confirmar ubicación",
+    "confirm_needs_map": "Sin el mapa no se puede confirmar el punto.",
     "loading_map": "Cargando mapa...",
     "location_off_title": "Ubicación desactivada",
     "location_off_body": "Activa el permiso de ubicación para centrar el mapa donde estás.",

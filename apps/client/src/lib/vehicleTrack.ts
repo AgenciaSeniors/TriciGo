@@ -52,13 +52,15 @@ export function pointAt(path: RoutePath, m: number): GeoPoint {
 /** Half a vehicle's length on the road: it turns through a corner, it does not tick at the vertex. */
 const HEADING_REACH_M = 6;
 
-/** Where a vehicle `m` metres along the line is looking. */
+/** Where a vehicle `m` metres along the line is looking when it goes to the end of it. */
 export function headingAt(path: RoutePath, m: number): number {
   const metres = clampToPath(path, m);
   const reach = Math.min(HEADING_REACH_M, path.lengthM / 2);
   const middle = Math.min(path.lengthM - reach, Math.max(reach, metres));
   return bearingBetween(pointAt(path, middle - reach), pointAt(path, middle + reach));
 }
+
+const lookingAt = (path: RoutePath, m: number, faces: Way) => (headingAt(path, m) + (faces === 1 ? 0 : 180)) % 360;
 
 export interface VehicleSample {
   position: GeoPoint;
@@ -72,6 +74,21 @@ export interface VehicleSample {
   cached?: boolean;
 }
 
+/** 1: to the end of the line. -1: back along it. */
+type Way = 1 | -1;
+
+/** Positions that say, one after another, that the vehicle went against the way it was going. */
+interface Turn {
+  /** When the first one came, and how many there are. */
+  at: number;
+  times: number;
+  /** The place along the line of the one that went back the least. */
+  nearM: number;
+  /** How many in a row, up to now, are too much for a phone that only wanders, and when the first of them came. */
+  sure: number;
+  sureAt: number | null;
+}
+
 export interface VehicleTrack {
   /** Where the vehicle is drawn. */
   position: GeoPoint;
@@ -82,6 +99,12 @@ export interface VehicleTrack {
   alongM: number | null;
   /** Metres of `path` that are not drawn any more. Kept while the vehicle is off the line. */
   behindM: number;
+  /** Which way it goes along `path`, from which place on, and which way it is drawn looking. */
+  way: Way;
+  turnedM: number;
+  faces: Way;
+  /** It may have turned around: the next positions say it. */
+  turn: Turn | null;
   /** The last good sample and when it came, also if the vehicle did not move with it: the next one is measured from here. */
   fix: GeoPoint;
   at: number;
@@ -96,8 +119,16 @@ export interface VehicleTrack {
 /** The driver is on the line up to here, and off it once further than the second number. */
 const ON_LINE_M = 30;
 const OFF_LINE_M = 40;
-/** Going back less than this along the line is GPS noise, as in the trip bar (useTripProgress). */
-const NOISE_BACK_M = 100;
+/** How far back on the line the vehicle is looked for first. */
+const LOOK_BACK_M = 100;
+/** How far along the street a phone wanders while the vehicle waits. */
+const WANDER_M = 30;
+/** One position is a jump of the GPS. This many, one after another, are not. */
+const TURN_POSITIONS = 3;
+/** When the phone does not say where it looks: this far the other way, it has turned around. */
+const TURNED_M = 50;
+/** Where the phone has been all this time, positions apart, is where the vehicle is, however few metres it is. */
+const SETTLED = { ms: 15_000, times: 5 } as const;
 /** Less than this is not a movement: the vehicle keeps looking where it was. */
 const MOVED_M = 8;
 /** Nobody in Havana drives faster than this (160 km/h), and a phone's fix is good to this. */
@@ -129,10 +160,50 @@ function placeOnPath(path: RoutePath, sample: GeoPoint, lastM: number | null): {
   };
   if (lastM == null) return look({});
   // First around where it was, so a street driven out and back keeps its pass; then anywhere.
-  const near = look({ fromM: lastM - NOISE_BACK_M, toM: lastM + 400, nearM: ON_LINE_M, lastM });
+  const near = look({ fromM: lastM - LOOK_BACK_M, toM: lastM + 400, nearM: ON_LINE_M, lastM });
   if (near.offM <= ON_LINE_M) return near;
   const anywhere = look({});
   return anywhere.offM < near.offM ? anywhere : near;
+}
+
+/** Which way along the line the phone says it looks, or 0 if it does not say. */
+function saidWay(path: RoutePath, m: number, heading: number | null | undefined): Way | 0 {
+  const said = knownHeading(heading);
+  if (said === null) return 0;
+  const apart = Math.abs(((said - headingAt(path, m) + 540) % 360) - 180);
+  return apart < 60 ? 1 : apart > 120 ? -1 : 0;
+}
+
+/**
+ * The place along the line of a position that is on it. Going on is followed at once. Against its
+ * way, a phone that waits at a light goes back some metres all the time, and one jump of the GPS
+ * goes back any number of them: the vehicle stays where it is until several positions in a row say
+ * the same, or nothing else comes for a while. From there on back is its way, and it is followed
+ * position by position until it turns around again.
+ */
+function alongStreet(prev: VehicleTrack, sample: VehicleSample, path: RoutePath, rawM: number): { alongM: number; way: Way; turn: Turn | null } {
+  const { behindM, way, turn: before } = prev;
+  const against = (behindM - rawM) * way;
+  if (against <= 0) return { alongM: rawM, way, turn: null };
+  if (against < MOVED_M) return { alongM: behindM, way, turn: null };
+
+  // The map looks at the same position again when a line or a heading changes: that is not one more.
+  const again = before !== null && prev.fix === sample.position;
+  const sure = against > WANDER_M || saidWay(path, rawM, sample.heading) === -way;
+  const turn: Turn = again ? before : {
+    at: before?.at ?? sample.at,
+    times: (before?.times ?? 0) + 1,
+    nearM: before && (before.nearM - rawM) * way > 0 ? before.nearM : rawM,
+    sure: sure ? (before?.sure ?? 0) + 1 : 0,
+    sureAt: sure ? before?.sureAt ?? sample.at : null,
+  };
+  const now = sample.now ?? sample.at;
+  if (turn.sure >= TURN_POSITIONS || (turn.sureAt !== null && now - turn.sureAt >= DOUBT_MS)) {
+    // One position alone says where the vehicle is, not that it turned around.
+    return { alongM: rawM, way: turn.sure > 1 ? (-way as Way) : way, turn: null };
+  }
+  if (turn.times >= SETTLED.times && now - turn.at >= SETTLED.ms) return { alongM: turn.nearM, way, turn: null };
+  return { alongM: behindM, way, turn };
 }
 
 /**
@@ -170,29 +241,34 @@ export function trackVehicle(
       if (samePath && !believed && !sameStretch(Math.abs(rawM - prev!.behindM), metres, ms)) {
         // On the street of another stretch. The vehicle is where the phone says; that everything in
         // between is behind, the next sample has to say.
-        return { ...offLine(prev, sample), path, alongM: null, behindM: prev!.behindM, guessed, doubt };
+        return { ...offLine(prev, sample), path, alongM: null, behindM: prev!.behindM, way: prev!.way, turnedM: prev!.turnedM, guessed, doubt };
       }
-      const back = samePath ? prev!.behindM - rawM : 0;
-      const alongM = back > 0 && back <= NOISE_BACK_M ? prev!.behindM : rawM;
+      const { alongM, way, turn } = samePath && !confirmed && !prev!.cached
+        ? alongStreet(prev!, sample, path, rawM)
+        : { alongM: rawM, way: 1 as const, turn: null };
+      const faced = samePath ? prev!.faces : 1;
+      const turnedM = samePath && way !== prev!.way ? prev!.behindM : prev?.turnedM ?? 0;
+      const said = saidWay(path, alongM, sample.heading);
+      const faces = said === way || (said === 0 && Math.abs(alongM - turnedM) >= TURNED_M) ? way : faced;
       return {
         position: pointAt(path, alongM),
-        heading: headingAt(path, alongM),
-        path, alongM, behindM: alongM, guessed,
+        heading: lookingAt(path, alongM, faces),
+        path, alongM, behindM: alongM, way, turnedM, faces, turn, guessed,
         fix: sample.position, at: sample.at, cached, doubt: null,
       };
     }
     // Off the line: the vehicle is where the phone says, and the line stays as it was.
     return {
       ...offLine(prev, sample),
-      path, alongM: null, behindM: samePath ? prev!.behindM : hintM ?? rawM, guessed,
+      path, alongM: null, behindM: samePath ? prev!.behindM : hintM ?? rawM, way: samePath ? prev!.way : 1, turnedM: samePath ? prev!.turnedM : 0, guessed,
     };
   }
-  return { ...offLine(prev, sample), path: null, alongM: null, behindM: 0, guessed };
+  return { ...offLine(prev, sample), path: null, alongM: null, behindM: 0, way: 1, turnedM: 0, guessed };
 }
 
-function offLine(prev: VehicleTrack | null, sample: VehicleSample): Pick<VehicleTrack, 'position' | 'heading' | 'fix' | 'at' | 'cached' | 'doubt'> {
+function offLine(prev: VehicleTrack | null, sample: VehicleSample): Pick<VehicleTrack, 'position' | 'heading' | 'faces' | 'turn' | 'fix' | 'at' | 'cached' | 'doubt'> {
   const said = knownHeading(sample.heading);
-  const rest = { fix: sample.position, at: sample.at, cached: sample.cached ?? false, doubt: null };
+  const rest = { faces: 1 as const, turn: null, fix: sample.position, at: sample.at, cached: sample.cached ?? false, doubt: null };
   if (!prev) return { position: sample.position, heading: said, ...rest };
   // A vehicle that waits is drawn still: its GPS walks some metres around it all the time.
   if (haversineDistance(prev.position, sample.position) < MOVED_M) {
@@ -251,7 +327,7 @@ export function glideTo(from: VehicleShown, to: VehicleTrack): ((t: number) => V
       if (wayM > GLIDE_MAX_M || !sameStretch(wayM, metres, ms)) return null;
       return (t) => {
         const alongM = mix(start, end, t);
-        return { position: pointAt(path, alongM), heading: turn(from.heading, headingAt(path, alongM), Math.min(1, t * 3)), path, alongM, behindM: alongM, at: at(t) };
+        return { position: pointAt(path, alongM), heading: turn(from.heading, lookingAt(path, alongM, to.faces), Math.min(1, t * 3)), path, alongM, behindM: alongM, at: at(t) };
       };
     }
   }

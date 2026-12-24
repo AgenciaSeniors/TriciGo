@@ -183,8 +183,8 @@ export function useTripView(input: TripViewInput): TripView {
     // `asked`: the same position again, some seconds later.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driver, heading, cached, path, hint, rideKey, asked]);
-  // A position too far to be true may be the last one for a while (the same one is not sent twice).
-  const doubted = track?.doubt?.at ?? null;
+  // A position too far to be true, or far back, may be the last one for a while (the same one is not sent twice).
+  const doubted = track?.doubt?.at ?? track?.turn?.sureAt ?? null;
   useEffect(() => {
     if (doubted === null) return;
     const timer = setTimeout(() => askAgain((n) => n + 1), DOUBT_MS);

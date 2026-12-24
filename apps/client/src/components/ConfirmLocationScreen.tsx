@@ -4,9 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
-import { Button } from '@tricigo/ui/Button';
+import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
 import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
@@ -126,7 +126,13 @@ export function ConfirmLocationScreen({
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
   const [source, setSource] = useState<StructuredAddress['source'] | null>(null);
-  const centerRef = useRef<GeoPoint>(initialLocation ?? getMapFallbackLatLng());
+  const given = usablePosition(initialLocation?.latitude, initialLocation?.longitude);
+  const centerRef = useRef<GeoPoint>(given ?? getMapFallbackLatLng());
+  // Whether `centerRef` is the point under the pin: from the start when the map opens on a given one,
+  // and if not, once the map says where its middle is. Until then it is only a guess.
+  const placedRef = useRef(given !== null);
+  /** The point `display` is the address of. */
+  const displayOfRef = useRef<GeoPoint | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
@@ -234,6 +240,7 @@ export function ConfirmLocationScreen({
         {
           const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
+          displayOfRef.current = { latitude: lat, longitude: lng };
           setDisplay(d);
           setSource(result?.source ?? null);
         }
@@ -252,33 +259,31 @@ export function ConfirmLocationScreen({
     };
   }, []);
 
+  /** The point under the pin, asked to the map. If it does not say, the last one it said, or null if it never did. */
+  const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
+    try {
+      const center: unknown = await mapRef.current?.getCenter?.();
+      if (Array.isArray(center) && center.length === 2) {
+        const point = { latitude: center[1], longitude: center[0] };
+        if (isFinitePoint(point)) {
+          centerRef.current = point;
+          placedRef.current = true;
+        }
+      }
+    } catch { /* the last one it said */ }
+    return placedRef.current ? centerRef.current : null;
+  }, []);
+
   // Geocode when map stops moving — get center from MapView ref
   const handleMapIdle = useCallback(async () => {
     setLifted(false);
-    try {
-      if (mapRef.current?.getCenter) {
-        const center = await mapRef.current.getCenter();
-        if (center && Array.isArray(center) && center.length === 2) {
-          const [lng, lat] = center;
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            // Capture before overwriting: comparing against centerRef after
-            // the assignment would always measure zero movement.
-            const previous = centerRef.current;
-            centerRef.current = { latitude: lat, longitude: lng };
-            // Only when the pin actually landed somewhere else. A map that
-            // settles a metre after the finger lifts should stay silent.
-            if (haversineDistance(previous, { latitude: lat, longitude: lng }) > 15) {
-              void triggerSelection();
-            }
-            geocodeCenter(lat, lng);
-            return;
-          }
-        }
-      }
-    } catch { /* fallback below */ }
-    // Fallback: use whatever is in centerRef (initial location)
-    geocodeCenter(centerRef.current.latitude, centerRef.current.longitude);
-  }, [geocodeCenter, setLifted]);
+    const previous = centerRef.current;
+    const { latitude, longitude } = await askCenter() ?? previous;
+    // Only when the pin actually landed somewhere else. A map that
+    // settles a metre after the finger lifts should stay silent.
+    if (haversineDistance(previous, { latitude, longitude }) > 15) void triggerSelection();
+    geocodeCenter(latitude, longitude);
+  }, [askCenter, geocodeCenter, setLifted]);
 
   // "Center on my location" FAB. Flies the camera to the user's current
   // position; the existing onMapIdle → getCenter() → geocode path then moves
@@ -295,17 +300,23 @@ export function ConfirmLocationScreen({
     }, [reducedMotion]),
   );
 
+  // Nobody confirms a point they cannot see: without the map there is no pin, and what was sent was
+  // the point the screen started with (the Capitolio, for who had none).
+  const noMap = map.failed && !map.ready;
+  const canConfirm = map.ready;
+
   // The confirm button used to be gated on `disabled={isGeocoding ||
   // !address}`, forcing the user to wait out the reverse-geocode (the
   // Overpass fallback runs 1-6s ×3 retries) before the screen advanced
-  // — "avanza pero se demora". Confirming only needs the COORDINATE
-  // (centerRef.current, always fresh from the map). We geocode the exact
+  // — "avanza pero se demora". Confirming only needs the COORDINATE, asked to the
+  // map at the tap: it says it is idle once its tiles are down, and on a slow
+  // network the pin had moved long before. We geocode the exact
   // center here, raced against a 3s cap; reverseGeocode is cached
   // (~55m cells) so when the address bar already resolved this spot it's
   // an instant cache hit. The tap is acknowledged immediately (spinner).
   const handleConfirm = async () => {
     // A ref, not the state: two taps in one frame both read the old state, and confirmed twice.
-    if (confirmingRef.current) return;
+    if (!canConfirm || confirmingRef.current) return;
     confirmingRef.current = true;
     let confirmed = false;
     setConfirming(true);
@@ -314,7 +325,8 @@ export function ConfirmLocationScreen({
     // screen right after onConfirm, but when it doesn't (or onConfirm
     // throws) the button used to stay stuck spinning forever.
     try {
-      const center = centerRef.current;
+      const center = await askCenter();
+      if (!center || !mountedRef.current) return;
       // 00537 pin confirmation: confirming without moving the pin keeps the
       // address the user PICKED in search ("Calle 3ra e/ 4 y 2, Vedado") —
       // richer than the reverse geocode of the exact same coordinate. Moving
@@ -328,10 +340,11 @@ export function ConfirmLocationScreen({
         confirmed = true;
         return;
       }
-      // Seed from whatever is already on screen (joined back to one string), then
+      // Seed from what is already on screen (joined back to one string) if it is the address of
+      // this point, then
       // prefer a fresh string geocode. reverseGeocode shares the structured cache,
       // so when the bar already resolved this spot it's an instant cache hit.
-      let finalAddress = display
+      let finalAddress = display && displayOfRef.current && haversineDistance(center, displayOfRef.current) < 20
         ? [display.line1, display.unresolved ? undefined : display.line2].filter(Boolean).join(', ') || null
         : null;
       try {
@@ -388,12 +401,10 @@ export function ConfirmLocationScreen({
     );
   }
 
-  const initialCenter: [number, number] = initialLocation
-    && Number.isFinite(initialLocation.longitude) && Number.isFinite(initialLocation.latitude)
-    && (initialLocation.latitude !== 0 || initialLocation.longitude !== 0)
-    ? [initialLocation.longitude, initialLocation.latitude]
-    : (cachedFallback ?? HAVANA_CENTER);
+  const initialCenter: [number, number] = given ? [given.longitude, given.latitude] : (cachedFallback ?? HAVANA_CENTER);
 
+  const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
+  const confirmNeedsMap = t('ride.confirm_needs_map');
   // The bar of the phone is over the screen: "Confirmar" goes above it.
   const buttonBottom = Math.max(insets.bottom + 12, 24);
   const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;
@@ -501,7 +512,7 @@ export function ConfirmLocationScreen({
       {/* The pin: its tip on the exact middle of the map, which is the point that is sent. A shape
           with a tip leaves the street under it readable; a flat disc was taken for one more place
           of the map (BUG-292). Without a map there is nothing to point at. */}
-      {(map.ready || !map.failed) && (
+      {!noMap && (
         <View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 0, height: 0 }}>
           <Animated.View
             style={{
@@ -618,35 +629,37 @@ export function ConfirmLocationScreen({
          bottom-right (mirrors the recenter FAB in RideMapView). Tapping it
          flies the camera to the user's GPS; onMapIdle then moves the pin and
          refreshes the address, so the picked point becomes their location. */}
-      <Pressable
-        onPress={handleGoToMyLocation}
-        disabled={isLocating}
-        accessibilityRole="button"
-        accessibilityLabel={t('ride.center_on_me', { defaultValue: 'Centrar en mi ubicación' })}
-        hitSlop={8}
-        style={{
-          position: 'absolute',
-          right: 16,
-          bottom: buttonBottom + 56 + 16,
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          backgroundColor: isDark ? darkColors.card : colors.brand.white,
-          alignItems: 'center',
-          justifyContent: 'center',
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 3 },
-          shadowOpacity: 0.18,
-          shadowRadius: 6,
-          elevation: 4,
-        }}
-      >
-        {isLocating ? (
-          <ActivityIndicator size="small" color={map.tokens.base.labelStrong} />
-        ) : (
-          <Ionicons name="locate" size={22} color={map.tokens.base.labelStrong} />
-        )}
-      </Pressable>
+      {!noMap && (
+        <Pressable
+          onPress={handleGoToMyLocation}
+          disabled={isLocating}
+          accessibilityRole="button"
+          accessibilityLabel={t('ride.center_on_me', { defaultValue: 'Centrar en mi ubicación' })}
+          hitSlop={8}
+          style={{
+            position: 'absolute',
+            right: 16,
+            bottom: buttonBottom + 56 + 16,
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: isDark ? darkColors.card : colors.brand.white,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: 0.18,
+            shadowRadius: 6,
+            elevation: 4,
+          }}
+        >
+          {isLocating ? (
+            <ActivityIndicator size="small" color={map.tokens.base.labelStrong} />
+          ) : (
+            <Ionicons name="locate" size={22} color={map.tokens.base.labelStrong} />
+          )}
+        </Pressable>
+      )}
 
       {/* Bottom confirm button */}
       <View
@@ -657,13 +670,20 @@ export function ConfirmLocationScreen({
           right: 16,
         }}
       >
+        {/* "Reintentar" is under the message in the middle of the map (MapVeil). */}
+        {noMap && (
+          <Text testID="confirm-reason" variant="caption" style={{ color: map.tokens.base.labelStrong, textAlign: 'center', marginBottom: 8 }}>
+            {confirmNeedsMap}
+          </Text>
+        )}
         <Pressable
           onPress={handleConfirm}
-          disabled={confirming}
+          disabled={!canConfirm || confirming}
           accessibilityRole="button"
-          accessibilityState={{ disabled: confirming, busy: confirming }}
+          accessibilityState={{ disabled: !canConfirm || confirming, busy: confirming }}
+          accessibilityHint={noMap ? confirmNeedsMap : undefined}
           style={{
-            backgroundColor: colors.brand.orange,
+            backgroundColor: canConfirm ? colors.brand.orange : off.fill,
             borderRadius: 14,
             paddingVertical: 16,
             alignItems: 'center',
@@ -683,7 +703,7 @@ export function ConfirmLocationScreen({
               variant="body"
               style={{
                 // Black on the orange, 6.3:1. White is 3.3:1.
-                color: colors.brand.black,
+                color: canConfirm ? colors.brand.black : off.label,
                 fontWeight: '700',
                 fontSize: 16,
                 textAlign: 'center',
