@@ -10,7 +10,10 @@ export const SELECTION_VEHICLES = ['triciclo', 'moto', 'moto_deportiva', 'auto',
 /** No driver chooses the Moto Deportiva: it is a service of the rider's app. */
 const DRIVER_VEHICLES = SELECTION_VEHICLES.filter((vehicle) => vehicle !== 'moto_deportiva');
 
-const DENSITIES = [['', 128], ['@2x', 256], ['@3x', 384]];
+// The apps draw them from 24 to 72 points. Android shrinks a picture by reading four pixels, so one
+// much bigger than its place on screen loses the thin lines: at 128, drawn at 40, every outline came
+// out dotted. At 56 no place shrinks it past that, and at 72 it is only a little soft.
+const DENSITIES = [['', 56], ['@2x', 112], ['@3x', 168]];
 
 /** Every file: where it goes, the drawing it comes from and its side in pixels. */
 export const SELECTION_FILES = [
@@ -33,7 +36,7 @@ export function renderSelection(drawing, size) {
 
 /**
  * How far a file is from its drawing: the average difference per channel, 0 to 255, over a white
- * page. The palette moves it by about 1; the pictures these drawings replaced were 30 or more away.
+ * page. The palette moves it by up to 2; the pictures these drawings replaced were 30 or more away.
  */
 export async function distanceFromDrawing(file, drawing, size) {
   const pixels = (source) =>

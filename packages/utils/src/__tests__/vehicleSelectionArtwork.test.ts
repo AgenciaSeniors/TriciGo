@@ -22,8 +22,8 @@ describe('vehicle pictures to choose from', () => {
     const drawing = file(`design/vehicle-selection/${vehicle}.png`);
     const { width, height, hasAlpha } = await sharp(file(path)).metadata();
     expect({ width, height, hasAlpha }).toEqual({ width: size, height: size, hasAlpha: true });
-    // About 1 is the palette; the pictures these drawings replaced were 30 or more away.
-    expect(await distanceFromDrawing(file(path), drawing, size)).toBeLessThan(3);
+    // Up to 2 is the palette; the pictures these drawings replaced were 30 or more away.
+    expect(await distanceFromDrawing(file(path), drawing, size)).toBeLessThan(5);
   });
 
   it('has a drawing for every vehicle, and no picture without one', () => {
