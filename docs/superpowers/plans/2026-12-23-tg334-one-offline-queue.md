@@ -40,6 +40,42 @@ account that wrote it, and never disappears in silence.
 5. **30 seconds between attempts** without a connection, not 5. See `setOnlineStatus`.
 6. **Help keeps its page** when a ticket is queued, and lists it when it goes out.
 
+## After the review of 0604addfd (offline-one-queue-v5): one entry for each piece of work
+
+Three findings had one cause. The queue was a single list, read whole and written back whole:
+
+- **B1.** A failed read was taken as an empty list, and the next save wrote that over the tickets.
+- **B2.** With two changes at once, the write of the second also stored the state the first was about
+  to undo.
+- **B3.** A rating was replaced by ride alone, so the rating of another account went away.
+
+Now each piece of work has its own key, `@tricigo/offline-queue:<account>:<action>:<ride or id>`:
+
+- Nothing is read and written back. A failed read hides work until the next tick (30 s) and loses
+  nothing, and new work is stored meanwhile.
+- The change goes to the phone first and to what the app shows after. Changes of one entry go one at
+  a time; different entries do not wait for each other.
+- The account is part of the key. A new rating is written over the one before in a single write, so
+  the phone has one or the other.
+- A full phone can still remove an entry, so deleting an account no longer needs room. If the phone
+  removes nothing either, a note for each account (`@tricigo/offline-queue-cleanup:<account>`) is
+  worked off at the next start. This replaces point 3 of the section above, with what was left there.
+- **The old list** is moved entry by entry and removed only at the end. Cut halfway, the next load
+  starts again and leaves alone every key already there. While the list may still be on the phone,
+  what is sent or discarded leaves a mark (`null`) at its key, so the move does not bring it back.
+  The marks go away once the list does. On a full phone the old list waits for room: it is not
+  shown or sent meanwhile, and not lost.
+- **The driver's storage** (`driverQueueStorage.ts`) keeps guarding the old payments in that list. It
+  no longer writes when it only reads, which is what failed on a full phone. As before, each new
+  piece of work that is stored tries again what the start could not convert, and takes the place of
+  a list that cannot be read, so trips can close.
+
+A random model (work written, sent, rejected, discarded, accounts deleted, restarts, with 5 to 40 %
+of the storage calls failing) ran 28,000 times without losing, repeating or mixing any work.
+
+**R1.** Several notices scroll inside 40 % of the screen (at least 160, room for a whole one). Twelve
+on a 360 × 600 screen take 240: `docs/qa/tg334/many.png`, with normal letter and at 200 %.
+
 ## The notice: options and look
 
 | Option | Why not, or why |

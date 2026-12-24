@@ -12,6 +12,7 @@ vi.mock('../../services/support.service', () => ({ supportService: { createTicke
 function createMockStorage() {
   const store = new Map<string, string>();
   return {
+    getAllKeys: vi.fn(async () => [...store.keys()]),
     getItem: vi.fn(async (key: string) => store.get(key) ?? null),
     setItem: vi.fn(async (key: string, value: string) => { store.set(key, value); }),
     removeItem: vi.fn(async (key: string) => { store.delete(key); }),

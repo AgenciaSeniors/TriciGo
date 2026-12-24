@@ -8,7 +8,7 @@
 // ============================================================
 
 import React, { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   discardFailedMutation,
@@ -33,6 +33,11 @@ const QUIET = colors.neutral[200];
 // black: on #757575 they were 2.91:1 on the phone. No gray gives both inks more than this one, 3.45:1.
 const ANY_INK = '#8A8A8A';
 
+// Several failures scroll inside this much of the screen, and the page below stays usable. One never
+// needs to: with the largest letter it takes 122, and 160 when it also says it could not be discarded.
+const MAX_SCREEN_SHARE = 0.4;
+const ONE_NOTICE = 160;
+
 export interface UnsentNoticeProps {
   /** Room for the phone's status bar when nothing above the notice leaves it. */
   topInset?: number;
@@ -43,6 +48,7 @@ export interface UnsentNoticeProps {
 export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNoticeProps) {
   const { t } = useTranslation('common');
   const [failed, setFailed] = useState<QueuedMutation[]>(getFailedMutations);
+  const { height } = useWindowDimensions();
   // The phone could not take this one out: the notice stays, and says it.
   const [kept, setKept] = useState<string | null>(null);
 
@@ -56,43 +62,53 @@ export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNotic
 
   return (
     <View style={{ backgroundColor: insetColor, paddingTop: topInset }} accessibilityLiveRegion="polite">
-      {failed.map((mutation, index) => (
-        <View
-          key={mutation.id}
-          style={{
-            backgroundColor: SURFACE, borderLeftWidth: 4, borderLeftColor: ACCENT, paddingLeft: 12, paddingRight: 16, paddingTop: 8,
-            ...(index > 0 && { borderTopWidth: 1, borderTopColor: colors.border.default }),
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name="alert-circle" size={18} color={ACCENT} />
-            <Text variant="bodySmall" className="font-semibold" style={{ color: TITLE, flex: 1 }}>
-              {t(getOfflineUnsentKey(mutation.action))}
-            </Text>
+      <ScrollView
+        testID="unsent-work"
+        style={{ maxHeight: Math.max(ONE_NOTICE, Math.round(height * MAX_SCREEN_SHARE)), flexGrow: 0 }}
+        // The first tap reaches the button also with the keyboard open.
+        keyboardShouldPersistTaps="handled"
+        // It says there is more below without having to touch it.
+        persistentScrollbar
+        indicatorStyle="white"
+      >
+        {failed.map((mutation, index) => (
+          <View
+            key={mutation.id}
+            style={{
+              backgroundColor: SURFACE, borderLeftWidth: 4, borderLeftColor: ACCENT, paddingLeft: 12, paddingRight: 16, paddingTop: 8,
+              ...(index > 0 && { borderTopWidth: 1, borderTopColor: colors.border.default }),
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="alert-circle" size={18} color={ACCENT} />
+              <Text variant="bodySmall" className="font-semibold" style={{ color: TITLE, flex: 1 }}>
+                {t(getOfflineUnsentKey(mutation.action))}
+              </Text>
+            </View>
+            {kept === mutation.id && (
+              <Text variant="bodySmall" style={{ color: QUIET, marginLeft: 26 }}>{t('offline_banner.discard_failed')}</Text>
+            )}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 24 }}>
+              <Pressable
+                onPress={() => {
+                  void discardFailedMutation(mutation.id).then((discarded) => setKept(discarded ? null : mutation.id));
+                }}
+                accessibilityRole="button"
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Text variant="bodySmall" style={{ color: QUIET }}>{t('offline_banner.discard')}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => { void retryFailedMutation(mutation.id); }}
+                accessibilityRole="button"
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Text variant="bodySmall" className="font-semibold" style={{ color: ACCENT }}>{t('retry')}</Text>
+              </Pressable>
+            </View>
           </View>
-          {kept === mutation.id && (
-            <Text variant="bodySmall" style={{ color: QUIET, marginLeft: 26 }}>{t('offline_banner.discard_failed')}</Text>
-          )}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 24 }}>
-            <Pressable
-              onPress={() => {
-                void discardFailedMutation(mutation.id).then((discarded) => setKept(discarded ? null : mutation.id));
-              }}
-              accessibilityRole="button"
-              style={{ minHeight: 44, justifyContent: 'center' }}
-            >
-              <Text variant="bodySmall" style={{ color: QUIET }}>{t('offline_banner.discard')}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => { void retryFailedMutation(mutation.id); }}
-              accessibilityRole="button"
-              style={{ minHeight: 44, justifyContent: 'center' }}
-            >
-              <Text variant="bodySmall" className="font-semibold" style={{ color: ACCENT }}>{t('retry')}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ))}
+        ))}
+      </ScrollView>
     </View>
   );
 }

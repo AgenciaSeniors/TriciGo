@@ -10,7 +10,7 @@
 // ============================================================
 
 import { act } from 'react';
-import { AppState, Text } from 'react-native';
+import { AppState, Dimensions, Text } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
@@ -45,6 +45,9 @@ const DRIVER_ID = '66666666-6666-4666-8666-666666666666';
 const QUEUE = '@tricigo/offline-queue';
 
 let backend: FakeSupabase;
+
+/** Everything this phone has written, in any key. */
+const written = async () => (await AsyncStorage.multiGet(await AsyncStorage.getAllKeys())).flat().join('\n');
 
 const posts = (table: string) => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith(`/rest/v1/${table}`));
 
@@ -206,20 +209,55 @@ describe('a ticket the server rejected for good', () => {
     await renderScreen(() => <AppProviders><></></AppProviders>);
     await press(getButton(tr('offline_banner.discard')));
     expect(screenText()).not.toContain(NOTICE);
-    expect(await AsyncStorage.getItem(QUEUE)).toBe('[]');
+    expect((await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(QUEUE))).toEqual([]);
     expect(posts('support_tickets')).toHaveLength(0);
   });
 
   it('stays, and says why, when the phone could not discard it', async () => {
     await restartWith([failedTicket]);
     await renderScreen(() => <AppProviders><></></AppProviders>);
-    vi.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('database or disk is full'));
+    vi.spyOn(AsyncStorage, 'removeItem').mockRejectedValueOnce(new Error('database is locked'));
     await press(getButton(tr('offline_banner.discard')));
     expect(screenText()).toContain(NOTICE);
     expect(screenText()).toContain('No se pudo descartar. Inténtalo de nuevo.');
 
     await press(getButton(tr('offline_banner.discard')));
     expect(screenText()).not.toContain(NOTICE);
+  });
+});
+
+// Codex, offline-one-queue-v5, R1: twelve took the whole screen of a phone.
+describe('many failures at once', () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ ...failedTicket, id: `kept-${i}`, timestamp: i }));
+  const box = () => document.querySelector<HTMLElement>('[data-testid="unsent-work"]')!;
+  const drawAt = async (height: number) => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height, scale: 2, fontScale: 2 });
+    await restartWith(twelve);
+    await renderScreen(() => <AppProviders><Text>Una página</Text></AppProviders>);
+  };
+
+  it('take at most 40 % of the screen, and the rest scrolls', async () => {
+    await drawAt(600);
+    const style = getComputedStyle(box());
+    expect(style.maxHeight).toBe('240px');
+    expect(style.overflowY).toBe('auto');
+    expect(style.flexGrow).toBe('0');
+    expect(getByText('Una página')).toBeTruthy();
+  });
+
+  it('leave every button there, and each one acts on its own ticket', async () => {
+    await drawAt(600);
+    const discards = () => Array.from(box().querySelectorAll<HTMLElement>('[role="button"]')).filter((b) => b.textContent === tr('offline_banner.discard'));
+    expect(discards()).toHaveLength(12);
+    await press(discards()[11]!);
+    expect(discards()).toHaveLength(11);
+    expect((await written()).includes('"kept-11"')).toBe(false);
+    expect((await written()).includes('"kept-10"')).toBe(true);
+  });
+
+  it('leave room for a whole notice on a phone held sideways', async () => {
+    await drawAt(320);
+    expect(getComputedStyle(box()).maxHeight).toBe('160px');
   });
 });
 
@@ -241,8 +279,9 @@ describe.each(['light', 'dark'] as const)('the look of the notice in %s', (mode)
     const band = document.querySelector('[aria-live="polite"]')!;
     expect(getComputedStyle(band).paddingTop).toBe('36px');
     expect(sameColour(getComputedStyle(band).backgroundColor, (mode === 'dark' ? cubanDark : cubanLight).bg.paper)).toBe(true);
-    expect(band.children).toHaveLength(2);
-    for (const entry of Array.from(band.children)) {
+    const notices = Array.from(band.querySelectorAll('*')).filter((el) => getComputedStyle(el).borderLeftWidth === '4px');
+    expect(notices).toHaveLength(2);
+    for (const entry of notices) {
       const style = getComputedStyle(entry);
       expect(sameColour(style.backgroundColor, colors.brand.black)).toBe(true);
       expect(sameColour(style.borderLeftColor, colors.brand.orange)).toBe(true);

@@ -161,7 +161,7 @@ it('shows that notice on the brand black, with a clock that reads in black and i
     .find((el) => getComputedStyle(el).borderLeftWidth === '4px')!;
   expect(parseColor(getComputedStyle(notice).backgroundColor)).toEqual(parseColor(colors.brand.black));
   expect(parseColor(getComputedStyle(notice).borderLeftColor)).toEqual(parseColor(colors.brand.orange));
-  const band = getComputedStyle(notice.parentElement!);
+  const band = getComputedStyle(notice.closest('[aria-live="polite"]')!);
   expect(band.paddingTop).toBe('36px');
   // The two inks of the phone, as they are painted: Android draws the dark one at 60 % black. One
   // gray cannot give 4.5:1 to both, so this asks for the 3:1 of an icon.

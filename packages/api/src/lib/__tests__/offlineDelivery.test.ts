@@ -66,15 +66,21 @@ vi.spyOn(client.auth, 'getSession').mockImplementation(async () =>
 function phone() {
   const data = new Map<string, string>();
   return {
-    /** True: it takes no write. A key: only that one is refused. */
-    full: false as boolean | string,
+    /** It takes no write. */
+    full: false,
+    /** It removes nothing. */
+    stuck: false,
     data,
+    getAllKeys: async () => [...data.keys()],
     getItem: async (key: string) => data.get(key) ?? null,
     async setItem(key: string, value: string) {
-      if (this.full === true || this.full === key) throw new Error('database or disk is full');
+      if (this.full) throw new Error('database or disk is full');
       data.set(key, value);
     },
-    removeItem: async (key: string) => { data.delete(key); },
+    async removeItem(key: string) {
+      if (this.stuck) throw new Error('database is locked');
+      data.delete(key);
+    },
   };
 }
 
@@ -490,39 +496,43 @@ describe('a deleted account', () => {
     expect((await start(storage)).getPendingCount()).toBe(1);
   });
 
-  // Review of #2033, B4: a phone without room does not take the queue without its ticket.
-  async function deletedOnAFullPhone(full: boolean | string, other: boolean) {
+  // Review of #2033, B4: a phone that does not take the change.
+  async function deletedOnAPhone(fault: 'full' | 'stuck' | 'both', other: boolean) {
     const storage = phone();
     const app = await start(storage);
     app.setOnlineStatus(false);
     await app.sendTicketOrQueue(TICKET);
     if (other) await app.sendTicketOrQueue({ ...TICKET, user_id: BETO, subject: 'De Beto' });
-    storage.full = full;
+    storage.full = fault !== 'stuck';
+    storage.stuck = fault !== 'full';
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await deleteAccount();
     app.setOfflineQueueAccount(null);
     return storage;
   }
 
-  it('leaves nothing on a full phone when only its work was kept', async () => {
-    const storage = await deletedOnAFullPhone(true, false);
+  it('leaves nothing on a full phone, and the work of the other account stays', async () => {
+    const storage = await deletedOnAPhone('full', true);
     expect(written(storage)).not.toContain(TICKET.subject);
+    expect(written(storage)).toContain('De Beto');
   });
 
-  it('is cleaned at the next start when the queue could not be written', async () => {
-    const storage = await deletedOnAFullPhone('@tricigo/offline-queue', true);
-    storage.full = false;
+  it('is cleaned at the next start when the phone could not remove its work', async () => {
+    const storage = await deletedOnAPhone('stuck', true);
+    expect(written(storage)).toContain(TICKET.subject);
+    storage.stuck = false;
     session = null;
     await start(storage, null);
     await vi.advanceTimersByTimeAsync(0);
     expect(written(storage)).not.toContain(TICKET.subject);
     expect(written(storage)).toContain('De Beto');
-    expect([...storage.data.keys()]).toEqual(['@tricigo/offline-queue']);
+    expect(storage.data.size).toBe(1);
   });
 
-  it('is cleaned as soon as the phone takes writes again', async () => {
-    const storage = await deletedOnAFullPhone(true, true);
+  it('is cleaned as soon as the phone takes changes again', async () => {
+    const storage = await deletedOnAPhone('both', true);
     storage.full = false;
+    storage.stuck = false;
     await vi.advanceTimersByTimeAsync(TICK);
     expect(written(storage)).not.toContain(TICKET.subject);
     expect(written(storage)).toContain('De Beto');
@@ -539,11 +549,11 @@ it('does not say something was discarded while the phone still has it', async ()
   await vi.advanceTimersByTimeAsync(3 * TICK);
   const { id } = app.getFailedMutations()[0]!;
 
-  storage.full = true;
+  storage.stuck = true;
   expect(await app.discardFailedMutation(id)).toBe(false);
   expect(app.getFailedMutations()).toHaveLength(1);
 
-  storage.full = false;
+  storage.stuck = false;
   expect(await app.discardFailedMutation(id)).toBe(true);
   expect(app.getFailedMutations()).toEqual([]);
   expect((await start(storage)).getFailedMutations()).toEqual([]);

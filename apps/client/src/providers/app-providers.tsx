@@ -58,6 +58,7 @@ setNetworkFailureListener(() => {
 
 // Initialize offline queue with AsyncStorage adapter
 initOfflineQueue({
+  getAllKeys: () => AsyncStorage.getAllKeys(),
   getItem: (key) => AsyncStorage.getItem(key),
   setItem: (key, value) => AsyncStorage.setItem(key, value),
   removeItem: (key) => AsyncStorage.removeItem(key),
