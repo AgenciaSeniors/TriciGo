@@ -50,6 +50,7 @@ import { cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { API_MAX_ROWS } from '@/utils/apiMaxRows';
 import { HistoryFilters } from '@tricigo/ui/HistoryFilters';
 import type { HistoryFilterState } from '@tricigo/ui/HistoryFilters';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -62,7 +63,7 @@ const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyConte
 
 const PAGE_SIZE = 20;
 // The API answers with this many rows at most (max_rows).
-const MAX_ROWS = 1000;
+const MAX_ROWS = API_MAX_ROWS;
 const NO_TRIPS: Ride[] = [];
 
 type PaidTrip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };

@@ -32,6 +32,9 @@ vi.mock('react-native', async importOriginal => {
   } };
 });
 vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsync: async () => undefined }));
+// The API cuts an answer at 1,000 rows. Here the screen and the fake API cut at 100, so a test that reads past
+// the cut loads 6 pages and not 51: the 51 took more than two minutes on CI (TG-390 R1).
+vi.mock('@/utils/apiMaxRows', () => ({ API_MAX_ROWS: 100 }));
 
 const driverId = '00000000-0000-4000-8000-000000000067';
 const paid = 'in.(completed,disputed)';
@@ -221,8 +224,13 @@ it('TG-208: a filter that loads clears an earlier error', async () => {
 
 // ── TG-209: more trips after pages that overlap ──
 
-// The API answers with 1,000 rows at most (max_rows), whatever the limit asked for.
-const MAX_ROWS = 1000;
+// The API answers with max_rows rows at most, whatever the limit asked for (100 here, see the mock above).
+const MAX_ROWS = 100;
+
+it('the screen cuts its reads where the API does: 1,000 rows', async () => {
+  const real = await vi.importActual<typeof import('@/utils/apiMaxRows')>('@/utils/apiMaxRows');
+  expect(real.API_MAX_ROWS).toBe(1000);
+});
 const answerLimit = (query: URLSearchParams) => Math.min(Number(query.get('limit')), MAX_ROWS);
 
 function servePages(rows: ReturnType<typeof trip>[]) {
@@ -597,24 +605,24 @@ describe('coming back to the tab', () => {
   }
   const reads = (from: number) => history().slice(from).map((query) => [Number(query.get('offset')), Number(query.get('limit'))]);
 
-  // TG-390 R1: the API cuts an answer at 1,000 rows. One read of 1,020 trips kept 1,000 of them.
-  it('reads more than 1,000 trips on screen again in parts, and keeps all of them', async () => {
-    const all = Array.from({ length: 1100 }, (_, i) => trip(i + 1));
-    await readPages(all, 51);
+  // TG-390 R1: the API cuts an answer at max_rows (1,000; 100 here). One read of 1,020 trips kept 1,000 of them.
+  it('reads more trips on screen again than one answer holds, in parts, and keeps all of them', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => trip(i + 1));
+    await readPages(all, 6);
     const before = history().length;
     await act(async () => { refocusScreens(); });
-    await waitFor(() => expect(reads(before)).toEqual([[0, 1000], [1000, 1000]]));
+    await waitFor(() => expect(reads(before)).toEqual([[0, MAX_ROWS], [MAX_ROWS, MAX_ROWS]]));
     for (let i = 0; i < 10; i++) await flush();
-    expect(await csvTrips()).toEqual(upTo(1020));
+    expect(await csvTrips()).toEqual(upTo(120));
     servePages(all);
     await press(getButton(label('load_more')));
-    checkRead(paid, 1020);
-    expect(await csvTrips()).toEqual(upTo(1040));
-  }, 120_000);
+    checkRead(paid, 120);
+    expect(await csvTrips()).toEqual(upTo(140));
+  });
 
-  it('past 1,000 trips, "Cargar más" after a failed read on return brings a trip that entered in the middle', async () => {
-    const all = Array.from({ length: 1100 }, (_, i) => trip(i + 1));
-    await readPages(all, 50);
+  it('past one answer of trips, "Cargar más" after a failed read on return brings a trip that entered in the middle', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => trip(i + 1));
+    await readPages(all, 5);
     backend.onPath(path, schemaCache);
     await act(async () => { refocusScreens(); });
     await flush();
@@ -623,12 +631,12 @@ describe('coming back to the tab', () => {
     servePages(all);
     const before = history().length;
     await press(getButton(label('load_more')));
-    await waitFor(() => expect(reads(before)).toEqual([[0, 1000], [1000, 1000]]));
+    await waitFor(() => expect(reads(before)).toEqual([[0, MAX_ROWS], [MAX_ROWS, MAX_ROWS]]));
     for (let i = 0; i < 10; i++) await flush();
-    expect(await csvTrips()).toEqual([...upTo(21), 500, ...upTo(1019, 22)]);
+    expect(await csvTrips()).toEqual([...upTo(21), 500, ...upTo(119, 22)]);
     await press(getButton(label('load_more')));
-    checkRead(paid, 1020);
-  }, 120_000);
+    checkRead(paid, 120);
+  });
 
   it('keeps the subsidy it already read when the new read cannot get it', async () => {
     const discounted = { ...trip(1), discount_amount_cup: 120, shared_ride_discount_cup: 0 };
