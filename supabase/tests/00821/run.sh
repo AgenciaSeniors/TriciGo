@@ -30,11 +30,11 @@ suite() {
 }
 fail_table() {
   db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
-         CREATE TABLE rehearsal.card_case (payment_method text, is_split boolean, estimated int, discount int, shared int,
+         CREATE TABLE rehearsal.card_case (ride_mode text, payment_method text, is_split boolean, estimated int, discount int, shared int,
            partner int, promo_code boolean, fare text, paid_back text, n int GENERATED ALWAYS AS IDENTITY)" >/dev/null \
     || { echo "could not create the tables of the rehearsal"; exit 2; }
   # The rides whose card the driver app's test draws.
-  db -c "COPY rehearsal.card_case (payment_method, is_split, estimated, discount, shared, partner, promo_code, fare, paid_back)
+  db -c "COPY rehearsal.card_case (ride_mode, payment_method, is_split, estimated, discount, shared, partner, promo_code, fare, paid_back)
          FROM STDIN WITH (FORMAT csv, DELIMITER '|', HEADER)" < "$DIR/card-cases.psv" >/dev/null \
     || { echo "could not read card-cases.psv"; exit 2; }
 }

@@ -17,7 +17,7 @@ const CASES = rows.map((row) => Object.fromEntries(header!.map((name, i) => [nam
 
 const rideOf = (c: Record<string, string>) => ({
   id: 'e1000000-0000-0000-0000-000000000821', customer_id: 'c1000000-0000-0000-0000-000000000001', driver_id: null,
-  service_type: 'moto_standard', status: 'searching', ride_mode: 'passenger',
+  service_type: 'moto_standard', status: 'searching', ride_mode: c.ride_mode,
   pickup_location: { latitude: 23.1352, longitude: -82.3597 }, pickup_address: 'Calle 23 y L',
   dropoff_location: { latitude: 23.1436, longitude: -82.3828 }, dropoff_address: 'Hotel Nacional',
   estimated_distance_m: 3200, estimated_duration_s: 600,
@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 describe("the offer card says what the offer's push says", () => {
-  it.each(CASES.map((c) => [`${c.payment_method}${c.is_split === 't' ? ', split' : ''}, ${c.estimated} less ${c.discount}`, c] as const))(
+  it.each(CASES.map((c) => [`${c.ride_mode}, ${c.payment_method}${c.is_split === 't' ? ', split' : ''}, ${c.estimated} less ${c.discount}`, c] as const))(
     '%s', async (_, c) => {
       await renderScreen(IncomingRideCard, { ...props, ride: rideOf(c) });
       await waitFor(() => expect(total()?.getAttribute('aria-label')).toBe(`Tarifa total: ${c.fare}`));

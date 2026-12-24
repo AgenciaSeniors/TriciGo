@@ -11,12 +11,13 @@ END $$;
 
 -- A ride with the given money columns; returns its id.
 CREATE FUNCTION pg_temp.ride(p_addr text, p_fare int, p_disc int, p_shared int, p_partner int, p_promo boolean,
-                             p_pay text DEFAULT 'cash', p_split boolean DEFAULT false, p_km int DEFAULT 3200)
+                             p_pay text DEFAULT 'cash', p_split boolean DEFAULT false, p_km int DEFAULT 3200,
+                             p_mode text DEFAULT 'passenger')
 RETURNS uuid LANGUAGE sql AS $$
   INSERT INTO public.rides (customer_id, pickup_address, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup,
-                            partner_discount_cup, promo_code_id, payment_method, is_split, estimated_distance_m)
+                            partner_discount_cup, promo_code_id, payment_method, is_split, estimated_distance_m, ride_mode)
   VALUES ('00000000-0000-0000-0000-00000000000a', p_addr, p_fare, p_disc, p_shared, p_partner,
-          CASE WHEN p_promo THEN gen_random_uuid() END, p_pay::public.payment_method, p_split, p_km)
+          CASE WHEN p_promo THEN gen_random_uuid() END, p_pay::public.payment_method, p_split, p_km, p_mode)
   RETURNING id $$;
 
 -- The body of the push an offer for that ride sends.
@@ -46,15 +47,15 @@ END $$;
 
 -- 0. card-cases.psv, which offerCardCurrency.screen.test.tsx checks against the real card: for the same
 -- ride, the two pushes say the card's fare and the amount TriciGo pays back.
-SELECT pg_temp.check(format('C%s new offer, %s%s, %s less %s', n, payment_method, CASE WHEN is_split THEN ' split' ELSE '' END, estimated, discount),
-  pg_temp.offer_body(pg_temp.ride('Calle 23 y L', estimated, discount, shared, partner, promo_code, payment_method, is_split)),
+SELECT pg_temp.check(format('C%s new offer, %s %s%s, %s less %s', n, ride_mode, payment_method, CASE WHEN is_split THEN ' split' ELSE '' END, estimated, discount),
+  pg_temp.offer_body(pg_temp.ride('Calle 23 y L', estimated, discount, shared, partner, promo_code, payment_method, is_split, 3200, ride_mode)),
   'Recogida: Calle 23 y L · Viaje 3.2 km · ' || fare || COALESCE(' · +' || paid_back || ' de promoción, los paga TriciGo', ''))
 FROM rehearsal.card_case ORDER BY n;
-SELECT pg_temp.check(format('S%s support, %s%s, %s less %s', n, payment_method, CASE WHEN is_split THEN ' split' ELSE '' END, estimated, discount),
-  pg_temp.assign_body(pg_temp.ride('Calle 23', estimated, discount, shared, partner, promo_code, payment_method, is_split)),
+SELECT pg_temp.check(format('S%s support, %s %s%s, %s less %s', n, ride_mode, payment_method, CASE WHEN is_split THEN ' split' ELSE '' END, estimated, discount),
+  pg_temp.assign_body(pg_temp.ride('Calle 23', estimated, discount, shared, partner, promo_code, payment_method, is_split, 3200, ride_mode)),
   'Recogida: Calle 23 · ' || fare || COALESCE(' · +' || paid_back || ' de promoción, los paga TriciGo', '') || '. Abre la app.')
 FROM rehearsal.card_case ORDER BY n;
-SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 16)::text FROM rehearsal.card_case), 'true');
+SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 20)::text FROM rehearsal.card_case), 'true');
 
 -- 1. No discount: the fare as the card writes it.
 SELECT pg_temp.check('T01 new offer, no discount, cash',

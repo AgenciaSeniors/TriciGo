@@ -14,7 +14,9 @@
 -- Until now both said CUP on every ride, and the push without commas ("2500 CUP"). The card changes in
 -- the same PR (offerAmount, packages/utils/src/farePresentation.ts), and one table of cases,
 -- supabase/tests/00821/card-cases.psv, is read by the rehearsal (this push) and by
--- offerCardCurrency.screen.test.tsx (the card), so neither can change alone.
+-- offerCardCurrency.screen.test.tsx (the card), so neither changes its currency or its fare alone.
+-- One case is not in the table: a discount with no code and no partner place, which only a super admin's
+-- write can leave. Nobody pays it back, so the push does not promise it (T14); the card still does.
 --
 -- The currency (_ride_amount_text): TriciCoin when payment_method is 'tricicoin', CUP on any other
 -- (cash, mixed, corporate). A split ride too: it is what the driver reads at the end of the trip.

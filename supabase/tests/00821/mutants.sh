@@ -43,6 +43,8 @@ mutant 'the shared-ride discount is paid back' '    THEN GREATEST(COALESCE(p_rid
     ELSE 0'
 mutant 'a split TriciCoin ride says CUP' "= 'tricicoin' THEN" "= 'tricicoin' AND NOT p_ride.is_split THEN"
 mutant 'a mixed ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'mixed') THEN"
+mutant 'a delivery says CUP' "= 'tricicoin' THEN" "= 'tricicoin' AND p_ride.ride_mode <> 'cargo' THEN"
+mutant 'a split ride in cash says TriciCoin' "= 'tricicoin' THEN" "= 'tricicoin' OR p_ride.is_split THEN"
 mutant 'a corporate ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'corporate') THEN"
 mutant 'every ride says CUP' "THEN ' TriciCoin' ELSE ' CUP' END" "THEN ' CUP' ELSE ' CUP' END"
 mutant 'the amount loses its commas' "'FM999,999,999,990'" "'FM999999999990'"
