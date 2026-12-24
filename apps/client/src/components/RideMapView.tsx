@@ -15,11 +15,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Platform, Text, TouchableOpacity, useWindowDimensions, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import {
-  coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
+  coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapCredit, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
   triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint, type MapThemeName,
 } from '@tricigo/utils';
 import type { SearchingDriverPresence } from '@tricigo/types';
@@ -292,6 +293,7 @@ function RideMapViewInner({
 
   // ── Where the camera looks ─────────────────────────────────
   const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [laidOut, setLaidOut] = useState<{ width: number; height: number } | null>(null);
   const width = laidOut?.width ?? (windowWidth > 32 ? windowWidth - 32 : NARROWEST_MAP);
   const tall = laidOut?.height ?? height;
@@ -553,8 +555,14 @@ function RideMapViewInner({
         style={{ flex: 1 }}
         styleURL={map.styleURL}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        {...mapCredit({
+          covered: bottomOverlay,
+          // The default `height` is not the size of a fullscreen map: nothing until it is measured.
+          mapHeight: laidOut?.height ?? (fullscreen ? undefined : height),
+          // Only a fullscreen map reaches the bottom of the phone (the booking, with no tab bar).
+          safeBottom: fullscreen && Platform.OS === 'ios' ? insets.bottom : 0,
+          apart: fullscreen,
+        })}
         compassEnabled={false}
         scaleBarEnabled={false}
         zoomEnabled={true}

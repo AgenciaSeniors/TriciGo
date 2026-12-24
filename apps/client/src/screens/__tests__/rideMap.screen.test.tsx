@@ -13,9 +13,11 @@
 // ============================================================
 
 import { act, createElement, useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { POI_LAYER_ID } from '@tricigo/utils';
 import {
   annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, shownCamera, styleOf, touchMap,
@@ -384,5 +386,43 @@ describe('the pins the finger moves', () => {
     await finishStyle();
     expect(markerView('dropoff')).toBeNull();
     expect(annotations('dropoff-draggable')).toHaveLength(1);
+  });
+});
+
+describe('the logo and the credit of Mapbox', () => {
+  const realOS = Platform.OS;
+  afterEach(() => {
+    (Platform as { OS: string }).OS = realOS;
+    setSafeAreaInsets({ top: 0, bottom: 0, left: 0, right: 0 });
+  });
+
+  it.each([
+    ['the detail of a ride', { height: 180 }, 8],
+    ['the search', { height: 150, rideStatus: 'searching' }, 8],
+    ['a ride with a banner', { height: 320, rideStatus: 'accepted', bottomOverlay: 96 }, 104],
+    ['a banner taller than the map', { height: 192, rideStatus: 'accepted', bottomOverlay: 224 }, 160],
+  ])('are on %s', async (_name, props, bottom) => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, ...props });
+    expect(mapStandIn.mapProps).toMatchObject({
+      logoEnabled: true,
+      attributionEnabled: true,
+      logoPosition: { bottom, left: 8 },
+      attributionPosition: { bottom, left: 96 },
+    });
+  });
+
+  // iOS measures from the safe area, so the home bar comes off there and only there.
+  it.each([['android', 382], ['ios', 348]])('sit over the sheet of the booking on %s, one at each side', async (os, bottom) => {
+    (Platform as { OS: string }).OS = os;
+    setSafeAreaInsets({ top: 0, bottom: 34, left: 0, right: 0 });
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fullscreen: true, bottomOverlay: 374 });
+    // Before the map is measured, the default height of the prop must not hold the row down.
+    expect(mapStandIn.mapProps).toMatchObject({ logoPosition: { bottom, left: 8 } });
+
+    expect(await layOut(document.querySelector('[aria-label="Mapa del viaje"]'), { width: 360, height: 800 })).toBe(true);
+    expect(mapStandIn.mapProps).toMatchObject({
+      logoPosition: { bottom, left: 8 },
+      attributionPosition: { bottom, right: 8 },
+    });
   });
 });
