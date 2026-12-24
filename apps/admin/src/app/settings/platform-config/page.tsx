@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 // PostgREST returns the jsonb value as-is, including objects, lists and null.
@@ -33,6 +34,9 @@ const isScalarList = (value: unknown): value is (string | number | boolean)[] =>
 const isEditableValue = (value: unknown) => isScalar(value) || isScalarList(value);
 const inputValue = (value: unknown): string =>
   isScalarList(value) ? value.join(', ') : isScalar(value) ? String(value) : '';
+
+// D06. Keep legacy settings in storage for history, outside both editors.
+const retiredKeys = new Set(['auto_close_incidents_enabled', 'auto_close_incidents_hours']);
 
 /** Well-known config keys with input type + help text key */
 type KnownKey = {
@@ -249,7 +253,7 @@ export default function PlatformConfigPage() {
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [replacingSecrets, setReplacingSecrets] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [invitingDrivers, setInvitingDrivers] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -264,7 +268,7 @@ export default function PlatformConfigPage() {
     let cancelled = false;
     async function fetch() {
       try {
-        const data = await adminService.getPlatformConfig();
+        const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
         if (!cancelled) {
           setConfigs(data);
           const vals: Record<string, string> = {};
@@ -284,6 +288,7 @@ export default function PlatformConfigPage() {
   }, []);
 
   async function handleSave(key: string) {
+    if (retiredKeys.has(key)) return;
     const raw = editValues[key];
     const config = configs.find((c) => c.key === key);
     if (raw === undefined || !config || !isEditableValue(config.value)) return;
@@ -321,7 +326,6 @@ export default function PlatformConfigPage() {
       }
       setSavedKey(key);
       showToast('success', t('platform_config.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch {
       setErrorKey(key);
     } finally {

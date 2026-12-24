@@ -1,13 +1,14 @@
 import { act } from 'react';
-import type { FlatListProps } from 'react-native';
+import { Platform, type FlatListProps } from 'react-native';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import BlogScreen from '../../../app/profile/blog';
 
-const list = vi.hoisted(() => ({ props: null as FlatListProps<unknown> | null }));
+const list = vi.hoisted(() => ({ props: null as FlatListProps<unknown> | null, scrolls: [] as string[] }));
 // jsdom has no native scroll gestures. Drive the list callbacks and keep the real rows.
 vi.mock('react-native', async original => {
   const native = await original<typeof import('react-native')>();
@@ -16,6 +17,11 @@ vi.mock('react-native', async original => {
     FlatList: (props: FlatListProps<unknown>) => {
       list.props = props;
       return <native.FlatList {...props} onEndReached={undefined} initialNumToRender={30} />;
+    },
+    // react-native-web drops className: keep what the article asks for.
+    ScrollView: (props: { children?: import('react').ReactNode; className?: string }) => {
+      list.scrolls.push(props.className ?? '');
+      return <native.ScrollView {...props} />;
     },
   };
 });
@@ -36,6 +42,7 @@ let reads: URLSearchParams[];
 
 beforeEach(() => {
   list.props = null;
+  list.scrolls = [];
   replies = [];
   reads = [];
   const backend = installFakeSupabase();
@@ -73,6 +80,33 @@ async function refresh() {
   await act(async () => { pull(); });
   await flush();
 }
+
+it('exposes the refreshed article as a single keyboard-focusable web button', async () => {
+  const os = Platform.OS;
+  Object.assign(Platform, { OS: 'web' });
+  try {
+    replies.push(json([post(1), post(2)]), json([post(2), post(3)]));
+    await renderScreen(BlogScreen);
+    await flush();
+    expect(getByText(post(2).title_es)).toBeTruthy();
+    await refresh();
+    const row = getByText(post(3).title_es).closest<HTMLElement>('button, [tabindex="0"]');
+    if (!row) throw new Error('Missing focusable article');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    // Browsers dispatch the keyboard click on native buttons. jsdom does not.
+    expect(row).toBeInstanceOf(HTMLButtonElement);
+    expect(row.matches('button[type="button"]:enabled')).toBe(true);
+    expect(row.getAttribute('aria-label') ?? row.textContent).toContain(post(3).title_es);
+    expect(row.querySelector('button, [role="button"], [tabindex="0"]')).toBeNull();
+    await press(row);
+    expect(queryAllByText(post(3).body_es)).toHaveLength(1);
+    expect(queryAllByText(post(2).body_es)).toHaveLength(0);
+    expect(reads).toHaveLength(2);
+  } finally {
+    Object.assign(Platform, { OS: os });
+  }
+});
 
 it('shows an empty state only after a successful empty first page', async () => {
   replies.push(json([]));
@@ -249,4 +283,64 @@ it('keeps the reader open when the next page arrives without the selected post',
   expect(getByText(post(11).title_es)).toBeTruthy();
   expect(getByText(post(1).body_es)).toBeTruthy();
   expectPages(0, 10);
+});
+
+it.each(['es', 'pt', 'en'])('uses the available article fields in %s without replacing translated ones', async language => {
+  await i18n.changeLanguage(language);
+  const english = language === 'en';
+  const row = {
+    ...post(1),
+    title_es: english ? 'La ciudad' : ' ',
+    title_en: english ? '' : 'The city',
+    excerpt_es: 'Una excursión',
+    excerpt_en: 'A day out',
+    body_es: english ? 'Primer día' : '',
+    body_en: english ? ' \n ' : 'First day',
+  };
+  replies.push(json([row]));
+  await openBlog();
+  const title = english ? row.title_es : row.title_en;
+  expect(getByText(english ? row.excerpt_en : row.excerpt_es)).toBeTruthy();
+  await press(getByText(title));
+  expect(queryAllByText(title)).toHaveLength(2);
+  expect(getByText(english ? row.body_es : row.body_en)).toBeTruthy();
+  expectPages(0);
+});
+
+it('reselects readable text when language changes and a translation arrives on refresh', async () => {
+  const partial = { ...post(1), title_en: 'A walk', excerpt_en: '', body_en: ' ' };
+  replies.push(json([partial]), json([{ ...partial, body_en: 'On foot' }]));
+  await openBlog();
+  await press(getByText(partial.title_es));
+  await act(async () => { await i18n.changeLanguage('en'); });
+  await flush();
+  expect(getByText(partial.excerpt_es)).toBeTruthy();
+  expect(getByText(partial.body_es)).toBeTruthy();
+  expect(queryAllByText(partial.title_en)).toHaveLength(2);
+  await returnToBlog();
+  expect(getByText('On foot')).toBeTruthy();
+  expect(queryAllByText(partial.body_es)).toHaveLength(0);
+  expectPages(0, 0);
+});
+
+it('leaves no blank line for a missing summary and announces the open title as a heading', async () => {
+  const bare = { ...post(1), title_en: '', excerpt_es: ' ', excerpt_en: '', body_en: '' };
+  replies.push(json([bare]));
+  await openBlog();
+  const lines = Array.from(getByText(bare.title_es).parentElement!.children, line => line.textContent?.trim());
+  expect(lines).toHaveLength(2);
+  expect(lines).not.toContain('');
+  await press(getByText(bare.title_es));
+  const headings = Array.from(document.querySelectorAll('[role="heading"]'), heading => heading.textContent);
+  expect(headings).toContain(bare.title_es);
+});
+
+it('opens the article with the one margin of its sheet', async () => {
+  replies.push(json([post(1)]));
+  await openBlog();
+  list.scrolls = [];
+  await press(getByText(post(1).title_es));
+  // BottomSheet already gives its content the side margin; the article added a second one.
+  expect(list.scrolls.length).toBeGreaterThan(0);
+  for (const className of list.scrolls) expect(className).not.toMatch(/\b-?[mp][xlr]-/);
 });

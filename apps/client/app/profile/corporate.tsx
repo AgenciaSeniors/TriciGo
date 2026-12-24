@@ -876,7 +876,7 @@ export default function CorporateProfileScreen() {
                           className={`px-3 py-1.5 rounded-lg border ${
                             selected
                               ? 'bg-primary-500 border-primary-500'
-                              : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                              : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                           }`}
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
@@ -1235,7 +1235,7 @@ export default function CorporateProfileScreen() {
       })}
 
       {/* Add employee bottom sheet */}
-      <BottomSheet visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
         <Text className="text-lg font-bold mb-4">
           {t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
         </Text>
@@ -1259,7 +1259,7 @@ export default function CorporateProfileScreen() {
               className={`flex-1 py-2 rounded-lg border items-center ${
                 newRole === role
                   ? 'bg-primary-500/10 border-primary-500'
-                  : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                  : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
               }`}
               accessibilityRole="radio"
               accessibilityState={{ selected: newRole === role }}
