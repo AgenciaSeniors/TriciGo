@@ -307,6 +307,11 @@ describe('addedTripMinutes (TG-353)', () => {
       vehicleTripMinutes(7000, 'triciclo_basico')! - vehicleTripMinutes(6000, 'triciclo_basico')!,
     );
     expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 0)).toBe(addedTripMinutes(6000, 1000, 'triciclo_basico'));
+    // No detour: the server keeps the 914 s, so nothing is added (cross-review r10, R1).
+    expect(addedTripMinutes(6000, 0, 'triciclo_basico', 914)).toBe(0);
+    expect(addedTripMinutes(6000, -5, 'triciclo_basico', 914)).toBe(0);
+    // Any detour moves the trip to the vehicle's minutes for the new distance.
+    expect(addedTripMinutes(6000, 1, 'triciclo_basico', 914)).toBe(vehicleTripMinutes(6001, 'triciclo_basico')! - 16);
     // Stored minutes longer than the new total: nothing added, never negative.
     expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 5000)).toBe(0);
   });

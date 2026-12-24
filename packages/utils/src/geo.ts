@@ -698,6 +698,8 @@ export function addedTripMinutes(
 ): number | null {
   const fromVehicle = vehicleTripMinutes(distanceM, serviceType);
   if (fromVehicle == null || addedM == null || !Number.isFinite(addedM)) return null;
+  // No detour: the server keeps the trip's minutes as they are (00795), whatever their source.
+  if (addedM <= 0) return 0;
   // The trip shows the minutes it has stored, which can come from another vehicle (a service change
   // keeps them) or from the old 25 km/h measure: count from those when there are some.
   const before =
