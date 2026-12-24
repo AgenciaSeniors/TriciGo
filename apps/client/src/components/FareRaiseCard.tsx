@@ -21,6 +21,8 @@ interface FareRaiseCardProps {
   onRaised: () => void;
   /** The card came up. Once each time it does, not when its options, price or notice change. */
   onShown?: () => void;
+  /** The card has just changed its place: a tap now was meant for what was there before. */
+  justMoved?: () => boolean;
 }
 
 const KNOWN_ERRORS = new Set(['fare_changed', 'rider_balance_too_low', 'too_soon']);
@@ -29,7 +31,7 @@ const KNOWN_ERRORS = new Set(['fare_changed', 'rider_balance_too_low', 'too_soon
  * "Sube tu oferta" (TG-34, 00708). From 45 s of searching, the rider raises the fare by a step;
  * every driver who had the offer gets it again at the new price.
  */
-export function FareRaiseCard({ ride, onRaised, onShown }: FareRaiseCardProps) {
+export function FareRaiseCard({ ride, onRaised, onShown, justMoved }: FareRaiseCardProps) {
   const { t } = useTranslation('rider');
   const [config, setConfig] = useState<(FareRaiseConfig & { enabled: boolean }) | null>(null);
   const [now, setNow] = useState(() => serverNowMs());
@@ -75,6 +77,7 @@ export function FareRaiseCard({ ride, onRaised, onShown }: FareRaiseCardProps) {
   const pays = (fareCup: number) => formatCUP(riderExpectedFareCup({ ...ride, estimated_fare_cup: fareCup }));
 
   const onRaise = async (stepPct: number) => {
+    if (justMoved?.()) return;
     setBusy(true);
     setNotice(null);
     try {

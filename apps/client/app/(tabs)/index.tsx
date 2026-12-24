@@ -93,6 +93,7 @@ import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { searchMessagePhase, searchStartedAtMs } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
+import type { LayoutChangeEvent } from 'react-native';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
 import { FareLines } from '@/components/FareLines';
 import { FareRaiseCard } from '@/components/FareRaiseCard';
@@ -5559,6 +5560,9 @@ function RadarPulseAnimation() {
 /** Left under a card that arrives while the rider waits, over the fixed buttons. */
 const ARRIVED_CARD_ROOM = 12;
 
+/** A finger already on its way when a card moves does not stop: for this long it touches nothing (ms). */
+const MOVED_CARD_HOLD_MS = 600;
+
 function SearchingView() {
   const { t } = useTranslation('rider');
   // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
@@ -5609,6 +5613,18 @@ function SearchingView() {
     // Never away from a proposal the rider is answering: "+30 %" came to rest under "Aceptar".
     if (activeRide && !proposalRef.current) setFareRaiseArrival(searchStartedAtMs(activeRide));
   };
+
+  // The proposal is drawn over the raise. When it goes, "+10 %" moves up to where "Aceptar" was; when it
+  // comes, "Aceptar" lands where "+10 %" was. Neither asks for a confirmation, so while the raise has just
+  // moved, both cards let a tap go by. A card that comes up alone moves nothing and answers at once.
+  const raiseTopRef = useRef<number | null>(null);
+  const cardsMovedAtRef = useRef(-Infinity);
+  const onRaiseLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const moved = raiseTopRef.current !== null && Math.abs(layout.y - raiseTopRef.current) >= 1;
+    raiseTopRef.current = layout.y;
+    if (moved && layout.height > 0) cardsMovedAtRef.current = performance.now();
+  };
+  const cardsJustMoved = () => performance.now() - cardsMovedAtRef.current < MOVED_CARD_HOLD_MS;
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
@@ -5956,15 +5972,17 @@ function SearchingView() {
                 proposal={proposal}
                 paymentMethod={activeRide?.payment_method}
                 sharedRide={!!activeRide?.shared_ride}
+                justMoved={cardsJustMoved}
                 onDone={(accepted) => void onProposalDone(proposal.id, accepted)}
               />
             </View>
           )}
           {activeRide && (
-            <View ref={fareRaiseRef} collapsable={false} className="w-full">
+            <View ref={fareRaiseRef} collapsable={false} onLayout={onRaiseLayout} className="w-full">
               <FareRaiseCard
                 key={activeRide.id}
                 ride={activeRide}
+                justMoved={cardsJustMoved}
                 onShown={onFareRaiseShown}
                 onRaised={() => {
                   if (!customerId) return;

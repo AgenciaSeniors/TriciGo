@@ -19,7 +19,7 @@
 // left out: it needs a device.
 // ============================================================
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -73,6 +73,19 @@ const RIDE = {
   is_scheduled: false,
   accepted_at: null,
 };
+
+type Observed = (entries: { target: Element }[]) => void;
+/** react-native-web makes one observer for every onLayout of the file. It says nothing by itself: a test does. */
+const observers: Observed[] = [];
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: Observed) { observers.push(callback); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 /** What get_ride_offer_stats answers; a test changes it to put an offer on a driver's phone. */
 let offerStats: Record<string, unknown> | null;
@@ -451,8 +464,23 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     if (el === list) return { top: LIST_TOP, height: listBottom() - LIST_TOP };
     if (el === content) return { top: LIST_TOP - scrolled, height: 1100 };
     if (el.parentElement !== content) return { top: 0, height: 0 };
-    const card = el.textContent?.includes(RAISE) ? raiseCard : el.textContent?.includes(PROPOSAL) ? proposalCard : null;
-    return card ? { top: card.top - scrolled, height: card.height } : { top: 0, height: 0 };
+    // The place of the raise is there before its card, with no height.
+    if (holdsRaise(el)) return { top: raiseCard.top - scrolled, height: el.textContent?.includes(RAISE) ? raiseCard.height : 0 };
+    return el.textContent?.includes(PROPOSAL) ? { top: proposalCard.top - scrolled, height: proposalCard.height } : { top: 0, height: 0 };
+  }
+
+  const asksItsPlace = (el: Element) => typeof (el as Element & { __reactLayoutHandler?: unknown }).__reactLayoutHandler === 'function';
+
+  /** The place of the raise, the one child of the list that asks where it is. */
+  const holdsRaise = (el: Element) => el.parentElement === searchList().firstElementChild
+    && (el.textContent?.includes(RAISE) || asksItsPlace(el));
+
+  /** What the phone does when that place is another, as when a card comes or goes over it. */
+  async function laidOut() {
+    const targets = Array.from(searchList().firstElementChild!.children).filter(asksItsPlace);
+    await act(async () => { for (const target of targets) for (const observed of observers) observed([{ target }]); });
+    // react-native-web answers in a timer.
+    await advance(1);
   }
 
   /** The scroll that leaves the whole card, and the room under it, over the end of the list. */
@@ -465,7 +493,10 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
         { key: 'fare_raise_steps_pct', value: [10, 20, 30] },
       ]));
     }
-    backend.onPath('/rest/v1/rpc/get_my_ride_service_proposal', () => json(proposal));
+    backend.onPath('/rest/v1/rpc/get_my_ride_service_proposal', () => json(proposal && {
+      ...proposal,
+      expires_in_s: Math.max(0, Math.floor((Date.parse(String(proposal.expires_at)) - Date.now()) / 1000)),
+    }));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
     useRideStore.setState({ activeRide: ride as never, flowStep: 'searching' });
     await renderScreen(HomeScreen);
@@ -473,15 +504,14 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     (searchList() as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
   }
 
-  const supportProposal = (id: string) => ({
+  const supportProposal = (id: string, seconds = 180) => ({
     id,
     ride_id: RIDE.id,
     from_service_type: 'moto_standard',
     to_service_type: 'triciclo_basico',
     from_fare_cup: 1766,
     to_fare_cup: 2400,
-    expires_at: new Date(Date.now() + 180_000).toISOString(),
-    expires_in_s: 180,
+    expires_at: new Date(Date.now() + seconds * 1000).toISOString(),
   });
 
   beforeEach(() => {
@@ -583,6 +613,87 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     } finally {
       resetServerClock();
     }
+  });
+
+  // Seen in the review of #2103. The two cards share a place, neither asks for a confirmation, and a
+  // finger on its way does not stop: "+10 %" came to rest where "Rechazar" and "Aceptar" had been.
+  describe('and a tap on its way when the cards change places does nothing', () => {
+    const PLACE = 610;
+    const PROPOSAL_SPACE = 246;
+    const OPTION = /^\+10 %/;
+    const accept = () => getButton(text('home.support_proposal_accept'));
+    const asked = (name: string) => backend.requests.filter((req) => req.path.startsWith(`/rest/v1/rpc/${name}`)).length;
+
+    beforeEach(() => {
+      backend.onPath('/rest/v1/rpc/raise_ride_fare', () => json({ fare_cup: 1943, raise_pct: 10, raise_cup: 177, offers_notified: 1 }));
+      backend.onPath('/rest/v1/rpc/respond_ride_service_proposal', () => json({ status: 'accepted' }));
+      raiseCard = { top: PLACE, height: 270 };
+    });
+
+    it('when the proposal of support expires and the raise takes its place', async () => {
+      await openSearch();
+      await laidOut();
+      proposal = supportProposal('p1', 55);
+      raiseCard = { top: PLACE + PROPOSAL_SPACE, height: 270 };
+      await waitSeconds(6);
+      await laidOut();
+      await waitSeconds(43);
+      await laidOut();
+      expect(screenText()).toContain(RAISE);
+      expect(screenText()).toContain(PROPOSAL);
+
+      for (let s = 0; s < 12 && screenText().includes(PROPOSAL); s++) await advance(1000);
+      expect(screenText()).not.toContain(PROPOSAL);
+      raiseCard = { top: PLACE, height: 270 };
+      await laidOut();
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(0);
+      // And it does not look off.
+      expect(getButton(OPTION).getAttribute('aria-disabled')).not.toBe('true');
+
+      await advance(700);
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(1);
+    });
+
+    it('when a proposal arrives and "Aceptar" takes the place of the raise', async () => {
+      await openSearch();
+      await laidOut();
+      await waitSeconds(46);
+      await laidOut();
+      expect(screenText()).toContain(RAISE);
+
+      proposal = supportProposal('p1');
+      for (let s = 0; s < 6 && !screenText().includes(PROPOSAL); s++) await advance(1000);
+      raiseCard = { top: PLACE + PROPOSAL_SPACE, height: 270 };
+      await laidOut();
+      await press(accept());
+      expect(asked('respond_ride_service_proposal')).toBe(0);
+
+      await advance(700);
+      await press(accept());
+      expect(asked('respond_ride_service_proposal')).toBe(1);
+    });
+
+    it('but a card that comes up alone answers the first tap', async () => {
+      await openSearch();
+      await laidOut();
+      for (let s = 0; s < 50 && !screenText().includes(RAISE); s++) await advance(1000);
+      await laidOut();
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(1);
+    });
+
+    it('and so does a proposal that comes up alone', async () => {
+      await openSearch(false);
+      await laidOut();
+      proposal = supportProposal('p1');
+      for (let s = 0; s < 6 && !screenText().includes(PROPOSAL); s++) await advance(1000);
+      raiseCard = { top: PLACE + PROPOSAL_SPACE, height: 270 };
+      await laidOut();
+      await press(accept());
+      expect(asked('respond_ride_service_proposal')).toBe(1);
+    });
   });
 
   it('a card that is already in view does not move the list', async () => {
