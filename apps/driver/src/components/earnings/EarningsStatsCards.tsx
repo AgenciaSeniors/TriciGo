@@ -20,11 +20,10 @@ export interface PeriodStats {
   totalEarnings: number;
   totalCommission: number;
   totalTips: number;
-  /** What the server paid for the riders' discounts, read from the ledger (TG-109). */
-  totalDiscountCovers: number;
-  /** The ledger could not be read for some trip's cover: the net and the cover are approximate. */
-  coversUnknown?: boolean;
-  netEarnings: number;
+  /** What TriciGo paid for the passengers' discounts (TG-36). Null when one could not be read. */
+  totalSubsidy: number | null;
+  /** Null when totalSubsidy is: the screen says what is missing instead of a smaller amount. */
+  netEarnings: number | null;
   completedCount: number;
   avgPerTrip: number;
   totalHours: number;

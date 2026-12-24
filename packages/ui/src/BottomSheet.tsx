@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable, Modal, Keyboard, KeyboardAvoidingView, Platform, Dimensions, type LayoutChangeEvent } from 'react-native';
+import { View, Pressable, Modal, ScrollView, Keyboard, KeyboardAvoidingView, Platform, Dimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { shouldSheetCloseOnBack } from '@tricigo/utils';
@@ -37,6 +37,16 @@ function sameGeometry(a: Geometry | null, b: Geometry | null): boolean {
   return a.width === b.width && a.height === b.height;
 }
 
+// NativeWind can replace ScrollView with an interop component at JSX creation.
+// Compare against the type produced by the same transform as the caller.
+const scrollViewType = (<ScrollView />).type;
+
+function hasFormScrollView(children: React.ReactNode): boolean {
+  return React.isValidElement<ScrollViewProps>(children)
+    && (children.type === ScrollView || children.type === scrollViewType)
+    && !children.props.horizontal;
+}
+
 export interface BottomSheetProps {
   visible: boolean;
   onClose?: () => void;
@@ -44,6 +54,8 @@ export interface BottomSheetProps {
   className?: string;
   /**
    * Android: lift the form above the keyboard while it is up (TG-327). Opt-in.
+   * Plain forms scroll as a unit on Android. To own the scroll view,
+   * pass a vertical ScrollView as the single direct child.
    * React Native 0.83 makes the Modal's window edge-to-edge
    * (ReactModalHostView: decorFitsSystemWindows false), so the system never
    * resizes it, whatever windowSoftInputMode says. What the platform does give
@@ -56,6 +68,8 @@ export interface BottomSheetProps {
    * keeps its KeyboardAvoidingView padding.
    */
   avoidKeyboard?: boolean;
+  /** The panel's colour over a screen that does not follow the theme, as the driver's trip, always dark. */
+  panelColor?: string;
 }
 
 export function BottomSheet({
@@ -64,6 +78,7 @@ export function BottomSheet({
   children,
   className,
   avoidKeyboard = false,
+  panelColor,
 }: BottomSheetProps) {
   const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
@@ -198,13 +213,32 @@ export function BottomSheet({
         <View
           testID="bottom-sheet-panel"
           className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 ${className ?? ''}`}
-          style={{ maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
+          style={{
+            // Only when there is one: on a phone, the key with undefined takes away the color of the class,
+            // and the sheet is left with no background.
+            ...(panelColor ? { backgroundColor: panelColor } : null),
+            maxHeight: panelMaxHeight,
+            paddingTop: keyboardUp ? KEYBOARD_GAP : 16,
+            paddingBottom: panelPaddingBottom,
+          }}
         >
           {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
           {!keyboardUp && (
             <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
           )}
-          {children}
+          {/* Keep the same scroll parent with or without the IME. Adding it
+              on keyboardDidShow would remount the focused field (TG-405). iOS too:
+              the panel is capped at 88 % there as well, and on a 375 x 667 iPhone
+              the button that sends a form was under its edge (review of #2096). */}
+          {Platform.OS !== 'web' && avoidKeyboard && !hasFormScrollView(children) ? (
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              {children}
+            </ScrollView>
+          ) : children}
         </View>
       </KeyboardAvoidingView>
     </Modal>

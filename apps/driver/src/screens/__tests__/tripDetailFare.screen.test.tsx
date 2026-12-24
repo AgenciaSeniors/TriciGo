@@ -9,7 +9,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getByText, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -308,7 +308,7 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     const total = amountOf(tr('trip.total_fare', { ns: 'driver' }));
     const commission = amountOf(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }));
     const tip = amountOf(tr('trip.tip', { ns: 'driver' }));
-    const subsidy = amountOf(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
+    const subsidy = amountOf(tr('trip.promo_subsidy', { ns: 'driver' }));
     const keep = amountOf(tr('trip.you_keep', { ns: 'driver' }));
     expect(total).toBe(2040);
     expect(commission).toBe(-306);
@@ -317,17 +317,17 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(keep).toBe(2684);
     expect(total + commission + tip + subsidy).toBe(keep);
     const label = cardLabel();
-    expect(label).toContain(`${tr('earnings.breakdown_discount_cover', { ns: 'driver' })}: +${formatCUP(850)}`);
+    expect(label).toContain(`${tr('trip.promo_subsidy', { ns: 'driver' })}: +${formatCUP(850)}`);
     expect(label).toContain(`${tr('trip.you_keep', { ns: 'driver' })}: ${formatCUP(2684)}`);
   });
 
-  // Its name does not fit beside the amount at 360 dp, and "+850 CUP" broke in two (TG-109).
-  it('the cover\'s amount never breaks: its name takes the second line', async () => {
+  // With large text its name and "+850 CUP" do not fit side by side, and the amount broke in two (TG-109).
+  it("the subsidy's amount never breaks: its name takes the second line", async () => {
     backend.onPath(SUBSIDY_PATH, (req) => restRowsResponse(req, [{ id: 'tx-1', ledger_entries: [{ amount: 850 }] }]));
     await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
     const amount = queryAllByText(`+${formatCUP(850)}`)[0]!;
     const row = amount.parentElement!;
-    expect(row.firstElementChild!.textContent).toBe(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
+    expect(row.firstElementChild!.textContent).toBe(tr('trip.promo_subsidy', { ns: 'driver' }));
     expect(getComputedStyle(amount).flexShrink).toBe('0');
     expect(getComputedStyle(row.firstElementChild!).flexShrink).toBe('1');
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
@@ -336,7 +336,7 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
   it('a promo whose subsidy was not paid adds nothing to what the driver keeps', async () => {
     backend.onPath(SUBSIDY_PATH, (req) => emptyRestResponse(req));
     await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
-    expect(screenText()).not.toContain(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
+    expect(screenText()).not.toContain(tr('trip.promo_subsidy', { ns: 'driver' }));
     expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(1834);
     expect(cardLabel()).toContain(`${tr('trip.you_keep', { ns: 'driver' })}: ${formatCUP(1834)}`);
   });
@@ -349,5 +349,12 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(formatCUP(1834));
     expect(screenText()).not.toContain(formatCUP(2684));
     expect(cardLabel()).not.toContain(tr('trip.you_keep', { ns: 'driver' }));
+
+    // It says what is missing, and asking again brings it (TG-36).
+    expect(screenText()).toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
+    backend.onPath(SUBSIDY_PATH, () => json([{ id: 'lt-1', ledger_entries: [{ amount: 850 }] }]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(amountOf(tr('trip.you_keep', { ns: 'driver' }))).toBe(2684));
+    expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
   });
 });

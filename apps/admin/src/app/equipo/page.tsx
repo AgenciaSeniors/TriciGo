@@ -14,6 +14,7 @@ import {
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 
@@ -34,6 +35,7 @@ export default function TeamPage() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<(InvitationSent & { email: string }) | null>(null);
   const [roleChange, setRoleChange] = useState<{ member: TeamMember; role: TeamRole; reason: string } | null>(null);
+  const [changingRole, setChangingRole] = useState(false);
   const [removal, setRemoval] = useState<{ member: TeamMember; reason: string } | null>(null);
 
   const roleLabel = useCallback((r: string) => t(`team.role_${r}`, { defaultValue: r }), [t]);
@@ -113,14 +115,18 @@ export default function TeamPage() {
   };
 
   const confirmRoleChange = async () => {
-    if (!roleChange) return;
+    if (!roleChange || changingRole) return;
+    setChangingRole(true);
     try {
       await teamService.setRole(roleChange.member.user_id, roleChange.role, roleChange.reason);
       showToast('success', t('team.role_changed', { defaultValue: 'Rol actualizado.' }));
       setRoleChange(null);
-      await load();
+      // Not waited for: the window of another person can be opened meanwhile.
+      void load();
     } catch (err) {
       showToast('error', getErrorMessage(err));
+    } finally {
+      setChangingRole(false);
     }
   };
 
@@ -223,6 +229,7 @@ export default function TeamPage() {
   ];
 
   const inputCls = 'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
+  const windowField = 'min-h-11 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm';
 
   return (
     <div className="flex flex-col gap-5">
@@ -291,34 +298,35 @@ export default function TeamPage() {
         />
       </section>
 
-      {roleChange && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setRoleChange(null)}>
-          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-neutral-800" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-3 text-lg font-semibold text-ink">
-              {t('team.change_role_title', { defaultValue: 'Cambiar el rol de {{name}}', name: roleChange.member.full_name || roleChange.member.email || '' })}
-            </h3>
-            <select value={roleChange.role} onChange={(e) => setRoleChange({ ...roleChange, role: e.target.value as TeamRole })} aria-label={t('team.col_role', { defaultValue: 'Rol' })} className={`${inputCls} mb-3 w-full`}>
+      <AdminDialog
+        open={!!roleChange}
+        title={t('team.change_role_title', { defaultValue: 'Cambiar el rol de {{name}}', name: roleChange?.member.full_name || roleChange?.member.email || '' })}
+        onClose={() => setRoleChange(null)}
+        busy={changingRole}
+        actions={
+          <>
+            <DialogButton onClick={() => setRoleChange(null)} disabled={changingRole}>{t('team.cancel', { defaultValue: 'Cancelar' })}</DialogButton>
+            <DialogButton
+              tone="primary"
+              onClick={() => void confirmRoleChange()}
+              disabled={changingRole || !roleChange || roleChange.reason.trim().length < 5 || roleChange.role === roleChange.member.role}
+            >
+              {changingRole ? t('common.saving') : t('team.save', { defaultValue: 'Guardar' })}
+            </DialogButton>
+          </>
+        }
+      >
+        {roleChange && (
+          <div className="flex flex-col gap-3">
+            <select value={roleChange.role} onChange={(e) => setRoleChange({ ...roleChange, role: e.target.value as TeamRole })} disabled={changingRole} aria-label={t('team.col_role', { defaultValue: 'Rol' })} className={windowField}>
               {ROLES.map((r) => (
                 <option key={r} value={r}>{roleLabel(r)}</option>
               ))}
             </select>
-            <input value={roleChange.reason} onChange={(e) => setRoleChange({ ...roleChange, reason: e.target.value })} placeholder={t('team.reason_placeholder', { defaultValue: 'Motivo' })} aria-label={t('team.reason_placeholder', { defaultValue: 'Motivo' })} className={`${inputCls} mb-4 w-full`} />
-            <div className="flex justify-end gap-3">
-              <button type="button" onClick={() => setRoleChange(null)} className="rounded-lg border border-line px-4 py-2 text-sm text-ink">
-                {t('team.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                type="button"
-                onClick={confirmRoleChange}
-                disabled={roleChange.reason.trim().length < 5 || roleChange.role === roleChange.member.role}
-                className="rounded-lg bg-primary-500 px-4 py-2 text-sm text-white hover:bg-primary-600 disabled:opacity-50"
-              >
-                {t('team.save', { defaultValue: 'Guardar' })}
-              </button>
-            </div>
+            <input value={roleChange.reason} onChange={(e) => setRoleChange({ ...roleChange, reason: e.target.value })} disabled={changingRole} placeholder={t('team.reason_placeholder', { defaultValue: 'Motivo' })} aria-label={t('team.reason_placeholder', { defaultValue: 'Motivo' })} className={windowField} />
           </div>
-        </div>
-      )}
+        )}
+      </AdminDialog>
 
       <AdminConfirmModal
         open={!!removal}

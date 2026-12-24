@@ -67,7 +67,7 @@ const figure = (name: 'cash' | 'commission' | 'net') => amountIn(cell(name));
 /** The amount of a line under the figures (its row holds the label and the amount). */
 const rowAmount = (key: string, opts: Record<string, unknown> = {}) =>
   amountIn(getByText(tr(key, { ...D, ...opts })).parentElement!.children[1]?.textContent ?? '');
-/** The last line, "Te quedan": the figure above has the same name, so take the one outside it. */
+/** The last line, what stays, taken outside the figures above it. */
 function keepRowAmount(): number {
   const label = [...document.querySelectorAll('*')].find((el) =>
     el.children.length === 0 && el.textContent === tr('trip.you_keep', D) && !el.closest('[data-testid="trip-detail-payment"]'));
@@ -114,10 +114,10 @@ describe("TG-109: a past trip's money", () => {
     expect(cell('cash')).toContain(formatCUP(2600));
     expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(390)}`);
     expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2210)}`);
-    expect(screenText()).toContain(tr('trip_payment.note_cash', D));
     expect(screenText()).not.toContain('~');
-    // The note already says where the commission comes from: not twice.
-    expect(screenText()).not.toContain(tr('trip.commission_deducted', D));
+    // Where the commission comes from is said once, under the lines.
+    expect(screenText().split(tr('trip.commission_deducted', D))).toHaveLength(2);
+    expect(screenText()).not.toContain(tr('trip_payment.note_cash', D));
   }, 30000);
 
   it('only the estimate snapshot: the cash collected, and no commission the server never confirmed', async () => {
@@ -136,7 +136,7 @@ describe("TG-109: a past trip's money", () => {
 
     expect(cell('cash')).toBe(`${tr('trip_payment.cash_past', D).toUpperCase()}${formatCUP(0)}`);
     expect(cell('net')).toBe('');
-    expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
+    expect(screenText()).toContain(tr('trip.tricicoin', D));
     expect(screenText()).not.toContain('~');
   }, 30000);
 
@@ -149,13 +149,12 @@ describe("TG-109: a past trip's money", () => {
     expect(screenText()).toContain(tr('trip_payment.net', D).toUpperCase());
     expect(cell('net')).toContain(formatTRC(2310));
     expect(cell('cash')).toBe(`${tr('trip_payment.cash_past', D)}${formatCUP(0)}`);
-    expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
-    expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(100) }));
+    expect(rowAmount('trip.tip')).toBe(100);
   }, 30000);
 
-  describe("a promo trip: TriciGo's cover for the rider's discount", () => {
+  describe("a promo trip: what TriciGo pays for the rider's discount", () => {
     // A 2,600 ride with a 650 promo: the rider paid 1,950 and the commission was 293.
-    const promoRide = { ...RIDE, final_fare_cup: 1950, discount_amount_cup: 650, promo_code_id: 'p1090000-0000-4000-8000-000000000001' };
+    const promoRide = { ...RIDE, final_fare_cup: 1950, discount_amount_cup: 650 };
     const promoSnap = { ...SNAPSHOT, commission_amount: 293 };
 
     it('shows what the server paid, read from the ledger, as exact', async () => {
@@ -167,12 +166,13 @@ describe("TG-109: a past trip's money", () => {
 
       // The ledger answers after the screen shows.
       await waitFor(() => expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(1950 - 293 + 600)}`));
-      expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(600) }));
+      expect(rowAmount('trip.promo_subsidy')).toBe(600);
+      expect(keepRowAmount()).toBe(1950 - 293 + 600);
     }, 30000);
 
     it('without the ledger, the cash and the commission charged, and no guess of what stayed', async () => {
-      // The server used the rate it snapshotted when the ride was created, and its cover block can
-      // fail: a recomputed cover (553 here) would present a guess as what stayed.
+      // The server used the rate it snapshotted when the ride was created, and the subsidy can fail:
+      // a recomputed one (553 here) would present a guess as what stayed.
       backend.onPath('/rest/v1/ledger_transactions', () =>
         json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 }),
       );
@@ -198,13 +198,13 @@ describe("TG-109: a past trip's money", () => {
   // The card says the commission and what stayed twice, in the figures and in the lines that add
   // up: for every way of paying they have to be the same amounts.
   describe('the three figures and the lines under them never disagree', () => {
-    const promo = { discount_amount_cup: 650, promo_code_id: 'p1090000-0000-4000-8000-000000000001' };
+    const promo = { discount_amount_cup: 650 };
     const cases: [string, Record<string, unknown>, { commission: number; cover?: number; cash: number; net: number }][] = [
       ['cash, with a wait and a tip', { final_fare_cup: 2740, wait_time_charge_cup: 140, tip_amount: 100 }, { commission: 411, cash: 2740, net: 2429 }],
       ['TriciCoin', { payment_method: 'tricicoin' }, { commission: 390, cash: 0, net: 2210 }],
       ['mixed', { payment_method: 'mixed', cash_amount_cup: 1000, wallet_amount_cup: 1600 }, { commission: 390, cash: 1000, net: 2210 }],
       ['a promo code', { ...promo, final_fare_cup: 1950 }, { commission: 293, cover: 553, cash: 1950, net: 2210 }],
-      ['a partner place', { discount_amount_cup: 260, partner_discount_cup: 260, final_fare_cup: 2340 }, { commission: 351, cover: 221, cash: 2340, net: 2210 }],
+      ['a partner place', { discount_amount_cup: 260, final_fare_cup: 2340 }, { commission: 351, cover: 221, cash: 2340, net: 2210 }],
       ['a company, with its own rate', { payment_method: 'corporate', corporate_account_id: 'c1090000-0000-4000-8000-0000000000c0' }, { commission: 260, cash: 0, net: 2340 }],
     ];
     it.each(cases)('%s', async (_name, over, want) => {

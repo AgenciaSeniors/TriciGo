@@ -49,10 +49,10 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, useWindowDimensions, type ImageSourcePropType } from 'react-native';
+import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -62,12 +62,10 @@ import { useAuthStore } from '@/stores/auth.store';
 import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
-import { stackOfferActions } from '@/utils/offerCardLayout';
 import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
-import { driverPaymentView } from '@/utils/driverPayment';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -98,9 +96,6 @@ interface IncomingRideCardProps {
 // events. It no longer drives any auto-accept timing — inaction on an
 // offer now DECLINES it (the driver must tap "Aceptar" to take the ride).
 type ProfitTier = 'great' | 'good' | 'short';
-
-/** A label with the row to itself: centred, and in two lines when even that is not enough. */
-const STACKED_LABEL = { flexShrink: 1, textAlign: 'center' } as const;
 
 // The same offer can move between the main card and the list of other offers.
 const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchRoute>>();
@@ -215,13 +210,9 @@ function IncomingRideCardInner({
   // `commissionRate` arriba); el hardcode 0.85 anterior mostraba un
   // número falso cuando la rate real no era 15%, y discrepaba con
   // TripCompleteView/Detail/Receipt que sí leen la rate real.
-  const driverFare = useMemo(() => {
-    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
-    }
-    if (!serviceConfig) {
-      return { cup: ride.estimated_fare_cup, trc: ride.estimated_fare_trc };
-    }
+  const quotedCup = useMemo(() => {
+    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) return ride.estimated_fare_cup;
+    if (!serviceConfig) return ride.estimated_fare_cup;
     const effectiveRate = driverCustomRateCup ?? serviceConfig.per_km_rate_cup;
     const distKm = (ride.estimated_distance_m ?? 0) / 1000;
     const neutralDurMin = (distKm * 60) / 40;
@@ -232,35 +223,18 @@ function IncomingRideCardInner({
       neutralDurMin * serviceConfig.per_minute_rate_cup,
     );
     const baseFare = Math.max(rawFare, serviceConfig.min_fare_cup);
-    const surgedFare = Math.round(baseFare * (ride.surge_multiplier ?? 1));
-    const discount = ride.discount_amount_cup ?? 0;
-    const fareCup = Math.max(surgedFare - discount, 0);
-    const fareTrc = ride.exchange_rate_usd_cup
-      ? cupToTrcCentavos(fareCup, ride.exchange_rate_usd_cup)
-      : null;
-    return { cup: fareCup, trc: fareTrc };
+    return Math.round(baseFare * (ride.surge_multiplier ?? 1));
   }, [ride, driverCustomRateCup, serviceConfig]);
 
-  // TG-109: the ride the money figures read. A legacy ride without the server's fare gets the
-  // local estimate, which already has the discount taken off.
-  const paymentRide = useMemo(
-    () => (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0
-      ? ride
-      : { ...ride, estimated_fare_cup: driverFare.cup ?? 0, discount_amount_cup: 0 }),
-    [ride, driverFare.cup],
+  // TG-109: the ride the money figures read. TG-36: what the passenger pays has the discount taken
+  // off, and what stays counts the part of it the platform pays back (driverExpectedFare).
+  const paymentRide = useMemo(() => ({ ...ride, estimated_fare_cup: quotedCup }), [ride, quotedCup]);
+  const { keepsCup: netEarnings, coveredCup } = useMemo(
+    () => driverExpectedFare(paymentRide, commissionRate),
+    [paymentRide, commissionRate],
   );
 
-  // What stays with the driver, the same figure the card shows ("Te quedan"): the fare the rider
-  // pays less the commission, plus what TriciGo covers of a promo discount (00481).
-  const netEarnings = useMemo(
-    () => driverPaymentView(paymentRide, commissionRate)?.netCup
-      ?? Math.round((driverFare.cup || 0) * (1 - commissionRate)),
-    [paymentRide, driverFare.cup, commissionRate],
-  );
-
-  // ── Profit tier: only an analytics tag on the offer events (see ProfitTier above), never a
-  //    colour or an auto-accept timing. It reads "Te quedan", the figure the card shows, over the
-  //    straight-line distance to the pickup (telemetry). ──
+  // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
     if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
     const perKm = netEarnings / straightLinePickupKm;
@@ -453,6 +427,8 @@ function IncomingRideCardInner({
     }
   }, [onAccept, ride.id, deadlineMs, notice]);
 
+  const acceptLabelWidth = useRef(0);
+
   // ── Derived display values ────────────────────────────
   const tripDistanceKm = ride.estimated_distance_m
     ? (ride.estimated_distance_m / 1000).toFixed(1)
@@ -477,17 +453,6 @@ function IncomingRideCardInner({
           ? t('home.payment_mixed', { defaultValue: 'Pago mixto' })
           : t('trip.tricicoin');
 
-  const { width: windowWidth, fontScale } = useWindowDimensions();
-  const stacked = stackOfferActions(windowWidth, fontScale);
-  // Why «Aceptar viaje» is off, or that the offer came again. Under the buttons, as before; with
-  // the buttons stacked there is no room left for it there, so it goes above the figures.
-  const offerNotice = (
-    <>
-      {!reachable && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} style={stacked ? { marginBottom: 12 } : { marginTop: 12 }} />}
-      {(notice || renewed) && <TripNotice alert text={notice?.message ?? t('home.offer_renewed')} style={stacked ? { marginBottom: 12 } : { marginTop: 12 }} />}
-    </>
-  );
-
   // Progress bar color: una familia (accent), intensidad por urgencia.
   // Mientras mucho tiempo → accent[500]. Pocos segundos → accent[700].
   // Crítico (<3s) → state.danger (única ruptura de familia, justificada).
@@ -502,11 +467,7 @@ function IncomingRideCardInner({
   });
 
   return (
-    // TG-109: the card never outgrows the room it gets. First its margins give way, then what the
-    // offer says scrolls; the countdown and the two buttons stay in view. With large text the card
-    // ran past the screen and «Aceptar viaje» could not be reached.
-    <View style={{ flexShrink: 1, paddingHorizontal: 16 }}>
-      <View style={{ height: 8, minHeight: 4, flexShrink: 1000 }} />
+    <View style={{ flexShrink: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
       <View
         style={{
           flexShrink: 1,
@@ -536,29 +497,16 @@ function IncomingRideCardInner({
           }} />
         </View>
 
-        {/* What gives way when there is no room (its content keeps the old indentation, so the diff
-            shows only what changed). Keyed by ride: the next offer in this card starts from its top. */}
-        <ScrollView
-          key={ride.id}
-          testID="offer-card-scroll"
-          style={{ flexGrow: 0, flexShrink: 1 }}
-          alwaysBounceVertical={false}
-          persistentScrollbar
-        >
-        {stacked && offerNotice}
+        {/* With large text the card can be taller than the screen: the offer scrolls and the two
+             buttons stay in view. Keyed by ride: the next offer in this card starts from its top. */}
+        <ScrollView key={ride.id} testID="offer-details" style={{ flexGrow: 0 }} alwaysBounceVertical={false}>
         {/* ── HERO (TG-109): what stays with the driver, big, and below it the cash to collect and
              the commission, with the names every trip screen uses ("Cobras en efectivo", "Comisión",
-             "Te quedan"). The headline used to be the gross fare alone ("TARIFA TOTAL"), which on a
-             cash ride never said what the driver keeps. Surge and raise pills sit under it. */}
-        <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" notes={false} />
+             "Te quedan"). The headline used to be the fare alone ("TARIFA TOTAL"), which on a cash
+             ride never said what the driver keeps. Surge and raise pills sit under it. */}
+        <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" part="figures" />
         {(surgePercent > 0 || (ride.fare_raise_cup ?? 0) > 0) && (
-          <View style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-            marginBottom: 10,
-          }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
             {surgePercent > 0 && (
               <View style={{
                 flexDirection: 'row',
@@ -597,6 +545,13 @@ function IncomingRideCardInner({
             )}
           </View>
         )}
+
+        {coveredCup > 0 && (
+          <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
+            {t('home.offer_discount_covered', { amount: formatCUP(coveredCup) })}
+          </RNText>
+        )}
+
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
         <RNText style={{
           ...midnightEmber.text.meta,
@@ -809,18 +764,21 @@ function IncomingRideCardInner({
 
         </ScrollView>
 
-        {/* ── CTA asimétrico 28/72 ── With large text, one above the other (stackOfferActions). */}
-        <View
-          testID="offer-card-actions"
-          style={stacked ? { flexDirection: 'column-reverse', gap: 8 } : { flexDirection: 'row', gap: 10 }}
-        >
+        {/* ── CTA asimétrico 28/72 ──
+             Side by side while both labels fit in one line. With large text (or a longer
+             language) they do not: each takes a whole row, and the reversed wrap puts the
+             accept, which comes second, on top. */}
+        <View testID="offer-actions" style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', gap: 10 }}>
           {/* Reject discreto */}
           <Pressable
             style={{
+              // Next to the accept it takes nothing of the room left (1 to 1000); alone, the row.
+              flexGrow: 1,
+              flexShrink: 1,
               minWidth: 96,
               paddingHorizontal: 14,
               paddingVertical: 8,
-              minHeight: stacked ? 48 : 52,
+              minHeight: 52,
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: midnightEmber.radius.card,
@@ -838,17 +796,18 @@ function IncomingRideCardInner({
           >
             <RNText style={{
               ...midnightEmber.text.buttonMd,
-              ...(stacked ? STACKED_LABEL : null),
-              color: midnightEmber.map.text.tertiary,
+              textAlign: 'center',
+              color: midnightEmber.map.text.secondary,
             }}>
               {t('home.reject_soft', { defaultValue: 'No me sirve' })}
             </RNText>
           </Pressable>
 
-          {/* Accept primary con glow */}
+          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1. */}
           <Pressable
             style={{
-              ...(stacked ? { paddingHorizontal: 4 } : { flex: 1 }),
+              flexGrow: 1000,
+              flexShrink: 1,
               backgroundColor: midnightEmber.accent[500],
               borderRadius: midnightEmber.radius.card,
               paddingVertical: 8,
@@ -871,14 +830,19 @@ function IncomingRideCardInner({
             }
           >
             {accepting
-              ? <ActivityIndicator size="small" color={midnightEmber.map.text.onAccent} />
-              // Stacked, the words need the whole row.
-              : !stacked && <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.onAccent} />}
-            <RNText style={{
-              ...midnightEmber.text.buttonLg,
-              ...(stacked ? STACKED_LABEL : null),
-              color: midnightEmber.map.text.onAccent,
-            }}>
+              ? <ActivityIndicator size="small" color={midnightEmber.map.text.inverse} style={{ flexShrink: 0, marginHorizontal: -1 }} />
+              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
+            <RNText
+              // While it accepts, the shorter label keeps the width of the one tapped, so the buttons stay where they were.
+              onLayout={(e) => { if (!accepting) acceptLabelWidth.current = e.nativeEvent.layout.width; }}
+              style={{
+                ...midnightEmber.text.buttonLg,
+                color: midnightEmber.map.text.inverse,
+                flexShrink: 1,
+                minWidth: accepting ? acceptLabelWidth.current : 0,
+                textAlign: 'center',
+              }}
+            >
               {accepting
                 ? t('home.accepting_full', { defaultValue: 'Aceptando…' })
                 : t('home.accept_full', { defaultValue: 'Aceptar viaje' })}
@@ -886,23 +850,24 @@ function IncomingRideCardInner({
           </Pressable>
         </View>
 
-        {!stacked && offerNotice}
+        {!reachable && <TripNotice icon="cloud-offline-outline" alert text={t('common.connection_required')} style={{ marginTop: 12 }} />}
+        {(notice || renewed) && <TripNotice alert text={notice?.message ?? t('home.offer_renewed')} style={{ marginTop: 12 }} />}
         {/* ── Offer expiry caption ── */}
         <View style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
-          marginTop: stacked ? 8 : 14,
+          marginTop: 14,
           gap: 6,
         }}>
           <Ionicons
             name="timer-outline"
             size={13}
-            color={midnightEmber.map.text.tertiary}
+            color={midnightEmber.map.text.secondary}
           />
           <RNText style={{
             ...midnightEmber.text.caption,
-            color: midnightEmber.map.text.tertiary,
+            color: midnightEmber.map.text.secondary,
           }}>
             {secondsLeft > 0
               ? t('home.offer_expires_in', {
@@ -913,7 +878,6 @@ function IncomingRideCardInner({
           </RNText>
         </View>
       </View>
-      <View style={{ height: 16, minHeight: 4, flexShrink: 1000 }} />
     </View>
   );
 }

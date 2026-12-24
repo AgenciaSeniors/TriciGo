@@ -8,8 +8,8 @@ import type { Ride } from '@tricigo/types';
  * row does not have keeps the value on screen.
  *
  * TG-109: `commission_amount` is not a rides column. Only complete_ride_and_pay's answer has it (the
- * commission the server charged); the close shows it instead of the rate. A row read from rides has
- * none, and the close then marks the commission and what stays as estimates ("~").
+ * commission the server charged); the close shows it right away. A row read from rides has none, and
+ * the close then waits for the one of the 'final' snapshot (useDriverFareMoney).
  */
 type WithCommission = { commission_amount?: number | null };
 

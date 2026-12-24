@@ -1198,7 +1198,7 @@ describe('driverService', () => {
       const rides = createMockQueryChain({
         data: [{
           id: 'a1090000-0000-4000-8000-000000000003', status: 'completed', final_fare_cup: 2300, discount_amount_cup: 300,
-          shared_ride_discount_cup: 0, promo_code_id: null, partner_discount_cup: 300,
+          shared_ride_discount_cup: 0,
           ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 345 }],
         }],
         error: null,
@@ -1211,7 +1211,7 @@ describe('driverService', () => {
 
       const result = await driverService.getTripHistoryFiltered({ driverId: 'd-1' });
 
-      expect((result[0] as unknown as { discount_cover_cup?: number }).discount_cover_cup).toBe(255);
+      expect((result[0] as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup).toBe(255);
     });
   });
 
@@ -1282,12 +1282,12 @@ describe('driverService', () => {
         data: [
           {
             id: 'a1090000-0000-4000-8000-000000000001', status: 'completed', final_fare_cup: 1950, discount_amount_cup: 650,
-            shared_ride_discount_cup: 0, promo_code_id: 'p-1', partner_discount_cup: 0,
+            shared_ride_discount_cup: 0,
             ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 293 }],
           },
           {
             id: 'a1090000-0000-4000-8000-000000000002', status: 'completed', final_fare_cup: 2600, discount_amount_cup: 0,
-            shared_ride_discount_cup: 0, promo_code_id: null, partner_discount_cup: 0,
+            shared_ride_discount_cup: 0,
             ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 390 }],
           },
         ],
@@ -1306,13 +1306,11 @@ describe('driverService', () => {
       );
 
       const columns = String(rides.select.mock.calls[0]?.[0] ?? '').split(',').map((c) => c.trim());
-      expect(columns).toEqual(expect.arrayContaining([
-        'discount_amount_cup', 'shared_ride_discount_cup', 'promo_code_id', 'partner_discount_cup',
-      ]));
+      expect(columns).toEqual(expect.arrayContaining(['discount_amount_cup', 'shared_ride_discount_cup']));
       expect(mockFrom).toHaveBeenNthCalledWith(2, 'ledger_transactions');
       expect(ledger.in).toHaveBeenCalledWith('idempotency_key', ['promo_subsidy:a1090000-0000-4000-8000-000000000001']);
-      const covers = result.map((r) => (r as unknown as { discount_cover_cup?: number }).discount_cover_cup);
-      expect(covers).toEqual([553, 0]);
+      const subsidies = result.map((r) => (r as unknown as { promo_subsidy_cup?: number }).promo_subsidy_cup);
+      expect(subsidies).toEqual([553, 0]);
     });
   });
 

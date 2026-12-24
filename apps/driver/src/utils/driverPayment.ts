@@ -3,29 +3,23 @@
 // driver, for one ride (TG-109).
 //
 // In a cash ride the money goes from hand to hand, so the driver app says the
-// same three figures, with the same names, from the offer to the close:
+// same three figures, with the same names, from the offer to the history:
 // "Cobras en efectivo", "Comisión", "Te quedan".
 //
-// How the server moves the money (complete_ride_and_pay, 00340, 00481, 00637;
-// handle_corporate_ride_completion, 00447):
+// Nothing here works out a price. The figures are the ones of farePresentation
+// (TG-36), the same as the trip's lines, the lists, the PDF and the e-mail:
+//   - until the server charges the ride, driverExpectedFare;
+//   - from then on, driverFare, with the commission the server charged and the
+//     subsidy it paid. One that was not read is null, and so is what stays: a
+//     figure without it would be a smaller amount passed off as the real one.
+// What this adds is who pays the fare, and so how much of it is cash
+// (complete_ride_and_pay, 00340, 00637; handle_corporate_ride_completion, 00447):
 //   - cash: the rider pays the whole fare in cash; the commission comes off the
 //     driver's TriciCoin credit.
-//   - tricicoin: the rider's balance pays; the driver's credit gets the fare
-//     less the commission.
+//   - tricicoin: the rider's balance pays; the credit gets the fare less the commission.
 //   - mixed: the rider pays wallet_amount_cup from the balance and the rest in
 //     cash; the credit gets the wallet part less the commission.
 //   - corporate: the company pays; the credit gets the fare less the commission.
-//   - a promo code (00481) or a partner-place discount (00560): the server pays
-//     the driver what the ride would have left without the discount: (fare
-//     before the discount + wait) less its commission. The difference comes from
-//     platform_promotions to the driver's credit. The shared-ride discount is not
-//     covered.
-//   - a tip goes whole to the driver's credit (add_tip).
-// The commission is ROUND(fare × rate), the fare being what the rider pays.
-// After completion the exact commission is the server's (complete_ride_and_pay's
-// answer): a company with a lower rate, or a rate changed since the ride was
-// created, makes the live rate wrong. Without it the commission and what stays
-// are still estimates, even on a closed ride.
 //
 // Before completion every figure is an estimate: the wait at the pickup is
 // added only at completion, a stop added during the trip and the rider's raise
@@ -33,7 +27,7 @@
 // cash (00637). Only final_fare_cup on a completed ride is fixed.
 // ============================================================
 
-import { hasCoveredDiscount, roundLikeServer } from '@tricigo/utils';
+import { driverExpectedFare, driverFare, roundLikeServer, type DriverFareMoney } from '@tricigo/utils';
 
 /** Where the ride is: an offer still searching, on the way, at the destination, or closed. */
 export type DriverPaymentPhase = 'offer' | 'before' | 'arrived' | 'closed';
@@ -46,24 +40,21 @@ export interface DriverPaymentView {
   kind: DriverPaymentKind;
   /** True only once the server fixed the amounts (final_fare_cup on a closed ride). */
   fixed: boolean;
-  /** True when the commission (and so what stays) is the server's, not one from the live rate. */
-  commissionExact: boolean;
   /** What the rider pays for the ride (the fare), in CUP. */
   fareCup: number;
-  /** What the driver collects from the rider in cash, in CUP. */
-  cashCup: number;
-  /** What the rider pays from the TriciCoin balance (1 TriciCoin = 1 CUP). */
-  walletCup: number;
-  /** TriciGo's commission on the fare. */
-  commissionCup: number;
-  /** What TriciGo adds to the driver's credit for the rider's promo discount (00481). */
-  promoCup: number;
-  /** True when promoCup is what the server paid (read from the ledger), not a recomputation. */
-  coverExact: boolean;
-  /** The rider's tip, whole to the driver's credit (closed rides only). */
-  tipCup: number;
-  /** What stays with the driver: the fare less the commission, plus the promo cover and the tip. */
-  netCup: number;
+  /**
+   * What the driver collects from the rider in cash, in CUP. Null on a charged mixed ride whose two
+   * parts are not on the row yet: both columns start at 0, and a 0 would say "no cash".
+   */
+  cashCup: number | null;
+  /** What the rider pays of the fare from the TriciCoin balance (1 TriciCoin = 1 CUP). */
+  walletCup: number | null;
+  /** TriciGo's commission on the fare. Null while the rate, or on a charged ride the server's commission, is not known. */
+  commissionCup: number | null;
+  /** What TriciGo adds to the driver's credit for the rider's discount. Null when it was not read. */
+  subsidyCup: number | null;
+  /** What stays: the fare less the commission, plus the subsidy and the tip. Null when one of them is. */
+  netCup: number | null;
 }
 
 /** The ride columns the payment figures read. Loose, so tests and partial rows fit. */
@@ -74,24 +65,20 @@ export interface DriverPaymentInput {
   final_fare_cup?: number | null;
   discount_amount_cup?: number | null;
   shared_ride_discount_cup?: number | null;
-  promo_code_id?: string | null;
-  /** A partner-place discount (00559); the server covers it like a promo (00560). */
-  partner_discount_cup?: number | null;
   /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
   corporate_account_id?: string | null;
   wallet_ratio?: number | null;
   wallet_amount_cup?: number | null;
   cash_amount_cup?: number | null;
   wait_time_charge_cup?: number | null;
+  wait_time_minutes?: number | null;
   tip_amount?: number | null;
-  /** The commission the server charged (the RPC's answer or the final snapshot), when known. */
-  commission_amount?: number | null;
-  /** What the server paid for the discount (the ledger's `promo_subsidy:<ride>`), when read. */
-  discount_cover_cup?: number | null;
 }
 
 /** The platform's default commission, the server's own fallback (00494). */
 export const DEFAULT_COMMISSION_RATE = 0.15;
+
+const NOT_READ: DriverFareMoney = { commissionCup: null, commissionRate: null, subsidyCup: null };
 
 const BEFORE: ReadonlySet<string> = new Set([
   'accepted',
@@ -117,43 +104,41 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-// ROUND like Postgres (half away from zero on the decimal value), shared with the rider side.
-export { roundLikeServer };
-
 /** A rate the server would use: 0, a negative or 1 and above fall back to 15 % (00494). */
 export function validCommissionRate(rate: number | null | undefined): number {
   const value = Number(rate);
   return Number.isFinite(value) && value > 0 && value < 1 ? value : DEFAULT_COMMISSION_RATE;
 }
 
-/**
- * What the server adds to the driver's credit for the rider's promo discount
- * (00481): the driver ends with what the ride would have left without it.
- */
-function promoCover(
-  ride: DriverPaymentInput,
-  rate: number,
-  driverEarnings: number,
-  waitCup: number,
-): number {
-  if (!hasCoveredDiscount(ride)) return 0;
-  const shared = whole(ride.shared_ride_discount_cup);
-  const grossNoPromo = Math.max(whole(ride.estimated_fare_cup) - shared, 0) + waitCup;
-  const driverShould = grossNoPromo - roundLikeServer(grossNoPromo * rate);
-  return Math.max(driverShould - driverEarnings, 0);
+/** How much of the fare is cash and how much comes from the balance. */
+function paidParts(ride: DriverPaymentInput, kind: DriverPaymentKind, fareCup: number, fixed: boolean): Pick<DriverPaymentView, 'cashCup' | 'walletCup'> {
+  if (kind === 'cash') return { cashCup: fareCup, walletCup: 0 };
+  if (kind === 'tricicoin') return { cashCup: 0, walletCup: fareCup };
+  if (kind === 'corporate') return { cashCup: 0, walletCup: 0 };
+  if (fixed) {
+    const cashCup = whole(ride.cash_amount_cup);
+    const walletCup = whole(ride.wallet_amount_cup);
+    return cashCup + walletCup >= fareCup ? { cashCup, walletCup } : { cashCup: null, walletCup: null };
+  }
+  // complete_ride_and_pay: wallet = ROUND(fare × wallet_ratio), the rest in cash.
+  const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
+  const walletCup = roundLikeServer(fareCup * ratio);
+  return { cashCup: fareCup - walletCup, walletCup };
 }
 
 /**
  * The three figures for this ride, or null when there is nothing true to say
- * (a canceled ride, an unknown method, no fare, a disputed ride never charged).
+ * (a canceled ride, an unknown method, no fare, a disputed ride never charged,
+ * a charged one of which nothing was read).
  *
- * `commissionRate` is platform_config.commission_rate (the server uses the
- * rate it snapshotted when the ride was created; both are the same unless the
- * rate changed in between).
+ * `commissionRate` is platform_config.commission_rate, for a ride the server has not charged.
+ * `money` is what the server recorded about a charged one (useDriverFareMoney). Without the one
+ * the ride needs, only the fare and the cash are known.
  */
 export function driverPaymentView(
   ride: DriverPaymentInput,
   commissionRate: number | null | undefined,
+  money?: DriverFareMoney | null,
 ): DriverPaymentView | null {
   const phase = driverPaymentPhase(ride.status);
   const method = ride.payment_method ?? '';
@@ -161,61 +146,36 @@ export function driverPaymentView(
   const kind = method as DriverPaymentKind;
   // Support can move a ride in progress to disputed (00098): it may never be charged.
   if (ride.status === 'disputed' && ride.final_fare_cup == null) return null;
-  const rate = validCommissionRate(commissionRate);
-  const fixed = phase === 'closed' && ride.final_fare_cup != null;
 
-  // A discount can take the whole fare (a 100 % promo): the rider pays nothing and the driver
-  // still has the cover, so only a ride with no estimate has nothing to say.
-  if (!fixed && whole(ride.estimated_fare_cup) <= 0) return null;
-  const fareCup = fixed
-    ? whole(ride.final_fare_cup)
-    : Math.max(whole(ride.estimated_fare_cup) - whole(ride.discount_amount_cup), 0);
-
-  const commissionExact = fixed && ride.commission_amount != null;
-  const commissionCup = commissionExact
-    ? Math.min(whole(ride.commission_amount), fareCup)
-    : roundLikeServer(fareCup * rate);
-  const earnings = fareCup - commissionCup;
-  const waitCup = fixed ? whole(ride.wait_time_charge_cup) : 0;
-  // On a charged ride, what the server paid wins over the recomputation: the server used the
-  // rate of the moment the ride closed.
-  const coverExact = fixed && ride.discount_cover_cup != null;
-  const promoCup = coverExact
-    ? whole(ride.discount_cover_cup)
-    : promoCover(ride, rate, earnings, waitCup);
-  const tipCup = fixed ? whole(ride.tip_amount) : 0;
-
-  let cashCup = 0;
-  let walletCup = 0;
-  if (kind === 'cash') {
-    cashCup = fareCup;
-  } else if (kind === 'tricicoin') {
-    walletCup = fareCup;
-  } else if (kind === 'mixed') {
-    if (fixed && (ride.cash_amount_cup != null || ride.wallet_amount_cup != null)) {
-      cashCup = ride.cash_amount_cup != null
-        ? Math.min(whole(ride.cash_amount_cup), fareCup)
-        : Math.max(fareCup - whole(ride.wallet_amount_cup), 0);
-      walletCup = fareCup - cashCup;
-    } else {
-      const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
-      walletCup = roundLikeServer(fareCup * ratio);
-      cashCup = fareCup - walletCup;
-    }
+  if (phase === 'closed' && ride.final_fare_cup != null) {
+    const read = money ?? NOT_READ;
+    const { fareCup, commissionCup, keepsCup } = driverFare(ride, read);
+    const parts = paidParts(ride, kind, fareCup, true);
+    if (parts.cashCup == null && commissionCup == null) return null;
+    return {
+      phase,
+      kind,
+      fixed: true,
+      fareCup,
+      ...parts,
+      commissionCup,
+      subsidyCup: read.subsidyCup == null ? null : whole(read.subsidyCup),
+      netCup: keepsCup,
+    };
   }
 
+  // A discount can take the whole fare (a 100 % promo): the rider pays nothing and the driver
+  // still has the subsidy, so only a ride with no estimate has nothing to say.
+  if (whole(ride.estimated_fare_cup) <= 0) return null;
+  const { fareCup, commissionCup, subsidyCup, keepsCup } = driverExpectedFare(ride, validCommissionRate(commissionRate));
   return {
     phase,
     kind,
-    fixed,
-    commissionExact,
+    fixed: false,
     fareCup,
-    cashCup,
-    walletCup,
-    commissionCup,
-    promoCup,
-    coverExact,
-    tipCup,
-    netCup: earnings + promoCup + tipCup,
+    ...paidParts(ride, kind, fareCup, false),
+    ...(commissionRate == null
+      ? { commissionCup: null, subsidyCup: null, netCup: null }
+      : { commissionCup, subsidyCup, netCup: keepsCup }),
   };
 }

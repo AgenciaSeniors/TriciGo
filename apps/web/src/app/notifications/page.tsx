@@ -510,7 +510,9 @@ export default function NotificationsPage() {
                   } else if (rid) {
                     router.push(`/track/${rid}`);
                   } else if (['wallet', 'payment', 'wallet_recharge', 'wallet_recharge_refund', 'wallet_credit', 'wallet_debit'].includes(notif.type)) {
-                    router.push('/wallet');
+                    // A gift opens on the movement it announces, whatever came after it (TG-122).
+                    const transferId = (notif.data as Record<string, unknown> | null)?.transfer_id;
+                    router.push(typeof transferId === 'string' && transferId ? `/wallet?gift=${encodeURIComponent(transferId)}` : '/wallet');
                   } else if (['blog', 'news'].includes(notif.type)) {
                     router.push('/blog');
                   } else if (['announcement', 'campaign', 'promo'].includes(notif.type)) {

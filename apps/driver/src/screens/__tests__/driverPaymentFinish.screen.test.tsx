@@ -31,7 +31,6 @@ function ride(payment_method: string) {
     payment_method,
     estimated_fare_cup: 2600,
     discount_amount_cup: 0,
-    promo_code_id: null,
   };
 }
 

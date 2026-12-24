@@ -3,7 +3,7 @@ import type { Ride } from '@tricigo/types';
 import { periodEarningsStats } from '../periodEarningsStats';
 import { tripNetEarnings } from '../tripNetEarnings';
 
-type Trip = Ride & { commission_amount?: number | null; discount_cover_cup?: number | null };
+type Trip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
 
 /** Only the fields the stats read; the rest of a Ride does not matter here. */
 function trip(fields: Partial<Trip>): Trip {
@@ -26,13 +26,13 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
   it('counts the tips in the net, like the chart, the goal card and the previous period', () => {
     const stats = periodEarningsStats(trips, 0.15);
     expect(stats.netEarnings).toBe(9000);
-    expect(stats.netEarnings).toBe(trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0));
+    expect(stats.netEarnings).toBe(trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15)!, 0));
   });
 
   it('gives a 0% trend for two identical periods (the previous one is a sum of tripNetEarnings)', () => {
     const stats = periodEarningsStats(trips, 0.15);
-    const prevPeriodEarnings = trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0);
-    expect(Math.round(((stats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100)).toBe(0);
+    const prevPeriodEarnings = trips.reduce((sum, t) => sum + tripNetEarnings(t, 0.15)!, 0);
+    expect(Math.round(((stats.netEarnings! - prevPeriodEarnings) / prevPeriodEarnings) * 100)).toBe(0);
   });
 
   it('reports tips separately from fares, commission and average per trip', () => {
@@ -47,23 +47,11 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     });
   });
 
-  it('adds the discount cover the server paid to the net, as tripNetEarnings does, and reports it (TG-109)', () => {
-    const withCover = [
-      trip({ final_fare_cup: 1950, commission_amount: 293, tip_amount: 100, discount_cover_cup: 553 }),
-      trip({ final_fare_cup: 1000, tip_amount: 0 }),
-    ];
-    const stats = periodEarningsStats(withCover, 0.15);
-    expect(stats.netEarnings).toBe((1950 - 293 + 100 + 553) + (1000 - 150));
-    expect(stats.netEarnings).toBe(withCover.reduce((sum, t) => sum + tripNetEarnings(t, 0.15), 0));
-    expect(stats.totalDiscountCovers).toBe(553);
-    // The breakdown's lines add up to the headline.
-    expect(stats.totalEarnings - stats.totalCommission + stats.totalTips + stats.totalDiscountCovers).toBe(stats.netEarnings);
-  });
-
-  it('says the covers are unknown when the ledger could not be read for a trip (TG-109)', () => {
-    const trip = { final_fare_cup: 800, commission_amount: 120, discount_cover_unknown: true } as never;
-    expect(periodEarningsStats([trip], 0.15).coversUnknown).toBe(true);
-    expect(periodEarningsStats([{ final_fare_cup: 800, commission_amount: 120, discount_cover_cup: 170 } as never], 0.15).coversUnknown).toBe(false);
+  it('counts what TriciGo paid for the discounts, and gives no total when one could not be read', () => {
+    const promo = trip({ final_fare_cup: 1500, commission_amount: 225, promo_subsidy_cup: 425 });
+    expect(periodEarningsStats([promo], 0.15)).toMatchObject({ netEarnings: 1700, totalSubsidy: 425 });
+    expect(periodEarningsStats([promo, { ...promo, promo_subsidy_cup: null }], 0.15))
+      .toMatchObject({ netEarnings: null, totalSubsidy: null, totalEarnings: 3000 });
   });
 
   it('is all zeros with no trips', () => {
@@ -71,8 +59,7 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
       totalEarnings: 0,
       totalCommission: 0,
       totalTips: 0,
-      totalDiscountCovers: 0,
-      coversUnknown: false,
+      totalSubsidy: 0,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,

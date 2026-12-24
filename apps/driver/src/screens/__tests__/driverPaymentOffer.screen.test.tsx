@@ -30,7 +30,6 @@ const offer = (over: Partial<Ride>) => ({
   dropoff_address: 'Hotel Nacional',
   estimated_fare_cup: 2600,
   discount_amount_cup: 0,
-  promo_code_id: null,
   estimated_distance_m: 3000,
   estimated_duration_s: 600,
   scheduled_at: null,
@@ -76,23 +75,24 @@ describe('the offer card money', () => {
     expect(cell('net')).toContain(`~${formatTRC(2210)}`);
   });
 
-  it('a promo code: less cash to collect, the same that stays (TriciGo covers it)', async () => {
-    await showOffer(offer({ discount_amount_cup: 650, promo_code_id: 'p1000000-0000-0000-0000-000000000001' }));
+  it('a promo code: less cash to collect, the same that stays (TriciGo pays for it)', async () => {
+    await showOffer(offer({ discount_amount_cup: 650 }));
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('commission')).toContain(`~${formatCUP(293)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
-    // Without the note the figures do not add up (1950 − 293 ≠ 2210).
-    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
+    // Without it the figures do not add up (1950 − 293 ≠ 2210). One sentence says it, not two.
+    expect(screenText()).toContain(tr('home.offer_discount_covered', { ...D, amount: formatCUP(650) }));
+    expect(screenText()).not.toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
   });
 
-  it('a partner-place discount: TriciGo covers it too (00560)', async () => {
-    await showOffer(offer({ discount_amount_cup: 300, partner_discount_cup: 300 } as Partial<Ride>));
+  it('a partner-place discount: TriciGo pays for it too (00560)', async () => {
+    await showOffer(offer({ discount_amount_cup: 300 }));
     expect(cell('cash')).toContain(`~${formatCUP(2300)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
   });
 
   it('a discount that takes the whole fare: still says what stays, and its 0 is an estimate', async () => {
-    await showOffer(offer({ discount_amount_cup: 2600, promo_code_id: 'p1000000-0000-0000-0000-000000000001' }));
+    await showOffer(offer({ discount_amount_cup: 2600 }));
     // The wait charged at the close turns into cash and commission even here.
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(0)}`);

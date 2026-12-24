@@ -1,7 +1,7 @@
 ---
 {
   "title": "Check which fleets you belong to",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "corporate"
@@ -12,9 +12,11 @@
 }
 ---
 
-1. In the driver app, open **Profile** → **Corporate**. Look for **Your fleet** or **Your fleets** if you belong to several.
-2. Check the fleet name, who runs it and the name used to register you, when shown. Each card shows your membership in that fleet. If it says **Pending**, check again later. **Active** means you are linked to the fleet.
-3. Pull down to refresh. If the information fails to load, select **Retry**. If a fleet name is missing, confirm which fleet it is with the person who runs it before making changes.
-4. If you decide to leave, look for **Leave the fleet** on the relevant card. Check the fleet before confirming. Cancel to keep your membership.
+1. In the driver app, open **Profile** → **Corporate**. Look for **Your fleet**, or **Your fleets** if you are in several. If you see the form to register a fleet instead, you are not in any yet. Do not fill it in.
+2. Check the name of the fleet, who runs it and the name they registered you with. If the card says **Pending**, look again later. **Active** means you are already linked.
+3. Pull down to refresh. If the information does not load, tap **Retry**.
+4. If you want to leave a fleet, tap **Leave the fleet** on its card and confirm.
 
-If you drive for someone else and want to register your own fleet, look for **Set up my own fleet** below the cards. You can start the request while staying in your current fleet.
+If you expected to be in a fleet and do not see it, ask the person who runs it to check that they added you with the same number you use to sign in.
+
+To register your own, tap **Set up my own fleet** below the cards. You do not have to leave the current one, but once you send the request this screen will only show your fleet. If you want to leave the other one, do it first.

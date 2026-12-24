@@ -128,7 +128,7 @@ describe.each([
 
   it('a completed ride shows what was charged, with the discount off once and the tip', async () => {
     const text = await show(Page, COMPLETED);
-    expect(tight(text)).toMatch(/(Tarifafinal|Totalfinal)3,712CUP/);
+    expect(tight(text)).toMatch(/Totalcobrado3,712CUP/);
     expect(text).not.toContain('Tarifa estimada');
   });
 

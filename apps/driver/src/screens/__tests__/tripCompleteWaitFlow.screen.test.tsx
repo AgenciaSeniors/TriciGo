@@ -4,8 +4,8 @@ import { __forgetPendingRideCloses } from '@/services/pendingRideClose';
 //
 // complete_ride_and_pay answers with the waiting charge (wait_time_charge_cup)
 // but not its minutes, which calculate_wait_charge leaves on the ride row. The
-// summary used to keep the values from before the completion (0 and 0), so
-// "Incluye espera" never showed after a normal "Finalizar". These tests run the
+// summary used to keep the values from before the completion (0 and 0), so the
+// waiting never showed after a normal "Finalizar". These tests run the
 // real advanceStatus of useDriverRideActions against the fake backend, starting
 // from a ride at the destination, and look at the summary that comes after.
 // ============================================================
@@ -110,7 +110,7 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     await renderScreen(Trip);
     await press(getButton('Finalizar viaje'));
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_included', { ...D, minutes: 45 })));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_charge_minutes', { ...D, min: 45 })));
     expect(screenText()).toMatch(/2[.,\s]?200/);
     const trip = useDriverRideStore.getState().activeTrip;
     expect(trip?.wait_time_charge_cup).toBe(2200);
@@ -123,7 +123,7 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     await renderScreen(Trip);
     await press(getButton('Finalizar viaje'));
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_included_no_minutes', D)));
+    await waitFor(() => expect(screenText()).toContain(`${tr('trip.wait_charge', D)}+2,200 CUP`));
     expect(screenText()).toMatch(/2[.,\s]?200/);
   });
 
@@ -134,7 +134,7 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     await renderScreen(Trip);
     await press(getButton('Finalizar viaje'));
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_included', { ...D, minutes: 45 })));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_charge_minutes', { ...D, min: 45 })));
     expect(useDriverRideStore.getState().activeTrip?.wait_time_charge_cup).toBe(2200);
   });
 
@@ -144,8 +144,8 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     await renderScreen(Trip);
     await press(getButton('Finalizar viaje'));
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip_payment.cash', D).toUpperCase()));
-    expect(screenText()).not.toContain(tr('trip.wait_included_no_minutes', D));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.total_fare', D)));
+    expect(screenText()).not.toContain(tr('trip.wait_charge', D));
   });
 });
 

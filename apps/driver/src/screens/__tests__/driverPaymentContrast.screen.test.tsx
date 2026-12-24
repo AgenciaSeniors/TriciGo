@@ -19,7 +19,6 @@ const RIDE = {
   payment_method: 'cash',
   estimated_fare_cup: 2600,
   discount_amount_cup: 650,
-  promo_code_id: 'promo-1',
   tip_amount: 0,
   wait_time_charge_cup: 0,
 } as unknown as DriverPaymentInput;

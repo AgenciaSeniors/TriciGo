@@ -1,11 +1,11 @@
 // ============================================================
 // TG-109: the Earnings screen's headline says the same net as its daily bars,
 // the "Hoy" card and the previous period: the fare less the commission, plus
-// the tip and the discount cover the server paid. It summed fare − commission
+// the tip and the promotion subsidy the server paid. It summed fare − commission
 // only, so on a day with a promo ride the headline disagreed with its own bars.
 //
 // The real screen against the fake backend: the trips come from PostgREST and
-// the cover from the ledger, like on the phone.
+// the subsidy from the ledger, like on the phone.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,8 +44,6 @@ const PROMO_TRIP = {
   tip_amount: 100,
   discount_amount_cup: 650,
   shared_ride_discount_cup: 0,
-  promo_code_id: 'p1090000-0000-4000-8000-000000000001',
-  partner_discount_cup: 0,
   actual_distance_m: 3000,
   actual_duration_s: 600,
   service_type: 'triciclo_basico',
@@ -75,20 +73,20 @@ beforeEach(async () => {
 });
 
 describe('the Earnings headline (TG-109)', () => {
-  it('adds the tip and the discount cover the server paid, like the bars and "Hoy"', async () => {
+  it('adds the tip and the subsidy the server paid, like the bars and "Hoy"', async () => {
     await renderScreen(EarningsScreen);
-    // 1,950 − 293 + 100 tip + 553 cover.
+    // 1,950 − 293 + 100 tip + 553 subsidy.
     await waitFor(() => expect(screenText()).toContain(formatCUP(1950 - 293 + 100 + 553)));
     expect(screenText()).not.toContain(formatCUP(1950 - 293));
-    // Master's breakdown under the headline (TG-111) adds up to it: the cover has its own line.
-    expect(screenText()).toContain(tr('earnings.breakdown_discount_cover', { ns: 'driver' }));
+    // The breakdown under the headline (TG-111) adds up to it: the subsidy has its own line.
+    expect(screenText()).toContain(tr('trip.promo_subsidy', { ns: 'driver' }));
     expect(screenText()).toContain(`+${formatCUP(553)}`);
   }, 30000);
 
-  // At 360 dp the cover's name and amount do not fit on one line, and "+553 CUP" broke in two.
+  // At 360 dp the subsidy's name and amount do not fit on one line, and "+553 CUP" broke in two.
   it('never breaks an amount: the name is what takes a second line', async () => {
     await renderScreen(EarningsScreen);
-    const name = tr('earnings.breakdown_discount_cover', { ns: 'driver' });
+    const name = tr('trip.promo_subsidy', { ns: 'driver' });
     await waitFor(() => expect(screenText()).toContain(name));
     const [label] = queryAllByText(name);
     const row = label!.parentElement!;

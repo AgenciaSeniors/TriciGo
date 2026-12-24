@@ -82,7 +82,6 @@ function trip(over: Partial<Ride> = {}): Ride {
     estimated_fare_cup: 2600,
     estimated_fare_trc: 2600,
     discount_amount_cup: 0,
-    promo_code_id: null,
     driver_arrived_at: null,
     version: 1,
     ...over,

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { driverPaymentPhase, driverPaymentView, roundLikeServer, validCommissionRate } from '../driverPayment';
+import { PAID_FARE_RIDES, readCup } from '@tricigo/screen-test/fare-rides';
+import { driverPaymentPhase, driverPaymentView, validCommissionRate } from '../driverPayment';
 
-const base = { estimated_fare_cup: 2600, discount_amount_cup: 0, promo_code_id: null };
+const base = { estimated_fare_cup: 2600, discount_amount_cup: 0 };
+/** What the server recorded about a charged ride: its commission and no subsidy. */
+const money = (commissionCup: number | null, subsidyCup: number | null = 0) => ({ commissionCup, commissionRate: 0.15, subsidyCup });
 
 describe('driverPaymentPhase', () => {
   it('maps each status to its phase', () => {
@@ -31,7 +34,7 @@ describe('driverPaymentView — estimate', () => {
     const v = driverPaymentView({ ...base, status: 'in_progress', payment_method: 'cash' }, 0.15)!;
     expect(v).toMatchObject({
       phase: 'before', kind: 'cash', fixed: false,
-      fareCup: 2600, cashCup: 2600, walletCup: 0, commissionCup: 390, promoCup: 0, tipCup: 0, netCup: 2210,
+      fareCup: 2600, cashCup: 2600, walletCup: 0, commissionCup: 390, subsidyCup: 0, netCup: 2210,
     });
   });
 
@@ -61,42 +64,33 @@ describe('driverPaymentView — estimate', () => {
 
   it('a promo code: the rider pays less in cash and TriciGo covers the driver (00481)', () => {
     const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1' },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650 },
       0.15,
     )!;
     // Rider pays 1950; commission ROUND(1950 × 0.15) = 293; earnings 1657.
     // Without the promo the driver keeps 2600 − 390 = 2210, so TriciGo adds 553.
-    expect(v).toMatchObject({ fareCup: 1950, cashCup: 1950, commissionCup: 293, promoCup: 553, netCup: 2210 });
-    expect(v.cashCup - v.commissionCup + v.promoCup).toBe(v.netCup);
+    expect(v).toMatchObject({ fareCup: 1950, cashCup: 1950, commissionCup: 293, subsidyCup: 553, netCup: 2210 });
+    expect(v.cashCup! - v.commissionCup! + v.subsidyCup!).toBe(v.netCup);
   });
 
   it('a partner-place discount is covered like a promo (00560)', () => {
     const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 300, promo_code_id: null, partner_discount_cup: 300 },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 300 },
       0.15,
     )!;
     // Rider pays 2300, commission 345, earnings 1955; without the discount: 2600 − 390 = 2210.
-    expect(v).toMatchObject({ fareCup: 2300, commissionCup: 345, promoCup: 255, netCup: 2210 });
-  });
-
-  it('a discount with neither a promo code nor a partner amount is not covered', () => {
-    const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 300, promo_code_id: null, partner_discount_cup: 0 },
-      0.15,
-    )!;
-    expect(v).toMatchObject({ fareCup: 2300, promoCup: 0, commissionCup: 345, netCup: 1955 });
+    expect(v).toMatchObject({ fareCup: 2300, commissionCup: 345, subsidyCup: 255, netCup: 2210 });
   });
 
   it('a discount that takes the whole fare still shows what stays', () => {
     const v = driverPaymentView(
-      { status: 'searching', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 2600, promo_code_id: 'p1' },
+      { status: 'searching', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 2600 },
       0.15,
     )!;
-    expect(v).toMatchObject({ fareCup: 0, cashCup: 0, commissionCup: 0, promoCup: 2210, netCup: 2210 });
+    expect(v).toMatchObject({ fareCup: 0, cashCup: 0, commissionCup: 0, subsidyCup: 2210, netCup: 2210 });
   });
 
   it('rounds like Postgres, not like a double', () => {
-    expect(roundLikeServer(100 * 0.145)).toBe(15);
     expect(driverPaymentView({ status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 100 }, 0.145)?.commissionCup).toBe(15);
     const mixed = driverPaymentView({ status: 'in_progress', payment_method: 'mixed', estimated_fare_cup: 90, wallet_ratio: 0.35 }, 0.15)!;
     expect(mixed.walletCup).toBe(32);
@@ -104,92 +98,89 @@ describe('driverPaymentView — estimate', () => {
 
   it('the shared-ride discount is not covered; a promo on top is, from the shared price', () => {
     const shared = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 462, shared_ride_discount_cup: 462, promo_code_id: null },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 462, shared_ride_discount_cup: 462 },
       0.15,
     )!;
-    expect(shared).toMatchObject({ fareCup: 2138, promoCup: 0, commissionCup: 321, netCup: 1817 });
+    expect(shared).toMatchObject({ fareCup: 2138, subsidyCup: 0, commissionCup: 321, netCup: 1817 });
     const both = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 1112, shared_ride_discount_cup: 462, promo_code_id: 'p1' },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 1112, shared_ride_discount_cup: 462 },
       0.15,
     )!;
     // Rider pays 1488, commission 223, earnings 1265; without the promo: 2138 − 321 = 1817.
-    expect(both).toMatchObject({ fareCup: 1488, commissionCup: 223, promoCup: 552, netCup: 1817 });
+    expect(both).toMatchObject({ fareCup: 1488, commissionCup: 223, subsidyCup: 552, netCup: 1817 });
   });
 
   it('ignores the tip and the wait until the server fixes the fare', () => {
     const v = driverPaymentView({ ...base, status: 'in_progress', payment_method: 'cash', tip_amount: 200, wait_time_charge_cup: 300 }, 0.15)!;
-    expect(v).toMatchObject({ tipCup: 0, fareCup: 2600, netCup: 2210 });
+    expect(v).toMatchObject({ fareCup: 2600, netCup: 2210 });
   });
 
   it('uses the configured rate, and 15 % when the config is broken', () => {
     expect(driverPaymentView({ ...base, status: 'in_progress', payment_method: 'cash' }, 0.1)?.commissionCup).toBe(260);
     expect(driverPaymentView({ ...base, status: 'in_progress', payment_method: 'cash' }, 0)?.commissionCup).toBe(390);
   });
+
+  it('without a rate only the fare and the cash are known', () => {
+    expect(driverPaymentView({ ...base, status: 'completed', payment_method: 'cash' }, null))
+      .toMatchObject({ fixed: false, cashCup: 2600, commissionCup: null, subsidyCup: null, netCup: null });
+  });
+
+  it('ignores what the server recorded until the ride is charged', () => {
+    expect(driverPaymentView({ ...base, status: 'in_progress', payment_method: 'cash' }, 0.15, money(1, 999)))
+      .toMatchObject({ commissionCup: 390, subsidyCup: 0, netCup: 2210 });
+  });
 });
 
 describe('driverPaymentView — fixed', () => {
-  it('cash: what the server charged, wait included, with its commission and the tip', () => {
-    const v = driverPaymentView(
-      { ...base, status: 'completed', payment_method: 'cash', final_fare_cup: 2900, wait_time_charge_cup: 300, commission_amount: 435, tip_amount: 100 },
-      0.15,
-    )!;
-    expect(v).toMatchObject({ fixed: true, fareCup: 2900, cashCup: 2900, commissionCup: 435, tipCup: 100, netCup: 2565 });
+  // The same rides, and the same amounts written by hand, as the trip's lines, the PDF and the e-mail (TG-36).
+  it.each(PAID_FARE_RIDES.map((c) => [c.name, c] as const))('%s: the amounts of every other screen', (_, c) => {
+    const driver = c.driver!;
+    const commission = -readCup(driver.commission[1]);
+    const v = driverPaymentView(c.ride, 0.99, { commissionCup: commission, commissionRate: 0.15, subsidyCup: driver.subsidyCup })!;
+    expect(v).toMatchObject({
+      phase: 'closed', fixed: true, fareCup: readCup(driver.fare), commissionCup: commission, subsidyCup: driver.subsidyCup, netCup: readCup(driver.keeps),
+    });
+    expect(v.cashCup).toBe(c.ride.payment_method === 'cash' ? c.ride.final_fare_cup : c.ride.payment_method === 'mixed' ? c.ride.cash_amount_cup : 0);
   });
 
-  it('without the server commission it uses the rate, and says it is not exact', () => {
-    const v = driverPaymentView({ ...base, status: 'completed', payment_method: 'cash', final_fare_cup: 2600 }, 0.15)!;
-    expect(v).toMatchObject({ fixed: true, commissionExact: false, commissionCup: 390 });
-    const exact = driverPaymentView({ ...base, status: 'completed', payment_method: 'cash', final_fare_cup: 2600, commission_amount: 390 }, 0.15)!;
-    expect(exact.commissionExact).toBe(true);
+  it('cash: what the server charged, wait included, with its commission and the tip', () => {
+    const v = driverPaymentView(
+      { ...base, status: 'completed', payment_method: 'cash', final_fare_cup: 2900, wait_time_charge_cup: 300, tip_amount: 100 },
+      0.15,
+      money(435),
+    )!;
+    expect(v).toMatchObject({ fixed: true, fareCup: 2900, cashCup: 2900, commissionCup: 435, netCup: 2565 });
+  });
+
+  it('while the commission was not read there is none, and no net: never one from the rate', () => {
+    const ride = { ...base, status: 'completed', payment_method: 'cash', final_fare_cup: 2600 };
+    for (const unread of [undefined, null, money(null)]) {
+      expect(driverPaymentView(ride, 0.15, unread)).toMatchObject({ fixed: true, cashCup: 2600, commissionCup: null, netCup: null });
+    }
   });
 
   it('a TriciCoin ride the balance could not cover closes as mixed with the cash part from the server', () => {
     const v = driverPaymentView(
       { ...base, status: 'completed', payment_method: 'mixed', final_fare_cup: 2600, wallet_amount_cup: 800, cash_amount_cup: 1800, wallet_ratio: 1 },
       0.15,
+      money(390),
     )!;
     expect(v).toMatchObject({ kind: 'mixed', cashCup: 1800, walletCup: 800, netCup: 2210 });
   });
 
-  it('a promo ride with wait: the cover counts the wait like the server', () => {
-    const v = driverPaymentView(
-      {
-        status: 'completed', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1',
-        final_fare_cup: 2250, wait_time_charge_cup: 300, commission_amount: 338,
-      },
-      0.15,
-    )!;
-    // Earnings 1912; without the promo: 2900 − 435 = 2465 → cover 553.
-    expect(v).toMatchObject({ cashCup: 2250, commissionCup: 338, promoCup: 553, netCup: 2465 });
+  it('a mixed ride whose two parts are not on the row yet does not say there is no cash', () => {
+    const ride = { ...base, status: 'completed', payment_method: 'mixed', final_fare_cup: 2600, wallet_amount_cup: 0, cash_amount_cup: 0 };
+    expect(driverPaymentView(ride, 0.15, money(390))).toMatchObject({ cashCup: null, walletCup: null, netCup: 2210 });
+    // Nothing read at all: there is nothing to say yet.
+    expect(driverPaymentView(ride, 0.15)).toBeNull();
   });
 
-  it('what the server paid for the discount wins over the recomputation', () => {
+  it('the subsidy is the one the server paid, and without it what stays is not known', () => {
+    const ride = { ...base, status: 'completed', payment_method: 'cash', discount_amount_cup: 650, final_fare_cup: 1950 };
     // The rate changed after the ride closed: the ledger says 600, the live rate would say 553.
-    const v = driverPaymentView(
-      {
-        status: 'completed', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1',
-        final_fare_cup: 1950, commission_amount: 293, discount_cover_cup: 600,
-      },
-      0.15,
-    )!;
-    expect(v).toMatchObject({ promoCup: 600, coverExact: true, netCup: 1950 - 293 + 600 });
-  });
-
-  it('a paid cover of 0 is exact, and an unread one is recomputed', () => {
-    const ride = {
-      status: 'completed', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1',
-      final_fare_cup: 1950, commission_amount: 293,
-    };
-    expect(driverPaymentView({ ...ride, discount_cover_cup: 0 }, 0.15)).toMatchObject({ promoCup: 0, coverExact: true });
-    expect(driverPaymentView({ ...ride, discount_cover_cup: null }, 0.15)).toMatchObject({ promoCup: 553, coverExact: false });
-  });
-
-  it('before the close a cover from the ledger is ignored: nothing was paid yet', () => {
-    const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1', discount_cover_cup: 999 },
-      0.15,
-    )!;
-    expect(v).toMatchObject({ promoCup: 553, coverExact: false });
+    expect(driverPaymentView(ride, 0.15, money(293, 600))).toMatchObject({ subsidyCup: 600, netCup: 1950 - 293 + 600 });
+    expect(driverPaymentView(ride, 0.15, money(293, 0))).toMatchObject({ subsidyCup: 0, netCup: 1950 - 293 });
+    expect(driverPaymentView(ride, 0.15, money(293, null))).toMatchObject({ cashCup: 1950, commissionCup: 293, subsidyCup: null, netCup: null });
   });
 
   it('a disputed ride the server charged keeps its figures; one never charged has none', () => {

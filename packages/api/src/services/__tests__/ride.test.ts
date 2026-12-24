@@ -145,6 +145,19 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(isRideTooFarError(err)).toBe(true);
   });
 
+  // TG-397: Capitolio to Hotel Nacional is 4 km, but not through Varadero. Before, it was priced.
+  it.each(['triciclo_basico', 'moto_deportiva'] as const)('refuses a trip whose stops make it longer than 50 km (%s)', async (service_type) => {
+    const err = await rideService.getLocalFareEstimate({
+      service_type,
+      pickup_lat: 23.1352,
+      pickup_lng: -82.3599,
+      dropoff_lat: 23.1375,
+      dropoff_lng: -82.3964,
+      waypoints: [{ lat: 23.1267, lng: -82.3497 }, { lat: 23.1557, lng: -81.2442 }],
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50, cause: 'stops' } });
+  });
+
   it('respects min_fare_cup for very short distances', async () => {
     const chain = createMockQueryChain();
     chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
@@ -682,53 +695,120 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
 });
 
 describe('rideService.addWaypointToActiveRide', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  const stop = (sort_order: number, latitude: number, longitude: number) =>
+    ({ id: `wp-${sort_order}`, ride_id: 'r-1', address: `Stop ${sort_order}`, sort_order, latitude, longitude, arrived_at: null, departed_at: null });
+  const mockInsert = vi.fn();
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({ single: () => Promise.resolve({ data: { id: 'wp-new', ...row }, error: null }) }),
+    }));
+    mockFrom.mockReturnValue({ insert: mockInsert });
   });
 
-  it('inserts a waypoint with correct sort_order', async () => {
-    const mockInsert = vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        single: vi.fn().mockResolvedValue({
-          data: { id: 'wp-1', ride_id: 'r-1', sort_order: 1, address: 'Stop A', latitude: 23.13, longitude: -82.36 },
-          error: null,
-        }),
-      }),
-    });
-
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-          }),
-        }),
-      }),
-      insert: mockInsert,
-    });
-
-    const result = await rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36);
-    expect(result).toBeDefined();
-    expect(result.sort_order).toBe(1);
+  it('inserts a waypoint after the ones the ride has', async () => {
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop A', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 1 });
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop C', 23.13, -82.36, ends)).resolves.toMatchObject({ sort_order: 3 });
+    expect(mockRpc).toHaveBeenCalledWith('get_ride_waypoints_with_coords', { p_ride_id: 'r-1' });
   });
 
   it('throws MAX_WAYPOINTS_REACHED when 3 waypoints exist', async () => {
-    mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{ sort_order: 3 }],
-              error: null,
-            }),
-          }),
-        }),
-      }),
-    });
+    mockRpc.mockResolvedValue({ data: [1, 2, 3].map((n) => stop(n, 23.13, -82.37)), error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
 
-    await expect(
-      rideService.addWaypointToActiveRide('r-1', 'Stop D', 23.14, -82.37),
-    ).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+  // Review of #2038, B1: 18 km with Cojímar alone, 52 km after the Guanabo stop the ride already had.
+  it('refuses a stop that does not fit with the ones the ride has at that moment (TG-397)', async () => {
+    mockRpc.mockResolvedValue({ data: [stop(1, 23.1716, -82.1287)], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops', max_km: 50 } });
+    expect(mockInsert).not.toHaveBeenCalled();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, ends)).resolves.toBeDefined();
+  });
+
+  // Review of #2038: one stop to the east and one to the west fit alone, 47 and 37 km; together they are 81.
+  it('adds two stops confirmed together one after the other, so the second counts the first', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    mockRpc.mockImplementation(async () => ({ data: [...saved], error: null }));
+    mockInsert.mockImplementation((row: Record<string, unknown>) => ({
+      select: () => ({
+        single: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          const [longitude, latitude] = String(row.location).match(/-?[\d.]+/g)!.map(Number);
+          saved.push({ ...row, id: `wp-${saved.length + 1}`, latitude, longitude });
+          return { data: row, error: null };
+        },
+      }),
+    }));
+    const [first, second] = await Promise.allSettled([
+      rideService.addWaypointToActiveRide('r-1', 'East', 23.17, -82.15, ends),
+      rideService.addWaypointToActiveRide('r-1', 'West', 23.08, -82.55, ends),
+    ]);
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({ status: 'rejected', reason: { code: 'RIDE_TOO_FAR' } });
+    expect(saved.map((row) => row.address)).toEqual(['East']);
+    // A refused stop does not block the next one.
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Near East', 23.17, -82.16, ends)).resolves.toMatchObject({ sort_order: 2 });
+  });
+
+  it('measures with the coordinates of the server when the screen has none, and saves nothing without any', async () => {
+    const blind = { pickup: { latitude: 0, longitude: 0 }, dropoff: ends.dropoff };
+    const ride = vi.fn();
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    mockFrom.mockImplementation((table?: string) => (table === 'rides'
+      ? { select: () => ({ eq: () => ({ maybeSingle: ride }) }) }
+      : { insert: mockInsert }) as never);
+
+    ride.mockResolvedValue({ data: { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Matanzas', 23.13, -81.24, blind)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).resolves.toMatchObject({ sort_order: 1 });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+
+    ride.mockResolvedValue({ data: { pickup_lat: null, pickup_lng: null, dropoff_lat: 23.1375, dropoff_lng: -82.3964 }, error: null });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: 'RIDE_WITHOUT_COORDINATES' });
+    ride.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: '' });
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when the stops of the ride cannot be read', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('rideService.estimateWaypointAddition, a stop too far (TG-397)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockResolvedValue({ data: { extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1500 }, error: null });
+  });
+
+  it('refuses it before asking the server what it costs', async () => {
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1557, -81.2442, [], ends))
+      .rejects.toMatchObject({ code: 'RIDE_TOO_FAR', details: { cause: 'stops' } });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse a stop of a ride read without its coordinates (0,0)', async () => {
+    const zero = { latitude: 0, longitude: 0 };
+    await expect(rideService.estimateWaypointAddition('r-1', 23.1597, -82.2960, [], { pickup: zero, dropoff: ends.dropoff }))
+      .resolves.toMatchObject({ extraFareCup: 300 });
+  });
+
+  it('counts the stops the ride already has', async () => {
+    // Cojímar on the way is fine; after going to Guanabo first, the same stop is not.
+    const cojimar = [23.1597, -82.2960] as const;
+    const guanabo = { latitude: 23.1716, longitude: -82.1287 };
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [], ends)).resolves.toMatchObject({ extraFareCup: 300 });
+    await expect(rideService.estimateWaypointAddition('r-1', ...cojimar, [guanabo], ends)).rejects.toMatchObject({ code: 'RIDE_TOO_FAR' });
   });
 });
 
@@ -3688,6 +3768,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
     ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
     ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
+    // The two booking functions, when the ride cannot be read back (00805).
+    ['ride_not_readable', 'RIDE_NOT_READABLE', 'No pudimos crear tu viaje. Inténtalo de nuevo y, si vuelve a pasar, escribe a Soporte.'],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
     mockFrom.mockReturnValue({
       insert: vi.fn().mockReturnValue({
@@ -3708,19 +3790,14 @@ describe('createRide — other rides the server refuses (00655)', () => {
 });
 
 describe('addWaypointToActiveRide — the server decides about stops (00655)', () => {
+  const ends = { pickup: { latitude: 23.1352, longitude: -82.3599 }, dropoff: { latitude: 23.1375, longitude: -82.3964 } };
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   function rejectInsertWith(error: Record<string, unknown>) {
+    mockRpc.mockResolvedValue({ data: [{ id: 'wp-1', sort_order: 1, latitude: 23.13, longitude: -82.37 }], error: null });
     mockFrom.mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [{ sort_order: 1 }], error: null }),
-          }),
-        }),
-      }),
       insert: vi.fn().mockReturnValue({
         select: vi.fn().mockReturnValue({
           single: vi.fn().mockResolvedValue({ data: null, error }),
@@ -3731,12 +3808,12 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
 
   it('a fourth stop the app did not see reads as the stops limit', async () => {
     rejectInsertWith({ code: 'P0001', message: 'Un viaje puede tener como máximo 3 paradas.', details: 'waypoint_limit' });
-    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toThrow('MAX_WAYPOINTS_REACHED');
   });
 
   it("a ride whose stops are closed is shown with the server's message", async () => {
     rejectInsertWith({ code: 'P0001', message: 'Ya no puedes cambiar las paradas de este viaje.', details: 'waypoint_locked' });
-    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37).then(
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).then(
       () => { throw new Error('did not reject'); },
       (e: unknown) => e,
     );
@@ -4383,71 +4460,6 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () 
   it('prints no plate on any other error, never the driver vehicle', async () => {
     wire({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
     expect(await passengerPlate()).toBeNull();
-  });
-});
-
-describe("rideService.getReceiptData — the driver's receipt counts the discount cover (TG-109)", () => {
-  // A 2,600 ride with a 650 promo: the rider pays 1,950, the commission is 293, and the server
-  // paid the driver 553 so the ride leaves 2,210, what it would have left without the discount.
-  const ride = {
-    id: UUID.RIDE_1, status: 'completed', customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'triciclo_basico',
-    payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1950,
-    estimated_fare_cup: 2600, final_fare_trc: 1950, estimated_fare_trc: 2600, discount_amount_cup: 650,
-    shared_ride_discount_cup: 0, promo_code_id: 'p0000000-0000-4000-8000-000000000001', partner_discount_cup: 0,
-    surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 3000,
-    estimated_distance_m: 3000, actual_duration_s: 600, estimated_duration_s: 600,
-    completed_at: '2026-12-10T12:00:00Z', created_at: '2026-12-10T11:40:00Z',
-  };
-
-  function wire(rideRow: Record<string, unknown>, ledger: { data: unknown; error: unknown }) {
-    const rideChain = createMockQueryChain({ data: rideRow, error: null });
-    const snapChain = createMockQueryChain({ data: { commission_rate: 0.15, commission_amount: 293 }, error: null });
-    const ledgerChain = createMockQueryChain(ledger);
-    const emptyChain = createMockQueryChain({ data: null, error: null });
-    mockFrom.mockImplementation(((table: string) => {
-      if (table === 'rides') return rideChain;
-      if (table === 'ride_pricing_snapshots') return snapChain;
-      if (table === 'ledger_transactions') return ledgerChain;
-      return emptyChain;
-    }) as never);
-    return { ledgerChain };
-  }
-
-  afterEach(() => {
-    mockFrom.mockImplementation(() => createMockQueryChain());
-  });
-
-  it("adds what the server paid, read from the ride's cover transaction", async () => {
-    const { ledgerChain } = wire(ride, {
-      data: [{ idempotency_key: `promo_subsidy:${UUID.RIDE_1}`, ledger_entries: [{ amount: 553 }] }],
-      error: null,
-    });
-
-    const data = await rideService.getReceiptData(UUID.RIDE_1, 'driver');
-
-    assert(data.variant === 'driver');
-    expect(data.discountCoverCup).toBe(553);
-    expect(data.netCup).toBe(1950 - 293 + 553);
-    expect(ledgerChain.in).toHaveBeenCalledWith('idempotency_key', [`promo_subsidy:${UUID.RIDE_1}`]);
-  });
-
-  it('a ride with no covered discount reads no ledger and adds nothing', async () => {
-    const { ledgerChain } = wire(
-      { ...ride, final_fare_cup: 2600, discount_amount_cup: 0, promo_code_id: null },
-      { data: [], error: null },
-    );
-
-    const data = await rideService.getReceiptData(UUID.RIDE_1, 'driver');
-
-    assert(data.variant === 'driver');
-    expect(data.discountCoverCup).toBe(0);
-    expect(data.netCup).toBe(2600 - 293);
-    expect(ledgerChain.in).not.toHaveBeenCalled();
-  });
-
-  it('fails rather than print a net without the cover when the ledger cannot be read', async () => {
-    wire(ride, { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
-    await expect(rideService.getReceiptData(UUID.RIDE_1, 'driver')).rejects.toMatchObject({ code: '57014' });
   });
 });
 

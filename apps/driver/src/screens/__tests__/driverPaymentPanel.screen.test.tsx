@@ -63,7 +63,6 @@ function trip(over: Partial<Ride> = {}): Ride {
     estimated_fare_cup: 2600,
     estimated_fare_trc: 2600,
     discount_amount_cup: 0,
-    promo_code_id: null,
     driver_arrived_at: null,
     version: 1,
     ...over,
@@ -181,11 +180,11 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
     it("with a promo code: what TriciGo adds goes with the figures, or they would not add up", async () => {
       await show(
         phone,
-        { status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-4000-8000-000000000001' },
+        { status: 'arrived_at_destination', discount_amount_cup: 650 },
         { money: HEIGHTS[phone.w].promo },
       );
       await expectInView();
-      expect(footer()!.textContent).toContain(tr('trip_payment.note_promo_short', { ...D, amount: `~${formatTRC(553)}` }));
+      expect(footer()!.textContent).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
     });
 
     it('the content keeps the room it had: the panel grows by the line, up to the space there is', async () => {
@@ -209,7 +208,7 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
     const phone: Phone = { w: 320, h: 480, bottom: 48 };
     await show(
       phone,
-      { status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'p1000000-0000-4000-8000-000000000001' },
+      { status: 'arrived_at_destination', discount_amount_cup: 650 },
       { money: HEIGHTS[320].promo, step: HEIGHTS[320].stepOffline },
     );
     const money = () => byId('trip-money-pinned')?.textContent;

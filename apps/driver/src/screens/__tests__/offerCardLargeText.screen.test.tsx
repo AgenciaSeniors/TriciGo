@@ -1,27 +1,26 @@
 // ============================================================
-// TG-109: with large text the offer card grew past the screen and did not
-// scroll, so «Aceptar viaje» ended below the tab bar (at 320 x 480, already at
-// the normal size). What the offer says scrolls now, and the two buttons stay
-// under it.
+// TG-109: the three money figures on the offer card with large text or on a
+// small phone. They are the first thing of what scrolls, over the two buttons
+// that stay in view (TG-403, driverButtonsReadable.screen.test.tsx), and none
+// of their amounts breaks in two.
 //
 // jsdom does no layout, so these check the rules that decide it: what scrolls,
-// what does not, and that every box between the card and the home gives way.
-// The heights were measured in Chromium (docs/qa/tg109-cash-amount).
+// and that every box between the card and the home gives way. The widths were
+// measured in Chromium (docs/qa/tg109-cash-amount).
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState, type ComponentType } from 'react';
 import { Dimensions } from 'react-native';
 import type { Ride } from '@tricigo/types';
-import { getButton, queryAllByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { onlyVerticalScrollView } from '@tricigo/screen-test/layout';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 
-const network = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({ default: {
-  configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn((fn) => { network.listeners.add(fn); return () => network.listeners.delete(fn); }), fetch: vi.fn(async () => ({ isConnected: true })),
+  configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn(() => () => {}), fetch: vi.fn(async () => ({ isConnected: true })),
 } }));
 // react-native-web drops maxFontSizeMultiplier: keep it where a test can read it.
 vi.mock('react-native', async (original) => {
@@ -68,7 +67,6 @@ const offer = (over: Partial<Ride> = {}) => ({
   dropoff_address: 'Hotel Nacional',
   estimated_fare_cup: 2600,
   discount_amount_cup: 650,
-  promo_code_id: 'p1000000-0000-4000-8000-000000000001',
   estimated_distance_m: 3000,
   estimated_duration_s: 600,
   offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
@@ -77,7 +75,6 @@ const offer = (over: Partial<Ride> = {}) => ({
 
 const accept = () => getButton(tr('home.accept', D));
 const reject = () => getButton(tr('home.reject', D));
-const actions = () => document.querySelector<HTMLElement>('[data-testid="offer-card-actions"]')!;
 const css = (el: Element) => getComputedStyle(el);
 
 function phone(width: number, height: number, fontScale: number) {
@@ -128,17 +125,6 @@ describe('the offer card on a small phone or with large text (TG-109)', { timeou
     }
   });
 
-  it('before anything scrolls, the margins around the card give way', async () => {
-    await showCard();
-    const card = onlyVerticalScrollView().parentElement!;
-    const [above, , below] = [...card.parentElement!.children] as HTMLElement[];
-    expect([css(above!).height, css(below!).height]).toEqual(['8px', '16px']);
-    for (const margin of [above!, below!]) {
-      expect(Number(css(margin).flexShrink)).toBeGreaterThan(100);
-      expect(css(margin).minHeight).toBe('4px');
-    }
-  });
-
   it('another offer in the same card starts from its top, not where the last one was left', async () => {
     let show!: (ride: Ride) => void;
     const Card = () => {
@@ -150,38 +136,6 @@ describe('the offer card on a small phone or with large text (TG-109)', { timeou
     const first = onlyVerticalScrollView();
     await act(async () => show(offer({ id: 'e2000000-0000-4000-8000-000000000109' })));
     expect(onlyVerticalScrollView()).not.toBe(first);
-  });
-
-  it('a button grows with its text instead of letting it spill out', async () => {
-    await showCard();
-    for (const button of [accept(), reject()]) {
-      // No fixed height: react-native-web leaves it unset.
-      expect(css(button).height).not.toMatch(/px$/);
-      expect(parseFloat(css(button).minHeight)).toBeGreaterThanOrEqual(48);
-    }
-  });
-
-  it('at the normal text size the two buttons share the row, on a 320 dp phone too', async () => {
-    phone(320, 640, 1);
-    await showCard();
-    expect(css(actions()).flexDirection).toBe('row');
-  });
-
-  it('with the text at 200 % each button has the whole row, «Aceptar viaje» above', async () => {
-    phone(360, 640, 2);
-    await showCard();
-    expect(css(actions()).flexDirection).toBe('column-reverse');
-    expect([...actions().children]).toEqual([reject(), accept()]);
-  });
-
-  it('with no signal and large text, the reason is above the figures: under the buttons it did not fit', async () => {
-    phone(320, 480, 2);
-    await showCard();
-    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
-    const [reason] = queryAllByText(tr('common.connection_required', D));
-    expect(onlyVerticalScrollView().contains(reason!)).toBe(true);
-    expect(screenText().indexOf(tr('common.connection_required', D))).toBeLessThan(screenText().indexOf(tr('trip_payment.net', D).toUpperCase()));
-    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   });
 });
 
@@ -219,14 +173,14 @@ describe('the offer over the home (TG-109)', { timeout: 30_000 }, () => {
     setSafeAreaInsets({ top: 24, bottom: 48 });
     useDriverRideStore.setState({ incomingRequests: [offer(), offer({ id: 'e2000000-0000-4000-8000-000000000109' })] } as never);
     await renderScreen(HomeScreen);
-    const overlay = document.querySelector<HTMLElement>('[data-testid="offer-overlay"]')!;
-    const [above, holder, below] = [...overlay.children].slice(-3) as HTMLElement[];
-    expect(css(holder!).flexShrink).toBe('1');
-    // The room above and below is even, so the card stays centred, but never under the status bar.
-    expect([css(above!).flexGrow, css(below!).flexGrow]).toEqual(['1', '1']);
-    expect(css(above!).minHeight).toBe('24px');
-    const [card, others] = [...holder!.children] as HTMLElement[];
-    expect(css(card!).flexShrink).toBe('1');
-    expect(Number(css(others!).flexShrink)).toBeGreaterThan(100);
+    // What scrolls, the card with its padding around, and the box of both offers.
+    const card = document.querySelector('[data-testid="offer-details"]')!.parentElement!.parentElement!;
+    const holder = card.parentElement!;
+    const others = card.nextElementSibling!;
+    expect(css(holder).flexShrink).toBe('1');
+    // The same room above and below, so the card stays centred, but never under the status bar.
+    expect([css(holder).marginTop, css(holder).marginBottom]).toEqual(['24px', '24px']);
+    expect(css(card).flexShrink).toBe('1');
+    expect(Number(css(others).flexShrink)).toBeGreaterThan(100);
   });
 });
