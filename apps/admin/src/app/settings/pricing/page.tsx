@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
@@ -14,7 +14,7 @@ import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
-import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
+import { SettingsHeader, SettingsSkeleton, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
 // the vehicle the rider picks (#419): the ride is created with that vehicle's
@@ -130,6 +130,13 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
   );
 }
 
+/** The value, or the last one there was while it is null (being read, or not read), and a way to correct that one. */
+function useLastRead<T>(value: T | null) {
+  const [last, setLast] = useState(value);
+  useEffect(() => { if (value !== null) setLast(value); }, [value]);
+  return [value ?? last, setLast] as const;
+}
+
 export default function PricingPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -137,7 +144,7 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const { rows: rules, error, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
+  const { rows: listRows, error, failed, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
     usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
       { initialSort: { columnId: 'service_type', direction: 'asc' } });
   const filter = filters.serviceType || 'all';
@@ -177,11 +184,28 @@ export default function PricingPage() {
     adminService.getZones().then(setZones).catch(() => {});
   }, []);
 
-  // The matrix keeps its unfiltered page independently of the service tab.
   const { page, pageSize } = pagination;
+  const read = loading || failed ? null : listRows;
+  // After a failed read the list hook has no rows. The last ones read for this same tab and page
+  // stay on screen; without them the rules are unknown, not "none".
+  const view = `${filter}|${page}|${pageSize}`;
+  const [lastRead, setLastRead] = useLastRead(useMemo(() => read && { view, rows: read }, [read, view]));
+  const kept = failed && lastRead?.view === view ? lastRead.rows : null;
+  const rules = kept ?? listRows;
+  const unread = failed && !kept;
+
+  // The matrix keeps its unfiltered page independently of the service tab. A dash in it says that
+  // a service has no price in that band, so it is drawn only from rules that were read.
   const unfiltered = usePanelMetadata(useCallback(() =>
     adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
-  const matrixRules = filter === 'all' ? rules : unfiltered ?? [];
+  const [matrixRules, setMatrixRules] = useLastRead(filter === 'all' ? read : unfiltered);
+
+  /** After a write: the rows that stay if the next read fails carry it, so that no edit starts from an old price. */
+  function reread(change: (rows: PricingRule[]) => PricingRule[]) {
+    setLastRead((prev) => prev && { ...prev, rows: change(prev.rows) });
+    setMatrixRules((prev) => prev && change(prev));
+    refresh();
+  }
 
   const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
 
@@ -219,7 +243,7 @@ export default function PricingPage() {
         if (original && updates[field] === original[field]) delete updates[field];
       }
       await adminService.updatePricingRule(editingId, updates);
-      refresh();
+      reread((rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
     } catch (err) {
       showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
@@ -232,7 +256,7 @@ export default function PricingPage() {
   async function toggleActive(rule: PricingRule) {
     try {
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
-      refresh();
+      reread((rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
@@ -246,7 +270,7 @@ export default function PricingPage() {
       setConfirmModal(prev => ({...prev, open: false}));
       try {
         await adminService.deletePricingRule(rule.id);
-        refresh();
+        reread((rows) => rows.filter((r) => r.id !== rule.id));
       } catch (err) {
         showToast('error', t('pricing.error_deleting'));
       }
@@ -330,7 +354,7 @@ export default function PricingPage() {
         <AdminErrorBanner
           message={error}
           onRetry={refresh}
-          onDismiss={dismissError}
+          onDismiss={unread ? undefined : dismissError}
         />
       )}
 
@@ -352,7 +376,9 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
-      <PricingMatrix rules={matrixRules} t={t} />
+      {matrixRules
+        ? <PricingMatrix rules={matrixRules} t={t} />
+        : loading && <div className="mb-6"><SettingsSkeleton rows={3} /></div>}
 
       {/* Create form */}
       {showCreate && (
@@ -515,6 +541,10 @@ export default function PricingPage() {
           <tbody>
             {loading ? (
               <SettingsSkeletonRow colSpan={9} />
+            ) : unread ? (
+              <tr>
+                <td colSpan={9} className="text-center py-12 text-ink-muted">{t('common.load_error')}</td>
+              </tr>
             ) : rules.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
@@ -662,6 +692,7 @@ export default function PricingPage() {
         pageSizes={PANEL_PAGE_SIZES}
         onChange={paginate}
         loading={loading}
+        failed={failed}
       />
 
       <AdminConfirmModal

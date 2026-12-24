@@ -4,8 +4,10 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
+import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { formatAdminClock12, formatAdminTime } from '@/lib/formatDate';
 import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
@@ -71,18 +73,24 @@ export default function WeatherPage() {
   const closeRain = useCallback(() => setPendingRain(null), []);
   const canDeclareRain = can('weather.rain') && weather?.manualAvailable === true && !rpcMissing;
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
+  // A failed read changes nothing on screen but the notice: the values and their time are still
+  // those of the last read that worked. Without one, the page shows no state to act on.
   const refresh = useCallback(async () => {
     try {
       const [w, configs] = await Promise.all([
-        adminService.getWeatherStatus().catch(() => null),
-        adminService.getPlatformConfig().catch(() => [] as { key: string; value: string }[]),
+        adminService.getWeatherStatus(),
+        adminService.getPlatformConfig(),
       ]);
       setWeather(w);
       const enabledRaw = configs.find((c) => c.key === 'weather_surge_enabled')?.value;
       setEnabled(!(enabledRaw != null && /false/i.test(String(enabledRaw))));
       setLastUpdated(new Date());
+      setReadError(null);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -115,7 +123,9 @@ export default function WeatherPage() {
     setPendingRain(null);
     setSaving(true);
     try {
-      await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      const { until, multiplier } = await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      // What the server answered, in case the read that follows fails.
+      setWeather((prev) => prev && { ...prev, manualUntil: until, manualMultiplier: multiplier });
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
     } catch (err) {
@@ -157,6 +167,14 @@ export default function WeatherPage() {
           </>
         )}
       />
+
+      {readError && (
+        <AdminErrorBanner
+          title={t('common.load_error')}
+          message={readError}
+          onRetry={() => { setReadError(null); setLoading(true); void refresh(); }}
+        />
+      )}
 
       {lastUpdated && (
         <p className="text-xs text-ink-subtle mb-4">

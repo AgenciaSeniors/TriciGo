@@ -19,7 +19,8 @@ export default function FeatureFlagsPage() {
   // (KYC_ENABLED, RATE_LIMIT_ENABLED, etc). Mig 00292 requires
   // super_admin for INSERT/UPDATE/DELETE on this table.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const [flags, setFlags] = useState<FeatureFlag[]>([]);
+  // null until a read works: a failed one is not "no flags".
+  const [flags, setFlags] = useState<FeatureFlag[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -52,13 +53,13 @@ export default function FeatureFlagsPage() {
       return;
     }
     const newValue = !flag.value;
-    setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
+    setFlags((prev) => prev && prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
       await adminService.updateFeatureFlag(flag.id, { value: newValue });
       announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
-      setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
+      setFlags((prev) => prev && prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
     }
   }
 
@@ -76,8 +77,7 @@ export default function FeatureFlagsPage() {
         description: newDesc.trim(),
       });
       announceFeatureFlagsChanged();
-      const data = await adminService.getFeatureFlags();
-      setFlags(data);
+      await fetchFlags();
       setNewKey('');
       setNewDesc('');
       setShowCreate(false);
@@ -108,7 +108,7 @@ export default function FeatureFlagsPage() {
         <AdminErrorBanner
           message={error}
           onRetry={fetchFlags}
-          onDismiss={() => setError(null)}
+          onDismiss={flags ? () => setError(null) : undefined}
         />
       )}
 
@@ -156,8 +156,8 @@ export default function FeatureFlagsPage() {
         </div>
       )}
 
-      {loading ? (
-        <SettingsSkeleton />
+      {flags === null ? (
+        loading && <SettingsSkeleton />
       ) : flags.length === 0 ? (
         <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle">{t('feature_flags.no_flags')}</p>

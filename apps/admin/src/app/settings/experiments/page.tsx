@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { getSupabaseClient } from '@tricigo/api';
+import { getErrorMessage } from '@tricigo/utils';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { EXPERIMENT_STATUS_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
@@ -35,18 +37,21 @@ export default function ExperimentsPage() {
   const { t } = useTranslation('admin');
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const supabase = getSupabaseClient();
-    supabase
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    const { data, error } = await getSupabaseClient()
       .from('pricing_experiments')
       .select('*')
-      .order('created_at', { ascending: false })
-      .then(({ data }) => {
-        if (data) setExperiments(data as Experiment[]);
-        setLoading(false);
-      });
+      .order('created_at', { ascending: false });
+    if (error) setReadError(getErrorMessage(error));
+    else setExperiments((data ?? []) as Experiment[]);
+    setLoading(false);
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   const convRate = (conversions: number, rides: number) =>
     rides > 0 ? `${((conversions / rides) * 100).toFixed(1)}%` : '—';
@@ -60,6 +65,8 @@ export default function ExperimentsPage() {
 
       {loading ? (
         <SettingsSkeleton />
+      ) : readError ? (
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
       ) : experiments.length === 0 ? (
         <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle mb-2">{t('experiments.no_experiments', { defaultValue: 'Sin experimentos activos' })}</p>

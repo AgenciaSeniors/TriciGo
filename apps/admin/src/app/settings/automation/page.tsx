@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
@@ -67,35 +68,34 @@ export default function AutomationPage() {
   // compile while never being true.
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
+  // The rules were not read. They are not drawn then: "off" would be a guess, and the switch
+  // writes the opposite of what it shows.
+  const [readError, setReadError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        const data = await adminService.getPlatformConfig();
-        if (!cancelled) {
-          const vals: Record<string, string> = {};
-          data.forEach((c: ConfigEntry) => {
-            try {
-              vals[c.key] = JSON.parse(c.value);
-            } catch {
-              vals[c.key] = c.value;
-            }
-          });
-          setConfigs(vals);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const data = await adminService.getPlatformConfig();
+      const vals: Record<string, string> = {};
+      data.forEach((c: ConfigEntry) => {
+        try {
+          vals[c.key] = JSON.parse(c.value);
+        } catch {
+          vals[c.key] = c.value;
         }
-      } catch (err) {
-        if (!cancelled) showToast('error', getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      });
+      setConfigs(vals);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    fetch();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   async function saveConfig(key: string, value: string) {
     setSavingKey(key);
@@ -137,6 +137,15 @@ export default function AutomationPage() {
       <div>
         <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
         <SettingsSkeleton />
+      </div>
+    );
+  }
+
+  if (readError) {
+    return (
+      <div>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
       </div>
     );
   }

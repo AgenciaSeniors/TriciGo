@@ -1375,10 +1375,12 @@ export const adminService = {
     // Weather surge is global now: the current multiplier + the last check
     // both live in platform_config (written by the sync-weather EF). The rain
     // declared by hand has its own two keys (00775, set_manual_rain_surge).
-    const { data: rows } = await supabase
+    const { data: rows, error } = await supabase
       .from('platform_config')
       .select('key, value')
       .in('key', ['weather_last_check', 'weather_surge_multiplier', 'weather_manual_surge_until', 'weather_manual_surge_multiplier']);
+    // The defaults below are for keys that are not there, never for a read that failed.
+    if (error) throw error;
     const map = new Map((rows ?? []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
 
     const readNumber = (raw: unknown, fallback: number) => {

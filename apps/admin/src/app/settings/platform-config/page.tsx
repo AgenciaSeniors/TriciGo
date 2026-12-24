@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { notificationService, PushBatchError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
+import { getErrorMessage, parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
@@ -250,6 +251,8 @@ export default function PlatformConfigPage() {
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
   const [configs, setConfigs] = useState<ConfigEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  // The settings were not read: nothing on the page may say what they are, or that there are none.
+  const [readError, setReadError] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [replacingSecrets, setReplacingSecrets] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -264,28 +267,25 @@ export default function PlatformConfigPage() {
   const whatsappGroupUrl = typeof whatsappValue === 'string'
     ? whatsappValue.replace(/^"|"$/g, '').trim() : '';
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
-        if (!cancelled) {
-          setConfigs(data);
-          const vals: Record<string, string> = {};
-          data.forEach((c: ConfigEntry) => {
-            if (isEditableValue(c.value) && !isSecretKey(c.key)) vals[c.key] = inputValue(c.value);
-          });
-          setEditValues(vals);
-        }
-      } catch (err) {
-        // Error handled by UI
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
+      setConfigs(data);
+      const vals: Record<string, string> = {};
+      data.forEach((c: ConfigEntry) => {
+        if (isEditableValue(c.value) && !isSecretKey(c.key)) vals[c.key] = inputValue(c.value);
+      });
+      setEditValues(vals);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    fetch();
-    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   async function handleSave(key: string) {
     if (retiredKeys.has(key)) return;
@@ -395,7 +395,11 @@ export default function PlatformConfigPage() {
         </div>
       )}
 
-      {!loading && (
+      {readError && (
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
+      )}
+
+      {!loading && !readError && (
         <div className="admin-card p-6 mb-6">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700" aria-hidden="true">
@@ -457,7 +461,7 @@ export default function PlatformConfigPage() {
 
       {loading ? (
         <SettingsSkeleton />
-      ) : configs.length === 0 ? (
+      ) : readError ? null : configs.length === 0 ? (
         <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle">{t('platform_config.empty', { defaultValue: 'No hay ajustes para mostrar.' })}</p>
         </div>

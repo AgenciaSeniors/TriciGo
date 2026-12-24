@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { ExchangeRate } from '@tricigo/types';
+import { getErrorMessage } from '@tricigo/utils';
 import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 import { useBriefly } from '@/hooks/useBriefly';
 
@@ -16,10 +18,18 @@ function percentChange(from: number, to: number): string {
   return `${pct > 0 ? '+' : ''}${pct.toLocaleString('es-CU')}`;
 }
 
+/** The table has no current rate: `.single()` answers PGRST116. Any other error is a failed read. */
+function hasNoRow(err: unknown): boolean {
+  const { code, details } = (err ?? {}) as { code?: unknown; details?: unknown };
+  return code === 'PGRST116' && /\b0 rows\b/.test(String(details));
+}
+
 export default function ExchangeRatePage() {
   const { t } = useTranslation('admin');
-  const [currentRate, setCurrentRate] = useState<ExchangeRate | null>(null);
-  const [history, setHistory] = useState<ExchangeRate[]>([]);
+  // null until a read works: "there is no rate" is only said when the table answered so.
+  const [rates, setRates] = useState<{ current: ExchangeRate | null; history: ExchangeRate[] } | null>(null);
+  const currentRate = rates?.current ?? null;
+  const [readError, setReadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualRate, setManualRate] = useState('');
   const [saving, setSaving] = useState(false);
@@ -28,27 +38,28 @@ export default function ExchangeRatePage() {
   const [pendingRate, setPendingRate] = useState<number | null>(null);
   const closeConfirm = useCallback(() => setPendingRate(null), []);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const [rate, hist] = await Promise.all([
-          adminService.getExchangeRate(),
-          adminService.getExchangeRateHistory(30),
-        ]);
-        if (!cancelled) {
-          setCurrentRate(rate);
-          setHistory(hist);
-        }
-      } catch (err) {
-        // Error handled by UI
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async (): Promise<boolean> => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const [current, history] = await Promise.all([
+        adminService.getExchangeRate().catch((err: unknown) => {
+          if (hasNoRow(err)) return null;
+          throw err;
+        }),
+        adminService.getExchangeRateHistory(30),
+      ]);
+      setRates({ current, history });
+      return true;
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+      return false;
+    } finally {
+      setLoading(false);
     }
-    load();
-    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   function askManualRate() {
     const rate = Number(manualRate);
@@ -73,14 +84,9 @@ export default function ExchangeRatePage() {
 
     try {
       await adminService.setManualExchangeRate(rate);
-      // Refresh data
-      const [newRate, newHist] = await Promise.all([
-        adminService.getExchangeRate(),
-        adminService.getExchangeRateHistory(30),
-      ]);
-      setCurrentRate(newRate);
-      setHistory(newHist);
       setManualRate('');
+      // The rate is saved. If it cannot be read again, the one on screen is no longer the current one.
+      if (!(await load())) setRates(null);
       setSavedMsg(true);
     } catch {
       setError(t('exchange_rate.error_saving'));
@@ -93,11 +99,16 @@ export default function ExchangeRatePage() {
     <div>
       <SettingsHeader title={t('exchange_rate.title')} description={t('exchange_rate.subtitle')} />
 
-      {loading ? (
+      {readError && (
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
+      )}
+
+      {loading && !rates ? (
         <SettingsSkeleton />
       ) : (
         <>
           {/* Current Rate Card */}
+          {rates && (
           <div className="admin-card p-6 mb-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.current_rate')}</h2>
             {currentRate ? (
@@ -139,6 +150,7 @@ export default function ExchangeRatePage() {
               <p className="text-ink-subtle">{t('exchange_rate.no_rate')}</p>
             )}
           </div>
+          )}
 
           {/* Manual Override */}
           <div className="admin-card p-6 mb-6">
@@ -209,9 +221,10 @@ export default function ExchangeRatePage() {
           />
 
           {/* Rate History */}
+          {rates && (
           <div className="admin-card p-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.history')}</h2>
-            {history.length === 0 ? (
+            {rates.history.length === 0 ? (
               <p className="text-ink-subtle text-center py-4">{t('exchange_rate.no_history')}</p>
             ) : (
               <div className="overflow-x-auto">
@@ -225,7 +238,7 @@ export default function ExchangeRatePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {history.map((rate) => (
+                    {rates.history.map((rate) => (
                       <tr key={rate.id} className="border-b border-line hover:bg-surface-sunken">
                         <td className="py-2 px-3 text-ink-muted">{formatAdminDate(rate.fetched_at)}</td>
                         <td className="py-2 px-3 font-mono font-medium">
@@ -254,6 +267,7 @@ export default function ExchangeRatePage() {
               </div>
             )}
           </div>
+          )}
         </>
       )}
     </div>
