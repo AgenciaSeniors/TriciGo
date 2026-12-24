@@ -47,6 +47,8 @@ interface ConfirmLocationScreenProps {
   /** Opened to adjust/confirm an EXISTING point: open close (zoom 17) so the
    *  street under the tip is readable. From scratch the picker opens wider. */
   seeded?: boolean;
+  /** False where the screen around it already pads the home bar: iOS then measures the logo from the map's edge. */
+  reachesBottom?: boolean;
   /** The other end of the trip, drawn static for orientation while picking. */
   counterpart?: { location: GeoPoint; mode: 'pickup' | 'dropoff' } | null;
   onConfirm: (address: string, location: GeoPoint) => void;
@@ -110,6 +112,7 @@ export function ConfirmLocationScreen({
   confirmPrompt,
   confirmHint,
   seeded,
+  reachesBottom = true,
   counterpart,
   onConfirm,
   onClose,
@@ -479,8 +482,7 @@ export function ConfirmLocationScreen({
         }}
         {...mapCredit({
           covered: buttonBottom + barHeight,
-          // This screen fills the phone: the map reaches the home bar.
-          safeBottom: Platform.OS === 'ios' ? insets.bottom : 0,
+          safeBottom: reachesBottom && Platform.OS === 'ios' ? insets.bottom : 0,
         })}
         // Natural map orientation in the pin picker: let the user rotate AND
         // tilt the map with two fingers (was hard-disabled). The address is

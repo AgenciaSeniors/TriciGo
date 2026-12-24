@@ -14,6 +14,12 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
 import SavedLocationsScreen from '../../../app/profile/saved-locations';
 
+/** What the screen gives the map picker. The picker itself is tested in confirmLocation. */
+const picker = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+vi.mock('@/components/ConfirmLocationScreen', () => ({
+  ConfirmLocationScreen: (props: Record<string, unknown>) => { picker.props = props; return null; },
+}));
+
 const rider: User = {
   id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Pasajera Prueba',
   phone: null, is_active: true, level: 'bronce', email: null, avatar_url: null,
@@ -80,6 +86,15 @@ async function deleteWork(action: 'cancel' | 'destructive') {
 }
 
 describe('managing saved places (TG-13)', () => {
+  // TG-8: the screen pads the home bar, so the picker must not take it off a second time.
+  it('tells the map picker that its map stops above the home bar', async () => {
+    serve([work]);
+    setSearchParams({ kind: 'home' });
+    await renderScreen(SavedLocationsScreen);
+    await press(await waitFor(() => getByText(tr('profile.pick_from_map'))));
+    expect(picker.props).toMatchObject({ reachesBottom: false });
+  });
+
   it.each([home, work])('adds $kind through its shortcut with the selected point and notes', async place => {
     const existing = place === home ? work : home;
     serve([existing]);

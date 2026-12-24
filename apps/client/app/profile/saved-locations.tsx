@@ -501,6 +501,7 @@ export default function SavedLocationsScreen() {
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100 }}>
           <ConfirmLocationScreen
             mode="pickup"
+            reachesBottom={false}
             initialLocation={selectedAddress?.location ?? null}
             onConfirm={(address, location) => {
               setSelectedAddress({ address, location });

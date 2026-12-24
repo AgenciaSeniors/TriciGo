@@ -257,6 +257,14 @@ describe('the logo and the credit of Mapbox', () => {
     await open();
     expect(mapStandIn.mapProps).toMatchObject(credit(bottom));
   });
+
+  // Saved places: the screen around it already pads the home bar, so there is nothing to take off.
+  it('from the edge of a map that stops above the home bar, also on iOS', async () => {
+    (Platform as { OS: string }).OS = 'ios';
+    setSafeAreaInsets({ top: 0, bottom: 34, left: 0, right: 0 });
+    await open({ reachesBottom: false });
+    expect(mapStandIn.mapProps).toMatchObject(credit(110));
+  });
 });
 
 describe('the address under the pin', () => {
