@@ -134,16 +134,23 @@ const PLURAL_NAME = /(?<![\p{L}_])TriciCoins(?![\p{L}_])/iu;
  */
 const WALLET_AS_CREDITS: Record<string, RegExp> = {
   es: /\bcr[eé]ditos\b/i,
-  en: /\bCredits\b|\b[Cc]redit (?:redemption|recharge)s?\b/,
+  en: /\bCredits\b|\b[Cc]redit (?:[Rr]edemption|[Rr]echarge)s?\b/,
   pt: /\bcr[eé]ditos\b/i,
 };
 
-/** The panel's texts are in Spanish, and some old ones in English. */
-const callsWalletCredits = (text: string) => WALLET_AS_CREDITS.es!.test(text) || WALLET_AS_CREDITS.en!.test(text);
+/** `wallet.creditos`, `admin:wallet.creditos`: the key of a text, which nobody reads. */
+const I18N_KEY = /^[\w-]+(?:[.:][\w-]+)+$/;
 
-/** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
+/** The text as it is read: `{{creditos}}` and `{{tc}}` are variables, not names. */
+const visibleText = (text: string) => text.replace(/\{\{[^}]*\}\}/g, '');
+
+const creditsIn = (lang: string, text: string) => WALLET_AS_CREDITS[lang]!.test(visibleText(text));
+
+/** The panel's texts are in Spanish, and some old ones in English. */
+const callsWalletCredits = (text: string) => !I18N_KEY.test(text) && (creditsIn('es', text) || creditsIn('en', text));
+
 function usesAnotherName(text: string): boolean {
-  const visible = text.replace(/\{\{[^}]*\}\}/g, '');
+  const visible = visibleText(text);
   return OLD_UNITS.test(visible) || OLD_WORDS.test(visible) || PLURAL_NAME.test(visible);
 }
 
@@ -172,7 +179,7 @@ describe('TG-81: one name for the currency', () => {
         for (const [key, text] of texts) {
           const id = `${ns}:${key}`;
           if (LEGAL_KEYS.some((re) => re.test(id))) continue;
-          if (usesAnotherName(text) || WALLET_AS_CREDITS[lang]!.test(text)) offenders.push(`${id}: ${text}`);
+          if (usesAnotherName(text) || creditsIn(lang, text)) offenders.push(`${id}: ${text}`);
         }
       }
       expect(offenders).toEqual([]);
@@ -227,16 +234,16 @@ describe('TG-81: one name for the currency', () => {
   it('the credits guard sees the wallet and not the accounting word (TG-470)', () => {
     for (const [lang, text] of [
       ['es', 'Finanzas / Créditos'], ['es', 'Canje de créditos'], ['en', 'Finance / Credits'],
-      ['en', 'Credit recharge'], ['pt', 'Resgate de créditos'], ['pt', 'a seção de Créditos / Finanças'],
+      ['en', 'Credit recharge'], ['en', 'Credit Recharge'], ['en', 'Credit Redemption'], ['pt', 'Resgate de créditos'], ['pt', 'a seção de Créditos / Finanças'],
     ] as const) {
-      expect(WALLET_AS_CREDITS[lang]!.test(text), text).toBe(true);
+      expect(creditsIn(lang, text), text).toBe(true);
     }
     for (const [lang, text] of [
-      ['es', 'Crédito'], ['es', 'Crédito promocional'], ['es', 'Crédito en la app'], ['es', 'lo que acredita cada recarga'],
+      ['es', 'Crédito'], ['es', 'Crédito promocional'], ['es', 'Crédito en la app'], ['es', 'lo que acredita cada recarga'], ['es', 'Saldo: {{creditos}} TriciCoin'],
       ['en', 'Credit'], ['en', 'Promotional credit'], ['en', 'In-app credit'], ['en', 'what each top-up credits change'],
       ['en', 'Balance credited'], ['pt', 'Crédito'], ['pt', 'Crédito no app'], ['pt', 'NÃO credita saldo na carteira'],
     ] as const) {
-      expect(WALLET_AS_CREDITS[lang]!.test(text), text).toBe(false);
+      expect(creditsIn(lang, text), text).toBe(false);
     }
   });
 
@@ -244,7 +251,10 @@ describe('TG-81: one name for the currency', () => {
     expect(offendersIn(ADMIN_CODE_DIRS, callsWalletCredits, /cr[eé]dito|credit/i)).toEqual([]);
     const breaks = (code: string) => textsOf(code).some(({ text }) => callsWalletCredits(text));
     for (const code of ['<p>Finance / Credits</p>', '<p>\n  Finanzas / Créditos\n</p>', "const x = { defaultValue: 'Credit recharge' };"]) expect(breaks(code), code).toBe(true);
-    for (const code of ['const creditos = 5;', "t('x.y', { creditos: n })", '<p>Crédito promocional</p>']) expect(breaks(code), code).toBe(false);
+    for (const code of [
+      'const creditos = 5;', "t('x.y', { creditos: n })", '<p>Crédito promocional</p>', "t('wallet.creditos')", "t('admin:wallet.creditos')",
+      "t('x.y', { defaultValue: 'Saldo: {{creditos}} TriciCoin', creditos: n })",
+    ]) expect(breaks(code), code).toBe(false);
   }, 60_000);
 
   it('no text or default text says a TriciCoin is a dollar', () => {
