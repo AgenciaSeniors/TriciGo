@@ -1156,6 +1156,9 @@
     "action_insert_platform_config": "Agregó ajuste de plataforma",
     "action_update_platform_config": "Cambió ajuste de plataforma",
     "action_delete_platform_config": "Eliminó ajuste de plataforma",
+    "action_insert_feature_flag": "Agregó un interruptor",
+    "action_update_feature_flag": "Cambió un interruptor",
+    "action_delete_feature_flag": "Eliminó un interruptor",
     "action_update_cms_content": "Editó contenido",
     "action_update_signup_driver_bonus": "Cambió bono de código de origen",
     "target_driver_document": "Documento",
@@ -1177,6 +1180,7 @@
     "target_acquisition_code": "Código de origen",
     "target_service_type": "Tipo de servicio",
     "target_platform_config": "Ajuste de plataforma",
+    "target_feature_flag": "Interruptor de función",
     "target_cms_content": "Contenido",
     "action_vehicle_no_plate": "Marcó vehículo sin chapa",
     "action_approve_vehicle": "Aprobó vehículo",
@@ -1218,6 +1222,7 @@
     "ledger_unlinked": "Sin vínculo con el movimiento",
     "amount_unknown": "Monto y sentido no disponibles",
     "checking": "Comprobando movimiento…",
+    "field_key": "Nombre anterior",
     "field_status": "Estado",
     "field_driver_status": "Estado del conductor",
     "field_bonus": "Bono de aprobación",
@@ -1524,6 +1529,7 @@
     "min_help": "Es también el piso: un viaje con un precio menor se rechaza.",
     "error_name": "Escribe un nombre.",
     "error_amount": "Escribe un número entero, de 0 en adelante.",
+    "error_amount_high": "Es demasiado alto: el máximo es {{max}}.",
     "error_passengers": "Escribe un número entero, de 0 a {{max}}.",
     "deactivate_title": "¿Desactivar {{name}}?",
     "deactivate_confirm": "La app y la web dejan de darle precio, así que nadie podrá pedirlo. Los viajes de este servicio que ya se pidieron no se podrán aceptar ni cobrar hasta que lo vuelvas a activar: espera a que terminen.",
@@ -4321,6 +4327,11 @@
     "alert_data": "Datos de la alerta",
     "evidence_truncated": "Se muestra solo una parte de los datos.",
     "fit_points": "Encuadrar puntos"
+  },
+  "panel_map": {
+    "incomplete": "Faltan partes del mapa: no se pudieron cargar.",
+    "improve": "Mejorar este mapa",
+    "logo": "Mapbox (abre su sitio)"
   },
   "metrics": {
     "choose_period": "Elige el período",
