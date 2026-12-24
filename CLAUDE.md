@@ -5555,6 +5555,7 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
   - Los minutos cambian solo cuando cambia la distancia, con `_vehicle_trip_duration_s`, una copia en SQL de `calculateTripDuration`. **Si cambia `SPEED_PROFILES` o el cálculo, cambia también la copia** (nueva migración y `supabase/tests/<n>/durations.psv`): `tripDurationSql.test.ts` falla si no (también con `haversineDistance` y `haversine.psv`).
   - La tarifa, el recargo y la comisión no cambiaron. Un viaje sin contrato de precio sigue con los números viejos.
   - Cuerpo tras 00795: `recalc_ride_estimate_with_waypoints` `6aeb8724…`. Una migración que lo redefina parte de este cuerpo y conserva sus líneas `-- 00795` y `-- 00708`; si no, la distancia vuelve a la línea recta sin ningún error. Ensayo: `supabase/tests/00795/run.sh`.
+  - **Estado: aplicada en prod el 2026-12-24** por MCP (`20261224042002`), después de un ensayo en prod dentro de un bloque revertido (reserva con parada, parada agregada en el viaje, cobro y comisión iguales, viaje con estimado enorme terminado). Verificado por objeto: los cuerpos con los md5 de arriba, sin `\r`, y `anon`/`authenticated` sin EXECUTE en las tres funciones.
 
 ### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
 

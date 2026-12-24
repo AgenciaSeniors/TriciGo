@@ -226,3 +226,18 @@ estimates in bigint; its limits and warnings stay (U5-U8).
   from the vehicle's minutes and not from the old ones stored, so it can say +3 when the trip moves
   from 15 to 23. Only rides in progress when the migration is applied, and only once per ride.
 - R2, not caused by this change: the address mirror test on a CRLF checkout.
+
+## Applied in production (2026-12-24)
+
+00795 was applied by MCP on 2026-12-24 (version `20261224042002`), after a reverted rehearsal in
+production with the final file (md5 `e09495a2…`): a booking with a stop, a stop added during the
+trip, the fare and commission when the driver finished, and a ride with a huge stored estimate
+finished. Checked by object afterwards: the bodies with the expected md5, no `\r`, and no client
+EXECUTE on the three functions.
+
+## Merge of master (2026-12-24)
+
+`master` was merged into the branch (2b4f3a770) to clear the PR's conflict. The only conflict was
+the import line of `apps/web/src/app/track/[id]/page.tsx` (master's line plus `addedTripMinutes`).
+Master changed `ride.service.ts` and that page too, so the review line went stale and a new round
+(r9) reviews the merged result.
