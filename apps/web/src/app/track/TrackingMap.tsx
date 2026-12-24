@@ -381,7 +381,8 @@ export default function TrackingMap({
   /* ── The same, in words ── */
   const leftM = !driver || !pickup || !dropoff ? 0
     : street ? street.lengthM - alongM
-    : haversineDistance(driver, phase === 'trip' ? dropoff : pickup);
+    : (phase === 'trip' ? [...via, dropoff] : [pickup])
+      .reduce((sum, point, i, points) => sum + haversineDistance(i ? points[i - 1]! : driver, point), 0);
   const routeMinutes = following?.durationS != null && following.path.lengthM > 0
     ? Math.max(1, Math.ceil((following.durationS * leftM) / following.path.lengthM / 60))
     : null;

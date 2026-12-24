@@ -246,11 +246,10 @@ describe('the route of the driver', () => {
     vi.useFakeTimers();
     await openRide({ rideStatus: 'in_progress', ...driverAt(PICKUP) });
     const old = asked(PICKUP, DROPOFF);
-    // Nobody answered in 20 seconds: it is asked for again.
+    // Nobody answered in 20 seconds: it is asked for again, with the driver in the same place.
     await advance(21_000);
-    const later: Point = { lat: LAT, lng: -82.375 };
-    await change(driverAt(later));
-    await answer(asked(later, DROPOFF), { lat: LAT, lng: -82.37 });
+    expect(routes.requests.at(-1)).not.toBe(old);
+    await answer(routes.requests.at(-1)!, { lat: LAT, lng: -82.37 });
     await answer(old, NORTH);
     await advance(3000);
     expect(lineOn('route')).not.toContainEqual(place(NORTH));
@@ -600,6 +599,81 @@ describe('what a ride does to its map', () => {
     await advance(30_000);
     await change(driverAt({ lat: LAT, lng: -82.3794 }));
     expect(routes.requests).toHaveLength(count);
+  });
+
+  describe('a stop added while the driver waits', () => {
+    const added = [{ latitude: NORTH.lat, longitude: NORTH.lng, address: 'Parada' }] as never;
+    const metresLeft = () => {
+      const [, amount, unit] = /([\d.,]+)\s*(km|m)\b/.exec(words())!;
+      return Number(amount!.replace(',', '.')) * (unit === 'km' ? 1000 : 1);
+    };
+    const addIt = async () => {
+      vi.useFakeTimers();
+      await openRide({ rideStatus: 'in_progress', ...driverAt(PICKUP) });
+      await answer(asked(PICKUP, DROPOFF));
+      await advance(20_000);
+      const before = metresLeft();
+      await change({ waypoints: added });
+      return before;
+    };
+
+    it('is on the line and in the distance at once, and its route comes without the driver moving', async () => {
+      const before = await addIt();
+      // The old route does not go by it: straight, until there is another.
+      expect(lineOn('route')).toEqual([PICKUP, NORTH, DROPOFF].map(place));
+      await act(async () => routes.requests.at(-1)!.answer(null));
+      await advance(9_000);
+      expect(lineOn('route')).toEqual([PICKUP, NORTH, DROPOFF].map(place));
+      expect(metresLeft()).toBeGreaterThan(before + 800);
+      const failed = routes.requests.length;
+      await advance(1_500);
+      expect(routes.requests).toHaveLength(failed + 1);
+      expect(routes.requests.at(-1)!.through).toHaveLength(3);
+      const corner = { lat: PICKUP.lat, lng: NORTH.lng };
+      await answer(routes.requests.at(-1)!, corner, NORTH, corner);
+      expect(lineOn('route')).toContainEqual(place(corner));
+      const straight = metresLeft();
+      await advance(60_000);
+      expect(metresLeft()).toBeGreaterThanOrEqual(straight);
+      expect(metresLeft()).toBeGreaterThan(4_000);
+      // And that is the last time.
+      expect(routes.requests).toHaveLength(failed + 1);
+    });
+
+    it('its route is asked for again when the router never answers', async () => {
+      await addIt();
+      const count = routes.requests.length;
+      await advance(19_000);
+      expect(routes.requests).toHaveLength(count);
+      await advance(1_500);
+      expect(routes.requests).toHaveLength(count + 1);
+    });
+
+    it('a router that is down is asked less and less, and no more when the trip ends or the stop goes', async () => {
+      await addIt();
+      const count = routes.requests.length;
+      const isDown = async (ms: number) => {
+        for (let waited = 0; waited < ms; waited += 1_000) {
+          await act(async () => routes.requests.forEach((r) => r.answer(null)));
+          await advance(1_000);
+        }
+      };
+      await isDown(10 * 60_000);
+      // 10, 20, 40 and then every 80 s.
+      expect(routes.requests.length - count).toBeGreaterThanOrEqual(8);
+      expect(routes.requests.length - count).toBeLessThanOrEqual(11);
+      await change({ waypoints: [] as never });
+      await answer(routes.requests.at(-1)!);
+      expect(lineOn('route')).toEqual([PICKUP, DROPOFF].map(place));
+      const now = routes.requests.length;
+      await advance(5 * 60_000);
+      expect(routes.requests).toHaveLength(now);
+      await change({ waypoints: added });
+      await change({ rideStatus: 'completed' });
+      const ended = routes.requests.length;
+      await advance(5 * 60_000);
+      expect(routes.requests).toHaveLength(ended);
+    });
   });
 
   it('a driver who waits does not write the line again each time the map moves', async () => {

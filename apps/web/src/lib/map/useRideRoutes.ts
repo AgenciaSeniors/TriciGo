@@ -8,7 +8,7 @@
 // connection the line never came.
 // ============================================================
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMultiStopRoute, fetchRoute, haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { joinedTo, placeOnPath, routePath, type RoutePath } from './path';
 
@@ -23,7 +23,7 @@ export interface RideRoute {
 /** Further than this from its route, the driver took another street. */
 const OFF_ROUTE_M = 50;
 const ASK_AGAIN_MS = 5_000;
-/** After a request that failed. */
+/** After a request that failed. While the driver does not move, twice as long each time, up to 80 s. */
 const RETRY_MS = 10_000;
 /** A request that has not answered by now is given up. */
 const LOST_MS = 20_000;
@@ -103,9 +103,16 @@ interface DriverRouteOptions {
 /** From the driver to a point, asked again when the driver takes another street. */
 export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: DriverRouteOptions): RideRoute | null {
   const [route, setRoute] = useState<(RideRoute & { wayKey: string }) | null>(null);
-  const request = useRef({ id: 0, at: 0, waiting: false, way: '', alongM: null as number | null });
-  // The route on the map may be the one of before the stop that was just added.
+  const request = useRef({ id: 0, at: 0, waiting: false, way: '', alongM: null as number | null, failed: 0 });
   const online = useBackOnline(active && !!route && (route.straight || route.wayKey !== wayKey));
+  // A driver who waits says nothing new, and the route is still to come.
+  const [looks, setLooks] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lookAgainIn = (ms: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setLooks((n) => n + 1), ms);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
   const way = `${wayKey}#${online}`;
   const latest = useRef({ driver, via, to, route, wayKey });
   latest.current = { driver, via, to, route, wayKey };
@@ -115,7 +122,8 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
     const state = request.current;
     const { driver: from, via: stops, to: end, route: drawn, wayKey: goes } = latest.current;
     if (!active) {
-      request.current = { id: state.id + 1, at: 0, waiting: false, way: '', alongM: null };
+      clearTimeout(timer.current);
+      request.current = { id: state.id + 1, at: 0, waiting: false, way: '', alongM: null, failed: 0 };
       setRoute(null);
       return;
     }
@@ -124,6 +132,7 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
     if (newWay) {
       state.way = way;
       state.alongM = null;
+      state.failed = 0;
     }
     if (stops.length === 0 && haversineDistance(from, end) < arrivedM) return;
 
@@ -141,18 +150,29 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
 
     const id = state.id + 1;
     Object.assign(state, { id, at: now, waiting: true });
+    lookAgainIn(LOST_MS);
     void askRoute([from, ...stops, end]).then((answer) => {
       if (request.current.id !== id) return;
-      Object.assign(request.current, { at: Date.now(), waiting: false, alongM: null });
-      // A route that was good a moment ago is better than a straight line.
-      // It is asked for again until it is the one of this way.
+      const failed = answer ? 0 : request.current.failed + 1;
+      Object.assign(request.current, { at: Date.now(), waiting: false, alongM: null, failed });
+      if (answer) clearTimeout(timer.current);
+      else lookAgainIn(RETRY_MS * 2 ** Math.min(failed - 1, 3));
+      // The route of this same way, good a moment ago, is better than a straight line.
       setRoute((shown) => {
-        if (!answer && shown && !shown.straight) return shown;
+        if (!answer && shown && !shown.straight && shown.wayKey === goes) return shown;
         const found = answer ?? straightRoute([from, ...stops, end]);
         return found && { ...found, wayKey: goes };
       });
     });
-  }, [active, driver?.latitude, driver?.longitude, way, arrivedM]);
+  }, [active, driver?.latitude, driver?.longitude, way, arrivedM, looks]);
 
-  return active ? route : null;
+  // The route of before a stop was added does not go by it. Until the new one comes, straight through what is left.
+  const line = lineOf([...via, to]);
+  const old = active && !!route && route.wayKey !== wayKey;
+  const provisional = useMemo(() => {
+    const { driver: from, via: stops, to: end } = latest.current;
+    return old && from ? straightRoute([from, ...stops, end]) : null;
+  }, [old, line, driver?.latitude, driver?.longitude]);
+  if (!active) return null;
+  return old ? provisional : route;
 }
