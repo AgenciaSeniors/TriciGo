@@ -15,6 +15,7 @@ import { getOnlineStatus, nearbyService } from '@tricigo/api';
 import type { MapThemeName } from '@tricigo/utils/mapBrand';
 import { createOfflineMapSync, keepOfflineLogsPrivate } from '@tricigo/utils/offlineMapSync';
 import { useDrawableTheme } from '@tricigo/utils/useDrawableTheme';
+import { recheckConnectivity } from '@/lib/connectivity';
 import { styleOnScreen } from '@/lib/mapOnScreen';
 import { useLocationStore } from '@/stores/location.store';
 import { useOnlineStatus } from './useOnlineStatus';
@@ -46,6 +47,7 @@ const offlineMap = createOfflineMapSync({
   styleURL: styleOnScreen,
   isOnline: getOnlineStatus,
   watchNetwork: (heard) => NetInfo.addEventListener(({ isConnected }) => heard(isConnected !== false)),
+  recheckNetwork: recheckConnectivity,
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
 });
 
