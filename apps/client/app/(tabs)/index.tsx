@@ -105,7 +105,7 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
+import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
@@ -5228,7 +5228,14 @@ function SelectingView({ openPicker }: {
 
             {/* TG-90 / TG-395: repricing can swap the two passenger controls
                 as well as the fare. Keep both below the day and time. */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+            {scheduledRidesEnabled && (
+              <ScheduleRideRow
+                value={draft.scheduledAt}
+                onChange={setScheduledAt}
+                // "Listo" came up behind the fixed button: a tap there books (iPhone 17).
+                onWheelShown={(end) => revealSection(sheetListRef.current, end, SHEET_LIST_FADE)}
+              />
+            )}
 
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the

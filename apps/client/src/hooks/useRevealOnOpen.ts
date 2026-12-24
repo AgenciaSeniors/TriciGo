@@ -2,23 +2,25 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { Platform, type ScrollView, type View } from 'react-native';
 import { withFocusedField } from '@tricigo/ui/useRevealFocusedField';
 
+/** The ScrollView ref is its host view, and its type leaves out that and its content's view. */
+type ListRef = ScrollView & Pick<View, 'measure'> & { getInnerViewRef?: () => View | null };
+
 /**
- * Scrolls `list` until `section` is in view, with `roomBelow` points under it.
- * A section already in view does not move the list, and one taller than the list
- * keeps its start in view.
- *
- * `section` is a direct child of the ScrollView: `measure` gives where it starts
- * in its parent, which is then the list's content.
+ * Scrolls `scrollView` until `section`, anywhere inside it, is in view, with `roomBelow`
+ * points under it. A section already in view does not move the list, and one taller than
+ * the list keeps its start in view.
  */
-export function revealSection(list: ScrollView | null, section: View | null, roomBelow: number): void {
-  if (!list || !section) return;
-  section.measure((_x, topInList, _width, height, _pageX, top) => {
-    // The ScrollView ref is its host view, which its type leaves out.
-    (list as unknown as View).measure((_lx, _ly, _lw, listHeight, _lpx, listTop) => {
-      const covered = top + height + roomBelow - (listTop + listHeight);
-      const move = Math.min(covered, top - listTop);
-      const scrolled = listTop - (top - topInList);
-      if (move > 0) list.scrollTo({ y: scrolled + move, animated: true });
+export function revealSection(scrollView: ScrollView | null, section: View | null, roomBelow: number): void {
+  const list = scrollView as ListRef | null;
+  const content = list?.getInnerViewRef?.() ?? null;
+  if (!list || !content || !section) return;
+  section.measure((_x, _y, _width, height, _pageX, top) => {
+    content.measure((_cx, _cy, _cw, _ch, _cpx, contentTop) => {
+      list.measure((_lx, _ly, _lw, listHeight, _lpx, listTop) => {
+        const covered = top + height + roomBelow - (listTop + listHeight);
+        const move = Math.min(covered, top - listTop);
+        if (move > 0) list.scrollTo({ y: listTop - contentTop + move, animated: true });
+      });
     });
   });
 }
@@ -46,9 +48,6 @@ export function useRevealOnOpen(
   }, [open, roomBelow, listRef]);
   return { listRef, sectionRef };
 }
-
-/** The ScrollView ref is its host view, and its type leaves out that and its content's view. */
-type ListRef = ScrollView & Pick<View, 'measure'> & { getInnerViewRef?: () => View | null };
 
 /**
  * Android: while a sheet sits on the keyboard, its list shows the whole field
