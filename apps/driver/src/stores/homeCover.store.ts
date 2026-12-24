@@ -40,10 +40,10 @@ export function useCoverHome(id: string, on: boolean): void {
  * Alert.alert, reported as covering the home until the driver answers it: Android keeps the app active
  * under it. One the system never showed stays reported, which only leaves the auto-navigation off.
  */
-export function alertOverHome(title: string, message: string, buttons: AlertButton[], options?: AlertOptions): void {
+export function alertOverHome(title: string, message: string, buttons: (Pick<AlertButton, 'text' | 'style'> & { onPress?: () => void })[], options?: AlertOptions): void {
   const { setCover } = useHomeCoverStore.getState();
   const id = `alert:${title}`;
-  const answered = <A extends unknown[]>(then?: (...args: A) => void) => (...args: A) => { setCover(id, false); then?.(...args); };
+  const answered = (then?: () => void) => () => { setCover(id, false); then?.(); };
   setCover(id, true);
   try {
     Alert.alert(title, message, buttons.map((b) => ({ ...b, onPress: answered(b.onPress) })), { ...options, onDismiss: answered(options?.onDismiss) });
