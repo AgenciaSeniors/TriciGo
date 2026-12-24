@@ -7,7 +7,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { disputeService } from '@tricigo/api';
-import { getErrorMessage, formatCUP } from '@tricigo/utils';
+import { getErrorMessage, formatCUP, readErrorKey } from '@tricigo/utils';
 import { useAuth } from '@/lib/useAuth';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
@@ -50,7 +50,7 @@ export default function DisputeRespondScreen() {
     let cancelled = false;
     disputeService.getDisputeById(disputeId)
       .then((d) => { if (!cancelled) setDispute(d); })
-      .catch((err) => { if (!cancelled) setLoadError(getErrorMessage(err)); })
+      .catch((err) => { if (!cancelled) setLoadError(readErrorKey(err, 'driver/dispute')); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [disputeId]);
@@ -62,8 +62,8 @@ export default function DisputeRespondScreen() {
     try {
       await disputeService.respondToDispute(disputeId, userId, message.trim(), []);
       setSubmitted(true);
-    } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+    } catch (err) {
+      Alert.alert(t('common.error'), getErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }
@@ -128,7 +128,7 @@ export default function DisputeRespondScreen() {
           )}
           {loadError && (
             <Text variant="bodySmall" color="primary" className="mt-2 opacity-80">
-              {loadError}
+              {t(loadError)}
             </Text>
           )}
         </TintedCard>

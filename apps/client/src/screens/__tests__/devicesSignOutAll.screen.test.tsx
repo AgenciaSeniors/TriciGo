@@ -1,9 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
 import { createElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { setThemeMode } from '@/stores/theme.store';
+import { contrast } from './colour';
 
 // TG-360: on the Android emulator the "sign out everywhere" button lost its box
 // (icon above the text, no border, no margin): its layout came from a style
@@ -46,5 +49,22 @@ describe('client devices: sign out everywhere (TG-360)', () => {
     // Icon and text sit side by side inside the row.
     const row = button.firstElementChild as HTMLElement;
     expect(window.getComputedStyle(row).flexDirection).toBe('row');
+  });
+});
+
+// Measured in the emulator: 3.65:1 in light. It is 15 px text, so it needs 4.5:1.
+describe('client devices: the words of sign out everywhere', () => {
+  afterEach(() => { setThemeMode('light'); });
+
+  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('read at 4.5:1 or more on the paper in %s', async (scheme, palette) => {
+    setThemeMode(scheme);
+    const backend = installFakeSupabase();
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111' });
+    backend.onPath('/rest/v1/user_known_devices', (request) => restRowsResponse(request, []));
+
+    await renderScreen(DevicesScreen);
+    const words = await waitFor(() => getByText(tr('devices.sign_out_all_button')));
+    const { color } = window.getComputedStyle(words);
+    expect(contrast(color, palette.bg.paper), `${color} on ${palette.bg.paper}`).toBeGreaterThanOrEqual(4.5);
   });
 });

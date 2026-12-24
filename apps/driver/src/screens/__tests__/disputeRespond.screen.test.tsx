@@ -3,11 +3,15 @@
 // the disabled "Enviar respuesta" button says what is missing (TG-100).
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { Alert } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { disputeService } from '@tricigo/api';
-import { getButton, getField, isDisabled, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { i18n } from '@tricigo/i18n';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { useAuthStore } from '@/stores/auth.store';
 import DisputeRespondScreen from '../../../app/trip/dispute-respond/[disputeId]';
 import { contrastRatio, headerTop, readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
@@ -82,5 +86,37 @@ describe.each([0, 47, 59])('dispute response header with a %i pt top inset (TG-1
     await renderScreen(DisputeRespondScreen);
     await waitFor(() => readSharedHeader());
     expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+  });
+});
+
+// TG-390: PostgREST answers in technical English. The screen says it in the app language.
+describe('dispute response with the server down', () => {
+  const down = { code: 'PGRST002', message: 'Could not query the database for the schema cache', details: null, hint: null };
+  const text = (key: string) => String(i18n.t(`common:${key}`));
+
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage('es'); }); });
+
+  it.each(['es', 'en', 'pt'])('%s: the dispute that could not be read', async (language) => {
+    await i18n.changeLanguage(language);
+    vi.spyOn(disputeService, 'getDisputeById').mockRejectedValue(down);
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain(text('ui.error_state.description')));
+    expect(screenText()).not.toContain('schema cache');
+  });
+
+  it.each(['es', 'en', 'pt'])('%s: the answer that could not be sent stays written', async (language) => {
+    await i18n.changeLanguage(language);
+    useAuthStore.getState().setUser({ id: '11111111-1111-4111-8111-111111111111' } as never);
+    vi.spyOn(disputeService, 'respondToDispute').mockRejectedValue(down);
+    const dialog = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await renderScreen(DisputeRespondScreen);
+    const send = String(i18n.t('driver:dispute.submit_response'));
+    await waitFor(() => getButton(send));
+    const field = getField(String(i18n.t('driver:dispute.respond_placeholder')));
+    await typeInto(field, 'Hubo un desvío.');
+    await press(getButton(send));
+    await waitFor(() => expect(dialog).toHaveBeenCalledTimes(1));
+    expect(dialog.mock.calls[0]?.[1]).toBe(text('errors.server'));
+    expect((field as HTMLTextAreaElement).value).toBe('Hubo un desvío.');
   });
 });
