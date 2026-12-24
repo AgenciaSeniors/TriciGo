@@ -1675,7 +1675,7 @@
     "commission": "Commission",
     "net": "You keep",
     "approx_spoken": "about {{amount}}",
-    "note_cash": "The commission comes out of your TriciCoin credit.",
+    "note_cash": "The commission comes out of your TriciCoin balance.",
     "note_tricicoin": "They pay from their TriciCoin balance: don't charge them. If it falls short, we'll tell you when you finish how much to collect in cash.",
     "note_mixed": "The rest, {{amount}}, comes from their balance.",
     "note_corporate": "The company pays: don't charge them.",

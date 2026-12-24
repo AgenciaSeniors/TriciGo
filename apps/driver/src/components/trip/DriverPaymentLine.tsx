@@ -146,7 +146,7 @@ export function DriverPaymentLine({
   const noteLines: string[] = [];
   if (notes && !pinned && part !== 'figures' && !view.fixed) {
     if (view.kind === 'cash') {
-      noteLines.push(t('trip_payment.note_cash', { defaultValue: 'La comisión sale de tu crédito TriciCoin.' }));
+      noteLines.push(t('trip_payment.note_cash', { defaultValue: 'La comisión sale de tu saldo TriciCoin.' }));
     } else if (view.kind === 'tricicoin') {
       noteLines.push(t('trip_payment.note_tricicoin', { defaultValue: 'Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.' }));
     } else if (view.kind === 'mixed') {

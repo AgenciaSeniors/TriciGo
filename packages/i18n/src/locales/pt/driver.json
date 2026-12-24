@@ -1675,7 +1675,7 @@
     "commission": "Comissão",
     "net": "Fica com você",
     "approx_spoken": "cerca de {{amount}}",
-    "note_cash": "A comissão sai do seu crédito TriciCoin.",
+    "note_cash": "A comissão sai do seu saldo TriciCoin.",
     "note_tricicoin": "Paga com o saldo TriciCoin: não cobre. Se não for suficiente, ao finalizar avisamos quanto cobrar em dinheiro.",
     "note_mixed": "O resto, {{amount}}, sai do saldo.",
     "note_corporate": "A empresa paga: não cobre.",
