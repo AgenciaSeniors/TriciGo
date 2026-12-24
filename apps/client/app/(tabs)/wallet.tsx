@@ -95,6 +95,9 @@ const QUICK_ACTION_STYLE = {
   paddingHorizontal: 12,
 } as const;
 
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
 /**
  * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
  * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
@@ -1710,17 +1713,20 @@ function NativeWalletScreen() {
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     {({ pressed }) => (
-                      <View
-                        style={{
-                          alignItems: 'center',
-                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
-                        }}
-                      >
-                        <Ionicons name="gift" size={28} color={noGiftBalance ? disabledColors.label : giftLabelColor} />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: noGiftBalance ? disabledColors.label : giftLabelColor }}>
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </View>
+                      <>
+                        {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: tokens.accent.orangeGlow }} />}
+                        <View
+                          style={{
+                            alignItems: 'center',
+                            transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                          }}
+                        >
+                          <Ionicons name="gift" size={28} color={noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor} />
+                          <Text style={{ ...QUICK_ACTION_LABEL, color: noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor }}>
+                            {t('wallet.gift', { defaultValue: 'Regalar' })}
+                          </Text>
+                        </View>
+                      </>
                     )}
                   </Pressable>
                 </View>

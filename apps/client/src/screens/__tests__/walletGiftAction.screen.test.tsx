@@ -72,7 +72,11 @@ it.each(['light', 'dark'] as const)('gives native wallet actions equal width and
       });
       try {
         const label = getByText(button === gift ? 'Regalar' : 'Recargar');
-        const background = getComputedStyle(button).backgroundColor;
+        // What the finger sees: the fill of the touch, over the button's own colour.
+        const resting = getComputedStyle(button).backgroundColor;
+        const fill = [...button.querySelectorAll('*')].map((el) => getComputedStyle(el)).find((css) => css.position === 'absolute' && /^rgb/.test(css.backgroundColor));
+        const background = fill ? over(fill.backgroundColor, resting) : resting;
+        if (button === gift) expect.soft(contrast(background, resting), `gift changes its fill in ${scheme}`).toBeGreaterThan(1.15);
         // Opacity on the content wrapper fades the label even if its own color is opaque.
         let opacity = 1;
         for (let node: HTMLElement | null = label; node && button.contains(node); node = node.parentElement) {

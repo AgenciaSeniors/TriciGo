@@ -59,6 +59,9 @@ const QUICK_ACTION_STYLE = {
   paddingHorizontal: 12,
 } as const;
 
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
 /**
  * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
  * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
@@ -705,26 +708,29 @@ function WalletView({ userId }: { userId?: string }) {
                   android_ripple={{ color: palette.line, foreground: true }}
                 >
                   {({ pressed }) => (
-                    <View
-                      style={{
-                        alignItems: 'center',
-                        transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
-                      }}
-                    >
-                      <Ionicons name="gift" size={28} color={giftLabelColor} />
-                      <Text
+                    <>
+                      {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: palette.accent.orangeGlow }} />}
+                      <View
                         style={{
-                          color: giftLabelColor,
-                          fontFamily: 'Inter_700Bold',
-                          fontSize: 15,
-                          marginTop: 8,
-                          letterSpacing: 0.3,
-                          textAlign: 'center',
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
                         }}
                       >
-                        {t('wallet.gift', { defaultValue: 'Regalar' })}
-                      </Text>
-                    </View>
+                        <Ionicons name="gift" size={28} color={pressed ? palette.ink.primary : giftLabelColor} />
+                        <Text
+                          style={{
+                            color: pressed ? palette.ink.primary : giftLabelColor,
+                            fontFamily: 'Inter_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
+                          }}
+                        >
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    </>
                   )}
                 </Pressable>
               </Animated.View>

@@ -108,4 +108,11 @@ it('leaves the icons to a notice that holds them, and takes its own back', async
   expect.soft(icons()).toBe('light-content');
   await act(async () => release());
   expect(icons()).toBe('dark-content');
+  // Two notices up: each release ends its own, in any order, and only once.
+  let second!: () => void;
+  await act(async () => { release = holdStatusBarIcons('light-content'); second = holdStatusBarIcons('light-content'); });
+  await act(async () => { release(); release(); });
+  expect(icons()).toBe('light-content');
+  await act(async () => second());
+  expect(icons()).toBe('dark-content');
 });
