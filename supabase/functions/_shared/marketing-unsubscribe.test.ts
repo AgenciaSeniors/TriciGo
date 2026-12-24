@@ -26,8 +26,10 @@ describe('the unsubscribe link of marketing e-mails', () => {
     expect(render((await links()).page)).not.toContain('Responde a este mensaje');
   });
 
-  it('is armoured against the "=XX" that a mail chain once decoded', async () => {
-    expect((await links()).page).not.toMatch(/=[0-9a-f]{2}/i);
+  it('is armoured against the "=XX" that a mail chain once decoded, in the body and in the header', async () => {
+    const { page, oneClick } = await links();
+    expect(page).not.toMatch(/=[0-9a-f]{2}/i);
+    expect(oneClick).not.toMatch(/=[0-9a-f]{2}/i);
   });
 
   it('is good for one account, whatever the case of its id', async () => {
@@ -39,7 +41,9 @@ describe('the unsubscribe link of marketing e-mails', () => {
 
   it('gives the two headers of RFC 8058, and only takes one plain https address', async () => {
     const { oneClick } = await links();
-    expect(oneClick).toBe(`https://x.supabase.co/functions/v1/marketing-unsubscribe?u=${ANA}&t=${await marketingToken('s', ANA)}`);
+    const url = new URL(oneClick);
+    expect(url.origin + url.pathname).toBe('https://x.supabase.co/functions/v1/marketing-unsubscribe');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ u: ANA, t: await marketingToken('s', ANA) });
     expect(listUnsubscribeHeaders(oneClick)).toEqual({ 'List-Unsubscribe': `<${oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
     expect(isHeaderSafeUrl(oneClick)).toBe(true);
     for (const bad of [undefined, 1, '', 'http://x.co', 'mailto:a@x.co', 'https://x.co/>, <https://evil', 'https://x.co\r\nBcc: a@x.co']) {

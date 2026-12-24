@@ -206,7 +206,7 @@ describe('send-bulk-email: the campaign email uses the brand layout', () => {
     // Gmail and Yahoo turn into their own "Unsubscribe".
     const token = await marketingToken(SERVICE_KEY, PROVEN);
     const { page, oneClick } = await unsubscribeLinks({ secret: SERVICE_KEY, webOrigin: WEB_ORIGIN, supabaseUrl: env.SUPABASE_URL!, userId: PROVEN });
-    expect(oneClick).toContain(token);
+    expect(new URL(oneClick).searchParams.get('t')).toBe(token);
     expect(sent[0].html).toContain(`href="${page.replace(/&/g, '&amp;')}"`);
     expect(sent[0].headers).toEqual({ 'List-Unsubscribe': `<${oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
   });

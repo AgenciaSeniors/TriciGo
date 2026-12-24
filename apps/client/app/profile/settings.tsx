@@ -461,7 +461,7 @@ export default function SettingsScreen() {
               />
             }
           />
-          {/* Marketing consent: only the campaign emails read it (TG-93) */}
+          {/* Marketing consent: only the marketing e-mails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"

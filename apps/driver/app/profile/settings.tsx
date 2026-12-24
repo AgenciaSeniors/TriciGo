@@ -592,7 +592,7 @@ export default function DriverSettingsScreen() {
             )}
           </Card>
 
-          {/* Marketing consent: only the campaign emails read it. Its own card, not a
+          {/* Marketing consent: only the marketing e-mails read it. Its own card, not a
               notification category: it is not push, and turning
               notifications off must not hide it. */}
           {!!userId && marketingOptIn !== undefined && (

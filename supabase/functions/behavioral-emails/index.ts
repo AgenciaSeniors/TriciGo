@@ -198,28 +198,38 @@ async function processWinBackEmails(supabase: ReturnType<typeof getSupabase>): P
   return await processWinBackInactive(supabase, sevenDaysAgo);
 }
 
+/**
+ * The rows of a read. supabase-js hands back a failure instead of throwing it, and here an empty answer
+ * is not the safe one: it would write to someone who rode yesterday, or who got this a week ago. A failed
+ * run is, and check_cron_http_failures reports it.
+ */
+function rowsOf<T>(read: { data: T[] | null; error: { message: string } | null }, what: string): T[] {
+  if (read.error) throw new Error(`win-back: could not read ${what}: ${read.error.message}`);
+  return read.data ?? [];
+}
+
 async function processWinBackInactive(
   supabase: ReturnType<typeof getSupabase>,
   sevenDaysAgo: string,
 ): Promise<number> {
   // Customers who completed a ride within the last 7 days — excluded below.
-  const { data: recentRiders } = await supabase
+  const recentRiders = rowsOf(await supabase
     .from('rides')
     .select('customer_id')
     .eq('status', 'completed')
-    .gte('completed_at', sevenDaysAgo);
+    .gte('completed_at', sevenDaysAgo), 'the recent rides');
 
-  const recentRiderIds = new Set((recentRiders ?? []).map((r: { customer_id: string }) => r.customer_id));
+  const recentRiderIds = new Set(recentRiders.map((r: { customer_id: string }) => r.customer_id));
 
   // Customers with older completed rides (newest first).
-  const { data: allRiders } = await supabase
+  const allRiders = rowsOf(await supabase
     .from('rides')
     .select('customer_id, completed_at')
     .eq('status', 'completed')
     .lt('completed_at', sevenDaysAgo)
-    .order('completed_at', { ascending: false });
+    .order('completed_at', { ascending: false }), 'the older rides');
 
-  if (!allRiders?.length) return 0;
+  if (!allRiders.length) return 0;
 
   // Deduplicate: keep only the most recent ride per customer, skipping
   // anyone who also has a ride within the last 7 days.
@@ -234,14 +244,14 @@ async function processWinBackInactive(
 
   // Resolve user records (name + email) for the inactive customers.
   const riderIds = Array.from(latestByRider.keys());
-  const { data: profiles } = await supabase
+  const profiles = rowsOf(await supabase
     .from('users')
     .select('id, email, full_name, marketing_opt_in')
-    .in('id', riderIds);
+    .in('id', riderIds), 'the people');
 
   // null is "never asked", as before; false is a no.
   type Rider = { id: string; email: string; full_name: string; marketing_opt_in: boolean | null };
-  const reachable = ((profiles ?? []) as Rider[]).filter((p) => p.marketing_opt_in !== false);
+  const reachable = (profiles as Rider[]).filter((p) => p.marketing_opt_in !== false);
   if (!reachable.length) return 0;
 
   // Attach days info
@@ -264,14 +274,14 @@ async function sendWinBackBatch(
 
   // Filter out users who already received a win_back email in the last 30 days
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
-  const { data: alreadySent } = await supabase
+  const alreadySent = rowsOf(await supabase
     .from('email_sends')
     .select('user_id')
     .in('user_id', userIds)
     .eq('template', 'win_back')
-    .gte('sent_at', thirtyDaysAgo);
+    .gte('sent_at', thirtyDaysAgo), 'the e-mails already sent');
 
-  const sentSet = new Set((alreadySent ?? []).map((r: { user_id: string }) => r.user_id));
+  const sentSet = new Set(alreadySent.map((r: { user_id: string }) => r.user_id));
   const mailable = await fetchMailableEmails(supabase, userIds);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;

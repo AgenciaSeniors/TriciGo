@@ -1461,7 +1461,7 @@
     "done_title": "Listo, no te vamos a mandar más",
     "done_desc": "Si cambias de idea, activa «{{setting}}» en la Configuración de tu perfil.",
     "bad_link_title": "Este enlace ya no funciona",
-    "bad_link_desc": "Puede estar incompleto o ser de un correo viejo. Desactiva «{{setting}}» en la Configuración de tu perfil, o escríbenos y te damos de baja:",
+    "bad_link_desc": "Puede estar incompleto o ser de un correo viejo. Escríbenos y te damos de baja, o comprueba que «{{setting}}» esté apagado en la Configuración de tu perfil:",
     "failed_title": "No pudimos guardar tu elección",
     "failed_desc": "Vuelve a intentarlo en unos minutos. Si sigue pasando, escríbenos y te damos de baja:",
     "network_title": "No pudimos conectarnos",

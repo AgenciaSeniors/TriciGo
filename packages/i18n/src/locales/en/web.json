@@ -1461,7 +1461,7 @@
     "done_title": "Done, we will not send you any more",
     "done_desc": "If you change your mind, turn on “{{setting}}” in the Settings of your profile.",
     "bad_link_title": "This link no longer works",
-    "bad_link_desc": "It may be incomplete or from an old e-mail. Turn off “{{setting}}” in the Settings of your profile, or write to us and we will take you off the list:",
+    "bad_link_desc": "It may be incomplete or from an old e-mail. Write to us and we will take you off the list, or check that “{{setting}}” is off in the Settings of your profile:",
     "failed_title": "We could not save your choice",
     "failed_desc": "Try again in a few minutes. If it keeps happening, write to us and we will take you off the list:",
     "network_title": "We could not connect",

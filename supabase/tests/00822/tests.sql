@@ -63,6 +63,11 @@ SELECT rehearsal.chk('T4 a suspension keeps its reason',
   (SELECT body ->> 'template' = 'driver_suspended' AND body #>> '{data,reason}' = 'Quejas repetidas'
      FROM net._calls WHERE body ->> 'recipient_email' = 'eva@example.invalid'));
 
+-- Newer rows of the same id in the same table: only the reason of a rejection of the application is for her.
+INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, reason, created_at) VALUES
+  ('00000000-0000-0000-0000-0000000000a1', 'log_driver_outreach', 'driver_profile', '00000000-0000-0000-0000-0000000000d1', 'INTERNAL: outreach', clock_timestamp() + interval '1 minute'),
+  ('00000000-0000-0000-0000-0000000000a1', 'reject_driver', 'something_else', '00000000-0000-0000-0000-0000000000d1', 'INTERNAL: another type', clock_timestamp() + interval '2 minutes');
+
 -- T5 to T9: who reads the reason in the app.
 SET ROLE authenticated;
 SELECT rehearsal.act_as('00000000-0000-0000-0000-0000000000b1');

@@ -1461,7 +1461,7 @@
     "done_title": "Pronto, não vamos mais enviar",
     "done_desc": "Se mudar de ideia, ative «{{setting}}» nas Configurações do seu perfil.",
     "bad_link_title": "Este link não funciona mais",
-    "bad_link_desc": "Ele pode estar incompleto ou ser de um e-mail antigo. Desative «{{setting}}» nas Configurações do seu perfil, ou escreva para nós e tiramos você da lista:",
+    "bad_link_desc": "Ele pode estar incompleto ou ser de um e-mail antigo. Escreva para nós e tiramos você da lista, ou confira se «{{setting}}» está desligado nas Configurações do seu perfil:",
     "failed_title": "Não conseguimos salvar sua escolha",
     "failed_desc": "Tente de novo em alguns minutos. Se continuar, escreva para nós e tiramos você da lista:",
     "network_title": "Não conseguimos conectar",

@@ -13,6 +13,18 @@ EXCEPTION WHEN check_violation THEN RETURN SQLSTATE;
 END
 $f$;
 GRANT EXECUTE ON FUNCTION rehearsal.unsubscribe(uuid, text) TO PUBLIC;
+-- Whether a person can have that source (what the app, the web and the signup write). Changes nothing.
+CREATE FUNCTION rehearsal.takes(p_source text) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  -- With a new choice: the trigger of 00618 keeps the source of an unchanged one.
+  UPDATE public.users SET marketing_opt_in = NOT marketing_opt_in, marketing_opt_in_source = p_source
+   WHERE id = '00000000-0000-0000-0000-0000000000a3';
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = CASE WHEN FOUND THEN 'taken' ELSE 'no row' END;
+EXCEPTION WHEN check_violation THEN RETURN false;
+          WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM = 'taken';
+END
+$f$;
+GRANT EXECUTE ON FUNCTION rehearsal.takes(text) TO PUBLIC;
 CREATE FUNCTION rehearsal.state(p_user uuid) RETURNS text LANGUAGE sql AS $f$
   SELECT concat_ws(':', COALESCE(marketing_opt_in::text, 'null'), COALESCE(marketing_opt_in_source, 'null'), marketing_opt_in_at IS NOT NULL)
     FROM public.users WHERE id = p_user $f$;
@@ -39,6 +51,8 @@ SELECT rehearsal.chk('T3 a no given before keeps where it was given',
 UPDATE public.users SET marketing_opt_in = true, marketing_opt_in_source = 'settings' WHERE id = '00000000-0000-0000-0000-0000000000a1';
 SELECT rehearsal.chk('T4 the person can turn it on again in the settings',
   rehearsal.state('00000000-0000-0000-0000-0000000000a1') = 'true:settings:t', rehearsal.state('00000000-0000-0000-0000-0000000000a1'));
+SELECT rehearsal.chk('T4b the three sources of 00618 are still accepted',
+  (SELECT bool_and(rehearsal.takes(s)) FROM unnest(ARRAY['signup', 'prompt', 'settings']) AS s));
 SELECT rehearsal.chk('T5 any other source is still refused',
   rehearsal.unsubscribe('00000000-0000-0000-0000-0000000000a1', 'other') = '23514');
 RESET ROLE;

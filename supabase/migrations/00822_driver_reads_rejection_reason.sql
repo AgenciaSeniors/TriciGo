@@ -17,8 +17,9 @@
 --
 -- The two functions are patched in place, from the live body, and only when it is the one this
 -- migration knows (md5). Each line break of a text is chr(10), so a copy of this file with Windows line
--- ends patches the same text. It depends on no other pending migration. Apply it before the panel that
--- tells the operator "El conductor lee este motivo".
+-- ends patches the same text. It depends on no other pending migration. Apply it right before the merge:
+-- from that moment the reason is e-mailed, and the panel that tells the operator "El conductor lee este
+-- motivo" comes with the merge. The reasons already written were read on 2026-12-24: no internal note.
 --
 -- Rehearsal: supabase/tests/00822/run.sh.
 
@@ -88,7 +89,7 @@ AS $f$
 $f$;
 
 COMMENT ON FUNCTION public.get_my_driver_rejection_reason() IS
-  '00822: why the caller''s own driver application was rejected (the reason of its last reject_driver in admin_actions), while it is rejected. NULL for anyone else.';
+  '00822: why the caller''s own driver application was rejected (the reason of its last reject_driver in admin_actions), while it is rejected. NULL for anyone else. A rejection written outside ops_set_driver_status leaves no reason: this one still gives the previous.';
 
 -- Pasted from Windows, the SQL Editor puts carriage returns inside the new body: write it again without them.
 DO $crlf$

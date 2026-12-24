@@ -26,8 +26,8 @@ const db = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: unknown }>,
   driverProfiles: [] as Array<{ user_id: string }>,
   appOpens: [] as Array<{ user_id: string; app: 'client' | 'driver' }>,
-  /** The table of driver signals whose reads fail. */
-  signalError: null as 'driver_profiles' | 'app_opens' | null,
+  /** The table whose reads fail. */
+  signalError: null as 'driver_profiles' | 'app_opens' | 'rides' | 'users' | 'email_sends' | null,
   signalMessage: 'timeout',
 }));
 
@@ -174,6 +174,16 @@ describe('behavioral-emails', () => {
     expect(sent.filter((s) => s.template === 'win_back')).toHaveLength(count);
     // The welcome is not marketing.
     expect(sent.filter((s) => s.template === 'welcome')).toHaveLength(1);
+  });
+
+  // An empty answer would look like "rode yesterday: nobody" and "already written to: nobody".
+  it.each(['rides', 'users', 'email_sends'] as const)('sends no win-back, and fails the run, when %s cannot be read', async (table) => {
+    db.signalError = table;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await run();
+    err.mockRestore();
+    expect(sent.filter((s) => s.template === 'win_back')).toEqual([]);
+    expect([res.status, await res.json()]).toEqual([500, { error: expect.stringContaining('win-back: could not read') }]);
   });
 
   it('gives the win-back the reader\'s own unsubscribe link, and the welcome none', async () => {

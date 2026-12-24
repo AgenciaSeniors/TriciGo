@@ -12,8 +12,8 @@
 //
 // The token is HMAC-SHA256(MARKETING_UNSUBSCRIBE_SECRET, or the service key without it,
 // 'marketing-email:' + account id). It only turns marketing e-mail off for that account, so a link
-// that leaks cannot sign anyone in, read anything or subscribe anyone. Rotating the secret breaks the
-// links of the e-mails already sent; the next one brings a working link.
+// that leaks cannot sign anyone in, read anything or subscribe anyone. Rotating the secret, or adding it
+// after the first send, breaks the links of the e-mails already sent: set it before the first one.
 // ============================================================
 import { qpSafeUrl } from './qp-safe-url.ts';
 
@@ -55,14 +55,17 @@ export interface UnsubscribeLinks {
   oneClick: string;
 }
 
-/** Both addresses for one account. qpSafeUrl: a "=" and two hex digits can arrive broken in a mail body. */
+/**
+ * Both addresses for one account. qpSafeUrl: a "=" and two hex digits arrived broken in a delivered mail
+ * body once. A header was never seen broken, but a broken one would fail without anybody seeing it.
+ */
 export async function unsubscribeLinks(
   opts: { secret: string; webOrigin: string; supabaseUrl: string; userId: string },
 ): Promise<UnsubscribeLinks> {
   const token = await marketingToken(opts.secret, opts.userId);
   return {
     page: qpSafeUrl(unsubscribePageUrl(opts.webOrigin, opts.userId, token)),
-    oneClick: `${opts.supabaseUrl.replace(/\/+$/, '')}/functions/v1/marketing-unsubscribe?u=${opts.userId}&t=${token}`,
+    oneClick: qpSafeUrl(`${opts.supabaseUrl.replace(/\/+$/, '')}/functions/v1/marketing-unsubscribe?u=${opts.userId}&t=${token}`),
   };
 }
 
