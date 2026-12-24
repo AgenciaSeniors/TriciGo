@@ -41,6 +41,7 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const TOO_FAR = 'Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.';
 let backend: FakeSupabase;
+let ride: Record<string, unknown>;
 
 beforeEach(async () => {
   vi.stubGlobal('alert', vi.fn());
@@ -49,7 +50,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
   backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 }));
-  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+  ride = {
     id: RIDE_ID, customer_id: RIDER_ID, driver_id: '22222222-2222-4222-8222-222222222222', status: 'in_progress',
     service_type: 'moto_standard', ride_mode: 'passenger', payment_method: 'cash',
     pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Vedado',
@@ -57,7 +58,8 @@ beforeEach(async () => {
     estimated_fare_cup: 1250, estimated_fare_trc: 1250, discount_amount_cup: 0, estimated_distance_m: 2600,
     estimated_duration_s: 1380, surge_multiplier: 1, created_at: new Date().toISOString(), canceled_at: null,
     share_token: null, is_scheduled: false, scheduled_at: null,
-  }]));
+  };
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -230,6 +232,36 @@ describe('a stop is added once', () => {
     expect(screenText()).not.toContain(FAILED);
   });
 
+  // Review of #2065: the look of the failed try came after the stop was added, and took it off the page.
+  it('stays on the page when an older look at the stops answers after it was added', async () => {
+    let answerOldLook: ((response: Response) => void) | undefined;
+    let failed = false;
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => {
+      if (!failed || answerOldLook) return json(saved);
+      return new Promise<Response>((resolve) => { answerOldLook = resolve; });
+    });
+    onInsert(() => { failed = true; throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => { expect(screenText()).toContain(FAILED); expect(answerOldLook).toBeDefined(); });
+    onInsert((body) => json(save(body), { status: 201 }));
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await waitFor(() => expect(document.querySelectorAll('.track-stops li')).toHaveLength(1));
+    await act(async () => { answerOldLook!(json([])); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(document.querySelectorAll('.track-stops li')).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+    expect(saved).toHaveLength(1);
+  });
+
+  it('is on the page even when the look after it fails', async () => {
+    onInsert((body) => { const row = save(body); down = true; return json(row, { status: 201 }); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect([...document.querySelectorAll('.track-stops li')].map((li) => li.textContent)).toEqual([expect.stringContaining('Parque Trillo')]);
+  });
+
   it('another stop, chosen after one that failed, is another one', async () => {
     onInsert(() => { throw new TypeError('Failed to fetch'); });
     await choose(TRILLO);
@@ -254,4 +286,58 @@ describe('a stop is added once', () => {
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(saved).toHaveLength(1);
   });
+});
+
+describe('the cost of a stop that comes late', () => {
+  const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  let answerCost: (response: Response) => void;
+  beforeEach(() => {
+    const answer = new Promise<Response>((resolve) => { answerCost = resolve; });
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', async () => (await answer).clone());
+  });
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  const late = async (response: Response) => {
+    await act(async () => { answerCost(response); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(inserts()).toHaveLength(0);
+  };
+  const COST = () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 });
+
+  it.each([
+    ['its cost', COST],
+    ['an error', () => json({ message: 'boom' }, { status: 500 })],
+  ])('opens nothing when the ride has ended: %s', async (_what, response) => {
+    await choose(TRILLO);
+    await waitFor(() => expect(screenText()).toContain('Calculando costo adicional'));
+    ride.status = 'completed';
+    // Back to the tab: the page reads the ride again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).not.toContain('Calculando costo adicional'));
+    await late(response());
+  });
+
+  it('opens nothing when the person gave the stop up', async () => {
+    await choose(TRILLO);
+    await waitFor(() => expect(screenText()).toContain('Calculando costo adicional'));
+    await press(getButton('Cancelar'));
+    await late(COST());
+  });
+});
+
+it('the focus stays in the dialog while the stop is sent', async () => {
+  let answer!: (response: Response) => void;
+  backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? new Promise<Response>((resolve) => { answer = resolve; }) : json([])));
+  await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+  await press(await waitFor(() => getButton('Confirmar parada')));
+  await waitFor(() => expect(answer).toBeDefined());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.querySelectorAll('button:not(:disabled)')).toHaveLength(0);
+  for (const shiftKey of [false, true]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true });
+    await act(async () => { document.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+  }
+  await act(async () => { answer(json({ id: 'x' }, { status: 201 })); });
 });

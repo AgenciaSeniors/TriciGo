@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
+const FOCUSABLE = 'button, [href], input, select, textarea';
 
 /** The radios of a group are one stop of the Tab key: any of them can be the edge of the dialog. */
 function sameStop(a: Element | null, b: HTMLElement): boolean {
@@ -26,10 +26,17 @@ export function useDialog(panel: RefObject<HTMLElement | null>, onClose: () => v
         return;
       }
       if (e.key !== 'Tab' || !panel.current) return;
-      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE))
+        // `:disabled` counts a control inside a disabled fieldset too.
+        .filter((item) => !item.matches(':disabled'));
       const first = items[0];
       const last = items[items.length - 1];
-      if (!first || !last) return;
+      if (!first || !last) {
+        // Everything is disabled while it sends: the focus waits in the panel, not in the page behind.
+        e.preventDefault();
+        panel.current.focus();
+        return;
+      }
       const active = document.activeElement;
       const outside = !panel.current.contains(active) || active === panel.current;
       if (e.shiftKey && (outside || sameStop(active, first))) {

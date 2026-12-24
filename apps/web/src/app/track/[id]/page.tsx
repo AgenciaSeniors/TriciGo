@@ -427,9 +427,22 @@ function TrackedRide({ rideId, userId, authLoading }: {
     return () => clearTimeout(id);
   }, [codeCopy]);
 
-  const refetchWaypoints = useCallback(() => {
-    rideService.getRideWaypoints(rideId).then(setWaypoints).catch(() => {});
+  // Every read of the stops goes through here. One that started before what the page already shows is
+  // not shown: it took away a stop just added, which the person could then add, and pay, again.
+  const stopReadsRef = useRef({ started: 0, shown: 0 });
+  const readWaypoints = useCallback(async () => {
+    const reads = stopReadsRef.current;
+    const mine = ++reads.started;
+    const stops = await rideService.getRideWaypoints(rideId);
+    if (mine > reads.shown) {
+      reads.shown = mine;
+      setWaypoints(stops);
+    }
+    return stops;
   }, [rideId]);
+  const refetchWaypoints = useCallback(() => { readWaypoints().catch(() => {}); }, [readWaypoints]);
+  /** What the page knows now is newer than any read on its way. */
+  const outdateStopReads = useCallback(() => { stopReadsRef.current.shown = stopReadsRef.current.started; }, []);
 
   // Add-stop flow (parity con RideActiveView): pick address → estimate the
   // fare delta → confirm → addWaypointToActiveRide → refetch the list.
@@ -439,6 +452,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // A stop is charged: one at a time, also with two taps before the button is drawn as busy.
   const oneStopAtATime = useOneAtATime();
 
+  // The cost of a stop that was given up, or of a ride that takes no more stops, opens nothing when it comes.
+  const stopQuoteRef = useRef(0);
+  const dropStopQuote = () => {
+    stopQuoteRef.current += 1;
+    setEstimatingStop(false);
+  };
+
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
@@ -447,14 +467,18 @@ function TrackedRide({ rideId, userId, authLoading }: {
     // The id of its row, the same in every try: one whose answer was lost cannot leave a second stop.
     const id = rideService.newStopId();
     let chooseAnother = false;
+    const quote = ++stopQuoteRef.current;
+    const dropped = () => quote !== stopQuoteRef.current;
     try {
       const existing = waypoints.map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude }));
       const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition(
         rideId, result.latitude, result.longitude, existing,
         ride ? { pickup: ride.pickup_location, dropoff: ride.dropoff_location } : undefined,
       );
+      if (dropped()) return;
       setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm, extraFareCup, extraDurationMin: extraMinFromKm(extraDistanceKm) });
     } catch (err) {
+      if (dropped()) return;
       // TG-397: with this stop the ride is longer than the longest one we do.
       if (isRideTooFarError(err)) {
         setStopTooFar(getErrorMessage(err, t));
@@ -467,14 +491,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
       // server still charges the actual detour).
       setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
     } finally {
-      setEstimatingStop(false);
-      setAddStopOpen(chooseAnother);
-      setShowStopMap(false);
+      if (!dropped()) {
+        setEstimatingStop(false);
+        setAddStopOpen(chooseAnother);
+        setShowStopMap(false);
+      }
     }
   };
 
   const confirmAddStop = () => oneStopAtATime(async () => {
-    if (!pendingStop || !ride) return;
+    if (!pendingStop || rideStatusRef.current !== 'in_progress' || !ride) return;
     setAddingStop(true);
     setAddStopFailure(null);
     try {
@@ -483,6 +509,12 @@ function TrackedRide({ rideId, userId, authLoading }: {
         { pickup: ride.pickup_location, dropoff: ride.dropoff_location }, pendingStop.id,
       );
       setPendingStop(null);
+      outdateStopReads();
+      setWaypoints((shown) => (shown.some((stop) => stop.id === pendingStop.id) ? shown : [...shown, {
+        id: pendingStop.id, ride_id: rideId, address: pendingStop.address, created_at: new Date().toISOString(),
+        location: { latitude: pendingStop.latitude, longitude: pendingStop.longitude },
+        sort_order: Math.max(0, ...shown.map((stop) => stop.sort_order)) + 1,
+      }]));
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
       // + the estimate snapshot server-side — refetch the ride so the fare card,
@@ -502,8 +534,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
         // The network or the server: the dialog stays open and says so. If only the answer was lost, the
         // stop is there: the page shows it and there is nothing to try again.
         setAddStopFailure(t('track.add_stop_failed', { defaultValue: 'No se pudo agregar la parada. Intenta de nuevo.' }));
-        void rideService.getRideWaypoints(rideId).then((stops) => {
-          setWaypoints(stops);
+        void readWaypoints().then((stops) => {
           if (!stops.some((stop) => stop.id === pendingStop.id)) return;
           setPendingStop((shown) => (shown?.id === pendingStop.id ? null : shown));
           void fetchRide();
@@ -614,12 +645,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
     };
   }, [rideId, fetchRide, attempt]);
 
-  // If the ride goes terminal (e.g. the driver cancels) while the rider has the
+  // If the ride stops taking stops (it arrives, or the driver cancels) while the rider has the
   // add-stop sheet / full-screen map / confirm modal open, close it all so a
   // stale "¿Agregar parada?" can't sit over a canceled ride (or fire an
   // addWaypoint on a dead ride).
   useEffect(() => {
-    if (ride && ['completed', 'canceled', 'failed', 'no_driver_found', 'disputed'].includes(ride.status)) {
+    if (ride && ride.status !== 'in_progress') {
+      dropStopQuote();
       setAddStopOpen(false);
       setShowStopMap(false);
       setPendingStop(null);
@@ -788,9 +820,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
   useEffect(() => {
     if (!ride) return;
     const active = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'].includes(ride.status);
-    if (!active) { setWaypoints([]); return; }
+    if (!active) { outdateStopReads(); setWaypoints([]); return; }
     refetchWaypoints();
-  }, [ride?.id, ride?.status, refetchWaypoints]);
+  }, [ride?.id, ride?.status, refetchWaypoints, outdateStopReads]);
 
   // Realtime: re-fetch the waypoint list when the rider adds a stop or the
   // driver arrives/departs one, so the map re-threads the route live (parity
@@ -1314,7 +1346,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                     <button type="button" className="track-btn" onClick={() => setShowStopMap(true)}>
                       <PinIcon size={18} /> {t('track.pick_on_map', { defaultValue: 'Marcar en el mapa' })}
                     </button>
-                    <button type="button" className="track-btn" onClick={() => setAddStopOpen(false)}>
+                    <button type="button" className="track-btn" onClick={() => { dropStopQuote(); setAddStopOpen(false); }}>
                       {t('common.cancel', { defaultValue: 'Cancelar' })}
                     </button>
                   </div>
