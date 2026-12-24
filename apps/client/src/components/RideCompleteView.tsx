@@ -350,8 +350,11 @@ export function RideCompleteView() {
     }
     setSendingTip(true);
     if (beforeTip.current?.rideId !== activeRide.id) beforeTip.current = { rideId: activeRide.id, amount: activeRide.tip_amount ?? 0 };
+    // Read before the await: a second tap in the same frame waits on the same call and confirms it too,
+    // and with the same base the second confirmation adds nothing (review of #2090, tip-once-v3 R1).
+    const before = beforeTip.current.amount;
     const confirm = (charged: number) => {
-      addConfirmedTip(activeRide.id, charged, beforeTip.current?.amount);
+      addConfirmedTip(activeRide.id, charged, before);
       beforeTip.current = null;
     };
     try {

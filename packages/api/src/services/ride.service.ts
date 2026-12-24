@@ -3419,7 +3419,12 @@ export const rideService = {
     const onItsWay = tipsOnTheirWay.get(key);
     if (onItsWay) {
       if (onItsWay.amount === amount) return onItsWay.answer;
-      if (await onItsWay.answer.then(() => true, () => false)) throw tipAlreadySent(onItsWay.amount);
+      const failure = await onItsWay.answer.then(() => null, (error: unknown) => error ?? new Error('tip failed'));
+      if (failure === null) throw tipAlreadySent(onItsWay.amount);
+      // A tip that was charged, or one that may still arrive, is the answer for every tap that waited on
+      // it: none of them starts another attempt (review of #2090, tip-once-v3 B2).
+      if (failure instanceof AppError && failure.code === 'TIP_ALREADY_SENT') throw tipAlreadySent(Number(failure.details?.amount));
+      if (failure instanceof AppError && failure.code === 'TIP_UNCONFIRMED') throw failure;
       return this.addTip(rideId, fromUserId, amount);
     }
     const answer = this._sendTip(key, rideId, fromUserId, amount).finally(() => tipsOnTheirWay.delete(key));

@@ -224,6 +224,62 @@ describe('rideService.addTip', () => {
     });
   });
 
+  // Review of #2090, tip-once-v3 B2: a tap that waited on a call that ended in TIP_ALREADY_SENT started an
+  // attempt of its own, and the wallet paid [100, 300].
+  describe.each([
+    ['is there before and after', true, true],
+    ['is applied in between', false, true],
+    ['stops being there in between', true, false],
+    ['is not there', false, false],
+  ])('when 00818 %s, retries queued after a lost answer', (_what, first, then) => {
+    const attempts = () => new Set(server.calls.filter((c) => c.body.p_attempt_id).map((c) => c.body.p_attempt_id)).size;
+
+    it('all end on the tip that was charged, and none starts another attempt', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['lost-after'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      server.keyed = then;
+      const retries = await Promise.allSettled([
+        rideService.addTip(ride, ANA, 200),
+        rideService.addTip(ride, ANA, 300),
+        rideService.addTip(ride, ANA, 150),
+      ]);
+      for (const retry of retries) {
+        expect(retry).toMatchObject({ status: 'rejected', reason: { code: 'TIP_ALREADY_SENT', details: { amount: 100 } } });
+      }
+      expect(amounts()).toEqual([100]);
+      expect(attempts()).toBeLessThanOrEqual(1);
+      expect(server.calls.filter((c) => c.name === 'add_tip')).toHaveLength(first ? 0 : 1);
+      // That settles it: a tip asked for afterwards is its own.
+      await rideService.addTip(ride, ANA, 50);
+      expect(amounts()).toEqual([100, 50]);
+    });
+
+    it('the same amount among them is the same tip', async () => {
+      const ride = newRide();
+      Object.assign(server, { keyed: first, next: ['lost-after'] });
+      await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+      server.keyed = then;
+      const [same, other] = await Promise.allSettled([rideService.addTip(ride, ANA, 100), rideService.addTip(ride, ANA, 300)]);
+      expect(same).toMatchObject({ status: 'fulfilled', value: 'tip-1' });
+      expect(other).toMatchObject({ status: 'rejected', reason: { code: 'TIP_ALREADY_SENT', details: { amount: 100 } } });
+      expect(amounts()).toEqual([100]);
+    });
+  });
+
+  it('retries queued while a tip may still arrive send nothing, also with other amounts', async () => {
+    const ride = newRide();
+    Object.assign(server, { keyed: false, next: ['late'] });
+    await expect(rideService.addTip(ride, ANA, 100)).rejects.toBeTruthy();
+    const retries = await Promise.allSettled([rideService.addTip(ride, ANA, 200), rideService.addTip(ride, ANA, 300)]);
+    for (const retry of retries) expect(retry).toMatchObject({ status: 'rejected', reason: { code: 'TIP_UNCONFIRMED' } });
+    expect(server.calls.filter((c) => c.name === 'add_tip')).toHaveLength(1);
+    await server.late.shift()!();
+    expect(amounts()).toEqual([100]);
+    await expect(rideService.addTip(ride, ANA, 300)).rejects.toMatchObject({ code: 'TIP_ALREADY_SENT', details: { amount: 100 } });
+    expect(amounts()).toEqual([100]);
+  });
+
   it('two taps at once are one tip also without 00818, and the second amount is not charged', async () => {
     server.keyed = false;
     const ride = newRide();

@@ -1,6 +1,7 @@
 // A tip whose answer was lost (TG-18). The tip may already be charged, so sending it again has to be the
 // same attempt: add_tip_once (00818) charges an attempt once. The screen and the service are the real
 // ones, against a fake backend that loses the first answer.
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
 import { cleanupScreens, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -94,6 +95,31 @@ describe('a tip whose answer was lost', () => {
     await press(getButton(/^20% ·/));
     await press(tip('200'));
     await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'info' }));
+    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
+    expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
+  });
+
+  // Review of #2090, tip-once-v3 R1: two taps on "Confirmar" in the same frame shared one call, and the
+  // second confirmation added the tip again: one charge of 100, tip_amount 200 on the screen.
+  it('two taps in the same frame are one tip, on the ride and in its pending rating', async () => {
+    const id = '44444444-4444-4444-8444-000000000005';
+    backend.onPath('/rest/v1/rpc/add_tip', () => {
+      useRideStore.getState().queueRideReview({ ...RIDE, id } as never);
+      return json('tip-1');
+    });
+    const ride = { ...RIDE, id };
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setRideWithDriver({ ...ride, ...DRIVER } as never);
+    useRideStore.getState().setFlowStep('completed');
+    await renderScreen(RideCompleteView);
+    await press(await waitFor(() => getButton(/^10% ·/)));
+    const confirm = tip('100');
+    await act(async () => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
+    expect(sent()).toHaveLength(1);
     expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
     expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
   });
