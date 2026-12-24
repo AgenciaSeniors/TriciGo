@@ -866,6 +866,12 @@ function WebHomeScreen() {
     if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
     stopCenterGeocode.current?.();
   }, []);
+  // With both ends chosen nobody reads the address of the centre.
+  useEffect(() => {
+    if (selectionStep !== 'done') return;
+    if (centerDebounceRef.current) clearTimeout(centerDebounceRef.current);
+    stopCenterGeocode.current?.();
+  }, [selectionStep]);
 
   // Center pin reverse geocode state
   const [mapCenter, setMapCenter] = useState<{ lng: number; lat: number } | null>(null);
@@ -918,7 +924,9 @@ function WebHomeScreen() {
 
   // The line and its figures are of these ends and these stops, and are asked again until they answer.
   const bookedStops = useMemo(() => fallbackStops.map(({ location }) => location), [fallbackStops]);
-  const bookingRoute = useRoutePolyline(pickup, dropoff, bookedStops);
+  // Not while a ride has the screen: it asks for its own.
+  const formShown = useRideStore((s) => s.flowStep === 'idle' || s.flowStep === 'selecting') && !requestSuccess;
+  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops);
   const routeCoords = useMemo(
     () => (bookingRoute.coordinates ?? []).map((p) => [p.latitude, p.longitude] as [number, number]),
     [bookingRoute.coordinates],

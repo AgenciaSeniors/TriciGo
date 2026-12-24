@@ -198,6 +198,7 @@ export default function RideDetailScreen() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      lastRead.current++;
       proof.current = null;
     };
   }, [id, attempt, readLostItem, readDelivery]);

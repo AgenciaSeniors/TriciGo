@@ -3,6 +3,7 @@
 // it missed, so the list is read again when the signal is back.
 // ============================================================
 import { act, createElement } from 'react';
+import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -23,12 +24,13 @@ vi.mock('@/hooks/useDriverPosition', () => ({
 }));
 vi.mock('@/services/mapbox.service', () => ({ getRouteETA: async () => null }));
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { waypointNumbers?: number[]; waypointStatuses?: string[]; routeCoordinates?: unknown[] }) =>
-    createElement('div', { 'data-testid': 'ride-map', 'data-stops': JSON.stringify([props.waypointNumbers, props.waypointStatuses]), 'data-route': JSON.stringify(props.routeCoordinates) }),
+  RideMapView: (props: { waypointNumbers?: number[]; waypointStatuses?: string[]; routeCoordinates?: unknown[]; routeProgress?: number | null }) =>
+    createElement('div', { 'data-testid': 'ride-map', 'data-stops': JSON.stringify([props.waypointNumbers, props.waypointStatuses]), 'data-route': JSON.stringify(props.routeCoordinates), 'data-progress': String(props.routeProgress) }),
 }));
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
+import { WebActiveRideView } from '@/components/WebActiveRideView';
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null };
 const RIDE_ID = '44444444-4444-4444-8444-444444444444';
@@ -91,5 +93,21 @@ describe('the ride in progress', () => {
     down = false;
     await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
     expect(map().dataset.stops).toBe('[[1],["current"]]');
+  }, 30_000);
+});
+
+describe('the ride in progress in the web build', () => {
+  const phone = Platform.OS;
+  beforeEach(() => { Object.assign(Platform, { OS: 'web' }); });
+  afterEach(() => { Object.assign(Platform, { OS: phone }); });
+
+  // Without it the way back from a stop by the same street was drawn as the way out, from the start.
+  it('tells the map how much of the line is behind, as on the phone', async () => {
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([row(false)]));
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(WebActiveRideView, { onReset: () => undefined } as never);
+    await waitFor(() => expect(map().dataset.stops).toBe('[[1],["current"]]'), 5000);
+    await waitFor(() => expect(Number(map().dataset.progress)).toBeGreaterThanOrEqual(0), 5000);
   }, 30_000);
 });

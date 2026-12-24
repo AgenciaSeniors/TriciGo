@@ -92,7 +92,8 @@ export function bookingMapPadding(m: {
  * The tallest the sheet may be and still leave the trip its strip of map: half the screen, or all
  * there is for the long form of a delivery. With stops, or large letters, the address card is tall
  * and the sheet gives way, down to a vehicle and a half over what does not scroll in it (`fixed`: the
- * handle, the button and the notices over it). The notice of a balance that is too short is up to 272
+ * handle, the button and the notices over it). That stops at half the screen, or at `fixed` if it is
+ * taller: the button is always on the screen. The notice of a balance that is too short is up to 272
  * points tall: counted as a button alone, the list was gone and "Solicitar viaje" off the screen.
  */
 export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number }): number {

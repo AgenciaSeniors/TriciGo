@@ -78,6 +78,31 @@ it('and also when the rider comes back to the screen', async () => {
   await waitFor(() => getByText('23 y 12, Vedado'), 5000);
 }, 30_000);
 
+it('a second read of a ride that answers when the screen is already on another one changes nothing', async () => {
+  // Who drove is missing, so coming back to the screen reads the ride again.
+  backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json(null));
+  let hold = false;
+  const held: Array<() => void> = [];
+  backend.onPath('/rest/v1/rides', async (req) => {
+    const id = /id=eq\.([0-9a-f-]+)/.exec(req.path)?.[1] ?? A;
+    if (hold && id === A) await new Promise<void>((resolve) => { held.push(resolve); });
+    return restRowsResponse(req, [rides[id] as never]);
+  });
+  await renderScreen(Host);
+  await waitFor(() => getByText('23 y 12, Vedado'), 5000);
+  await settle();
+  hold = true;
+  await act(async () => { refocusScreens(); });
+  await waitFor(() => expect(held.length).toBeGreaterThan(0), 3000);
+  setSearchParams({ id: B });
+  rerender();
+  await waitFor(() => getByText('Miramar'), 5000);
+  for (const release of held) release();
+  await settle();
+  expect(screenText()).toContain('Miramar');
+  expect(map.props!.pickupLocation).toEqual({ latitude: 23.118, longitude: -82.427 });
+}, 30_000);
+
 it('the detail that moves to another ride leaves the line of the one before', async () => {
   await renderScreen(Host);
   await waitFor(() => expect(map.props?.routeCoordinates?.length ?? 0).toBeGreaterThan(1), 5000);

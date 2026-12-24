@@ -185,8 +185,14 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !onGesture) return;
+    // The wheel, a pinch and a double tap bring the event of the hand with them; the camera does not.
+    const zoomed = (e: object) => { if ('originalEvent' in e && e.originalEvent) onGesture(); };
     map.on('dragstart', onGesture);
-    return () => { map.off('dragstart', onGesture); };
+    map.on('zoomstart', zoomed);
+    return () => {
+      map.off('dragstart', onGesture);
+      map.off('zoomstart', zoomed);
+    };
   }, [onGesture, attempt]);
 
   // Map center changed handler (on moveend)

@@ -116,6 +116,21 @@ describe('on the line', () => {
     },
   );
 
+  it('one position beside a U-turn, which moves the bar to the other side of the avenue, does not turn the vehicle around', () => {
+    // Out by one side and back by the other, 20 m apart; the phone is 12 m to the side 60 m before the turn.
+    const TURN = north(START, 600);
+    const avenue = routePath([START, TURN, east(TURN, 20), east(START, 20)])!;
+    let track: VehicleTrack | null = null;
+    [480, 500, 520, 540, 560, 580].forEach((m, i) => {
+      const beside = m === 540;
+      const position = beside ? east(north(START, m), 12) : north(START, m);
+      const bar = beside ? 680 : m;
+      for (const hint of [m - 20, bar]) track = trackVehicle(track, { position, heading: null, at: i * 3_000 }, avenue, hint / avenue.lengthM);
+      expect(track!.behindM).toBeCloseTo(m, -1);
+      expect(track!.heading).toBeCloseTo(0, 0);
+    });
+  });
+
   it('the bar does not move the vehicle to a stretch where the phone is not', () => {
     const there = drive([{ position: pointAt(PATH, 300) }]);
     const next = trackVehicle(there, { position: pointAt(PATH, 330), heading: 0, at: there.at + 3_000 }, PATH, 0.9)!;

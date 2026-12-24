@@ -4,43 +4,54 @@
 import { onDeviceReconnect } from '@tricigo/api';
 
 const FIRST_MS = 3_000;
-const MOST_MS = 30_000;
+/** A route that does not exist is not told from a cut, and each ask is up to three services. */
+const MOST_MS = 5 * 60_000;
+/** A request that was open when the signal went may never end: from here on it is no answer. */
+const OPEN_MS = 45_000;
 
 /**
- * Asks until there is an answer, and hands it over once. `null` and a rejection are both "no
- * answer": `failed` is told, and it is asked again after a wait that doubles, or as soon as the
- * signal is back. In the background the phone holds the timer and fires it on the way back.
+ * Asks until there is an answer, and hands it over once. `null`, a rejection and a request that does
+ * not end are all "no answer": `failed` is told, and it is asked again after a wait that doubles, or
+ * at once when the signal is back. In the background the phone holds the timer and fires it on the
+ * way back.
  *
  * Returns what stops it. After that nothing is asked, and an answer on its way is dropped.
  */
 export function askUntilAnswered<T>(ask: () => Promise<T | null>, got: (answer: T) => void, failed?: () => void): () => void {
   let stopped = false;
   let waitMs = FIRST_MS;
-  let waiting: ReturnType<typeof setTimeout> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = 0;
 
   const read = () => {
-    waiting = null;
-    void ask().catch(() => null).then((answer) => {
-      if (stopped) return;
-      if (answer !== null) {
-        stop();
-        got(answer);
-        return;
-      }
-      waiting = setTimeout(read, waitMs);
+    clearTimeout(timer);
+    const mine = ++last;
+    const missed = () => {
+      // An older request says nothing: another one is on its way.
+      if (stopped || mine !== last) return;
+      last += 1;
+      clearTimeout(timer);
+      timer = setTimeout(read, waitMs);
       waitMs = Math.min(waitMs * 2, MOST_MS);
       failed?.();
-    });
+    };
+    timer = setTimeout(missed, OPEN_MS);
+    void ask().then((answer) => {
+      if (answer === null) {
+        missed();
+      } else if (!stopped) {
+        stop();
+        got(answer);
+      }
+    }, missed);
   };
   const forgetReconnect = onDeviceReconnect(() => {
-    if (waiting === null) return;
-    clearTimeout(waiting);
     waitMs = FIRST_MS;
     read();
   });
   const stop = () => {
     stopped = true;
-    if (waiting !== null) clearTimeout(waiting);
+    clearTimeout(timer);
     forgetReconnect();
   };
 

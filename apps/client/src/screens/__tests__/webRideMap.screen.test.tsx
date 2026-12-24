@@ -19,10 +19,11 @@ const PLACES = {
   Destino: { address: 'Hotel Nacional', latitude: 23.1428, longitude: -82.3829 },
 };
 const next = vi.hoisted(() => ({ dropoff: null as null | { address: string; latitude: number; longitude: number }, center: null as null | ((c: { lng: number; lat: number }) => void) }));
-const net = vi.hoisted(() => ({ down: false, asked: 0, geocode: 'Calle 23' as string | null }));
+const net = vi.hoisted(() => ({ down: false, asked: 0, ends: [] as number[], geocode: 'Calle 23' as string | null }));
 vi.mock('@tricigo/utils', async (original) => {
   const route = async (points: Array<{ lat: number; lng: number }>) => {
     net.asked += 1;
+    net.ends.push(points.at(-1)!.lat);
     return net.down ? null : { coordinates: points.map((p) => [p.lat, p.lng]), distance_m: 3000, duration_s: 600 };
   };
   return { ...(await original<typeof import('@tricigo/utils')>()), fetchRoute: (a: never, b: never) => route([a, b]), fetchMultiStopRoute: route, reverseGeocode: async () => net.geocode };
@@ -101,7 +102,7 @@ const ride = (status: string, extra: Record<string, unknown> = {}) => ({
 let backend: FakeSupabase; let askedFor: string[] = [];
 beforeEach(async () => {
   maps.length = 0; markers = []; askedFor = [];
-  Object.assign(net, { down: false, asked: 0, geocode: 'Calle 23' }); next.dropoff = null;
+  Object.assign(net, { down: false, asked: 0, ends: [], geocode: 'Calle 23' }); next.dropoff = null;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -182,6 +183,35 @@ describe('the web build', () => {
     await settle(2500);
     expect([...new Set(askedFor)]).toEqual([B]);
   }, 30_000);
+
+  it('with a ride on the screen, the line of the form behind it is not asked for', async () => {
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('elegir Origen')));
+    next.dropoff = { address: 'Miramar', latitude: 23.118, longitude: -82.427 };
+    net.down = true;
+    await press(getButton('elegir Destino'));
+    await settle();
+    expect(net.ends).toContain(23.118);
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride('in_progress') as never]));
+    await act(async () => { useRideStore.setState({ activeRide: ride('in_progress') as never, flowStep: 'active' }); });
+    await settle(500);
+    vi.useFakeTimers();
+    net.ends = [];
+    await act(async () => { setOnlineStatus(false); setOnlineStatus(true); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(net.ends.length).toBeGreaterThan(0);
+    expect(net.ends).not.toContain(23.118);
+  }, 30_000);
+
+  it('a zoom with the wheel stops following the ride, as a finger does; the camera\'s own does not', async () => {
+    await renderScreen(RideMapView, { fullscreen: true, pickupLocation: PLACES.Origen, dropoffLocation: PLACES.Destino, rideStatus: 'accepted', vehicleType: 'auto', driverLocation: DRIVER, driverHeading: 0 } as never);
+    await act(async () => map().load());
+    const recentre = () => document.querySelector(`[aria-label="${tr('home.recenter_fab', { ns: 'rider' })}"]`);
+    await act(async () => { map().emit('zoomstart', {}); });
+    expect(recentre()).toBeNull();
+    await act(async () => { map().emit('zoomstart', { originalEvent: {} }); });
+    expect(recentre()).not.toBeNull();
+  });
 
   it('the point under the pin whose address could not be read can be confirmed, as on the phone', async () => {
     await renderScreen(HomeScreen);

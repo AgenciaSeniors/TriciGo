@@ -76,7 +76,7 @@ describe('useRideStops', () => {
     await act(async () => { calls[0]!.reject(new Error('offline')); });
     act(() => root.render(React.createElement(Probe, { rideId: 'ride-B' })));
     await act(async () => { vi.advanceTimersByTime(60_000); });
-    expect(calls.map(({ rideId }) => rideId)).toEqual(['ride-A', 'ride-B']);
+    expect(calls.filter(({ rideId }) => rideId === 'ride-A')).toHaveLength(1);
   });
 });
 

@@ -37,8 +37,10 @@ const DEVIATION_M = 35;
 const MIN_INTERVAL_MS = 3_000;
 /** Skip route fetch if driver is very close to the target. */
 const NEAR_TARGET_M = 50;
-/** The longest wait before a route that failed is asked again with the driver in the same place. */
+/** The longest wait before a route that failed is asked again, whether the driver moves or not. */
 const MAX_RETRY_MS = 30_000;
+/** A request that was open when the signal went may never end: from here on it failed. */
+const OPEN_MS = 30_000;
 
 /**
  * Live OSRM route from the driver to a target (pickup or dropoff),
@@ -68,6 +70,8 @@ export function useLiveDriverRoute(
   const lastFetchTimeRef = useRef(0);
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
   const inFlightRef = useRef(false);
+  /** Counts the requests: only the last one is heard. */
+  const requestRef = useRef(0);
   const mountedRef = useRef(true);
   /** The line the last request was for, and how many failed since the last answer. */
   const askedKeyRef = useRef<string>('');
@@ -81,7 +85,16 @@ export function useLiveDriverRoute(
 
   useEffect(() => {
     mountedRef.current = true;
-    const forgetReconnect = onDeviceReconnect(lookAgain);
+    const forgetReconnect = onDeviceReconnect(() => {
+      // What was asked during the cut is asked again at once, also if it is still open.
+      if (inFlightRef.current || failuresRef.current > 0) {
+        requestRef.current += 1;
+        inFlightRef.current = false;
+        failuresRef.current = 0;
+        lastFetchTimeRef.current = 0;
+      }
+      lookAgain();
+    });
     return () => {
       mountedRef.current = false;
       forgetReconnect();
@@ -131,6 +144,8 @@ export function useLiveDriverRoute(
     const sinceLastFetch = now - lastFetchTimeRef.current;
     const isFirstFetch = lastFetchTimeRef.current === 0;
     const currentRoute = currentRouteRef.current;
+    // One that failed waits longer each time, or a driver on the move asks three services every three seconds.
+    const waitMs = Math.min(MAX_RETRY_MS, MIN_INTERVAL_MS * 2 ** Math.max(0, failuresRef.current - 1));
 
     // Decide whether to refetch:
     //   - First fetch: yes
@@ -145,11 +160,11 @@ export function useLiveDriverRoute(
       reason = 'first';
     } else if (currentRoute && currentRoute.length >= 2) {
       offRouteM = distanceToPolyline(driverPosition, currentRoute);
-      if (offRouteM > DEVIATION_M && sinceLastFetch >= MIN_INTERVAL_MS) {
+      if (offRouteM > DEVIATION_M && sinceLastFetch >= waitMs) {
         shouldFetch = true;
         reason = 'deviation';
       }
-    } else if (sinceLastFetch >= MIN_INTERVAL_MS) {
+    } else if (sinceLastFetch >= waitMs) {
       // No current polyline cached but it's been a while — try again
       shouldFetch = true;
       reason = 'stale-no-cache';
@@ -172,19 +187,27 @@ export function useLiveDriverRoute(
     }
 
     inFlightRef.current = true;
+    const request = ++requestRef.current;
     if (retryRef.current) clearTimeout(retryRef.current);
 
     (async () => {
-      const result = (waypoints && waypoints.length > 0)
-        ? await fetchMultiStopRoute([
+      const asked = (waypoints && waypoints.length > 0)
+        ? fetchMultiStopRoute([
             { lat: driverPosition.latitude, lng: driverPosition.longitude },
             ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
             { lat: target.latitude, lng: target.longitude },
           ])
-        : await fetchRoute(
+        : fetchRoute(
             { lat: driverPosition.latitude, lng: driverPosition.longitude },
             { lat: target.latitude, lng: target.longitude },
           );
+      let open: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        asked.catch(() => null),
+        new Promise<null>((resolve) => { open = setTimeout(() => resolve(null), OPEN_MS); }),
+      ]);
+      clearTimeout(open);
+      if (request !== requestRef.current) return;
 
       // TG-8: an answer is dropped when the ride asks for another line, not when the driver moved
       // meanwhile. Positions come once a second: on a slower network no answer was ever used.
@@ -198,8 +221,8 @@ export function useLiveDriverRoute(
 
       lastFetchTimeRef.current = Date.now();
       if (!result) {
-        retryRef.current = setTimeout(lookAgain, Math.min(MAX_RETRY_MS, MIN_INTERVAL_MS * 2 ** failuresRef.current));
         failuresRef.current += 1;
+        retryRef.current = setTimeout(lookAgain, Math.min(MAX_RETRY_MS, MIN_INTERVAL_MS * 2 ** (failuresRef.current - 1)));
         return;
       }
       failuresRef.current = 0;

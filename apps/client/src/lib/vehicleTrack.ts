@@ -207,6 +207,22 @@ function alongStreet(prev: VehicleTrack, sample: VehicleSample, path: RoutePath,
 }
 
 /**
+ * It would go back along the line, and the trip bar, which knows the stops, says it is further on:
+ * it comes back from a stop by the street it took there. The nearest place is the way out again, and
+ * the vehicle was drawn going back to the start with the street it had driven in front of it. Asked
+ * only here, once several positions said that it turned: one of them beside a U-turn moves the bar too.
+ */
+function comesBack(prev: VehicleTrack, sample: VehicleSample, path: RoutePath, backM: number, hintM: number | null): { alongM: number; way: Way; turn: null } | null {
+  if (hintM === null || hintM <= prev.behindM) return null;
+  // Only over what is ahead of it: the two ways of a street are as near as each other.
+  const found = projectPointOnPolylineWithin(sample.position, path.points, { fromM: prev.behindM, toM: hintM + FIX_ERROR_M });
+  const alongM = clampToPath(path, found.distanceAlongRouteM);
+  const there = haversineDistance(sample.position, found.projectedPoint) <= ON_LINE_M
+    && alongM - backM > WANDER_M && alongM - prev.behindM <= lineReachM(sample.at - (prev.turn?.at ?? prev.at));
+  return there && saidWay(path, alongM, sample.heading) !== -1 ? { alongM, way: 1, turn: null } : null;
+}
+
+/**
  * The next track. `path` is the line the driver is on now (the way to the pickup, then the
  * trip), and `hint` the share of it already behind according to the trip bar, which knows
  * the stops: on a road driven out and back it says which of the two passes this is.
@@ -235,13 +251,7 @@ export function trackVehicle(
   const cached = sample.cached ?? false;
   if (path) {
     const lastM = samePath ? prev!.behindM : hintM;
-    const near = placeOnPath(path, sample.position, lastM);
-    // Coming back from a stop by the same street, the nearest place is the way out again: the vehicle
-    // was drawn going back to the start and the street it had driven came back with it.
-    const further = samePath && hintM !== null && hintM > prev!.behindM ? placeOnPath(path, sample.position, hintM) : null;
-    const comesBack = further !== null && further.offM <= ON_LINE_M && further.alongM >= prev!.behindM
-      && further.alongM - near.alongM > WANDER_M && sameStretch(further.alongM - prev!.behindM, metres, ms);
-    const { alongM: rawM, offM } = comesBack ? further : near;
+    const { alongM: rawM, offM } = placeOnPath(path, sample.position, lastM);
     const wasOnLine = samePath && prev!.alongM !== null;
     if (offM <= (wasOnLine ? OFF_LINE_M : ON_LINE_M)) {
       if (samePath && !believed && !sameStretch(Math.abs(rawM - prev!.behindM), metres, ms)) {
@@ -249,9 +259,10 @@ export function trackVehicle(
         // between is behind, the next sample has to say.
         return { ...offLine(prev, sample), path, alongM: null, behindM: prev!.behindM, way: prev!.way, turnedM: prev!.turnedM, guessed, doubt };
       }
-      const { alongM, way, turn } = samePath && !confirmed && !prev!.cached && !comesBack
+      const street = samePath && !confirmed && !prev!.cached
         ? alongStreet(prev!, sample, path, rawM)
         : { alongM: rawM, way: 1 as const, turn: null };
+      const { alongM, way, turn } = (samePath && street.alongM < prev!.behindM - MOVED_M && comesBack(prev!, sample, path, street.alongM, hintM)) || street;
       const faced = samePath ? prev!.faces : 1;
       const turnedM = samePath && way !== prev!.way ? prev!.behindM : prev?.turnedM ?? 0;
       const said = saidWay(path, alongM, sample.heading);

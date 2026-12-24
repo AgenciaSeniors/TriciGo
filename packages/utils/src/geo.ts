@@ -2854,6 +2854,9 @@ export async function reverseGeocodeStructured(
     return cached.result;
   }
   const cacheAndReturn = (result: StructuredAddress | null): StructuredAddress | null => {
+    // No answer is a cut more often than a place without an address: kept for a day, every
+    // retry of a picker read it here and nobody asked again (TG-8).
+    if (result === null) return null;
     if (reverseGeocodeCache.size >= REVERSE_GEOCODE_CACHE_MAX) {
       const oldest = reverseGeocodeCache.keys().next().value;
       if (oldest !== undefined) reverseGeocodeCache.delete(oldest);

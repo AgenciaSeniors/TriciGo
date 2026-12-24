@@ -8,6 +8,7 @@ import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useRideActiveStops } from '@/hooks/useRideActiveStops';
 import { useRideLines } from '@/hooks/useRideLines';
 import { useETA } from '@/hooks/useETA';
+import { useTripProgress } from '@/hooks/useTripProgress';
 import { rideService } from '@tricigo/api/services/ride';
 import { RideMapView } from './RideMapView';
 import { buildShareUrl, serviceMarkerType } from '@tricigo/utils';
@@ -66,7 +67,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
 
   // The same stops and lines as on the phone.
   const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
-  const { trip, approach } = useRideLines({
+  const { trip, approach, plannedDistanceM } = useRideLines({
     pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
   });
 
@@ -79,6 +80,19 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     pendingStops,
     // TG-107: the vehicle's minutes, as at booking.
     serviceType: activeRide?.service_type ?? null,
+  });
+
+  // The share of the line behind the driver: it knows the stops, so on a street driven out and back
+  // the map draws the way that is left.
+  const progress = useTripProgress({
+    driverLocation: driverPosition,
+    routeCoordinates: trip?.coordinates ?? null,
+    routeStops: trip?.stops ?? null,
+    totalDistanceM: plannedDistanceM ?? activeRide?.estimated_distance_m ?? null,
+    etaMinutes,
+    rideStatus: activeRide?.status ?? null,
+    dropoffLocation,
+    pendingStops,
   });
 
   // Share handler
@@ -162,6 +176,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
               driverMarkerOpacity={driverPosState.isCached ? 0.6 : 1}
               routeCoordinates={trip?.coordinates ?? null}
               driverToPickupRoute={approach}
+              routeProgress={progress.routeTravelledFraction}
               {...stopsOnMap}
               rideStatus={activeRide?.status ?? null}
               vehicleType={serviceMarkerType(activeRide?.service_type)}

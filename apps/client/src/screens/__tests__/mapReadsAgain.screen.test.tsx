@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
 type P = { latitude: number; longitude: number };
-const routing = vi.hoisted(() => ({ asked: [] as Array<{ points: Array<{ lat: number; lng: number }>; answer: (ok: boolean) => void }> }));
+const routing = vi.hoisted(() => ({ asked: [] as Array<{ points: Array<{ lat: number; lng: number }>; open: boolean; answer: (ok: boolean) => void }> }));
 vi.mock('@tricigo/utils', async (original) => {
   const ask = (points: Array<{ lat: number; lng: number }>) => new Promise((resolve) => {
-    routing.asked.push({ points, answer: (ok) => resolve(ok ? { coordinates: points.map((p) => [p.lat, p.lng]), distance_m: 3000, duration_s: 600 } : null) });
+    routing.asked.push({ points, open: true, answer: (ok) => resolve(ok ? { coordinates: points.map((p) => [p.lat, p.lng]), distance_m: 3000, duration_s: 600 } : null) });
   });
   return { ...(await original<typeof import('@tricigo/utils')>()), fetchRoute: (a: never, b: never) => ask([a, b]), fetchMultiStopRoute: ask };
 });
@@ -24,7 +24,10 @@ const STOP = { latitude: 23.1385, longitude: -82.37 };
 const AIRPORT = { latitude: 22.9978, longitude: -82.4076 };
 const DRIVER = { latitude: 23.129, longitude: -82.3601 };
 
-const answer = (i: number, ok: boolean) => act(async () => { routing.asked[i]!.answer(ok); });
+const answer = (i: number, ok: boolean) => act(async () => {
+  routing.asked[i]!.open = false;
+  routing.asked[i]!.answer(ok);
+});
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 async function signalBack() {
   await act(async () => { setOnlineStatus(false); });
@@ -79,6 +82,15 @@ describe('the line of the trip', () => {
     expect(ends(shown)).toEqual([PICKUP, HOTEL]);
   });
 
+  it('that does not exist is not asked for ever: each ask is up to three services', async () => {
+    await renderScreen(Probe);
+    for (let s = 0; s < 600; s += 1) {
+      if (routing.asked.at(-1)!.open) await answer(routing.asked.length - 1, false);
+      await wait(1_000);
+    }
+    expect(routing.asked.length).toBeLessThanOrEqual(9);
+  });
+
   it('of another destination: the one before is not drawn to it, and its late answer changes nothing', async () => {
     await renderScreen(Probe);
     await act(async () => goTo(AIRPORT));
@@ -113,6 +125,34 @@ describe('the driver\'s way to the pickup', () => {
     expect(routing.asked.length).toBeGreaterThan(1);
     await answer(routing.asked.length - 1, true);
     expect(shown?.coordinates).toBeTruthy();
+  });
+
+  it('that does not exist is asked for less and less, also with the driver on the move', async () => {
+    await renderScreen(Probe);
+    for (let s = 0; s < 120; s += 1) {
+      if (routing.asked.at(-1)!.open) await answer(routing.asked.length - 1, false);
+      await act(async () => hear({ latitude: DRIVER.latitude - s * 1e-4, longitude: DRIVER.longitude }));
+      await wait(1_000);
+    }
+    // It was forty.
+    expect(routing.asked.length).toBeLessThanOrEqual(8);
+  });
+
+  it('left open by the cut is asked again when the signal is back, and the old one is not heard', async () => {
+    await renderScreen(Probe);
+    await signalBack();
+    expect(routing.asked).toHaveLength(2);
+    await answer(1, true);
+    const drawn = shown;
+    expect(drawn?.coordinates).toHaveLength(2);
+    await answer(0, false);
+    expect(shown).toBe(drawn);
+  });
+
+  it('that never answers is given up and asked again', async () => {
+    await renderScreen(Probe);
+    await wait(40_000);
+    expect(routing.asked.length).toBeGreaterThan(1);
   });
 
   it('dropped because the stops changed meanwhile is asked again, with the new stops', async () => {

@@ -27,7 +27,7 @@ describe('askUntilAnswered', () => {
     expect(signal.listeners.size).toBe(0);
   });
 
-  it('an error and an empty answer are both no answer: it waits longer each time, never over 30 s', async () => {
+  it('an error and an empty answer are both no answer: it waits longer each time, up to five minutes', async () => {
     const ask = vi.fn(async (): Promise<string | null> => null);
     ask.mockRejectedValueOnce(new Error('Network request failed'));
     const failed = vi.fn();
@@ -35,12 +35,13 @@ describe('askUntilAnswered', () => {
     await wait(0);
     expect(failed).toHaveBeenCalledTimes(1);
     const times: number[] = [];
-    for (let s = 1; s <= 120; s++) {
+    for (let s = 1; s <= 1_200; s++) {
       const before = ask.mock.calls.length;
       await wait(1_000);
       if (ask.mock.calls.length > before) times.push(s);
     }
-    expect(times).toEqual([3, 9, 21, 45, 75, 105]);
+    // Eight times in the first ten minutes: a route that does not exist looks the same as a cut.
+    expect(times).toEqual([3, 9, 21, 45, 93, 189, 381, 681, 981]);
   });
 
   it('asks at once when the signal is back, and only once', async () => {
@@ -49,6 +50,30 @@ describe('askUntilAnswered', () => {
     await wait(100);
     ask.mockResolvedValue('line');
     back();
+    await wait(60_000);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request left open by the cut does not hold the next one, and its own failure does not count', async () => {
+    const open: Array<{ resolve: (v: string | null) => void; reject: (e: Error) => void }> = [];
+    const ask = vi.fn(() => new Promise<string | null>((resolve, reject) => { open.push({ resolve, reject }); }));
+    const got = vi.fn();
+    const failed = vi.fn();
+    askUntilAnswered(ask, got, failed);
+    back();
+    expect(ask).toHaveBeenCalledTimes(2);
+    open[0]!.reject(new Error('Network request failed'));
+    await wait(10_000);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(failed).not.toHaveBeenCalled();
+    open[1]!.resolve('line');
+    await wait(0);
+    expect(got).toHaveBeenCalledExactlyOnceWith('line');
+  });
+
+  it('a request that never ends is no answer, and is asked again', async () => {
+    const ask = vi.fn((): Promise<string | null> => new Promise(() => undefined));
+    askUntilAnswered(ask, vi.fn());
     await wait(60_000);
     expect(ask).toHaveBeenCalledTimes(2);
   });
