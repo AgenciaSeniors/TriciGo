@@ -56,6 +56,41 @@ describe('@rnmapbox/maps, the JS manager', () => {
   });
 });
 
+/**
+ * The library passes on what Mapbox's own store says, and that store is a binary. What it does was read
+ * in the machine code of mapbox-common 24.18.2, the one that Maps 11.18.2 brings:
+ *
+ * - A resource that fails is counted (`erroredResourceCount`) and the load goes on. When nothing is
+ *   pending it ends well, short of those. There is no error and no text, whatever they failed for: the
+ *   client writes "Couldn't connect to server" in the log for each request, and it stays there.
+ * - Only a full disk stops a load, and its text is "Load was canceled", the same one of a cancel.
+ * - A second load of the same region ends the first with "Group load with same identifier started".
+ * - Not knowing which tile packs there are does end it: "Failed to resolve tileset descriptors: …".
+ *
+ * To read another version, unzip common-ndk27-<version>.aar (api.mapbox.com/downloads/v2/releases/maven,
+ * com/mapbox/common) and look for those words in libmapbox-common.so: `strings`, and `objdump -d` around
+ * them. MapboxCommon for iOS has the same ones.
+ */
+describe('the store of Mapbox', () => {
+  it('is the one that was read', () => {
+    expect((JSON.parse(read('package.json')) as { mapbox: unknown }).mapbox).toEqual({ ios: '~> 11.18.2', android: '11.18.2' });
+  });
+
+  it('reaches JavaScript as it is: a load that ended well says complete, whatever it is short of', () => {
+    expect(body(kotlin, 'fun startLoading(', 'private fun convertRegionsToJSON(')).toContain(
+      flat('offlinePackProgressDidChange( progress, metadata, TileRegionPackState.COMPLETE ) } else {'),
+    );
+    expect(body(swift, 'func startLoading(', 'func convertRegionsToJSON(')).toContain(
+      flat('case .success(let _): if let progess = lastProgress { self.offlinePackProgressDidChange(progress: progess, metadata: metadata, state: .complete)'),
+    );
+  });
+
+  it('and an error says only its text', () => {
+    expect(flat(kotlin)).toContain(flat('writableMapOf( "name" to name, "message" to error.message )'));
+    expect(flat(swift)).toContain(flat('payload: ["name": name, "message": error.localizedDescription]'));
+  });
+});
+
 describe('@rnmapbox/maps on Android', () => {
   const startLoading = body(kotlin, 'fun startLoading(', 'private fun convertRegionsToJSON(');
 

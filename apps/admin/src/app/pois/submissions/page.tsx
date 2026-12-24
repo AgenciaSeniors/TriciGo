@@ -9,7 +9,9 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatAdminDate } from '@/lib/formatDate';
+import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
+import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { POI_CATEGORY_LABEL, POI_SUBMISSION_STATUS_LABEL, SUBMITTER_ROLE_LABEL, labelFor } from '@/lib/labels';
 
 // ============================================================
@@ -99,44 +101,51 @@ export default function PoisSubmissionsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-white">
-            Sugerencias de lugares
+            {t('header.page.poi_submissions')}
           </h1>
           <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-            Lugares propuestos por conductores y pasajeros desde la app. Aprobar agrega el lugar al mapa.
+            {t('poi_submissions.description')}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Filter size={16} className="text-neutral-500" />
           <select
+            aria-label={t('poi_submissions.filter_label')}
             value={status}
             onChange={(e) => setStatus(e.target.value as StatusFilter)}
             className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm"
           >
-            <option value="pending">Pendientes</option>
-            <option value="approved">Aprobados</option>
-            <option value="rejected">Rechazados</option>
-            <option value="all">Todos</option>
+            <option value="pending">{t('poi_submissions.filter_pending')}</option>
+            <option value="approved">{t('poi_submissions.filter_approved')}</option>
+            <option value="rejected">{t('poi_submissions.filter_rejected')}</option>
+            <option value="all">{t('poi_submissions.filter_all')}</option>
           </select>
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
+      {error ? (
+        <div role="alert" className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
           {error}
           <button type="button" onClick={load} className="ml-3 underline">{t('records.retry')}</button>
         </div>
-      )}
-
-      {loading ? (
-        <div className="p-8 text-center text-neutral-500">Cargando...</div>
-      ) : submissions.length === 0 ? (
-        <div className="p-8 text-center text-neutral-500">
-          No hay sugerencias {status === 'pending' ? 'pendientes' : status === 'approved' ? 'aprobadas' : status === 'rejected' ? 'rechazadas' : ''} todavía.
+      ) : loading ? (
+        <div role="status">
+          <span className="sr-only">{t('common.loading')}</span>
+          <AdminTableSkeleton columns={6} />
         </div>
+      ) : submissions.length === 0 ? (
+        <DataEmptyState
+          icon={MapPin}
+          title={t(`poi_submissions.empty_${status}`)}
+          action={status === 'all' ? undefined : {
+            label: t('poi_submissions.view_all'),
+            onClick: () => setStatus('all'),
+          }}
+        />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700">
           <table className="w-full text-sm">
@@ -146,7 +155,7 @@ export default function PoisSubmissionsPage() {
                 <th className="px-4 py-3 text-left font-semibold">Categoría</th>
                 <th className="px-4 py-3 text-left font-semibold">Ubicación</th>
                 <th className="px-4 py-3 text-left font-semibold">Sugerido por</th>
-                <th className="px-4 py-3 text-left font-semibold">Fecha</th>
+                <th className="px-4 py-3 text-left font-semibold">{t('common.date')}</th>
                 <th className="px-4 py-3 text-right font-semibold">Acción</th>
               </tr>
             </thead>
@@ -190,7 +199,7 @@ export default function PoisSubmissionsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs text-neutral-500">
-                    {new Date(s.created_at).toLocaleString('es-CU', { dateStyle: 'short', timeStyle: 'short', timeZone: cubaTimeZone(s.created_at) })}
+                    {formatAdminDate(s.created_at)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {s.status === 'pending' ? (
