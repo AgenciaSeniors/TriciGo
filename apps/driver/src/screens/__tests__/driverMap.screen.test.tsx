@@ -9,11 +9,12 @@
 import { act, createRef, useState } from 'react';
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions, Platform } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advance, getButton, getByText, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
 import {
   MAP_PICKUP_SIZE,
@@ -1063,6 +1064,58 @@ describe('without a map', () => {
     // The dark one is not on the phone: the light one that is on screen stays.
     expect(fakeMap.props?.styleURL).toBe(STYLE.light);
     expect(fakeMap.starts).toBe(1);
+  });
+});
+
+describe('the logo and the credit of Mapbox', () => {
+  const realOS = Platform.OS;
+  afterEach(() => {
+    (Platform as { OS: string }).OS = realOS;
+    setSafeAreaInsets({ top: 0, bottom: 0, left: 0, right: 0 });
+  });
+
+  const home: Props = { driverLocation: at(0, 0), vehicleType: 'moto', recenterBottom: 376 };
+  const expectCredit = (bottom: number) =>
+    expect(fakeMap.props).toMatchObject({
+      logoEnabled: true,
+      attributionEnabled: true,
+      logoPosition: { bottom, left: 8 },
+      attributionPosition: { bottom, left: 96 },
+    });
+  const recenterBottom = () => getComputedStyle(getButton(tr('map.recenter', D))).bottom;
+
+  // The file's beforeEach leaves the trip sheet at 260 and the window at 360 x 800.
+  it('are next to "Recentrar" during a trip, and move with the sheet', async () => {
+    await renderMap(tripAt('in_progress', at(600, 400), { followMode: false }));
+    await fakeMap.loads();
+    await advance(3000);
+    expectCredit(272);
+    expect(recenterBottom()).toBe('272px');
+    await act(async () => useTripSheetStore.setState({ height: 420 }));
+    expectCredit(432);
+    expect(recenterBottom()).toBe('432px');
+  });
+
+  it('are over the sheet of the home', async () => {
+    await renderMap(home);
+    expectCredit(376);
+  });
+
+  it('are in the corner of a finished ride', async () => {
+    await renderMap(detail);
+    expectCredit(8);
+  });
+
+  // iOS measures from the safe area, so the home bar comes off a map that reaches the bottom.
+  it.each<[string, Props, number]>([
+    ['a trip', tripAt('in_progress', at(600, 400)), 238],
+    ['the home', home, 342],
+    ['a finished ride, inside a page', detail, 8],
+  ])('count from the safe area on iOS: %s', async (_name, props, bottom) => {
+    (Platform as { OS: string }).OS = 'ios';
+    setSafeAreaInsets({ top: 0, bottom: 34, left: 0, right: 0 });
+    await renderMap(props);
+    expectCredit(bottom);
   });
 });
 

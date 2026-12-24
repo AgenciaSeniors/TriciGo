@@ -15,7 +15,15 @@ import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { mapLabelLocale, mapLogger, mapStyleFor, usablePosition, type MapThemeName } from '@tricigo/utils';
+import {
+  MAP_CREDIT,
+  mapCredit,
+  mapLabelLocale,
+  mapLogger,
+  mapStyleFor,
+  usablePosition,
+  type MapThemeName,
+} from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useDrawableMapTheme } from '@/hooks/useDynamicOfflineMap';
@@ -243,6 +251,14 @@ function RideMapViewInner(
     () => ({ paddingTop, paddingRight, paddingBottom, paddingLeft }),
     [paddingTop, paddingRight, paddingBottom, paddingLeft],
   );
+  // Where "Recentrar", the logo and the "i" float over the sheet. A page has none over it.
+  const controlsBottom = place === 'trip' ? sheetHeight + 12 : recenterBottom;
+  const credit = mapCredit({
+    covered: controlsBottom == null ? 0 : controlsBottom - MAP_CREDIT.margin,
+    mapHeight: height,
+    // Only the trip and the home maps reach the bottom of the phone.
+    safeBottom: Platform.OS === 'ios' && place !== 'page' ? insets.bottom : 0,
+  });
 
   // ── What there is to show ──
   const pickup = usePlace(pickupLocation);
@@ -372,8 +388,7 @@ function RideMapViewInner(
         importantForAccessibility="no-hide-descendants"
         styleURL={mapStyleFor(theme)}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        {...credit}
         compassEnabled={false}
         scaleBarEnabled={false}
         onDidFinishLoadingStyle={styleLoaded}
@@ -419,7 +434,7 @@ function RideMapViewInner(
       )}
       {!followMode && location && !cover && (
         <MapRoundButton
-          {...(place === 'page' ? { top: insets.top + 12 } : { bottom: place === 'trip' ? sheetHeight + 12 : recenterBottom })}
+          {...(controlsBottom == null ? { top: insets.top + 12 } : { bottom: controlsBottom })}
           theme={theme}
           onPress={() => onRecenter?.()}
           accessibilityRole="button"
