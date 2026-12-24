@@ -13,7 +13,7 @@
 }
 ---
 
-1. Abra **Perfil** e entre em **Locais salvos**. Escolha **Adicionar local** no app ou **+ Adicionar local** no site.
+1. Abra **Perfil** e entre em **Locais salvos**. Escolha **Adicionar local**.
 2. Dê um nome fácil de reconhecer, como “Casa da minha avó”. Escolha **Casa**, **Trabalho** ou **Outro**.
 3. Pesquise o endereço e escolha um resultado, ou marque o ponto no mapa. Digitar sem escolher um resultado não basta. Confira se o ponto fica na entrada certa.
 4. Se quiser, acrescente uma referência para o motorista, como “Entrada pela rua lateral”. Toque em **Salvar** e confira se o local aparece na lista. Se o botão estiver desativado, falta o nome ou escolher o endereço.
