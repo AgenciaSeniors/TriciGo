@@ -5,6 +5,7 @@ import { MapPin, Check, X, ExternalLink } from 'lucide-react';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { PersonCell } from '@/components/data/PersonCell';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { useRecordSection } from '@/hooks/useRecordSection';
 import { getSupabaseClient, poiService, type PoiSubmission as Submission } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -216,12 +217,7 @@ export default function PoisSubmissionsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
-          {t('poi_suggestions_page.eyebrow')}
-        </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
-          {t('poi_suggestions_page.title')}
-        </h1>
+        <PageTitle eyebrow={t('poi_suggestions_page.eyebrow')}>{t('poi_suggestions_page.title')}</PageTitle>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">{t('poi_suggestions_page.description')}</p>
       </div>
 

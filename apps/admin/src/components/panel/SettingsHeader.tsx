@@ -22,10 +22,10 @@ export function SettingsHeader({ title, description, actions, showBack = true }:
       {showBack && <BackToSettings />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-mono text-[0.625rem] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('settings_hub.page_eyebrow', { defaultValue: 'Sistema · ajustes' })}
           </p>
-          <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">{title}</h1>
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">{title}</h1>
           {description && <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
