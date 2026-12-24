@@ -2,10 +2,10 @@
 // Driver chat: the driver's own orange bubble (TG-100, Eduardo's answer 1).
 //
 // The message text was white in both themes: 3.33:1 on the brand orange
-// (#FF4D00), below the 4.5:1 a 15 px text needs. #1516 had already moved the
-// light time and ticks of that bubble to the navy of the screen palette;
-// Eduardo chose that same navy for the text. The bubble is the same orange in
-// both themes, so the text, the time and the ticks are navy in both.
+// (#FF4D00), below the 4.5:1 a 15 px text needs. Eduardo asked for a dark text
+// on that bubble, and #1923 made it the near-black ink of every text on the
+// brand orange. The bubble is the same orange in both themes, so the ink is
+// the same in both.
 //
 // ChatBubble is rendered for real (react-native-web) and each pixel is
 // measured over the bubble it sits on (renderedContrast.ts). The icons are
@@ -15,7 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
-import { midnightEmberScreen } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { ChatBubble } from '@/components/chat/ChatBubble';
 import { painted, textElement } from './renderedContrast';
 
@@ -31,11 +31,11 @@ const BEHIND = { light: '#FFFFFF', dark: '#0A0A0F' } as const;
 const DELIVERIES = ['queued', 'sent', 'read'] as const;
 
 describe.each(['light', 'dark'] as const)('the driver own chat bubble in %s', (theme) => {
-  it('draws the message in the navy of the time, 4.5:1 or more on the orange', async () => {
+  it('draws the message in the ink of the orange surfaces, 4.5:1 or more', async () => {
     await renderScreen(ChatBubble, { message: 'Ya llegué a la esquina', timestamp: '10:42', isOwn: true, theme });
     const text = painted(textElement('Ya llegué a la esquina'), BEHIND[theme]);
     expect(text.background, 'the bubble is the brand orange').toBe('#ff4d00');
-    expect(text.text).toBe(midnightEmberScreen.text.primary.toLowerCase());
+    expect(text.text).toBe(colors.neutral[950].toLowerCase());
     expect(text.ratio, `${text.text} on ${text.background}`).toBeGreaterThanOrEqual(4.5);
   });
 

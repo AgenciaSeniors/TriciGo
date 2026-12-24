@@ -2,7 +2,7 @@
 // Rider chat: the rider's own orange bubble (TG-100, Eduardo's answer of 23/12).
 //
 // Its text was white: 3.33:1 on the brand orange, below the 4.5:1 a 16 px text
-// needs. Eduardo chose the navy of the driver's own bubble, in both themes: the
+// needs. Eduardo chose the dark ink of the driver's own bubble, in both themes: the
 // bubble is the same orange in both. The bubble's orange is a class
 // (`bg-primary-500`), which react-native-web does not paint, so the text is
 // measured against that token.
@@ -14,7 +14,7 @@ import { chatService } from '@tricigo/api';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
-import { colors, midnightEmberScreen } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { contrast, toHex } from '../../__tests__/contrast';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -45,14 +45,14 @@ beforeEach(async () => {
 afterEach(() => { themeStore.setState({ resolvedScheme: 'light' } as never); });
 
 describe.each(['light', 'dark'] as const)('the rider own chat bubble in %s', (mode) => {
-  it('draws the message in navy, 4.5:1 or more on the orange, and leaves the driver message alone', async () => {
+  it('draws the message in the dark ink, 4.5:1 or more on the orange, and leaves the driver message alone', async () => {
     themeStore.setState({ resolvedScheme: mode } as never);
     await renderScreen(ChatScreen);
     await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
     await waitFor(() => textElement('Estoy en la esquina'), 10000);
 
     const ink = toHex(getComputedStyle(textElement('Estoy en la esquina')).color).toLowerCase();
-    expect(ink).toBe(midnightEmberScreen.text.primary.toLowerCase());
+    expect(ink).toBe(colors.neutral[950].toLowerCase());
     expect(contrast(ink, colors.primary[500])).toBeGreaterThanOrEqual(4.5);
     // The driver's bubble is grey and keeps the colour of the theme's class.
     expect(textElement('Llego en dos minutos').style.color).toBe('');
