@@ -37,12 +37,16 @@ interface NavigationOverlayProps {
 const TEXT = {
   maneuver: colors.brand.white,
   stepDistance: colors.neutral[300],
-  remaining: colors.primary[400],
-  next: colors.neutral[400],
-  rerouting: colors.warning.DEFAULT,
+  remaining: colors.brand.white,
+  next: colors.neutral[300],
+  rerouting: colors.neutral[300],
+  /** A warning, not guidance: it has to stand out from the grey lines around it. */
+  notForVehicle: colors.warning.DEFAULT,
   /** On the red tint of the exit pill: error.DEFAULT is 3.2:1 there, error.light passes 4.5:1. */
   stop: colors.error.light,
 } as const;
+
+const TOUCH = { minWidth: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
 
 function NavigationOverlayInner({
   currentStep,
@@ -116,8 +120,9 @@ function NavigationOverlayInner({
       <View className="bg-cuban-dark-elev1/95 rounded-2xl overflow-hidden shadow-xl">
         {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
-          <View className="w-9 h-9 rounded-lg bg-primary-500 items-center justify-center">
-            <Ionicons name={icon as any} size={20} color="white" />
+          {/* The arrow is what is looked for in one glance: black on white, 18.9:1. */}
+          <View className="w-9 h-9 rounded-lg items-center justify-center" style={{ backgroundColor: colors.brand.white }} testID="nav-maneuver">
+            <Ionicons name={icon as any} size={20} color={colors.brand.black} />
           </View>
           <View className="flex-1 flex-row items-baseline gap-2">
             <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
@@ -144,11 +149,11 @@ function NavigationOverlayInner({
             <Ionicons
               name={vehicleRoute.status === 'avoided' ? 'checkmark-circle' : 'warning'}
               size={14}
-              color={vehicleRoute.status === 'avoided' ? TEXT.stepDistance : TEXT.rerouting}
+              color={vehicleRoute.status === 'avoided' ? TEXT.next : TEXT.notForVehicle}
             />
             <Text
               className="text-xs flex-1"
-              style={{ color: vehicleRoute.status === 'avoided' ? TEXT.stepDistance : TEXT.rerouting }}
+              style={{ color: vehicleRoute.status === 'avoided' ? TEXT.next : TEXT.notForVehicle }}
             >
               {vehicleRoute.status === 'avoided'
                 ? t('nav.avoids', { place: vehicleRoute.place })
@@ -159,15 +164,16 @@ function NavigationOverlayInner({
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
         {(nextStepLabel || isRerouting || onToggleVoice) && (
-          <View className="flex-row items-center px-3 py-1.5 bg-cuban-dark-elev2 gap-2">
+          <View className="flex-row items-center px-3 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>
                 <Ionicons
                   name={getManeuverIcon(nextStep!.maneuver_type, nextStep!.maneuver_modifier) as any}
                   size={12}
-                  color={colors.neutral[400]}
+                  color={TEXT.next}
                 />
-                <Text className="text-xs flex-1" style={{ color: TEXT.next }} numberOfLines={1}>
+                {/* Two lines fit in the height of the buttons beside it, so nothing moves. */}
+                <Text className="text-xs flex-1" style={{ color: TEXT.next }} numberOfLines={2}>
                   {t('nav.then', { defaultValue: 'Luego:' })} {nextStepLabel}
                 </Text>
               </>
@@ -180,28 +186,28 @@ function NavigationOverlayInner({
             {onToggleVoice && (
               <Pressable
                 onPress={onToggleVoice}
-                className="w-7 h-7 rounded-full items-center justify-center"
+                style={TOUCH}
                 accessibilityRole="button"
                 accessibilityLabel={voiceEnabled ? t('nav.voice_off') : t('nav.voice_on')}
-                hitSlop={8}
               >
                 <Ionicons
                   name={voiceEnabled ? 'volume-high' : 'volume-mute'}
-                  size={14}
-                  color={voiceEnabled ? colors.primary[400] : colors.neutral[500]}
+                  size={18}
+                  color={voiceEnabled ? colors.brand.white : colors.neutral[400]}
                 />
               </Pressable>
             )}
             <Pressable
               onPress={onStop}
-              className="px-2.5 py-1 rounded-full bg-error/20"
+              style={TOUCH}
               accessibilityRole="button"
               accessibilityLabel={t('nav.stop', { defaultValue: 'Detener navegación' })}
-              hitSlop={4}
             >
-              <Text className="text-xs font-bold" style={{ color: TEXT.stop }}>
-                {t('nav.stop_short', { defaultValue: 'Salir' })}
-              </Text>
+              <View className="px-2.5 py-1 rounded-full bg-error/20">
+                <Text className="text-xs font-bold" style={{ color: TEXT.stop }}>
+                  {t('nav.stop_short', { defaultValue: 'Salir' })}
+                </Text>
+              </View>
             </Pressable>
           </View>
         )}

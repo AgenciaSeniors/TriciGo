@@ -114,6 +114,19 @@ describe('navigation banner text', () => {
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('the arrow stands out as much as a sign on the road, and the orange is left to the step\'s button (TG-8)', async () => {
+    await renderBanner();
+    const banner = document.querySelector<HTMLElement>('[data-testid="nav-banner"]')!;
+    const tile = document.querySelector<HTMLElement>('[data-testid="nav-maneuver"]')!;
+    expect(contrast(parseColor('#111111')!, parseColor(tile.style.backgroundColor)!)).toBeGreaterThan(15);
+    expect(banner.innerHTML).not.toMatch(/255, ?77, ?0|FF4D00|primary-\d/i);
+  });
+
+  it('the next street is not cut short: it has a second line in the same row (TG-8)', async () => {
+    await renderBanner();
+    expect(getComputedStyle(getByText(/^Luego: /)).getPropertyValue('-webkit-line-clamp')).toBe('2');
+  });
+
   // TG-89: what the driver has to know about the route, next to the maneuver.
   it.each<[VehicleRouteNotice['status'], RegExp]>([
     ['avoided', /^Ruta sin pasar por: Túnel de la bahía$/],
@@ -122,6 +135,11 @@ describe('navigation banner text', () => {
     const { nw } = await renderBanner({ vehicleRoute: { status, place: 'Túnel de la bahía' } });
     const m = measure(getByText(text), nw);
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('a stretch it could not leave out does not look like the grey lines around it', async () => {
+    const { nw } = await renderBanner({ vehicleRoute: { status: 'unavoidable', place: 'Túnel de la bahía' } });
+    expect(measure(getByText(/no puede pasar por ahí/), nw).text).not.toBe(measure(getByText(/^Luego: /), nw).text);
   });
 
   it('says nothing about it on any other route', async () => {
