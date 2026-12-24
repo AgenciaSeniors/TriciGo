@@ -104,6 +104,8 @@ export function SosButton({ available, ride, userId, driverLocation, onOutcome }
       <button
         type="button"
         className="track-sos"
+        // The map leaves its place free (lib/map/camera.ts).
+        data-covers-map
         aria-label={t('track.sos_button_aria', { defaultValue: 'SOS: llamar a emergencias' })}
         onClick={() => { void handleClick(); }}
       >
