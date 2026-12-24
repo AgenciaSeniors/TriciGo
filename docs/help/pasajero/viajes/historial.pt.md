@@ -17,7 +17,7 @@
 
 1. No app, abra **Minhas viagens**. Toque em **Filtros** e escolha o **Tipo de serviço** ou o **Método de pagamento**. Você pode combinar os dois.
 2. Para encontrar uma entrega, escolha **Entregas**. Para ver só as entregas de bicicleta, escolha **Bicicleta**.
-3. Toque em uma viagem para ver os detalhes. Se não a encontrar, use **Limpar filtros** e depois **Carregar mais** no fim da lista.
+3. Toque em uma viagem para ver os detalhes. Se não a encontrar, use **Limpar filtros** e depois **Carregar mais** no fim da lista. Se as próximas não carregarem, as que você já vê continuam ali: toque em **Tentar novamente** embaixo.
 4. Quando aparecerem as viagens de que você precisa, toque no ícone de download ao lado do título (**Exportar CSV**) e escolha onde salvar ou compartilhar o arquivo.
 
 ## No site

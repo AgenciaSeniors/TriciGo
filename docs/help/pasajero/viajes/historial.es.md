@@ -17,7 +17,7 @@
 
 1. En la app, abre **Mis viajes**. Toca **Filtros** y elige el **Tipo de servicio** o el **Método de pago**. Puedes combinar los dos.
 2. Para buscar un envío, elige **Mensajería**. Si solo quieres ver los envíos en bicicleta, elige **Bicicleta**.
-3. Toca un viaje para ver los detalles. Si no lo encuentras, usa **Limpiar filtros** y luego **Cargar más** al final de la lista.
+3. Toca un viaje para ver los detalles. Si no lo encuentras, usa **Limpiar filtros** y luego **Cargar más** al final de la lista. Si los siguientes no cargan, los que ya ves se quedan: toca **Reintentar** debajo.
 4. Cuando veas los viajes que necesitas, toca el icono de descarga junto al título (**Exportar CSV**) y elige dónde guardar o compartir el archivo.
 
 ## En la web
