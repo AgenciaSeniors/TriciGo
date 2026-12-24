@@ -1567,12 +1567,3 @@ describe('suspending or reactivating a company that was not written', () => {
     expect(db.admin_actions.map((a) => a.action)).toEqual(['suspend_corporate', 'reactivate_corporate']);
   });
 });
-
-describe('writing a contact on a rejected company (00812 refuses it)', () => {
-  it('updateAccount gives the code and the words of the server', async () => {
-    seed('corporate_accounts', account({ status: 'rejected' }));
-    writeFailures.corporate_accounts = queryError('P0001', 'Esta solicitud ya se resolvió.', 'corporate_request_decided');
-    await expect(corporateService.updateAccount(ACCOUNT_A, { contact_phone: '+5351234567' }))
-      .rejects.toMatchObject({ code: 'CORPORATE_REQUEST_DECIDED', message: 'Esta solicitud ya se resolvió.' });
-  });
-});

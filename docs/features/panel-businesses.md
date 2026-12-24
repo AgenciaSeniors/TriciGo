@@ -36,9 +36,9 @@ contact_erased says so in the row. Fleets keep their contact. The name and
 the tax ID of the account stay, and so does the digest of the request in
 corporate_request_receipts (00793), which no client reads.
 The owner of a rejected company can still update the account. The trigger
-refuses a phone or an email written back into it, with the same DETAIL. A
-fleet form that is sent again after that rejection starts another account
-(createFleetRequestSubmission).
+refuses a phone or an email written back into it, with the same DETAIL. The
+only screen that does it is the fleet form sent again after its first try
+failed half way: it shows that text, and opened again it is a new request.
 A request is decided once, whoever writes. The same trigger refuses, with
 DETAIL corporate_request_decided, any other status for a rejected account,
 and anything but suspended and approved for an approved one. That covers a

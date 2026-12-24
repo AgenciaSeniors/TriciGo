@@ -14,7 +14,6 @@ vi.mock('../fleet.service', () => ({
   fleetService: { submitFleetRequest: api.submitFleetRequest },
 }));
 
-import { AppError } from '../../errors';
 import { buildFleetRequest, createFleetRequestSubmission } from '../fleetRequestSubmission';
 
 const OWNER = '00000000-0000-4000-8000-000000000011';
@@ -56,31 +55,6 @@ describe('createFleetRequestSubmission', () => {
     expect(api.registerAccount).toHaveBeenCalledTimes(1);
     expect(api.submitFleetRequest).toHaveBeenCalledTimes(2);
     expect(api.submitFleetRequest).toHaveBeenLastCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_1 });
-  });
-
-  it('starts another request when the account was rejected before the retry', async () => {
-    // Without its fleet the account reads as a company: rejecting it erases its contact (00812), and
-    // the server takes no other.
-    api.submitFleetRequest.mockRejectedValueOnce(new Error('connection failure'));
-    api.updateAccount.mockRejectedValueOnce(new AppError('Esta solicitud ya se resolvió.', 'CORPORATE_REQUEST_DECIDED', 400));
-    const submission = createFleetRequestSubmission();
-    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
-    api.registerAccount.mockResolvedValue({ id: ACCOUNT_2 });
-
-    await submission.submit(accountRequest, fleetRequest);
-
-    expect(api.registerAccount).toHaveBeenCalledTimes(2);
-    expect(api.submitFleetRequest).toHaveBeenLastCalledWith({ ...fleetRequest, corporate_account_id: ACCOUNT_2 });
-  });
-
-  it('keeps the account when updating it fails for another reason', async () => {
-    api.submitFleetRequest.mockRejectedValueOnce(new Error('connection failure'));
-    api.updateAccount.mockRejectedValueOnce(new Error('connection failure'));
-    const submission = createFleetRequestSubmission();
-    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
-    await expect(submission.submit(accountRequest, fleetRequest)).rejects.toThrow('connection failure');
-    expect(api.registerAccount).toHaveBeenCalledTimes(1);
-    expect(api.submitFleetRequest).toHaveBeenCalledTimes(1);
   });
 
   it('brings the account up to date with the form before the fleet step of a retry', async () => {

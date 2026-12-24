@@ -395,8 +395,7 @@ export const corporateService = {
         .from('corporate_accounts')
         .update(updates)
         .eq('id', accountId);
-      // A rejected company does not take a contact back (00812).
-      if (error) throw corporateServerRejection(error) ?? error;
+      if (error) throw error;
       return;
     }
 
