@@ -1929,7 +1929,10 @@ export default function BookPage() {
                     >
                       <img src={svc.icon} alt="" className="book-service-icon" style={motoLocked ? { opacity: 0.5 } : undefined} />
                       <div className="book-service-text">
-                        <div className="book-service-name">{t(svc.labelKey, { defaultValue: svc.defaultLabel })}</div>
+                        <div className="book-service-name">
+                          {isSelected && <ChoiceMark />}
+                          {t(svc.labelKey, { defaultValue: svc.defaultLabel })}
+                        </div>
                         <div className="book-service-note">
                           {motoLocked
                             ? motoModeBlocked && motoCard.requestable

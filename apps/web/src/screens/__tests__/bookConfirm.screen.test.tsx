@@ -87,6 +87,15 @@ function holdThePrice() {
   return { release, asked: () => waitFor(() => expect(asked.now).toBe(true), WAIT_MS) };
 }
 
+it('the mark goes with the service that is chosen, and only there', async () => {
+  const marked = () => [...document.querySelectorAll<HTMLButtonElement>('.book-service-pick')]
+    .filter((b) => b.querySelector('svg')).map((b) => [b.getAttribute('aria-pressed'), b.querySelector('.book-service-name')?.textContent]);
+  await open();
+  expect(marked()).toEqual([['true', 'Triciclo']]);
+  await press(pick(/^Moto(?! Deportiva)/));
+  await waitFor(() => expect(marked()).toEqual([['true', 'Moto']]));
+});
+
 describe('a promotion after the price changes', () => {
   it('is counted again on the new price, in the row and on the button', async () => {
     await open();

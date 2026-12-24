@@ -257,6 +257,9 @@
 }
 
 .book-service-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 0.95rem;
   font-weight: 600;
 }
