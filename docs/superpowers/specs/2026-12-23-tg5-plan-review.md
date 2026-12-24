@@ -517,10 +517,13 @@ cases the message says what is in the way.
 
 ### P2-11 · New tables and the rest of the system
 
-- `anonymize_user_references` (00496, 00657) makes an account deletion fail
-  with `deletion_incomplete` when a table points to the user and is not
-  registered. Invitations, grants, quotes, holds, intents, extras, returns and
-  claims all will.
+- `anonymize_user_references` (00496, 00657) finds by itself every foreign key to
+  `users` that is not CASCADE and moves it to the anonymous user, so the new
+  tables need no registration. *(Corrected on 24 December: this point first said
+  that they did.)* What can still stop an account deletion with
+  `deletion_incomplete` is a unique key that includes the user: the second person
+  to leave collides with the first. Invitations, grants and claims have to leave
+  that user out of theirs, as 00657 does.
 - Recipients are not users. The plan stores their name, phone and address in
   intents and receipts and sets no retention.
 - Support cannot change the vehicle of a shipment or of a company ride
