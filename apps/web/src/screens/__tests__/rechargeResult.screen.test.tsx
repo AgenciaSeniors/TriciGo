@@ -476,13 +476,13 @@ describe('/wallet', () => {
     expect(screenText()).not.toMatch(/not available|contact abroad/i);
   });
 
-  it('a payment it cannot read is in process, not failed or received', async () => {
+  it('a payment it cannot read is not in process, failed or received: it could not be checked', async () => {
     await backend.signIn(USER);
     backend.onPath('/rest/v1/payment_intents', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
     openAt(`/wallet?intent=${INTENT}`);
     await renderScreen(WalletPage);
-    await waitFor(() => expect(screenText()).toContain('Pago en proceso'));
-    expect(screenText()).not.toMatch(/Pago no completado|Pago recibido|not found|Generando recibo/);
+    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar si tienes un pago pendiente.'));
+    expect(screenText()).not.toMatch(/Pago en proceso|Pago no completado|Pago recibido|not found|Generando recibo/);
   });
 
   it('a decline waits, with no way to pay again, and the payment that follows shows as credited', async () => {

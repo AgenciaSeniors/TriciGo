@@ -582,21 +582,89 @@ describe('TG-454: a payment of another account', { timeout: 30_000 }, () => {
     expect(reads(RESULT)).toHaveLength(1);
   });
 
-  it('while nobody can say whose it is, it claims nothing and offers no other payment', async () => {
+  const ASKING = 'Comprobando si tienes un pago pendiente…';
+  const UNREAD = 'No pudimos comprobar si tienes un pago pendiente.';
+  /** Its state, its reference and what can be done with it: none of it for somebody it may not belong to. */
+  const SAYS_OF_IT = /Pago en proceso|Salí sin pagar|E0000000|Pago no completado|Recarga exitosa|pagado|procesad/;
+  const purchase = () => document.getElementById('wallet-recharge')!;
+
+  it('while nobody can say whose it is, it says nothing of it and offers no other payment', async () => {
     backend.onPath(PAYMENTS, down);
     await renderScreen(WalletPage);
-    await waitFor(() => expect(reads(PAYMENTS)).toHaveLength(1));
-    await flush();
-    expect(screenText()).toContain('Pago en proceso');
-    expect(screenText()).not.toContain('Recarga exitosa');
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
     expect(screenText()).not.toContain('Continuar al pago');
+    // The balance and the history are of this account: they stay.
+    expect(screenText()).toContain('Feliz cumple');
+    expect(reads(RESULT)).toHaveLength(0);
     expect(window.location.search).toBe(`?intent=${INTENT}`);
     // Asking the provider can close the payment, and it may be of somebody else.
-    await press(getButton('Salí sin pagar'));
     expect(backend.calls('check-netopia-payment')).toHaveLength(0);
     backend.onPath(PAYMENTS, paymentOf(RIDER));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+  });
+
+  it('a question on its way says that it is checking, not that there is a payment', async () => {
+    const answer = gate();
+    backend.onPath(PAYMENTS, async (req) => { await answer.wait; return paymentOf(RIDER)(req); });
+    backend.onPath(RESULT, () => json('processing'));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain(ASKING));
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
+    expect(screenText()).not.toContain('Continuar al pago');
+    // Once it is known, straight to it: the form to pay is not drawn in between.
+    const drawn = await drawnDuring(async () => {
+      await answer.open();
+      await waitFor(() => expect(purchase().textContent).toContain('Pago en proceso'));
+    });
+    expect(drawn).not.toContain('Continuar al pago');
+    expect(purchase().textContent).toContain('E0000000');
+  });
+
+  it('another account that signs in, when whose it is cannot be read, sees nothing of the one before', async () => {
+    backend.onPath(RESULT, () => json('processing'));
+    backend.onPath(PAYMENTS, paymentOf(RIDER));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain('E0000000'));
+    backend.onPath(PAYMENTS, down);
+    await act(async () => { await backend.signIn({ id: OTHER }); });
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
+    // It is of the other account after all: as if it had never been there.
+    backend.onPath(PAYMENTS, (req) => emptyRestResponse(req));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Continuar al pago'));
+    expect(window.location.search).toBe('');
+  });
+
+  it('"Reintentar" asks once, says so meanwhile and keeps the focus on its card', async () => {
+    backend.onPath(PAYMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    const answer = gate();
+    backend.onPath(PAYMENTS, async (req) => { await answer.wait; return paymentOf(RIDER)(req); });
+    const asked = reads(PAYMENTS).length;
+    const retry = getButton('Reintentar');
+    await act(async () => { retry.focus(); });
+    await press(retry);
+    expect(purchase().textContent).toContain(ASKING);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect(reads(PAYMENTS)).toHaveLength(asked + 1);
+    expect(document.activeElement).toBe(purchase());
+    await answer.open();
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    expect(document.activeElement).toBe(purchase());
+  });
+
+  it('"Reintentar" that fails again says it again', async () => {
+    backend.onPath(PAYMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(queryAllButtons('Reintentar')).toHaveLength(1);
+    expect(screenText()).not.toContain('Continuar al pago');
   });
 });
 
