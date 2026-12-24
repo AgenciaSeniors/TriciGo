@@ -38,8 +38,13 @@ const ERROR = 'MapboxOfflineRegionError';
 
 /** What Mapbox's store says when a load of the same region takes the place of this one. */
 const REPLACED = 'Group load with same identifier started';
-/** What it says when it cannot even ask which tile packs there are. The end is the text of the network client. */
-const NO_STYLE = "Failed to resolve tileset descriptors: Couldn't connect to server";
+/** What it says of a load that a full phone stopped, of one that was canceled and of one whose region was deleted. */
+const STOPPED = 'Load was canceled';
+/** What it says when it cannot even ask which tile packs there are. The end is the text of what failed. */
+const noStyle = (why: string): string => `Failed to resolve tileset descriptors: ${why}`;
+const NO_SERVER = "Couldn't connect to server";
+/** Its text when there are under 12 MB free, plus the file. That this is what follows the colon was not read: it is a guess. */
+const NO_ROOM = 'The available space on disk [8388608] is lower than low disk space abort threshold [12582912] and that does not allow to download file';
 
 /** Bytes per tile pack, by index zoom. Round numbers, not measured: only the tests read them. */
 const PACK_BYTES: Record<string, number> = { 6: 3_000_000, 11: 500_000, 12: 400_000 };
@@ -162,6 +167,8 @@ export class FakePhone {
   tellsAll = false;
   /** Deleting a region also frees its tile packs. The SDK can keep them until it needs the room. */
   forgetsTiles = false;
+  /** How long the load of a deleted region takes to say that it was canceled. */
+  cancelMs = 0;
   /** Regions the store refuses to delete. Android answers as if it had. */
   undeletable = new Set<string>();
   /** Tile packs and styles that came from the network, in order: what the person paid for. */
@@ -326,7 +333,15 @@ export class FakePhone {
     if (!pack) return null;
     if (pack.invalid) throw new Error(`Pack: ${name} has already been deleted`);
     pack.invalid = true;
-    if (!this.undeletable.has(name)) this.regions.delete(name);
+    if (!this.undeletable.has(name)) {
+      this.regions.delete(name);
+      const load = this.loads.get(name);
+      if (load) {
+        load.canceled = true;
+        this.loads.delete(name);
+        setTimeout(() => this.emit(ERROR, { name, message: STOPPED }), this.cancelMs);
+      }
+    }
     if (this.forgetsTiles) {
       const needed = new Set([...this.regions.values()].flatMap((region) => region.needs));
       for (const tilePack of this.tilePacks) if (!needed.has(tilePack)) this.tilePacks.delete(tilePack);
@@ -386,7 +401,7 @@ export class FakePhone {
 
     if (!this.online) {
       if (this.offlineLoads === 'hang') return void again();
-      if (style) return this.fail(load, NO_STYLE);
+      if (style) return this.fail(load, noStyle(NO_SERVER));
       return this.giveUpOn(missing!, load, region);
     }
     const refusal = this.failLoads.get(load.id);
@@ -398,8 +413,7 @@ export class FakePhone {
       return this.fail(load, waste);
     }
     if (missing && this.badTilePack !== null && region.needs[this.badTilePack] === missing) return this.giveUpOn(missing, load, region);
-    // Not what the store says: for a full phone it is "Load was canceled", the words of a cancel. The app does not tell one from the other yet.
-    if (this.freePacks <= 0) return this.fail(load, 'No space left on device');
+    if (this.freePacks <= 0) return this.fail(load, style ? noStyle(NO_ROOM) : STOPPED);
     if (new Set([...this.regions.values()].flatMap((r) => r.needs)).size > this.packLimit) {
       return this.fail(load, `The tile region '${load.id}' can't be loaded because it would increase the number of mapbox tiles to 751, which is beyond the maximum allowed 750 tiles.`);
     }
