@@ -127,15 +127,17 @@ export const colors = {
     rejected: '#EF4444',
   },
 
-  // Loading placeholders (Skeleton in @tricigo/ui). 3:1 or more, the rule for
-  // non-text UI, against every surface they are drawn on, also at the faint
-  // end of the pulse (SKELETON_OPACITY.min = 0.85): light 3.15:1 on the cuban
-  // elev2 #F4EEE2, 3.19:1 inside SkeletonCard (#F0F0F0), 3.44:1 on paper;
-  // dark 3.19:1 on #18203A, 3.44:1 on elev1, 3.65:1 on the navy paper. They
-  // were #E2E8F0 and #262626 at 40-80 % opacity, 1.03-1.27:1 (TG-115).
+  // Loading placeholders (Skeleton in @tricigo/ui): seen, and lighter than the
+  // page that comes after them. Eduardo chose this tone on 2026-12-23. The one
+  // before (#7A726B and #6B7F8F) reached the 3:1 of a control, and weighed more
+  // than the page. A placeholder says nothing and is not touched, so that rule
+  // is not for it. 1.35:1 or more on every surface, also at the faint end of
+  // the pulse (SKELETON_OPACITY.min = 0.85): light 1.37:1 on the cuban elev2
+  // #F4EEE2, 1.55:1 on white; dark 1.45:1 on #18203A. They started as #E2E8F0
+  // and #262626 at 40-80 % opacity, 1.03-1.27:1, which nobody saw (TG-115).
   skeleton: {
-    light: '#7A726B',
-    dark: '#6B7F8F',
+    light: '#CFC7B9',
+    dark: '#33405F',
   },
 } as const;
 

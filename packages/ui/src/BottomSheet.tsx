@@ -68,6 +68,8 @@ export interface BottomSheetProps {
    * keeps its KeyboardAvoidingView padding.
    */
   avoidKeyboard?: boolean;
+  /** The panel's colour over a screen that does not follow the theme, as the driver's trip, always dark. */
+  panelColor?: string;
 }
 
 export function BottomSheet({
@@ -76,6 +78,7 @@ export function BottomSheet({
   children,
   className,
   avoidKeyboard = false,
+  panelColor,
 }: BottomSheetProps) {
   const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
@@ -210,15 +213,24 @@ export function BottomSheet({
         <View
           testID="bottom-sheet-panel"
           className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 ${className ?? ''}`}
-          style={{ maxHeight: panelMaxHeight, paddingTop: keyboardUp ? KEYBOARD_GAP : 16, paddingBottom: panelPaddingBottom }}
+          style={{
+            // Only when there is one: on a phone, the key with undefined takes away the color of the class,
+            // and the sheet is left with no background.
+            ...(panelColor ? { backgroundColor: panelColor } : null),
+            maxHeight: panelMaxHeight,
+            paddingTop: keyboardUp ? KEYBOARD_GAP : 16,
+            paddingBottom: panelPaddingBottom,
+          }}
         >
           {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
           {!keyboardUp && (
             <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
           )}
           {/* Keep the same scroll parent with or without the IME. Adding it
-              on keyboardDidShow would remount the focused field (TG-405). */}
-          {Platform.OS === 'android' && avoidKeyboard && !hasFormScrollView(children) ? (
+              on keyboardDidShow would remount the focused field (TG-405). iOS too:
+              the panel is capped at 88 % there as well, and on a 375 x 667 iPhone
+              the button that sends a form was under its edge (review of #2096). */}
+          {Platform.OS !== 'web' && avoidKeyboard && !hasFormScrollView(children) ? (
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"

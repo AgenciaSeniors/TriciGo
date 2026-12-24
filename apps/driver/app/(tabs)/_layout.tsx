@@ -26,8 +26,10 @@ export default function TabLayout() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.brand.orange,
-          // #A3A3A3 on the fixed #141418 bar: 7.3:1 (neutral-500 was 3.9:1). TG-100.
+          // neutral[500] was at 3.87:1 on the bar.
           tabBarInactiveTintColor: colors.neutral[400],
+          // A name has 72 points at 360 wide: with the phone's text at 130 % it read «Gananc…».
+          tabBarAllowFontScaling: false,
           tabBarStyle: inActiveTrip
             ? { display: 'none' }
             : {
