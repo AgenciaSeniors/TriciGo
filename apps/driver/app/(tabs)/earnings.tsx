@@ -285,7 +285,8 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
                     <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ color: palette.ink.secondary }}>{label}</Text>
+                      {/* The label wraps: at 360 dp a long one pushed its amount off the card. */}
+                      <Text style={{ color: palette.ink.secondary, flexShrink: 1 }}>{label}</Text>
                       <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}

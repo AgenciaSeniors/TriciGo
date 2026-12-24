@@ -472,6 +472,8 @@
     "distance_clamped": "Distancia ajustada por la app — GPS inconsistente.",
     "collect_cash_amount": "Cobrar {{amount}} en efectivo",
     "wallet_portion": "{{amount}} del saldo del pasajero",
+    "no_cash_company": "Lo paga la empresa. No cobres efectivo.",
+    "no_cash_tricicoin": "Ya se pagó con TriciCoin. No cobres efectivo.",
     "downloading_receipt": "Generando recibo…",
     "done_toast_title": "¡Viaje cobrado!",
     "done_toast_subtitle": "Buscando tu próximo viaje...",
