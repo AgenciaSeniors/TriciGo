@@ -137,7 +137,7 @@ describe('web /book, the fare summary', () => {
 
   it('with a code, the rows add up and the dollars are of the final price', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
+      json({ valid: true, promotion_id: 'p1', promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
     window.history.replaceState({}, '', '/book?promo=BIENVENIDA');
     await pricedPage();
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
@@ -172,7 +172,7 @@ describe('web /book, a partner place at the destination', () => {
   it('takes its discount off and names it, and the larger one wins over a code', async () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+      json({ valid: true, promotion_id: 'p1', promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
     window.history.replaceState({}, '', '/book?promo=CIEN');
     await pricedPage();
     const lines = [

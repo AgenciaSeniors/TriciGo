@@ -44,6 +44,7 @@ import HomeScreen from '../../../app/(tabs)/index';
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
 
+const PROMO_ID = '44444444-4444-4444-8444-444444444444';
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
   phone: '+5350000001',
@@ -119,7 +120,7 @@ beforeEach(async () => {
   });
   backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => {
     const { p_code, p_fare_amount } = req.body as { p_code: string; p_fare_amount: number };
-    return json({ valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', code: p_code, type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
+    return json({ valid: true, promotion_id: PROMO_ID, code: p_code, type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
   });
   backend.onPath('/rest/v1/rides', (req) => {
     if (req.method !== 'POST') return emptyRestResponse(req);
@@ -796,7 +797,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
   it('keeps the home code after an automatic 503 and waits for a tap to retry', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
       ? outage()
-      : json({ valid: true, discount_amount: 125 }));
+      : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 }));
     await showHomePromos('REVIEW25');
     await waitFor(() => {
       expect(checks()).toBe(1);
@@ -817,7 +818,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A second request succeeds so a regression fails the count instead of looping.
     backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
       ? outage()
-      : json({ valid: true, discount_amount: 150 }));
+      : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 150 }));
     await showHomePromos('REVIEW25');
     await waitFor(() => expect(useRideStore.getState().promoEntry).toMatchObject({ origin: 'home', autoCheck: false }));
     expect(checks()).toBe(1);
@@ -921,7 +922,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     const validation = deferredResponse();
     backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => checks() === 1
       ? validation.pending
-      : json({ valid: true, discount_amount: (req.body as { p_fare_amount: number }).p_fare_amount === 1450 ? 145 : 125 }));
+      : json({ valid: true, promotion_id: PROMO_ID, discount_amount: (req.body as { p_fare_amount: number }).p_fare_amount === 1450 ? 145 : 125 }));
     try {
       await showHomePromos('REVIEW25');
       await waitFor(() => expect(checks()).toBe(1));
@@ -936,7 +937,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Espera, validando código...' }));
       expect(requests('/rest/v1/rides').filter((req) => req.method === 'POST')).toHaveLength(0);
 
-      await act(async () => { validation.respond(json({ valid: true, discount_amount: 125 })); });
+      await act(async () => { validation.respond(json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 })); });
       // Remounting re-prices the trip, so the old validation may be stale even
       // without a vehicle change. Only the current quote may receive a result.
       await waitFor(() => expect(useRideStore.getState().promoResult?.valid).toBe(true));
@@ -957,7 +958,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
   it('keeps a manual validation pending across mounts and lets the rider apply another code afterward', async () => {
     const validation = deferredResponse();
     backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
-      ? validation.pending : json({ valid: true, discount_amount: 125 }));
+      ? validation.pending : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 }));
     try {
       await chooseHotelNacional();
       await typeInto(await openPromoField(), 'MANUAL10');
@@ -997,7 +998,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(useRideStore.getState().promoValidating).toBe(true);
       await act(async () => { useRideStore.getState().resetAll(); });
       expect(useRideStore.getState().promoValidating).toBe(true);
-      await act(async () => { validation.respond(json({ valid: true, discount_amount: 125 })); });
+      await act(async () => { validation.respond(json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 })); });
       await waitFor(() => expect(useRideStore.getState().promoValidating).toBe(false));
       expect(useRideStore.getState().promoCode).toBe('');
       expect(useRideStore.getState().promoResult).toBeNull();
@@ -1272,7 +1273,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       await sleep(50);
     }
     const discount = (percent: number) => () =>
-      json({ valid: true, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: '44444444-4444-4444-8444-444444444444' });
+      json({ valid: true, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: PROMO_ID });
 
     async function tapAndCheck(expectedFares: number[], price: string) {
       await press(getButton('Aplicar'));
@@ -1366,7 +1367,6 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
 
   // The trip is priced again every 60 s, also while "Aplicar" waits for its answer.
   describe('the price changes during "Aplicar"', () => {
-    const PROMO_ID = '44444444-4444-4444-8444-444444444444';
     const fares = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount);
     const tenPercent = (fare: number) => json({ valid: true, discount_amount: Math.floor(fare * 0.1), promotion_id: PROMO_ID });
     const original = MIN_FARE.triciclo_basico!;
@@ -1587,7 +1587,6 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
 
   // Each opening of the sheet asks again. Until it knows, the home code applied before neither shows nor goes with the ride.
   describe('the sheet opened again with the home code applied', () => {
-    const PROMO_ID = '44444444-4444-4444-8444-444444444444';
     const signupPromotion = () => json([{
       code: 'SIGN25', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
       first_ride_only: true, valid_until: null, signup_code: 'VIGO',
@@ -1731,7 +1730,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     it('on its first booking: its own check, never the answer still on its way for the previous rider', async () => {
       const first = deferredResponse();
       backend.onPath('/rest/v1/rpc/validate_promo_code', (req) =>
-        (req.body as { p_user_id: string }).p_user_id === RIDER.id ? first.pending : json({ valid: true, discount_amount: 50 }));
+        (req.body as { p_user_id: string }).p_user_id === RIDER.id ? first.pending : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 50 }));
       try {
         await showHomePromos('HOLA20');
         await waitFor(() => expect(checkedFor()).toEqual([RIDER.id]));
@@ -1739,7 +1738,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
         await waitFor(() => getByText('HOLA20'));
         await chooseHotelNacional({ render: false });
         expect((await openPromoField()).value).toBe('HOLA20');
-        await act(async () => { first.respond(json({ valid: true, discount_amount: 125 })); });
+        await act(async () => { first.respond(json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 })); });
         await waitFor(() => getButton('Solicitar viaje Triciclo · 1,200 CUP'));
         expect(checkedFor()).toEqual([RIDER.id, OTHER.id]);
       } finally {
