@@ -84,7 +84,7 @@ describe('web gift', () => {
     expect(field('gift-amount').value).toBe('500');
     send = () => json('99999999-9999-4999-8999-999999999999');
     await press(getButton(label));
-    await waitFor(() => expect(screenText()).toContain(tr('gift.success_msg', { amount: '500 TriciCoin', name: 'Luis A.' })));
+    await waitFor(() => expect(screenText()).toContain(web('gift.sent_once', { amount: '500 TriciCoin', name: 'Luis A.' })));
     // The same key: a first try that did reach the server is not charged twice.
     const keys = sends().map((r) => (r.body as { p_idempotency_key: string }).p_idempotency_key);
     expect(keys.at(-1)).toBeTruthy();
@@ -109,8 +109,9 @@ describe('web gift', () => {
     };
     const sentAgain = async () => {
       await press(getButton(label()));
-      await waitFor(() => expect(screenText()).toContain(tr('gift.success_msg', { amount: '500 TriciCoin', name: 'Luis A.' })));
+      await waitFor(() => expect(screenText()).toContain(web('gift.sent_once', { amount: '500 TriciCoin', name: 'Luis A.' })));
     };
+    afterEach(() => { vi.restoreAllMocks(); });
 
     it('the same gift after «Cambiar» keeps its key: the server does not charge it twice', async () => {
       await loseOne();
@@ -127,6 +128,50 @@ describe('web gift', () => {
       await write('LUIS1234', '500');
       await sentAgain();
       expect(new Set(keys()).size).toBe(1);
+    });
+
+    it('is the same gift for as long as the page says so, whatever the time and the message', async () => {
+      await loseOne();
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, 'now').mockImplementation(() => real() + 3 * 60 * 60_000);
+      expect(alertText()).toBe(web('gift.send_unknown'));
+      await typeInto(field('gift-note'), 'Feliz Navidad');
+      await sentAgain();
+      expect(new Set(keys()).size).toBe(1);
+    });
+
+    it('also in a browser that keeps nothing', async () => {
+      const storage = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
+      Object.defineProperty(window, 'sessionStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } });
+      try {
+        await loseOne();
+        await sentAgain();
+        expect(new Set(keys()).size).toBe(1);
+      } finally {
+        Object.defineProperty(window, 'sessionStorage', storage);
+      }
+    });
+
+    it('a refusal of the second try never says that nothing was charged, and a third one keeps the key', async () => {
+      await loseOne();
+      send = () => json({ code: 'P0001', message: 'Forbidden: can only gift from your own wallet', details: null, hint: null }, { status: 400 });
+      await press(getButton(label()));
+      await waitFor(() => expect(alertText()).toBe(web('gift.refused_again')));
+      send = () => json('99999999-9999-4999-8999-999999999999');
+      await sentAgain();
+      expect(new Set(keys()).size).toBe(1);
+    });
+
+    it('a first try that the server refused is over: the next one is another gift', async () => {
+      send = () => json({ code: 'P0001', message: 'Your wallet is frozen', details: null, hint: null }, { status: 400 });
+      await renderScreen(GiftPage);
+      await write('LUIS1234', '500');
+      await press(getButton(label()));
+      await waitFor(() => expect(alertText()).toBe(web('gift.refused_frozen')));
+      send = () => json('99999999-9999-4999-8999-999999999999');
+      await press(getButton(label()));
+      await waitFor(() => expect(screenText()).toContain(tr('gift.success_msg', { amount: '500 TriciCoin', name: 'Luis A.' })));
+      expect(new Set(keys()).size).toBe(2);
     });
 
     it('another amount is another gift, and so is the same one once it went out', async () => {

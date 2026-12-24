@@ -283,6 +283,8 @@
     "missing_amount": "Escribe el monto para enviar el regalo.",
     "send_to": "Enviar {{amount}} a {{name}}",
     "send_unknown": "No sabemos si el regalo salió. Puedes enviarlo otra vez igual: si ya salió, no se cobra de nuevo.",
+    "sent_once": "El regalo de {{amount}} a {{name}} salió, y se cobró una sola vez.",
+    "refused_again": "No se pudo ahora, y no sabemos si salió la vez anterior. Mira los movimientos de tu billetera.",
     "send_failed": "No pudimos enviar el regalo y no se cobró nada. Inténtalo de nuevo.",
     "refused_balance": "Tu saldo ya no alcanza para este regalo. Escribe un monto menor.",
     "refused_frozen": "Tu billetera está bloqueada. Escríbenos a soporte.",

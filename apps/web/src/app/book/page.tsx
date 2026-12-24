@@ -656,9 +656,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
       sessionStorage.removeItem('tricigo_book_draft');
-      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug; guest?: { owner?: string; name?: string } };
+      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug; owner?: string; guest?: { name?: string } };
       // The trip of another account of this browser.
-      if (d.guest && d.guest.owner !== user.id) return;
+      if (d.owner !== user.id) return;
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
       // TG-105: the texts of a ride are stored text; send what the server resolves.
       // TG-126: a draft's text is the ride's address, never a separate name.
@@ -671,7 +671,12 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       // Each setter reads the other end as it was before the draft: with both, nothing is left to choose.
       if (ok(d.pickup) && ok(d.dropoff)) setSelectionStep('done');
       if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
-      if (d.guest) setDraftGuest({ name: String(d.guest.name ?? '') });
+      if (d.guest) {
+        setDraftGuest({ name: String(d.guest.name ?? '') });
+        // A ride for someone else is paid whole in one way: with the split payment that this browser
+        // remembers, the passenger was dropped.
+        setPaymentMethod((method) => (method === 'mixed' ? 'cash' : method));
+      }
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2171,7 +2176,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 <FareLines
                   fare={fare}
                   tricicoin={paymentMethod === 'tricicoin'}
-                  discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                  discountFrom={partnerDiscountCup > promoDiscountCup ? partnerDiscount?.place_name
                     : signupPromo && showsSignupPromo ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                   waitTerms={selectedEstimate.wait_terms}
                   scheduled={isScheduled}
@@ -2352,7 +2357,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
             {appliedPromo && (
               <p id="book-promo-result" role="status" className="book-hint book-hint--ok">
                 {/* Only the larger one counts, as in the price above: the server takes the place's and uses the code up. */}
-                {partnerDiscountCup > 0 && partnerDiscountCup >= promoDiscountCup
+                {partnerDiscountCup > promoDiscountCup
                   ? t(showsSignupPromo ? 'book.signup_promo_beaten' : 'book.promo_beaten', {
                       place: partnerDiscount?.place_name ?? '', amount: formatPrice(partnerDiscountCup),
                     })

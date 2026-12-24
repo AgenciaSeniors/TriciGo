@@ -10,7 +10,7 @@
 import { act, useState, type ReactNode } from 'react';
 import { i18n } from '@tricigo/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -68,6 +68,7 @@ const summary = () => choices().map((button) => {
 function withDraft(draft: Record<string, unknown> = {}) {
   window.history.replaceState({}, '', '/book?service=moto_standard');
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     ...draft,
@@ -257,7 +258,7 @@ describe('somebody else travels', () => {
 });
 
 describe('«Cambiar a Moto» on a ride for somebody else', () => {
-  const fromTrack = (owner: string) => withDraft({ serviceType: 'moto_standard', guest: { owner, name: 'María Pérez' } });
+  const fromTrack = (owner: string) => withDraft({ serviceType: 'moto_standard', owner, guest: { name: 'María Pérez' } });
 
   it.each([[true], [false]])('is still for them, and asks only for the phone (switch on: %s)', async (on) => {
     guestRides = on;
@@ -270,12 +271,29 @@ describe('«Cambiar a Moto» on a ride for somebody else', () => {
     expect(posted()).toHaveLength(0);
   });
 
-  it('left by another account of this browser is not opened', async () => {
-    fromTrack(SECOND.id);
+  it('is still for them with the split payment that this browser remembers', async () => {
+    localStorage.setItem('tricigo_payment_method', 'mixed');
+    fromTrack(RIDER.id);
+    await openWithPrice();
+    await waitFor(() => expect(summary()).toEqual([guest('ride_for', { name: 'María Pérez' }), book('payment_cash')]), WAIT_MS);
+    await press(getRequestButton());
+    await waitFor(() => expect(getField(guest('phone')).getAttribute('aria-invalid')).toBe('true'));
+    expect(posted()).toHaveLength(0);
+  });
+
+  it.each([
+    ['for somebody else', () => fromTrack(SECOND.id)],
+    ['for themselves', () => withDraft({ serviceType: 'moto_standard', owner: SECOND.id })],
+    ['nobody signed', () => withDraft({ owner: undefined })],
+  ])('left by another account of this browser is not opened: %s', async (_whose, leave) => {
+    leave();
     await renderScreen(BookPage);
     await waitFor(() => getButton(guest('guest')), WAIT_MS);
+    await flush();
+    const ends = Array.from(document.querySelectorAll<HTMLInputElement>('.book-addresses input')).map((input) => input.value);
+    expect(ends).toEqual(['', '']);
     expect(document.body.innerHTML).not.toContain('María Pérez');
-    expect(document.body.innerHTML).not.toContain('Hotel Nacional');
+    expect(isDisabled(getRequestButton())).toBe(true);
   });
 });
 
@@ -285,6 +303,8 @@ describe('another account signs in with the page open', () => {
     let draw!: (n: number) => void;
     await renderScreen(function Host() { draw = useState(0)[1]; return <BookPage />; });
     await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+    const ends = () => Array.from(document.querySelectorAll<HTMLInputElement>('.book-addresses input')).map((input) => input.value);
+    expect(ends()[1]).toBe('Calle 21 y O');
     await chooseGuest();
     await typeInto(getField(guest('name')), 'María Pérez');
     account.user = SECOND;
@@ -292,7 +312,7 @@ describe('another account signs in with the page open', () => {
     await act(async () => { draw(1); });
     await waitFor(() => expect(isDisabled(getRequestButton())).toBe(true));
     expect(document.body.innerHTML).not.toContain('María Pérez');
-    expect(document.body.innerHTML).not.toContain('Hotel Nacional');
+    expect(ends()).toEqual(['', '']);
   });
 });
 

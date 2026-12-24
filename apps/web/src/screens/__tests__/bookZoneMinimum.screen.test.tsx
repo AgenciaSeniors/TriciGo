@@ -70,6 +70,7 @@ beforeEach(async () => {
   });
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Terminal 3', address: 'Aeropuerto José Martí', latitude: 22.9975, longitude: -82.4073 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle O e/ 19 y 21', latitude: 23.1436, longitude: -82.3815 },
   }));

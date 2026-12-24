@@ -80,7 +80,7 @@ beforeEach(async () => {
     restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [TRICICLO_CONFIG] : []),
   );
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'tricicoin');
 });
 

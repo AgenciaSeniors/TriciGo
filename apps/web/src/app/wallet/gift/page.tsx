@@ -19,7 +19,7 @@ import { useAuth } from '../../providers';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { copyText, shareOrCopy } from '@/lib/rideShare';
 import { useShareAction, wasShared } from '@/lib/useShareAction';
-import { forgetGift, giftKey } from '@/lib/giftAttempt';
+import { forgetGift, startGift } from '@/lib/giftAttempt';
 import { serverRefused } from '@/lib/serverVerdict';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
@@ -192,9 +192,11 @@ function GiftForm() {
     : t('web:gift.amount_min');
 
   /** Why the gift did not go out, or that nobody knows whether it did. */
-  const sendProblem = (err: unknown): string => {
+  const sendProblem = (err: unknown, again: boolean): string => {
     // The same gift again keeps its key (lib/giftAttempt.ts), so it is not charged twice.
     if (!serverRefused(err)) return t('web:gift.send_unknown');
+    // It says no to this try, and nobody knows about the one before: never that nothing was charged.
+    if (again) return t('web:gift.refused_again');
     const { message = '', details } = err as { message?: string; details?: unknown };
     const known = SEND_REFUSALS.find(([said]) => said === details || message.startsWith(said));
     return known ? t(known[1]) : t('web:gift.send_failed');
@@ -206,7 +208,8 @@ function GiftForm() {
     if (!user?.id || !recipient || !amountValid || sendingRef.current) return;
     sendingRef.current = true;
     setSendError(null);
-    const gift = { from: user.id, to: recipient.id, amount: numericAmount, note: note.trim() };
+    const gift = { from: user.id, to: recipient.id, amount: numericAmount };
+    const { key, again } = startGift(gift);
     setSubmitting(true);
     try {
       // Web "Regalar" is the passenger surface → gift from customer_cash.
@@ -216,16 +219,18 @@ function GiftForm() {
         numericAmount,
         note.trim() || undefined,
         'customer_cash',
-        giftKey(gift),
+        key,
       );
       forgetGift(gift);
       // The key exists since the round 8 fixes: its {{amount}} and {{name}} need the values
       // (a defaultValue with the text already built is no longer used).
-      setSent(t('gift.success_msg', {
-        defaultValue: 'Le enviaste {{amount}} a {{name}}',
-        amount: formatTRC(numericAmount),
-        name: recipient.full_name,
-      }));
+      setSent(again
+        ? t('web:gift.sent_once', { amount: formatTRC(numericAmount), name: recipient.full_name })
+        : t('gift.success_msg', {
+          defaultValue: 'Le enviaste {{amount}} a {{name}}',
+          amount: formatTRC(numericAmount),
+          name: recipient.full_name,
+        }));
       setRecipient(null);
       setAmount('');
       setNote('');
@@ -233,7 +238,8 @@ function GiftForm() {
       // Refresh balance. A failed refresh keeps the balance already shown.
       void loadBalance();
     } catch (err) {
-      setSendError(sendProblem(err));
+      if (!again && serverRefused(err)) forgetGift(gift);
+      setSendError(sendProblem(err, again));
     } finally {
       sendingRef.current = false;
       setSubmitting(false);

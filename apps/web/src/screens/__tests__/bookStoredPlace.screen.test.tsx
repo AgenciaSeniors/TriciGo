@@ -62,6 +62,7 @@ beforeEach(async () => {
   localStorage.clear();
   window.history.replaceState({}, '', '/book');
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Parque Central', address: 'Parque Independencia, Baracoa', latitude: 20.347, longitude: -74.496 },
   }));
   backend = installFakeSupabase();

@@ -115,6 +115,7 @@ describe('web /book, "Programar viaje"', () => {
   beforeEach(() => {
     // A trip the page restores on load, so there is a price and "Solicitar".
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     }));

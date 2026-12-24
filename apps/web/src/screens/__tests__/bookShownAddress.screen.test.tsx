@@ -147,7 +147,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
       : emptyRestResponse(req))),
       async (shown) => { await press(await waitFor(() => getByText(shown), 8000)); }],
     // "Cambiar a Moto" on the track page opens /book with the ride's own texts.
-    ['the draft of the track page', (text, at) => sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ dropoff: { label: text, address: text, ...at } })), null],
+    ['the draft of the track page', (text, at) => sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, dropoff: { label: text, address: text, ...at } })), null],
   ];
   for (const [source, put, pick] of SOURCES) {
     for (const [kind, write, shown] of [
@@ -172,6 +172,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
     const from = newPoint();
     const to = newPoint();
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: coordinate(from), address: coordinate(from), ...from },
       dropoff: { label: coordinate(to), address: coordinate(to), ...to },
     }));
@@ -194,6 +195,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
     const from = newPoint();
     const to = newPoint();
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'Parque Independencia', address: 'Parque Independencia, Baracoa', ...from },
       dropoff: { label: '4JG2+X45, Baracoa, Cuba', address: '4JG2+X45, Baracoa, Cuba', ...to },
     }));

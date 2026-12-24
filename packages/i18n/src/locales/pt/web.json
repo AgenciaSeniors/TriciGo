@@ -378,6 +378,8 @@
     "missing_amount": "Digite o valor para enviar o presente.",
     "send_to": "Enviar {{amount}} para {{name}}",
     "send_unknown": "Não sabemos se o presente saiu. Você pode enviar o mesmo de novo: se já saiu, não será cobrado outra vez.",
+    "sent_once": "O presente de {{amount}} para {{name}} foi enviado e cobrado uma única vez.",
+    "refused_again": "Não foi possível agora, e não sabemos se foi enviado da vez anterior. Veja os movimentos da sua carteira.",
     "send_failed": "Não conseguimos enviar o presente e nada foi cobrado. Tente de novo.",
     "refused_balance": "Seu saldo já não cobre este presente. Digite um valor menor.",
     "refused_frozen": "Sua carteira está bloqueada. Escreva para o suporte.",

@@ -231,7 +231,7 @@ describe('B03: no map, the destination is searched from the booking origin', { t
   it('a pickup restored in Baracoa finds a destination next to it', async () => {
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { lat: number | null };
       return json(body.lat != null && Math.abs(body.lat - BARACOA.latitude) < 0.5
@@ -559,7 +559,7 @@ describe('review v2 B14: no map, a stop is searched from the booking origin', { 
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
     const MARTI = { name: 'Parque Martí', address: 'Maceo, Baracoa, Guantánamo', latitude: 20.3462, longitude: -74.4978 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     const origins: Array<number | null> = [];
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { query?: string; p_query?: string; lat: number | null };

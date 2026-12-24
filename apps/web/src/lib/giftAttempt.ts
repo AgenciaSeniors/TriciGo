@@ -2,43 +2,37 @@
 // same one, it returns the first gift instead of charging another. The page kept the key only while the
 // form did not change, so «Cambiar» and the same friend again, or a reload, charged the same gift twice.
 //
-// So the key is of the gift (who, to whom, how much and with what message), it lives in this tab, and it
-// goes away when the server says that the gift went out.
+// So the key is of the gift (who, to whom and how much; another message does not make it another one). It
+// lives in this tab, with no time limit: the page says that sending it again is safe, and that has to be
+// true for as long as it is on the screen. It goes away when the server says how the gift ended.
 
 import { newGiftIdempotencyKey } from '@tricigo/utils';
 
-export interface GiftDraft { from: string; to: string; amount: number; note: string }
+export interface GiftDraft { from: string; to: string; amount: number }
 
-/** After this, the same gift is another gift. */
-const KEPT_MS = 60 * 60_000;
-
-const name = (gift: GiftDraft) => `tricigo_gift:${JSON.stringify([gift.from, gift.to, gift.amount, gift.note])}`;
-/** Where the browser does not keep it. */
+const name = (gift: GiftDraft) => `tricigo_gift:${gift.from}:${gift.to}:${gift.amount}`;
+/** For a browser that keeps nothing: it stays in this page. */
 const here = new Map<string, string>();
 
-function read(at: string): { key: string; since: number } | null {
+function kept(at: string): string | null {
   try {
-    const kept = JSON.parse(window.sessionStorage.getItem(at) ?? here.get(at) ?? 'null') as { key?: unknown; since?: unknown } | null;
-    return typeof kept?.key === 'string' && typeof kept.since === 'number' && Date.now() - kept.since < KEPT_MS
-      ? { key: kept.key, since: kept.since } : null;
+    return window.sessionStorage.getItem(at) ?? here.get(at) ?? null;
   } catch {
-    return null;
+    return here.get(at) ?? null;
   }
 }
 
-/** The key to send this gift with: the one of the attempt nobody answered, or a new one. */
-export function giftKey(gift: GiftDraft): string {
+/** The key to send this gift with. `again`: an earlier try of it never got its answer, so it may have gone out. */
+export function startGift(gift: GiftDraft): { key: string; again: boolean } {
   const at = name(gift);
-  const kept = read(at);
-  if (kept) return kept.key;
+  const before = kept(at);
+  if (before) return { key: before, again: true };
   const key = newGiftIdempotencyKey();
-  const attempt = JSON.stringify({ key, since: Date.now() });
-  here.set(at, attempt);
-  try { window.sessionStorage.setItem(at, attempt); } catch { /* it stays in this page */ }
-  return key;
+  try { window.sessionStorage.setItem(at, key); } catch { here.set(at, key); }
+  return { key, again: false };
 }
 
-/** The gift went out: the same one again is another gift. */
+/** It is known how the gift ended: the same one again is another gift. */
 export function forgetGift(gift: GiftDraft): void {
   const at = name(gift);
   here.delete(at);

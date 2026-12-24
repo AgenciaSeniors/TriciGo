@@ -86,7 +86,7 @@ beforeEach(async () => {
     return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
   });
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
@@ -333,6 +333,7 @@ describe('TG-129 explicit service and restored route', () => {
   ] as const)('service=%s, saved moto=%s, expect %s', async (service, moto, expected) => {
     window.history.replaceState({}, '', service ? '/book?service=' + service : '/book');
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       ...DRAFT, serviceType: moto ? 'moto_standard' : undefined,
     }));
     await renderScreen(BookPage);

@@ -378,6 +378,8 @@
     "missing_amount": "Enter the amount to send the gift.",
     "send_to": "Send {{amount}} to {{name}}",
     "send_unknown": "We don't know if the gift went out. You can send the same one again: if it already did, you won't be charged twice.",
+    "sent_once": "The gift of {{amount}} to {{name}} went out, and it was charged only once.",
+    "refused_again": "It could not be sent now, and we do not know if it went out the time before. Check the activity in your wallet.",
     "send_failed": "We couldn't send the gift, and nothing was charged. Try again.",
     "refused_balance": "Your balance no longer covers this gift. Enter a smaller amount.",
     "refused_frozen": "Your wallet is blocked. Write to support.",

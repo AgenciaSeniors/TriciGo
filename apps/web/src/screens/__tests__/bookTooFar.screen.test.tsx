@@ -59,6 +59,7 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
   window.history.replaceState({}, '', '/book');
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Capitolio', address: 'Paseo del Prado, La Habana', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Varadero', address: 'Avenida 1ra, Varadero', latitude: 23.1539, longitude: -81.2446 },
   }));
@@ -106,6 +107,7 @@ describe('web /book, a trip over 50 km (TG-357)', () => {
   // TG-397: the 50 km count the stops. Before, this trip had a price.
   it('says to change the stop when only the stop makes the trip too long, and prices it again without it', async () => {
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'Capitolio', address: 'Paseo del Prado, La Habana', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle O e/ 21 y 23, Vedado', latitude: 23.1436, longitude: -82.3815 },
     }));
