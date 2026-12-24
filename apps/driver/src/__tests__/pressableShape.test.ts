@@ -26,7 +26,7 @@ it.each([
   ['app/(tabs)/index.tsx', "t('home.suggest_poi'"],
   ['app/wallet/recharge.tsx', '{presetLabel}\n'],
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
-  ['src/components/MapRoundButton.tsx', '{children}'],
+  ['src/components/MapRoundButton.tsx', 'children(ink) : children}'],
   ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
