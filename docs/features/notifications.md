@@ -14,6 +14,11 @@ phone received a push, and marking it read does not change device permissions.
   not prevent routing, and the rider app opens the notice without waiting for
   it, then reads the number for Home again. A support reply goes to the ticket. A chat message
   with a ride ID goes to the conversation before the generic ride route.
+- Both apps draw the icon of a row with `@tricigo/ui/NotificationIcon`: one table
+  over `NotificationType`, all in the brand orange on a soft orange box. The
+  drawing and the title say what the notice is about, and support's answer has its
+  own, which its data names. An unread row has a
+  heavier title and a dot, so color is never the only sign.
 - In the rider app, a list or a count asked for before a notice was marked as
   read is not used when it answers after: it would show that notice unread
   again. It is asked for again (`askAfterReads`, `lib/notificationReads.ts`). Every
