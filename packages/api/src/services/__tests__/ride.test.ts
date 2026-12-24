@@ -4838,7 +4838,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
   const DENIED = { data: null, error: { code: '42501', message: 'permission denied' }, status: 403 };
   type Answer = { data: unknown; error: unknown; status?: number };
 
-  function wire(o: { assigned?: Answer; parties?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
+  function wire(o: { assigned?: Answer; parties?: Answer; contact?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
     const rideChain = createMockQueryChain({ data: o.ride ?? baseRide, error: null });
     const vehicleChain = createMockQueryChain((o.vehicle ?? { data: vehicleRow, error: null }) as never);
     // The direct users read is denied to a rider by RLS (PGRST116 from .single()).
@@ -4853,6 +4853,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
       if (fn === 'get_ride_party_profiles') {
         return createMockQueryChain((o.parties ?? { data: { driver_name: 'Carlos H.', driver_avatar_url: null, driver_rating: 4.8 }, error: null }) as never);
       }
+      if (fn === 'get_ride_contact_info') return createMockQueryChain((o.contact ?? { data: null, error: null }) as never);
       if (fn === 'get_finished_ride_driver') return createMockQueryChain((o.finished ?? { data: [], error: null }) as never);
       return createMockQueryChain({ data: null, error: null });
     }) as never);
@@ -4889,6 +4890,45 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(unresolved(r)).toEqual(['profile']);
   });
 
+  it('marks the phone unresolved when its read does not get through, and not when the server has none', async () => {
+    wire({ contact: NET });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['contact']);
+    wire({ contact: DENIED });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toBeUndefined();
+  });
+
+  describe('the ride changes driver while its card is read', () => {
+    const SECOND = 'd0000000-0000-4000-8000-00000000000b';
+    const party = (driver_id: string, driver_name: string) => ({ data: { driver_id, driver_name, driver_avatar_url: null, driver_rating: 5 }, error: null });
+
+    it('never puts the name of one with the plate of the other: it reads the whole card again', async () => {
+      let rides = 0;
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const base = mockFrom.getMockImplementation()!;
+      const second = { ...baseRide, driver_id: SECOND, vehicle_id: 'c0000000-0000-4000-8000-00000000000b' };
+      mockFrom.mockImplementation(((t: string) => {
+        if (t === 'rides') return createMockQueryChain({ data: ++rides === 1 ? baseRide : second, error: null });
+        if (t === 'vehicles') return createMockQueryChain({ data: rides === 1 ? vehicleRow : { ...vehicleRow, plate_number: 'B111111' }, error: null });
+        return base(t);
+      }) as never);
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: SECOND, driver_name: 'Beatriz S.', vehicle_plate: 'B111111', driver_phone: '+5352222222' });
+      expect(unresolved(r)).toBeUndefined();
+    });
+
+    it('twice in a row: the name and the phone are left for the next read', async () => {
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: DRIVER_ID, driver_name: null, driver_phone: null });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('a server that does not say whose name it is keeps working', async () => {
+      wire();
+      expect(await rideService.getRideWithDriver(RIDE_ID)).toMatchObject({ driver_name: 'Carlos H.', vehicle_plate: 'A222222' });
+    });
+  });
+
   it('treats a 429 as retryable', async () => {
     wire({ vehicle: { data: null, error: { code: '', message: 'Too Many Requests' }, status: 429 } });
     expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['vehicle']);
@@ -4905,11 +4945,11 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(unresolved(r)).toEqual(['vehicle']);
   });
 
-  it('a failed driver lookup marks driver, profile and vehicle unresolved even with a history name', async () => {
+  it('a failed driver lookup marks the whole card unresolved, even with a history name', async () => {
     wire({ assigned: NET, finished: { data: [{ driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' }], error: null } });
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBe('Carlos H.');
-    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle']);
+    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle', 'contact']);
   });
 
   it.each([
