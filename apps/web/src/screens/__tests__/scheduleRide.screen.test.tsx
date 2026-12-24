@@ -14,7 +14,7 @@ import { act } from 'react';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { scheduleToField } from '@tricigo/utils';
+import { defaultScheduleAt, scheduleToField } from '@tricigo/utils';
 
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
@@ -110,8 +110,9 @@ describe('web /book, a ride for later', () => {
 
   it("sends the hour of Cuba, at that hour's price, and goes to the rides", async () => {
     expect(screenText()).toContain('Hora de Cuba');
-    // Starts on an hour that can be booked, about an hour from now in Cuba.
-    expect(field()!.value.slice(0, 10)).toBe(scheduleToField(new Date(Date.now() + 62 * 60_000)).slice(0, 10));
+    // Starts on an hour that can be booked, about an hour from now in Cuba. Rounded like the page:
+    // «62 minutes from now» fell on the other day at 22:56 and 22:57 in Cuba.
+    expect(field()!.value.slice(0, 10)).toBe(scheduleToField(defaultScheduleAt(Date.now())).slice(0, 10));
 
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);
