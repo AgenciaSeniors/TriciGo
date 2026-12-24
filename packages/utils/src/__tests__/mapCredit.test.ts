@@ -24,6 +24,7 @@ describe('mapCredit', () => {
     ['from the safe area on iOS', { covered: 374, safeBottom: 34 }, 348],
     ['never under the edge', { covered: 0, safeBottom: 34 }, 0],
     ['on the map under a banner taller than it', { covered: 224, mapHeight: 192 }, 160],
+    ['capped by the map before the safe area comes off', { covered: 224, mapHeight: 192, safeBottom: 34 }, 126],
     ['with nothing measured yet', { covered: null, mapHeight: null }, 8],
     ['with a height that is not a number', { covered: Number.NaN, mapHeight: Number.NaN }, 8],
   ])('%s', (_name, place, bottom) => {
