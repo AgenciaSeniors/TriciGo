@@ -20,11 +20,17 @@ type Props = {
   summaryLabel?: (args: { from: number; to: number; total?: number }) => string;
   pageSizes?: number[];
   loading?: boolean;
+  /**
+   * The page read failed: the rows are unknown, not empty. The live region stays (so the next
+   * successful read is announced) but says nothing, and the page position is hidden: «Sin
+   * resultados» or a count would describe rows nobody read (TG-222). The buttons keep working.
+   */
+  failed?: boolean;
 };
 
 export const ADMIN_PAGE_SIZES = [10, 20, 25, 50, 100];
 
-const buttonClass = 'inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2 text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line';
+const buttonClass = 'inline-flex min-h-11 items-center gap-1 rounded-lg border border-line px-[12px] text-ink-muted lg:min-h-8 lg:px-[8px] transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line';
 
 export function DataTablePagination({
   state,
@@ -32,6 +38,7 @@ export function DataTablePagination({
   summaryLabel,
   pageSizes,
   loading,
+  failed,
 }: Props) {
   const { t } = useTranslation('admin');
   const { page, pageSize, total, hasMore, rowCount } = state;
@@ -56,10 +63,10 @@ export function DataTablePagination({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[12px] text-ink-muted">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-[16px] py-3 text-xs text-ink-muted sm:px-[20px]">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono tabular" aria-live="polite" data-tabular>
-          {loading && rowCount === 0 ? null : summary}
+          {failed || (loading && rowCount === 0) ? null : summary}
         </span>
         {!!pageSizes?.length && total !== 0 && (
           <label className="inline-flex items-center gap-1.5">
@@ -69,7 +76,7 @@ export function DataTablePagination({
               aria-label={pageSizeLabel}
               disabled={loading}
               onChange={(e) => onChange({ page: 0, pageSize: Number(e.target.value), total })}
-              className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[12px] text-ink focus:border-primary-500 focus:outline-none"
+              className="min-h-11 rounded-md border border-line bg-surface px-[6px] py-0.5 text-xs text-ink focus:border-primary-500 focus:outline-none lg:min-h-7"
             >
               {pageSizes.map((s) => (
                 <option key={s} value={s}>
@@ -81,7 +88,7 @@ export function DataTablePagination({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2 lg:gap-1">
         <button
           type="button"
           onClick={() => onChange({ ...state, page: page - 1 })}
@@ -92,8 +99,8 @@ export function DataTablePagination({
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           {t('common.previous')}
         </button>
-        {totalPages !== undefined && page < totalPages && (
-          <span className="px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
+        {!failed && totalPages !== undefined && page < totalPages && (
+          <span className="px-[8px] text-center font-mono text-[0.6875rem] text-ink-muted" data-tabular>
             {page + 1} / {totalPages}
           </span>
         )}

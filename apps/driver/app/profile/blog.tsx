@@ -12,7 +12,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { ArticleBody } from '@tricigo/ui/ArticleBody';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, spacing } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
@@ -65,20 +65,26 @@ export default function BlogScreen() {
   const reload = useCallback(() => { void fetchPosts(); }, [fetchPosts]);
   useRefreshOnFocus(reload);
 
-  const getTitle = (post: BlogPost) => (lang === 'en' ? post.title_en : post.title_es);
-  const getExcerpt = (post: BlogPost) => (lang === 'en' ? post.excerpt_en : post.excerpt_es);
-  const getBody = (post: BlogPost) => (lang === 'en' ? post.body_en : post.body_es);
+  // A post can have some fields in one language only, or left as spaces: each one falls back to
+  // the other language on its own. A title or a body is never blank while it exists in either.
+  const localized = (es: string, en: string) => {
+    const [preferred, other] = lang === 'en' ? [en, es] : [es, en];
+    return [preferred, other].find((text) => text?.trim()) ?? '';
+  };
+  const getTitle = (post: BlogPost) => localized(post.title_es, post.title_en);
+  const getExcerpt = (post: BlogPost) => localized(post.excerpt_es, post.excerpt_en);
+  const getBody = (post: BlogPost) => localized(post.body_es, post.body_en);
 
   return (
     <Screen
       scroll
-      bg={isDark ? 'dark' : 'white'}
-      statusBarStyle={isDark ? 'light-content' : 'dark-content'}
-      padded
+      bg="cuban"
+      padded={false}
       edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.brand.orange} />}
+      // The paper reaches both edges: inside a padded Screen it left a white strip on each side (TG-7).
+      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: spacing[5], paddingBottom: insets.bottom }}
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('profile.blog', { defaultValue: 'Blog' })}
@@ -119,20 +125,21 @@ export default function BlogScreen() {
                 accessibilityRole="button"
                 onPress={() => setSelectedPost(post)}
                 className="rounded-2xl p-4 mb-3"
-                style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
+                style={{ backgroundColor: palette.bg.elev1, borderWidth: 1, borderColor: isDark ? cubanDark.border : midnightEmber.screen.line.default }}
               >
                 {post.published_at && (
-                  <Text variant="caption" style={{ color: midnightEmber.screen.text.tertiary }} className="mb-1">
+                  <Text variant="caption" color="tertiary" className="mb-1">
                     {formatTimestamp(post.published_at, 'absolute')}
                   </Text>
                 )}
-                <Text variant="body" color="primary" className="font-semibold mb-1">{getTitle(post)}</Text>
-                <Text variant="bodySmall" color="secondary" numberOfLines={2}>{getExcerpt(post)}</Text>
+                <Text variant="body" color="primary" className="font-semibold">{getTitle(post)}</Text>
+                {getExcerpt(post) ? (
+                  <Text variant="bodySmall" color="secondary" numberOfLines={2} className="mt-1">{getExcerpt(post)}</Text>
+                ) : null}
               </Pressable>
             ))}
           </StaggeredList>
         )}
-      </View>
       </View>
 
       {/* Post detail — in-app reader (no external URL on blog_posts). */}

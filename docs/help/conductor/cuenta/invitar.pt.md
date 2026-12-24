@@ -1,7 +1,7 @@
 ---
 {
   "title": "Convidar outro motorista e acompanhar a indicação",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "referral"
@@ -15,13 +15,17 @@
 ---
 
 1. No app de motorista, abra seu perfil e entre em **Indicações**.
-2. Toque em **Compartilhar código** e escolha como enviar. Peça à pessoa que use o código antes de concluir a primeira corrida como motorista.
-3. Volte a **Minhas indicações** para ver o andamento. Se aparecer **Pendente**, ainda não conte com o bônus no seu saldo.
+2. Toque em **Compartilhar código** e escolha como enviá-lo. Peça à pessoa que o use antes de concluir a primeira viagem como motorista. Se ela for nova, também pode digitá-lo ao se cadastrar, em **Código de convite (opcional)**.
+3. Volte a **Minhas indicações** para ver o status. Enquanto aparecer **Pendente**, o bônus ainda não está no seu saldo.
 
-O motorista que você indicou precisa concluir uma corrida com outro cliente. Corridas pedidas por você ou pelo próprio motorista não contam. Só a aprovação do cadastro não gera o bônus.
+O convite conta quando essa pessoa conclui, como motorista, a primeira viagem com outro cliente. Não conta uma viagem pedida por você ou pelo próprio motorista. A aprovação da conta dela não gera o bônus.
 
-Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código. Se já viu a confirmação ao digitar o código ou abrir um link, não envie o código de novo, mesmo que o formulário reapareça.
+O valor que aparece no convite pode mudar. Para saber quanto recebeu, confira as movimentações da sua carteira.
 
-Se aparecerem pontos no lugar do código, confira sua conexão. Saia de **Indicações**. Ao abrir de novo essa tela pelo perfil, espere o código aparecer antes de compartilhar.
+Se você só vê pontos onde deveria estar o código, confira sua conexão, saia de **Indicações** e entre de novo.
 
-O valor do convite pode estar desatualizado. Consulte o extrato da carteira para saber quanto recebeu.
+## Se você foi convidado
+
+Confirme seu telefone, procure **Tem um código de indicação?**, digite o código que enviaram a você e toque em **Aplicar código**. Você não pode usar o seu.
+
+O bônus é para quem convida. Se também houver um bônus de boas-vindas para você, ele aparece nessa mesma tela antes de aplicar o código. Se você já viu a confirmação, não envie o código de novo mesmo que o formulário apareça outra vez.

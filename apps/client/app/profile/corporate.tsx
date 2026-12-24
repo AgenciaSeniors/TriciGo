@@ -1244,7 +1244,7 @@ export default function CorporateProfileScreen() {
       })}
 
       {/* Add employee bottom sheet */}
-      <BottomSheet visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
         <Text className="text-lg font-bold mb-4">
           {t('corporate.add_employee', { defaultValue: 'Agregar empleado' })}
         </Text>

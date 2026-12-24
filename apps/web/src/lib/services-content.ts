@@ -23,7 +23,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
       },
       {
         q: '¿De qué depende el precio del triciclo?',
-        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
+        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
       },
       {
         q: '¿Hay triciclos en mi zona?',
@@ -45,7 +45,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
       },
       {
         q: '¿De qué depende el precio de la moto?',
-        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
+        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
       },
       {
         q: '¿Hay motos en mi zona?',
@@ -67,7 +67,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
       },
       {
         q: '¿De qué depende el precio del auto?',
-        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
+        a: 'De la hora, la distancia y la duración del viaje. En la app ves el estimado de tu viaje antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
       },
       {
         q: '¿Puedo pagar en efectivo?',
@@ -85,11 +85,11 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
     faqs: [
       {
         q: '¿Qué puedo enviar?',
-        a: 'Paquetes, documentos y encargos de un punto a otro de la misma ciudad. Al pedir el envío indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo.',
+        a: 'Paquetes, documentos y encargos dentro de la misma ciudad. Para pedir el envío, describe qué mandas e indica el nombre y el teléfono del destinatario. El peso y las medidas son opcionales. Elige un vehículo que pueda llevar tu paquete.',
       },
       {
         q: '¿De qué depende el precio del envío?',
-        a: 'Del vehículo, la hora, la distancia y la duración. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu envío antes de confirmar.',
+        a: 'Del vehículo, la hora, la distancia y la duración. En la app ves el estimado de tu envío antes de confirmar. El precio puede subir si la espera supera el tiempo sin costo o si hay mal tiempo.',
       },
       {
         q: '¿Cómo sé que el paquete llegó?',
