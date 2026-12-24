@@ -15,6 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { NavigationStep } from '@tricigo/utils';
+import { cubanDark } from '@tricigo/theme';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import {
@@ -23,6 +24,7 @@ import {
   compileNativewind,
   contrast,
   hex,
+  over,
   parseColor,
   textColor,
   type NativewindResolver,
@@ -80,6 +82,18 @@ function measure(el: HTMLElement, nw: NativewindResolver) {
 }
 
 describe('navigation banner text', () => {
+  it('paints the navy card and next step even with light NativeWind', async () => {
+    const { nw } = await renderBanner();
+    // NativeWind encodes /95 as an eight-bit alpha channel.
+    const surface = { ...parseColor(cubanDark.bg.elev1)!, a: Math.round(0.95 * 255) / 255 };
+    for (const base of BASES) {
+      const card = backgroundBehind(getByText(/^350 m$/), nw, 'light', base);
+      const strip = backgroundBehind(getByText(/^Luego: /), nw, 'light', base);
+      expect.soft(card).toEqual(over(surface, base));
+      expect.soft(strip).toEqual(parseColor(cubanDark.bg.elev2));
+    }
+  });
+
   it.each([
     ['the maneuver', /^Gira a la derecha/],
     ['the distance to the maneuver', /^350 m$/],

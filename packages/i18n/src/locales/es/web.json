@@ -185,7 +185,7 @@
     "faq_q1": "¿Cómo solicito un viaje?",
     "faq_a1": "Abre la app, ingresa tu destino, elige el servicio y confirma. Un conductor cercano te recogerá.",
     "faq_q2": "¿Cómo funciona el precio?",
-    "faq_a2": "El precio se calcula según la distancia, el tiempo y el tipo de servicio. Verás una tarifa estimada antes de confirmar.",
+    "faq_a2": "Antes de confirmar se muestra el precio estimado en CUP. Depende del vehículo, la distancia, la duración prevista y la hora del día en Cuba: hay un precio para cada franja horaria. Puede subir por las paradas, según cuánto te desvíen, y por el mal tiempo. En Auto y Confort hay una tarifa mínima para entrar o salir del aeropuerto José Martí. Buscar conductores más lejos no sube el precio. En la recogida la espera tiene unos minutos gratis; después se cobra cada minuto completo, hasta un máximo. El recibo dice cada una de estas partes.",
     "faq_q3": "¿Cómo cancelo un viaje?",
     "faq_a3": "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y en los primeros minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí. Antes de confirmar, la app te dice si esta vez cuenta.",
     "faq_q4": "¿Cómo pago mi viaje?",
@@ -1171,7 +1171,7 @@
     "what_deletes_title": "Qué se elimina",
     "what_deletes_1": "Tu cuenta y sesiones activas. Si vuelves a registrarte con el mismo número, empiezas con una cuenta nueva.",
     "what_deletes_2": "Tu perfil: nombre, email, foto, idioma preferido.",
-    "what_deletes_3": "Saldo TriciCoin (no es reembolsable salvo solicitud previa por escrito).",
+    "what_deletes_3": "Tu saldo TriciCoin. No se reembolsa: úsalo o regálalo antes de eliminar la cuenta.",
     "what_deletes_4": "Contactos de confianza, notificaciones, preferencias.",
     "what_deletes_5": "Métodos de pago guardados.",
     "what_keeps_title": "Qué se conserva anonimizado",
@@ -1558,6 +1558,14 @@
     "zone_minimum_item": "{{vehicle}} desde {{amount}}",
     "availability": "Consulta si hay conductores disponibles antes de salir.",
     "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
+  },
+  "airport_fares": {
+    "title": "Cuánto cuesta en auto",
+    "intro": "Precio aproximado desde la Terminal 3 hasta {{place}}, sin tránsito. El de tu viaje depende de la dirección exacta y de la hora.",
+    "any_time": "A cualquier hora",
+    "one_price": "{{vehicle}}: {{amount}}",
+    "price_range": "{{vehicle}}: {{low}} a {{high}}, según la hora",
+    "hub_note": "Los precios son aproximados: para un auto, sin tránsito, desde la Terminal 3 hasta el lugar que se nombra."
   },
   "place_page": {
     "services_title": "Servicios de TriciGo en {{place}}",

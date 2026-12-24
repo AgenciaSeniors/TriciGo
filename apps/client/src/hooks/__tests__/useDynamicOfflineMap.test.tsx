@@ -501,7 +501,7 @@ it('whatever draws a native map in a theme draws the one useDrawableMapTheme giv
   const files = ['src', 'app'].flatMap((dir) => readdirSync(join(app, dir), { recursive: true, encoding: 'utf8' }).map((file) => join(dir, file)));
   // By what it calls and not by its name: the style of a map can be chosen in one file for all of them.
   const draws = files.filter((file) => {
-    if (!/\.tsx?$/.test(file) || file.includes('__tests__') || file.endsWith('hooks/useDynamicOfflineMap.ts')) return false;
+    if (!/\.tsx?$/.test(file) || file.includes('__tests__') || file.endsWith(join('hooks', 'useDynamicOfflineMap.ts'))) return false;
     // The maps of the web (WebMapView, SavedLocationsMapWeb) have no packs.
     return !/Web/.test(basename(file)) && readFileSync(join(app, file), 'utf8').includes('mapStyleFor(');
   });
