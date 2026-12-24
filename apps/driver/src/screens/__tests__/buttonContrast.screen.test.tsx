@@ -49,7 +49,7 @@ it.each(['light', 'dark'] as const)('keeps button labels readable in %s mode', a
   ));
   const page = parseColor(scheme === 'light' ? '#FFFFFF' : '#111111')!;
   for (const pressed of [false, true]) {
-    const nw = await compileNativewind(allClasses(container), pressed);
+    const nw = await compileNativewind(allClasses(container), { pressed });
     const primary = getByText('Primary');
     const fill = backgroundBehind(primary, nw, scheme, page);
     expect(hex(fill)).toBe(colors.primary[pressed ? 600 : 500]);

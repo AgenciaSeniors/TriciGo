@@ -14,7 +14,10 @@ import { colors } from '@tricigo/theme';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
   title: string;
-  /** Foreground for a custom fill. The disabled palette takes precedence. */
+  /**
+   * The label and the spinner over a background given in `style`, when the variant's color does not
+   * read on it. The disabled palette takes precedence.
+   */
   labelColor?: string;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';

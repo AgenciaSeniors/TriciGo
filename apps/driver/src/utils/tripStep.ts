@@ -1,5 +1,3 @@
-import { readableTextOn } from '@tricigo/theme';
-
 /**
  * One notice and one main button per step of the driver's trip (TG-96 point 8; the rule
  * comes from Lucía's TG-108 branch, adapted to the leg's measurement of TG-78).
@@ -8,6 +6,8 @@ import { readableTextOn } from '@tricigo/theme';
  * above it, the card «¿Ya dejaste al pasajero en su destino?» with «Ya terminé el viaje»:
  * two big orange buttons that meant the same.
  */
+
+import { readableTextOn } from '@tricigo/theme';
 
 /** The step's button at full weight, or stepped back (outlined) while another action leads. */
 export type StepEmphasis = 'primary' | 'secondary';
@@ -63,11 +63,12 @@ export function stepEmphasis({ finishBannerShown, status, withinArrivalRadius }:
 }
 
 export interface StepButtonLook {
-  labelColor?: string;
   variant: 'primary' | 'outline';
   forceDark: boolean;
   /** The phase's color as the background, at full weight only; an outlined button has none. */
   style?: { backgroundColor: string; minHeight: number } | { minHeight: number };
+  /** What reads on that background at 4.5:1 or more; an outlined button keeps its own. */
+  labelColor?: string;
 }
 
 /**
