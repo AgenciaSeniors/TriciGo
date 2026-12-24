@@ -271,6 +271,16 @@ describe('/profile/corporate: balance reads that overlap', { timeout: 30_000 }, 
     // It is the last one known: the page says so (cross-review R1-02).
     expect(balanceLines()[0]).toContain(LAST_KNOWN());
     expect(balanceLines()[1]).not.toContain(LAST_KNOWN());
+    // It can be read again, and stays the last one known until then.
+    const retried = gate();
+    own = async () => { await retried.wait; return json({ available: 15000, held: 0 }); };
+    await press(getButton(RETRY()));
+    await waitFor(() => expect(ownReads).toBe(3));
+    expect(balanceLines()[0]).toMatch(NUMBER('12[.,]?345'));
+    expect(balanceLines()[0]).toContain(LAST_KNOWN());
+    await retried.open();
+    await waitFor(() => expect(balanceLines()[0]).toMatch(NUMBER('15[.,]?000')));
+    expect(balanceLines()[0]).not.toContain(LAST_KNOWN());
   });
 
   it('an old answer that comes after a newer read failed is the last balance known, not the one of now', async () => {
