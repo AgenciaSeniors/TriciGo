@@ -13,12 +13,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { ComponentType } from 'react';
 import { router } from 'expo-router';
-import { blockService, customerService, recurringRideService, referralService, supportService, trustedContactService } from '@tricigo/api';
+import { blockService, customerService, deviceService, recurringRideService, referralService, supportService, trustedContactService } from '@tricigo/api';
 import { press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
+import DevicesScreen from '../../../app/profile/devices';
 import HelpScreen from '../../../app/profile/help';
 import RecurringRidesScreen from '../../../app/profile/recurring-rides';
 import ReferralScreen from '../../../app/profile/referral';
@@ -60,6 +61,7 @@ function reads<T extends object, K extends keyof T>(service: T, method: K, ok: (
 
 const ROUTES: Route[] = [
   { name: 'blocked-users', Screen: BlockedUsersScreen, title: tr('block.blocked_users'), spy: reads(blockService, 'getBlockedUsers', () => []) },
+  { name: 'devices', Screen: DevicesScreen, title: tr('devices.title'), spy: reads(deviceService, 'listMyDevices', () => []) },
   { name: 'help', Screen: HelpScreen, title: tr('profile.help_title'), spy: reads(supportService, 'getUserTickets', () => []) },
   { name: 'recurring-rides', Screen: RecurringRidesScreen, title: tr('recurring.title', { ns: 'rider' }), spy: reads(recurringRideService, 'getRecurringRides', () => []) },
   { name: 'referral', Screen: ReferralScreen, title: tr('profile.referral_title'), spy: reads(referralService, 'getOrCreateReferralCode', () => 'TRICI123') },

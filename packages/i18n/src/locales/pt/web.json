@@ -1415,7 +1415,6 @@
     "missing_size": "Escolha a quantidade de funcionários para enviar.",
     "missing_phone": "Digite o telefone de contato para enviar.",
     "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
-    "rides_invalid": "Digite as viagens por mês em números inteiros.",
     "session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Recarregue a página para começar de novo com sua conta atual.",
     "page_session_changed": "Sua sessão mudou. Não mostramos mais os dados da conta anterior. Recarregue a página para ver os da sua conta atual.",
     "draft_other_account": "Outra conta entrou neste navegador e ocultamos o que você escreveu. Para recuperar, entre com a sua conta em outra aba, sem recarregar esta. Para continuar com a conta atual, recarregue a página.",
