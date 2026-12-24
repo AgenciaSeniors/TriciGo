@@ -4538,8 +4538,9 @@ function SelectingView({ openPicker }: {
   });
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
+  // It stays while the price on screen is asked for again, every minute: the sheet must not move for that.
   const walletShort =
-    ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
+    (ctaState.kind === 'request' || ctaState.kind === 'updating') && draft.paymentMethod === 'tricicoin' && walletBalance !== null
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
   // TG-106: where the trip is framed, measured in this screen's coordinates:

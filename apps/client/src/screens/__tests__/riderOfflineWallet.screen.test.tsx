@@ -575,6 +575,21 @@ describe('TG-8: the notice of a short balance on a sheet with no room for it', (
     expect(list().scrollTop).toBe(300);
   }, 30_000);
 
+  // The prices are asked for again every minute (BUG-223). The notice left with the button's "Actualizando
+  // tarifa…" and came back, and each time it sent whoever was writing a promo code to the start of the list.
+  it('stays while the prices are asked for again, and the list with it', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    list().scrollTop = 300;
+    const kept = notice();
+    await act(async () => useRideStore.setState({ pendingFares: ['triciclo_basico'] }));
+    expect(byId('booking-request-button').textContent).not.toContain('Solicitar viaje');
+    expect(list().contains(kept)).toBe(true);
+    await act(async () => useRideStore.setState({ pendingFares: [] }));
+    getButton(/^Solicitar viaje Triciclo · /);
+    expect(notice()).toBe(kept);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
   it('the tap that finds no balance says so next to the button: the notice may be scrolled away', async () => {
     await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
     expect(byId('booking-sheet-footer').textContent).not.toContain(WALLET_SHORT);
