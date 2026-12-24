@@ -18,7 +18,7 @@ import { setAssistantOpen } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
-import { ActionCard, factsOutsideTheCard } from './ActionCard';
+import { ActionCard, factsOutsideTheCard, type SentMessage } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
@@ -295,9 +295,12 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   const palette = usePalette();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [helped, setHelped] = useState<boolean | null>(null);
+  // The card of the answer: 'out' from the tap on Confirm, because the team has it or may have it even
+  // when it failed, until the server refuses it or the driver cancels it.
+  const [offer, setOffer] = useState<'untouched' | 'out' | 'over'>('untouched');
+  const sentMessage = useRef<SentMessage | null>(null);
   // An answer that did not help ends in a ticket, unless the driver already sent something to the team.
-  const sent = useRef(false);
-  const [toPerson, setToPerson] = useState(false);
+  const toPerson = helped === false && offer !== 'out';
   const { answer, status, turnId, question } = exchange;
   const asked = (
     <Text variant="body" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 22 }}>
@@ -327,16 +330,30 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   const outcome = (proposalOutcome: 'confirmed' | 'cancelled') => { if (turnId) void assistantService.rate(turnId, { proposalOutcome }); };
   const rate = (value: boolean) => {
     setHelped(value);
-    setToPerson(!value && !sent.current);
     if (turnId) void assistantService.rate(turnId, { helped: value });
   };
-  const card = (offered: AssistantAction | null) => {
+  const card = (offered: AssistantAction | null, ofTheAnswer = false) => {
     if (!offered) return null;
     if (offered.type === 'navigate') {
       return canOpen(offered.screen) ? <Choice primary title={t(SCREEN_KEYS[offered.screen])} onPress={() => { outcome('confirmed'); onOpen(offered.screen); }} testID="assistant-open" /> : null;
     }
     if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
-    return <ActionCard key={offered.type} action={offered} facts={answer.facts} question={question} userId={userId} onOutcome={(result) => { sent.current ||= result === 'confirmed'; outcome(result); }} onSeeTicket={registering ? undefined : openTicket} />;
+    return (
+      <ActionCard
+        key={offered.type}
+        action={offered}
+        facts={answer.facts}
+        question={question}
+        userId={userId}
+        sentMessage={sentMessage}
+        onProgress={ofTheAnswer ? (progress) => setOffer(progress === 'out' ? 'out' : 'over') : undefined}
+        onOutcome={(result) => {
+          if (ofTheAnswer && result === 'cancelled') setOffer((now) => (now === 'out' ? 'over' : now));
+          outcome(result);
+        }}
+        onSeeTicket={registering ? undefined : openTicket}
+      />
+    );
   };
   return (
     <>
@@ -346,7 +363,8 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
         <Choice primary icon={<Ionicons name="call" size={20} color={ON_ORANGE} />} title={t('common:safety.emergency_call_button')} onPress={() => { Linking.openURL('tel:106').catch(() => {}); }} testID="assistant-police" />
       ) : null}
       {facts.length ? <SoftBox testID="assistant-facts">{facts.map((fact) => <Line key={fact.id} label={fact.label} value={fact.value} />)}</SoftBox> : null}
-      {toPerson ? null : card(answer.action)}
+      {/* One that was confirmed is never taken away: it holds what happened with what the driver sent. */}
+      {toPerson && offer === 'untouched' ? null : card(answer.action, true)}
       {answer.source ? (
         <View style={{ gap: 8 }}>
           <Pressable onPress={() => setSourceOpen(!sourceOpen)} accessibilityRole="button" accessibilityState={{ expanded: sourceOpen }} testID="assistant-source">

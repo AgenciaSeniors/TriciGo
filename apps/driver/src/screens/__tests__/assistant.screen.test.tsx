@@ -331,6 +331,82 @@ describe('the cards', () => {
     }
     expect(written()).toHaveLength(2);
   });
+  describe('an answer that did not help, with a card the driver had already confirmed', () => {
+    /** The table as the server keeps it. The answer to the first write waits, or is lost on the way back. */
+    const slowTickets = () => {
+      const stored = new Map<string, { description: string }>();
+      let arrive!: () => void;
+      backend.onPath('/rest/v1/support_tickets', async (request) => {
+        const { id, ...row } = request.body as { id: string; description: string };
+        stored.set(id, row);
+        if (stored.size === 1) await new Promise<void>((resolve) => { arrive = resolve; });
+        return json({ id, ...row });
+      });
+      return { stored, arrive: () => act(async () => { arrive(); }) };
+    };
+    const lostTickets = () => {
+      const stored = new Map<string, { description: string }>();
+      let lost = false;
+      backend.onPath('/rest/v1/support_tickets', (request) => {
+        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
+        const { id, ...row } = request.body as { id: string; description: string };
+        if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+        stored.set(id, row);
+        if (!lost) { lost = true; throw new TypeError('Network request failed'); }
+        return json({ id, ...row });
+      });
+      return stored;
+    };
+
+    it('one that is on its way is not offered again', async () => {
+      const { stored, arrive } = slowTickets();
+      await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(stored.size).toBe(1));
+      await press(byId('assistant-not-helped')!);
+      expect(isDisabled(byId('assistant-card-confirm')!)).toBe(true);
+      expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
+      await arrive();
+      await see('assistant-card-sent');
+      expect(byId('assistant-card')).toBeNull();
+      expect(stored.size).toBe(1);
+    });
+    it('one that failed stays there, and trying again does not open another', async () => {
+      const stored = lostTickets();
+      await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+      await press(byId('assistant-not-helped')!);
+      expect(screenText()).toContain(tr('assistant.card_failed'));
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect(stored.size).toBe(1);
+    });
+    it('after cancelling one that failed a person is offered, and the same words are not a second ticket', async () => {
+      const stored = lostTickets();
+      await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+      await press(byId('assistant-card-cancel')!);
+      await press(byId('assistant-not-helped')!);
+      expect(screenText()).toContain(tr('assistant.not_helped_person'));
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect(stored.size).toBe(1);
+    });
+    it('a review that was on its way and is refused says why, and then offers a person', async () => {
+      let refuse!: (response: Response) => void;
+      backend.onPath('/rest/v1/rpc/request_driver_review', () => new Promise<Response>((resolve) => { refuse = resolve; }));
+      await answered({ type: 'review' });
+      await press(byId('assistant-card-confirm')!);
+      await press(byId('assistant-not-helped')!);
+      expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
+      await act(async () => { refuse(json({ error: 'too_soon' })); });
+      expect((await see('assistant-card-refused')).textContent).toBe(tr('assistant.review_too_soon'));
+      expect(screenText()).toContain(tr('assistant.not_helped_person'));
+      expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
+    });
+  });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
     expect(written()).toEqual([]);

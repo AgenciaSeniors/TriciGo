@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -9,6 +9,8 @@ import { newUuid } from '@/lib/device';
 import { Choice, Line, SoftBox, usePalette } from './parts';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
+/** The words that were sent last and the id they went with. */
+export interface SentMessage { sent: string; id: string }
 
 const TRIP_FACT = /^V\d$/;
 const PROBLEMS: ReadonlyArray<{ type: IncidentType; labelKey: string }> = [
@@ -40,12 +42,16 @@ export const factsOutsideTheCard = ({ facts, action }: AssistantAnswer): Assista
  * What the assistant offers to send. The driver reads what will be sent, can change it, and nothing
  * is written until they tap Confirm. A second tap while it is being sent does nothing.
  */
-export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTicket }: {
+export function ActionCard({ action, facts, question, userId, sentMessage, onOutcome, onProgress, onSeeTicket }: {
   action: WriteAction;
   facts: readonly AssistantFact[];
   question: string;
   userId: string;
+  /** Shared by the cards of one answer, so that the same words keep their id from one to the next. */
+  sentMessage?: MutableRefObject<SentMessage | null>;
   onOutcome: (outcome: AssistantProposalOutcome) => void;
+  /** 'out': confirmed, and the team has it or may have it. 'refused': the server said no, nothing went. */
+  onProgress?: (progress: 'out' | 'refused') => void;
   /** Absent where the ticket cannot be opened. */
   onSeeTicket?: (ticketId: string) => void;
 }) {
@@ -59,7 +65,8 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
   const sending = useRef(false);
   // Nobody knows whether one that failed arrived. The same words go again with the same id, and the
   // server does not write them twice; other words are another message.
-  const last = useRef<{ sent: string; id: string } | null>(null);
+  const own = useRef<SentMessage | null>(null);
+  const last = sentMessage ?? own;
   const category = ticketCategory(facts);
   const trip = facts.find((fact) => TRIP_FACT.test(fact.id));
 
@@ -67,6 +74,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
     if (sending.current) return;
     sending.current = true;
     setState('sending');
+    onProgress?.('out');
     const sent = JSON.stringify([message.trim(), problem]);
     if (last.current?.sent !== sent) last.current = { sent, id: newUuid() };
     const { id } = last.current;
@@ -81,6 +89,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
         if ('refused' in result) {
           setRefusedKey(result.refused === 'too_soon' ? 'assistant.review_too_soon' : result.refused === 'documents_pending' ? 'assistant.review_documents' : 'assistant.review_not_under');
           setState('closed');
+          onProgress?.('refused');
           return;
         }
         setTicketId(result.ticketId);

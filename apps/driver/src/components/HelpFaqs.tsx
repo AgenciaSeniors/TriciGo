@@ -16,9 +16,15 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
  * needed a new version. When they cannot be read it says so: an old answer about money misleads.
  */
 export function HelpFaqs() {
-  const { t, i18n } = useTranslation('driver');
-  const palette = usePageScheme() === 'dark' ? cubanDark : cubanLight;
+  const { i18n } = useTranslation('driver');
   const locale: AssistantLocale = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('pt') ? 'pt' : 'es';
+  // Another language is another list: nothing of the previous one stays, nor an answer still on its way.
+  return <Questions key={locale} locale={locale} />;
+}
+
+function Questions({ locale }: { locale: AssistantLocale }) {
+  const { t } = useTranslation('driver');
+  const palette = usePageScheme() === 'dark' ? cubanDark : cubanLight;
   const [faqs, setFaqs] = useState<SupportFaq[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
