@@ -25,6 +25,8 @@ export interface ArticleListItem {
   /** 0 for the outer list. */
   depth: number;
   spans: ArticleSpan[];
+  /** The rest of the item of this depth, after a list inside it: its marker is already drawn above. */
+  continues?: true;
 }
 
 /** One cell under the name of its column, if the table has a header. An empty one keeps its place, without spans. */
@@ -170,14 +172,22 @@ function spansOf(text: string, style: Style = {}): ArticleSpan[] {
   return out;
 }
 
+/** Adds spans at the end, one per style. It looks only at the last one there, never at the rest. */
+function append(to: ArticleSpan[], more: ArticleSpan[]): void {
+  for (const span of more) {
+    const last = to[to.length - 1];
+    if (last && last.bold === span.bold && last.italic === span.italic && last.href === span.href) last.text += span.text;
+    else to.push({ ...span });
+  }
+}
+
+/** Another paragraph of the same quote or item. Both are tidy, so only the seam changes. */
+const addLine = (to: ArticleSpan[], spans: ArticleSpan[]): void => append(to, [{ text: '\n' }, ...spans]);
+
 /** Without the spaces at the ends, and one span per style. */
 function tidy(spans: ArticleSpan[]): ArticleSpan[] {
   const out: ArticleSpan[] = [];
-  for (const span of spans) {
-    const last = out[out.length - 1];
-    if (last && last.bold === span.bold && last.italic === span.italic && last.href === span.href) last.text += span.text;
-    else out.push({ ...span });
-  }
+  append(out, spans);
   while (out.length) {
     out[0]!.text = out[0]!.text.trimStart();
     if (out[0]!.text) break;
@@ -318,10 +328,9 @@ function htmlBlocks(html: string): ArticleBlock[] {
   let loose = '';
   let holder: 'none' | 'p' | 'pre' | 'caption' | 'h1' | 'h2' = 'none';
   let quotes = 0;
-  const lists: { ordered: boolean; next: number }[] = [];
+  /** The lists that are open, from the outer one: the mark of an item that has no text yet, and the item being read. */
+  const lists: { ordered: boolean; next: number; marker?: string | null; item?: ArticleListItem }[] = [];
   let list: ArticleListItem[] | null = null;
-  /** The mark of an item that has no text yet. */
-  let marker: string | null | undefined;
   let table: { header: string[]; rows: string[][]; row: string[] | null; heads: number } | null = null;
   let cell: string | null = null;
 
@@ -344,14 +353,18 @@ function htmlBlocks(html: string): ArticleBlock[] {
     if (holder === 'caption' && last?.type === 'image') { last.caption = spans.map((s) => s.text).join(''); return; }
     if (lists.length) {
       if (!list) { list = []; out.push({ type: 'list', items: list }); }
-      const item = list[list.length - 1];
-      if (marker === undefined && item) item.spans = tidy([...item.spans, { text: '\n' }, ...spans]);
-      else list.push({ marker: marker ?? null, depth: lists.length - 1, spans });
-      marker = undefined;
+      const level = lists[lists.length - 1]!;
+      if (level.marker === undefined && level.item && level.item === list[list.length - 1]) { addLine(level.item.spans, spans); return; }
+      const item: ArticleListItem = { marker: level.marker ?? null, depth: lists.length - 1, spans };
+      // A list inside, or an image, came between: what follows is still of the item of this level.
+      if (level.marker === undefined && level.item) { item.marker = level.item.marker; item.continues = true; }
+      list.push(item);
+      level.item = item;
+      level.marker = undefined;
       return;
     }
     if (quotes) {
-      if (last?.type === 'quote' && !list) last.spans = tidy([...last.spans, { text: '\n' }, ...spans]);
+      if (last?.type === 'quote' && !list) addLine(last.spans, spans);
       else push({ type: 'quote', spans });
       return;
     }
@@ -397,9 +410,10 @@ function htmlBlocks(html: string): ArticleBlock[] {
       case 'ul': case 'ol': lists.push({ ordered: name === 'ol', next: Number(attribute(attributes, 'start')) || 1 }); break;
       case 'li': {
         const at = lists[lists.length - 1];
-        if (!at) { lists.push({ ordered: false, next: 1 }); marker = null; break; }
+        if (!at) { lists.push({ ordered: false, next: 1, marker: null }); break; }
         if (at.ordered) at.next = Number(attribute(attributes, 'value')) || at.next;
-        marker = at.ordered ? `${at.next++}.` : null;
+        at.marker = at.ordered ? `${at.next++}.` : null;
+        at.item = undefined;
         break;
       }
       case 'table': table = { header: [], rows: [], row: null, heads: 0 }; break;
@@ -436,7 +450,7 @@ function htmlBlocks(html: string): ArticleBlock[] {
     holder = 'none';
     if (name === 'blockquote') quotes = Math.max(0, quotes - 1);
     if (name === 'ul' || name === 'ol') { lists.pop(); if (!lists.length) list = null; }
-    if (name === 'li') marker = undefined;
+    if (name === 'li' && lists.length) lists[lists.length - 1]!.marker = undefined;
   };
 
   let at = 0;

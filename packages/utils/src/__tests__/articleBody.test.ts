@@ -12,7 +12,7 @@ const mark = (spans: ArticleSpan[]) => spans.map((s) => {
 const show = (block: ArticleBlock): string => {
   switch (block.type) {
     case 'heading': return `h${block.level}: ${mark(block.spans)}`;
-    case 'list': return block.items.map((i) => `${'  '.repeat(i.depth)}${i.marker ?? '•'} ${mark(i.spans)}`).join('\n');
+    case 'list': return block.items.map((i) => `${'  '.repeat(i.depth)}${i.continues ? '…' : i.marker ?? '•'} ${mark(i.spans)}`).join('\n');
     case 'image': return `img: ${block.src} | ${block.alt} | ${block.caption}`;
     case 'table': return block.rows.map((r) => r.map((c) => `${c.label ?? '-'}=${mark(c.spans)}`).join('; ')).join('\n');
     default: return `${block.type}: ${mark(block.spans)}`;
@@ -82,6 +82,17 @@ describe('HTML', () => {
       '3. Tres\nsigue\n4. Cuatro\n  • a\n  • b\n5. Cinco', '• x']);
   });
 
+  // Codex, #2079: the text went to the last item of the list inside.
+  it('text after a list inside an item is still of that item', () => {
+    expect(read('<ul><li>A<ul><li>B</li></ul>C</li><li>D</li></ul>')).toEqual(['• A\n  • B\n… C\n• D']);
+    expect(read('<ol><li>A<ul><li>B<ul><li>b</li></ul><p>B2</p><p>B3</p></li></ul>C <b>y</b></li><li>D</li></ol>')).toEqual([
+      '1. A\n  • B\n    • b\n  … B2\nB3\n… C <b>y</b>\n2. D']);
+    // The item had no text of its own yet: what follows takes its marker.
+    expect(read('<ol><li><ul><li>B</li></ul>C</li></ol>')).toEqual(['  • B\n1. C']);
+    expect(parseArticleBody('<ol><li>A<ul><li>B</li></ul>C</li></ol>')).toMatchObject([
+      { items: [{ marker: '1.', depth: 0 }, { marker: null, depth: 1 }, { marker: '1.', depth: 0, continues: true }] }]);
+  });
+
   it('a quote of two paragraphs, a figure with its caption and a table', () => {
     expect(read('<blockquote><p>Uno</p><p>Dos</p></blockquote><figure><img src="https://x.co/a.png" alt="Triciclo"><figcaption>En <b>Playa</b></figcaption></figure>'
       + '<table><thead><tr><th>Viaje</th><th>Precio</th></tr></thead><tbody><tr><td>Moto</td><td>580<br>CUP</td></tr></tbody></table>')).toEqual([
@@ -137,6 +148,28 @@ describe('nothing of a body can run or shows its code', () => {
     const start = Date.now();
     for (const piece of ['*a ', '**a ', '__a ', '<a ', '<script', '<!doctype ', '**', '[', '![', '<a "', '<div ', '> ', '| a ', '_a', '`', '~~', '<ul><li>', '&', '(', '[a](', '- ', '<!--', '\\']) parseArticleBody(piece.repeat(20_000));
     expect(Date.now() - start).toBeLessThan(4000);
+  });
+});
+
+// Codex, #2079: each paragraph went again over all the ones before it, 4.2 s with 4,000 of them. Counted in steps,
+// not in time: twice the paragraphs has to be twice the work.
+describe('a long quote or item is read once', () => {
+  /** How many things are added to a list of the reader. */
+  function steps(body: string): number {
+    const push = Array.prototype.push;
+    let count = 0;
+    Array.prototype.push = function counted(this: unknown[], ...items: unknown[]) { count += items.length; return push.apply(this, items); };
+    try { parseArticleBody(body); } finally { Array.prototype.push = push; }
+    return count;
+  }
+  const paragraphs = (n: number) => '<p><b>Hola</b> mundo</p>'.repeat(n);
+  it.each([
+    ['a quote', (n: number) => `<blockquote>${paragraphs(n)}</blockquote>`],
+    ['an item', (n: number) => `<ul><li>${paragraphs(n)}</li></ul>`],
+    ['an item after a list inside it', (n: number) => `<ul><li>A<ul><li>B</li></ul>${paragraphs(n)}</li></ul>`],
+  ])('%s', (_name, body) => {
+    expect(allText(body(300)).match(/Hola mundo/g)).toHaveLength(300);
+    expect(steps(body(600)) / steps(body(300))).toBeLessThan(2.1);
   });
 });
 

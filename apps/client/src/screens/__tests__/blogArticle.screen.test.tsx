@@ -86,3 +86,19 @@ it('a table: a header alone is shown, and a value keeps the name of its column a
   expect(document.body.textContent).toContain('Precio: 580 CUP');
   expect(document.body.textContent).not.toContain('Viaje');
 });
+
+// Codex, #2079: «Precio (CUP)» over 580 was read as a bare «580».
+it.each([
+  ['Markdown', '| Precio (CUP) |\n|---|\n| 580 |', ['Precio (CUP): 580']],
+  ['HTML', '<table><tr><th>Antes</th><th>Ahora</th></tr><tr><td>500</td><td>600</td></tr></table>', ['Antes: 500', 'Ahora: 600']],
+])('%s: every value of a table has the name of its column, the first one too', async (_kind, body, said) => {
+  await read(body);
+  for (const cell of said) expect(document.body.textContent).toContain(cell);
+});
+
+it('text after a list inside an item keeps the room of its marker, and the marker is not read twice', async () => {
+  await read('<ol><li>Pide<ul><li>Moto</li></ul>y espera</li></ol>');
+  const markers = Array.from(document.querySelectorAll<HTMLElement>('*')).filter((el) => !el.children.length && el.textContent === '1.');
+  expect(markers.map((el) => [el.style.opacity || getComputedStyle(el).opacity, el.getAttribute('aria-hidden')])).toEqual([['1', null], ['0', 'true']]);
+  expect(document.body.textContent).toMatch(/Pide.*Moto.*y espera/);
+});

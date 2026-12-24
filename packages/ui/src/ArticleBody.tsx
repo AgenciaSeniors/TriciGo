@@ -99,10 +99,11 @@ export function ArticleBody({ body, onAppRoute }: ArticleBodyProps) {
             {block.items.map((item, j) => (
               <View key={j} style={{ flexDirection: 'row', marginBottom: 6, marginLeft: Math.min(item.depth, 3) * 16 }}>
                 {item.marker ? (
-                  <Text variant="body" style={{ marginRight: 8, minWidth: 20 }}>{item.marker}</Text>
+                  // The rest of an item keeps the room of its marker, without drawing or reading it again.
+                  <Text variant="body" aria-hidden={item.continues} style={{ marginRight: 8, minWidth: 20, opacity: item.continues ? 0 : 1 }}>{item.marker}</Text>
                 ) : (
                   // The dot is only drawn: a screen reader goes to the text of each item.
-                  <Text variant="body" aria-hidden style={{ marginRight: 8, minWidth: 12 }}>{'•'}</Text>
+                  <Text variant="body" aria-hidden style={{ marginRight: 8, minWidth: 12, opacity: item.continues ? 0 : 1 }}>{'•'}</Text>
                 )}
                 <Text variant="body" style={{ flex: 1 }}>{spans(item.spans)}</Text>
               </View>
@@ -119,7 +120,7 @@ export function ArticleBody({ body, onAppRoute }: ArticleBodyProps) {
               <View key={j} className="py-2 border-b border-neutral-300 dark:border-neutral-700">
                 {row.map((cell, k) => cell.spans.length > 0 && (
                   <Text key={k} variant="body" color={k ? 'secondary' : 'primary'} style={k ? undefined : { fontWeight: '700' }}>
-                    {cell.label && k ? `${cell.label}: ` : ''}{spans(cell.spans)}
+                    {cell.label ? `${cell.label}: ` : ''}{spans(cell.spans)}
                   </Text>
                 ))}
               </View>
