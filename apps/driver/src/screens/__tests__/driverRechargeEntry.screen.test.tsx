@@ -35,7 +35,7 @@ describe('TG-120 driver recharge entry', () => {
       restRowsResponse(req, [{ id: intentId, status, amount_cup: 10000 }]),
     );
     await backend.signIn({ id: userId });
-    useAuthStore.setState({ user: { id: userId } as never, isAuthenticated: true });
+    useAuthStore.setState({ user: { id: userId, role: 'driver' } as never, isAuthenticated: true });
     useDriverStore.setState({
       profile: { id: 'driver-tg120', user_id: userId, status: 'approved', is_financially_eligible: false } as never,
     });
@@ -64,7 +64,7 @@ describe('TG-120 driver recharge entry', () => {
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/', emptyRestResponse);
     await backend.signIn({ id: userId });
-    useAuthStore.setState({ user: { id: userId } as never, isAuthenticated: true });
+    useAuthStore.setState({ user: { id: userId, role: 'driver' } as never, isAuthenticated: true });
     const open = vi.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
     await renderScreen(RechargeScreen);
     await press(getByText(tr('wallet.recharge_cuba_link')));

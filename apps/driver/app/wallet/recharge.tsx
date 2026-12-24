@@ -55,6 +55,10 @@ export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
+  // The payment of a relative goes to the work balance only of an account whose role is driver: the
+  // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
+  // get it as a passenger, so that account is sent to support.
+  const relativesCanPay = user?.role === 'driver';
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
@@ -275,7 +279,8 @@ export default function RechargeScreen() {
       // A card paid from Cuba: the function's own text is English, and a toast shows one line,
       // so the reason and where a relative can pay go in a dialog, as in the rider app.
       if (isCardRegionRefusal(err)) {
-        Alert.alert(t('wallet.recharge_failed'), t('common:wallet.recharge_error_region'));
+        Alert.alert(t('wallet.recharge_failed'), relativesCanPay
+          ? t('common:wallet.recharge_error_region') : t('common:wallet.recharge_error_region_support'));
       } else {
         Toast.show({ type: 'error', text1: getErrorMessage(err) });
       }
@@ -283,7 +288,7 @@ export default function RechargeScreen() {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, t]);
+  }, [user?.id, selectedAmount, relativesCanPay, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -637,11 +642,12 @@ export default function RechargeScreen() {
             "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
         <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
           <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
-            {t('common:wallet.recharge_cuba_notice')}
+            {relativesCanPay ? t('common:wallet.recharge_cuba_notice') : t('common:wallet.recharge_cuba_notice_support')}
           </Text>
           <Pressable
             accessibilityRole="link"
             onPress={() => {
+              if (!relativesCanPay) { router.push('/profile/help'); return; }
               // Without a browser the address stays in the notice, to open it by hand.
               Linking.openURL('https://tricigo.com/recargar').catch(() => {
                 Toast.show({ type: 'error', text1: t('common:wallet.recharge_page_open_failed'), visibilityTime: 6000 });
@@ -651,7 +657,7 @@ export default function RechargeScreen() {
             style={{ marginTop: 6, alignSelf: 'flex-start' }}
           >
             <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}>
-              {t('common:wallet.recharge_cuba_link')}
+              {relativesCanPay ? t('common:wallet.recharge_cuba_link') : t('common:wallet.recharge_support_link')}
             </Text>
           </Pressable>
         </View>

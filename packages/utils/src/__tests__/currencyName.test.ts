@@ -37,17 +37,22 @@ const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|U
 
 interface CodeText { text: string; line: number }
 
+const isDataName = (name: string) => ['currency', 'abbr'].includes(name);
+
 /**
  * A quoted value that is data and not a text: a comparison, a type, `currency: 'TRC'`, `<Row currency="TRC" />`.
- * `abbr: 'TC'` is the short name of the triciclo in the vehicle list of the web.
+ * the key of an object. `abbr: 'TC'` is the short name of the triciclo in the vehicle list of the web.
  */
 function isData(node: ts.Node): boolean {
   const parent = node.parent;
+  // <Row currency={'TRC'} />
+  if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) return isDataName(parent.parent.name.getText());
   if (ts.isLiteralTypeNode(parent) || ts.isCaseClause(parent) || ts.isImportDeclaration(parent)) return true;
   if (ts.isBinaryExpression(parent)) {
     return [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
   }
-  if (ts.isPropertyAssignment(parent) || ts.isJsxAttribute(parent)) return ['currency', 'abbr'].includes(parent.name.getText());
+  if (ts.isPropertyAssignment(parent)) return parent.name === node || isDataName(parent.name.getText());
+  if (ts.isJsxAttribute(parent)) return isDataName(parent.name.getText());
   return false;
 }
 
@@ -191,7 +196,7 @@ describe('TG-81: one name for the currency', () => {
     for (const code of [
       "if (accountType === 'tricicoin') go();", 'const x = r.fare_trc;', "t('receipts.col_tc')", "const x = { abbr: 'TCX' };",
       '<p>{amount} TriciCoin</p>', '<p>{row.fare_trc} {row.tricicoins}</p>', "t('x.y', { tc: n })", 'const tricicoins = 3;',
-      "const payload = { currency: 'TRC' };", "const x = { slug: 'triciclo_basico', abbr: 'TC' };", "if (row.currency === 'TRC') go();", "type Unit = 'TRC' | 'CUP';", "// 100 TRC\nconst x = 'CUP';",
+      "const payload = { currency: 'TRC' };", "<Row currency={'TRC'} />", "const NAMES = { 'TRC': 'TriciCoin', 'CUP': 'Pesos' };", "const x = { slug: 'triciclo_basico', abbr: 'TC' };", "if (row.currency === 'TRC') go();", "type Unit = 'TRC' | 'CUP';", "// 100 TRC\nconst x = 'CUP';",
     ]) expect(breaks(code), code).toBe(false);
   });
 
