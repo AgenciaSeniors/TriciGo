@@ -30,13 +30,16 @@ export type RideFlowStep =
   | 'active'
   | 'completed';
 
-interface LocationDraft {
+export interface LocationDraft {
   address: string;
   location: GeoPoint;
   /** Rider's note for the driver at this endpoint (00578): "#302 apto 4,
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
+  /** The point came from a street or a zone and nobody has looked at it on the map yet (00537): the
+   *  booking opens its picker first. Another selection, or that picker, takes the mark away. */
+  unconfirmed?: 'pin' | 'zone';
 }
 
 interface WaypointDraft {
@@ -349,6 +352,10 @@ interface RideState {
   ratingReminderId: string | null;
 
   setFlowStep: (step: RideFlowStep) => void;
+  /** Opens the booking with a trip that another screen already has, as a new one (the assistant's quote, TG-38). */
+  startBooking: (trip: { pickup: LocationDraft; dropoff: LocationDraft; scheduledAt: Date | null; serviceType: ServiceTypeSlug | null }) => void;
+  /** The booking is opening its map on an endpoint that was `unconfirmed`. */
+  clearUnconfirmed: (target: 'pickup' | 'dropoff') => void;
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
   setDropoff: (address: string, location: GeoPoint, notes?: string | null) => void;
   /** Edit ONLY the note of an endpoint. Keeps the fare estimate. */
@@ -460,6 +467,21 @@ export const useRideStore = create<RideState>((set, get) => {
       : flowStep === 'selecting' ? flowStep
       : flowStep === 'idle' ? null : s.bookingStep,
   })),
+
+  startBooking: ({ pickup, dropoff, scheduledAt, serviceType }) => {
+    const { prefetchedPickup } = get();
+    get().resetDraft();
+    set((s) => ({
+      prefetchedPickup,
+      draft: { ...s.draft, pickup, dropoff, scheduledAt, ...(serviceType && { serviceType, serviceTypeChosen: true }) },
+    }));
+    get().setFlowStep('selecting');
+  },
+
+  clearUnconfirmed: (target) => set((s) => {
+    const { unconfirmed: _mark, ...place } = s.draft[target] ?? {};
+    return s.draft[target] ? { draft: { ...s.draft, [target]: place } } : s;
+  }),
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
 

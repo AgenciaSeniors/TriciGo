@@ -40,6 +40,8 @@ export type RiderAssistantScreen = 'wallet' | 'recharge' | 'trips' | 'book';
 export type RiderAssistantAction =
   | { type: 'navigate'; screen: RiderAssistantScreen }
   | { type: 'ride'; rideId: string }
+  /** The price of a trip: places in the passenger's own words, and an hour of Cuba ("2026-12-29T05:00"). */
+  | { type: 'quote'; from: string | null; to: string | null; when: string | null }
   | { type: 'ticket'; rideId?: string };
 
 export interface AssistantAnswer<Action = AssistantAction> {

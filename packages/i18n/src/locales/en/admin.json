@@ -4564,6 +4564,7 @@
     "action_wallet": "opening Wallet",
     "action_trips": "opening Trips",
     "action_book": "requesting a ride",
+    "action_quote": "seeing the price of a trip",
     "action_ride": "opening a ride",
     "tool_mis_viajes": "trips"
   },

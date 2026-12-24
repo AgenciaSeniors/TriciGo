@@ -112,6 +112,8 @@ interface AddressSearchInputProps {
   /** Focus the field and open the keyboard when it mounts. For a search the
    *  rider just opened on purpose: they came to type (QA R3-03). */
   autoFocus?: boolean;
+  /** Words the rider already said on another screen: they are searched when it opens. */
+  initialQuery?: string;
   /** Offer the fixed Casa / Trabajo slots at the top of the idle panel (an
    *  empty slot links to the saved-places screen). Off inside that screen. */
   showFixedPlaces?: boolean;
@@ -129,6 +131,7 @@ function AddressSearchInputInner({
   onPickOnMap,
   autoExpand = false,
   autoFocus = false,
+  initialQuery,
   showFixedPlaces = true,
 }: AddressSearchInputProps) {
   const near = useMemo(() => searchOriginInCuba(rawNear), [rawNear]);
@@ -641,6 +644,15 @@ function AddressSearchInputInner({
     }, SEARCH_DEBOUNCE_MS);
   }, [userLocation]);
 
+  // Searched again if the position arrives while they are still what the box says: near places go first.
+  const broughtRef = useRef(initialQuery);
+  useEffect(() => {
+    const words = broughtRef.current;
+    if (!words) return;
+    if (lastQueryRef.current && lastQueryRef.current !== words) broughtRef.current = undefined;
+    else handleTextChange(words);
+  }, [handleTextChange]);
+
   // A search that got no answer runs again when the connection comes back.
   const online = useOnlineStatus();
   const retryFailedSearch = useRef(() => {});
@@ -723,6 +735,7 @@ function AddressSearchInputInner({
 
   /** The search under way, if any, is over: the rider picked a place or cleared the box. */
   const endSearch = () => {
+    broughtRef.current = undefined;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     abortRef.current?.abort();
     lastQueryRef.current = '';

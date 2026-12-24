@@ -18,6 +18,7 @@ import { useAssistant, type Assistant, type Exchange } from '@/hooks/useAssistan
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { Box, callPolice, Line, Quiet, TripRow } from './parts';
+import { QuoteCard } from './QuoteCard';
 import { TicketCard } from './TicketCard';
 
 const GUTTER = spacing[5];
@@ -183,6 +184,7 @@ function ExchangeView({ exchange, closed, onRetry }: { exchange: Exchange; close
       {guided ? police : null}
       <Facts facts={answer.facts} onTrip={(rideId) => { if (answer.action?.type === 'ride') outcome('confirmed'); seeTrip(rideId); }} />
       <Offer action={answer.action} facts={answer.facts} danger={danger} onTap={() => outcome('confirmed')} />
+      {answer.action?.type === 'quote' ? <QuoteCard action={answer.action} onBook={() => outcome('confirmed')} /> : null}
       {ticket ? <TicketCard question={question} facts={answer.facts} rideId={ticket.rideId} danger={danger} onOutcome={outcome} onSee={seeTicket} /> : null}
       {answer.source ? (
         <View style={{ gap: 8 }}>

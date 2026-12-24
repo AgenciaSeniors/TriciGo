@@ -1,0 +1,208 @@
+// ============================================================
+// The price of a trip asked to the passengers' assistant (TG-38, 00831). The assistant only says from
+// where, to where and when, in the passenger's words; the app finds the places with them, works out the
+// price as the booking does, and one tap opens that booking with the trip already in it.
+// ============================================================
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
+import * as Location from 'expo-location';
+import { router } from 'expo-router';
+import type { RiderAssistantAction, User } from '@tricigo/types';
+import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr as text } from '@tricigo/screen-test/i18n';
+import { clearPoiCaches, scheduleToField } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import AssistantRoute from '../../../app/profile/assistant';
+import HomeScreen from '../../../app/(tabs)/index';
+
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+// Its map needs a phone. What it is asked is what matters: which end, on which point, and with what hint.
+const pin = vi.hoisted(() => ({ shown: null as null | { mode: string; initialLocation: object; initialAddress?: string; confirmPrompt?: boolean; confirmHint?: string | null; onConfirm: (address: string, location: object) => void; onClose: () => void } }));
+vi.mock('@/components/ConfirmLocationScreen', () => ({ ConfirmLocationScreen: (props: NonNullable<typeof pin.shown>) => { pin.shown = props; return null; } }));
+
+const tr = (key: string, options: Record<string, unknown> = {}) => text(`assistant.${key}`, { ns: 'rider', ...options });
+const note = (key: string) => text(`schedule.${key}`, { ns: 'common' });
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Marta Ruiz', phone: '+5350000001', level: 'bronce', is_active: true } as unknown as User;
+const HOME = { label: 'Casa', kind: 'home', address: 'Neptuno #402, Centro Habana', latitude: 23.1387, longitude: -82.3705, details: 'Apto 4' };
+const WORK = { label: 'Oficina', kind: 'work', address: 'Calle 23 #1, Vedado', latitude: 23.1402, longitude: -82.3828 };
+const PARK = { id: 7, name: 'Parque Central', display_name: 'Parque Central', address: 'Prado, La Habana', latitude: 23.1376, longitude: -82.3592, category: 'park', tricigo_category: 'park', distance_m: 300 };
+/** Each vehicle has its own minimum: a price that came from another one would not be this. */
+const MINIMUM = { moto_standard: 700, triciclo_basico: 1250, auto_standard: 1900, auto_confort: 2470 };
+const DAY = 86_400_000;
+const cuba = (at: number) => scheduleToField(new Date(at));
+const { setLocationPermission } = Location as unknown as { setLocationPermission(status: 'granted' | 'denied'): void };
+
+let backend: FakeSupabase;
+let action: RiderAssistantAction;
+let weather: { multiplier: number; source: string };
+let now: number;
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
+const rated = () => backend.requests.filter((request) => request.path.startsWith('/rest/v1/rpc/rate_assistant_turn')).map((request) => request.body);
+const quote = async (changes: Partial<Extract<RiderAssistantAction, { type: 'quote' }>> = {}) => {
+  action = { type: 'quote', from: 'mi casa', to: 'mi trabajo', when: null, ...changes };
+  await renderScreen(AssistantRoute);
+  await see('assistant-greeting');
+  await typeInto(getField(tr('field')), '¿Cuánto cuesta?');
+  await press(getButton(tr('send')));
+  return see('assistant-quote');
+};
+const vehicle = (name: string, price: string) => waitFor(() => getButton(new RegExp(`${name}.*${price}`)));
+
+beforeEach(async () => {
+  now = Date.now();
+  pin.shown = null;
+  clearPoiCaches();
+  weather = { multiplier: 1, source: 'forecast' };
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
+  backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]));
+  backend.onPath('/rest/v1/rpc/lookup_nearest_poi_ranked', () => json([]));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', (request) => json(/parque central/i.test(JSON.stringify(request.body)) ? [PARK] : []));
+  backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => json({ available: true, reason: null, limit: 20, remaining: 18, firstName: 'Marta', conversation: null }));
+  backend.onPath('/rest/v1/rpc/rate_assistant_turn', () => json(true));
+  backend.onPath('/rest/v1/feature_flags', (request) => restRowsResponse(request, request.path.includes('scheduled_rides_enabled') ? [{ value: true }] : []));
+  backend.onPath('/rest/v1/customer_profiles', (request) => restRowsResponse(request, [{ id: 'c-1', user_id: RIDER.id, saved_locations: [HOME, WORK], default_payment_method: 'cash' }]));
+  backend.onPath('/rest/v1/service_type_configs', (request) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(request.path)?.[1] as keyof typeof MINIMUM;
+    return restRowsResponse(request, MINIMUM[slug] ? [{ id: slug, slug, name_es: slug, is_active: true, base_fare_cup: 100, per_km_rate_cup: 50, per_minute_rate_cup: 5, min_fare_cup: MINIMUM[slug], max_passengers: 4 }] : []);
+  });
+  backend.onFunction('driver-assistant', () => json({ status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17, answer: { text: 'Te preparo el precio aquí abajo.', mood: 'normal', source: null, facts: [], action } }));
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  useRideStore.getState().resetAll();
+  useRideStore.setState({ guestRidesEnabled: false });
+  await backend.signIn(RIDER);
+  useAuthStore.getState().setUser(RIDER);
+});
+
+describe('the price of a trip', { timeout: 30_000 }, () => {
+  it('from home to work: the saved places, and what each vehicle costs', async () => {
+    await quote();
+    await vehicle('Moto', '700 CUP');
+    await vehicle('Triciclo', '1,250 CUP');
+    await vehicle('Auto', '1,900 CUP');
+    await vehicle('Confort', '2,470 CUP');
+    expect(screenText()).toContain(HOME.address);
+    expect(screenText()).toContain(WORK.address);
+    expect(backend.requests.filter((request) => request.method === 'POST' && /\/rest\/v1\/rides(\?|$)/.test(request.path))).toEqual([]);
+  });
+  it('a tap opens the booking with that trip and that vehicle, at the same price', async () => {
+    const screen = await (async () => { await quote(); return vehicle('Triciclo', '1,250 CUP'); })();
+    await press(screen);
+    const { draft, flowStep } = useRideStore.getState();
+    expect(flowStep).toBe('selecting');
+    expect(draft).toMatchObject({ pickup: { address: HOME.address, notes: 'Apto 4' }, dropoff: { address: WORK.address }, serviceType: 'triciclo_basico', serviceTypeChosen: true, scheduledAt: null });
+    expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)');
+    expect(rated()).toEqual([{ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' }]);
+    await renderScreen(HomeScreen);
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  });
+  it('a place that is not saved is looked for with the words of the passenger, who chooses it', async () => {
+    await quote({ to: 'Parque Central' });
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+    await press(getButton(new RegExp(`${tr('quote_to')}.*Parque Central`)));
+    await press(await waitFor(() => getButton(/Parque Central.*Prado/)));
+    await vehicle('Moto', '700 CUP');
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState().draft.dropoff).toMatchObject({ location: { latitude: PARK.latitude, longitude: PARK.longitude } });
+    expect(useRideStore.getState().draft.dropoff!.address).toContain('Parque Central');
+    expect(useRideStore.getState().draft.dropoff!.unconfirmed).toBeUndefined();
+  });
+  it('a place that was not said is empty, and where they are is where they leave from', async () => {
+    await quote({ from: null, to: null });
+    await waitFor(() => expect(screenText()).toContain('Prado'));
+    getButton(new RegExp(`${tr('quote_to')}.*${tr('quote_choose')}`));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+  it('without the permission of the location nobody is asked for it', async () => {
+    setLocationPermission('denied');
+    await quote({ from: null });
+    getButton(new RegExp(`${tr('quote_from')}.*${tr('quote_choose')}`));
+  });
+  it('a street and a zone are looked at on the map before anything is requested (00537)', async () => {
+    await act(async () => useRideStore.getState().startBooking({
+      pickup: { address: 'Vedado', location: HOME, unconfirmed: 'zone' }, dropoff: { address: 'Calle 23 e/ L y M', location: WORK, unconfirmed: 'pin' }, scheduledAt: null, serviceType: null,
+    }));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'pickup', initialLocation: HOME, confirmPrompt: true, confirmHint: 'zone' }));
+    const door = { latitude: 23.1401, longitude: -82.3711 };
+    await act(async () => pin.shown!.onConfirm('Línea #5, Vedado', door));
+    await waitFor(() => expect(pin.shown).toMatchObject({ mode: 'dropoff', initialLocation: WORK, initialAddress: 'Calle 23 e/ L y M', confirmPrompt: true, confirmHint: null }));
+    // Closed without moving it: the point stays, and it is not asked again.
+    await act(async () => pin.shown!.onClose());
+    expect(useRideStore.getState().draft).toMatchObject({ pickup: { address: 'Línea #5, Vedado', location: door }, dropoff: { address: 'Calle 23 e/ L y M' } });
+    expect(useRideStore.getState().draft.dropoff!.unconfirmed).toBeUndefined();
+    await waitFor(() => getButton(/^Solicitar viaje/));
+  });
+  it('a street chosen in the card carries that question to the booking', async () => {
+    backend.onPath('/rest/v1/rpc/search_streets', () => json([{ name: 'Calle Línea e/ L y M, Vedado', address: 'Calle Línea e/ L y M, Vedado', latitude: 23.1415, longitude: -82.3869, category: 'street', distance_m: 900 }]));
+    await quote({ to: 'Calle Línea' });
+    await press(getButton(new RegExp(`${tr('quote_to')}.*Calle Línea`)));
+    await press(await waitFor(() => getButton(/Calle Línea.*Vedado/)));
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState().draft.dropoff!.unconfirmed).toBe('pin');
+  });
+});
+
+describe('for another day', { timeout: 30_000 }, () => {
+  it.each([
+    [{ multiplier: 1, source: 'forecast' }, 'price_note', '1,250', 3],
+    [{ multiplier: 1.5, source: 'forecast' }, 'price_note_forecast', '1,875', 5],
+    [{ multiplier: 1.5, source: 'now' }, 'price_note_now', '1,875', 7],
+    [{ multiplier: 1, source: 'none' }, 'price_note_no_forecast', '1,250', 9],
+  ])('%j', async (answer, expected, price, hours) => {
+    weather = answer;
+    const at = Math.ceil((now + 2 * DAY + hours * 3_600_000) / 60_000) * 60_000;
+    await quote({ when: cuba(at) });
+    await vehicle('Triciclo', `${price} CUP`);
+    expect(screenText()).toContain(note(expected));
+    expect(screenText().includes(tr('quote_weather'))).toBe(answer.multiplier > 1);
+    await press(await vehicle('Triciclo', `${price} CUP`));
+    expect(useRideStore.getState().draft.scheduledAt?.getTime()).toBe(at);
+  });
+  it('beyond the days that can be scheduled there is a price and nothing to tap', async () => {
+    weather = { multiplier: 1, source: 'none' };
+    await quote({ when: cuba(now + 20 * DAY) });
+    await waitFor(() => expect(screenText()).toContain('1,250 CUP'));
+    expect(screenText()).toContain(tr('quote_estimate'));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+});
+
+describe('when there is no price', { timeout: 30_000 }, () => {
+  it.each([
+    ['too close', { ...WORK, latitude: HOME.latitude + 0.0005, longitude: HOME.longitude }, () => text('ride.too_close_cta', { ns: 'rider' })],
+    ['too far', { ...WORK, latitude: 20.0247, longitude: -75.8219 }, () => text('ride.too_far_cta', { ns: 'rider' })],
+    ['outside Cuba', { ...WORK, latitude: 25.7617, longitude: -80.1918 }, () => text('ride.out_of_area_dropoff_msg', { ns: 'rider' })],
+  ])('%s, it says why and does not offer to try again', async (_name, place, why) => {
+    backend.onPath('/rest/v1/customer_profiles', (request) => restRowsResponse(request, [{ id: 'c-1', user_id: RIDER.id, saved_locations: [HOME, place] }]));
+    await quote();
+    await waitFor(() => expect(screenText()).toContain(why()));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+    expect(queryAllButtons(tr('try_again'))).toEqual([]);
+  });
+  it('without a network it can be tried again', async () => {
+    const answer = () => { throw new TypeError('Network request failed'); };
+    backend.onPath('/rest/v1/service_type_configs', answer);
+    await quote();
+    await waitFor(() => expect(screenText()).toContain(tr('quote_failed')));
+    backend.onPath('/rest/v1/service_type_configs', (request) => restRowsResponse(request, [{ id: 'x', slug: 'x', is_active: true, base_fare_cup: 100, per_km_rate_cup: 50, per_minute_rate_cup: 5, min_fare_cup: 990, max_passengers: 4 }]));
+    await press(getButton(tr('try_again')));
+    await vehicle('Moto', '990 CUP');
+  });
+  it('with a trip under way the price is there, and nothing that would touch that trip', async () => {
+    await act(async () => useRideStore.setState({ activeRide: { id: 'r-1', status: 'accepted' } as never }));
+    await quote();
+    await waitFor(() => expect(screenText()).toContain('1,250 CUP'));
+    expect(screenText()).toContain(tr('quote_busy'));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+});

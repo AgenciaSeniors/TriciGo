@@ -2410,6 +2410,16 @@ function NativeHomeScreen() {
   // explicitly what it wants — see PickerState.
   const [picker, setPicker] = useState<PickerState | null>(null);
 
+  // 00537: a trip that another screen brought (startBooking) with a street or a zone nobody has
+  // looked at yet. Its pin is asked for here, as after a search, one end at a time.
+  const unconfirmed = draft.pickup?.unconfirmed ? 'pickup' : draft.dropoff?.unconfirmed ? 'dropoff' : null;
+  const clearUnconfirmed = useRideStore((s) => s.clearUnconfirmed);
+  useEffect(() => {
+    if (flowStep !== 'selecting' || picker || !unconfirmed) return;
+    setPicker({ target: unconfirmed, confirm: true, keepAddress: true, zoneHint: draft[unconfirmed]?.unconfirmed === 'zone' });
+    clearUnconfirmed(unconfirmed);
+  }, [flowStep, picker, unconfirmed, draft, clearUnconfirmed]);
+
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
   // local picker state can outlive its valid lifecycle and re-render

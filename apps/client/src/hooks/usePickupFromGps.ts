@@ -10,6 +10,37 @@ const toLatLng = (pos: Location.LocationObject): LatLng => ({
   longitude: pos.coords.longitude,
 });
 
+/** The phone's side of startPickupFromGps. It asks for nothing: no permission, no "turn on location". */
+export const phonePosition = {
+  hasPermission: async () => (await Location.getForegroundPermissionsAsync()).status === 'granted',
+  lastKnown: async () => {
+    const pos = await Location.getLastKnownPositionAsync();
+    return pos ? toLatLng(pos) : null;
+  },
+  watchFirstFix: (onFix: (loc: LatLng) => void) => {
+    let subscription: Location.LocationSubscription | null = null;
+    let stopped = false;
+    Location.watchPositionAsync(
+      // No "turn on location" dialog: the rider did not ask for this.
+      { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+      (pos) => onFix(toLatLng(pos)),
+    )
+      .then((sub) => {
+        if (stopped) sub.remove();
+        else subscription = sub;
+      })
+      .catch(() => {
+        // Location off: the rider types the pickup.
+      });
+    return () => {
+      stopped = true;
+      subscription?.remove();
+    };
+  },
+  reverseGeocode: (loc: LatLng) => reverseGeocode(loc.latitude, loc.longitude),
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
 /**
  * Fills the service picker's pickup from the rider's position when the home
  * screen could not (see `startPickupFromGps`). Starts once per mount of the
@@ -24,6 +55,7 @@ export function usePickupFromGps(): void {
     const pickup = () => useRideStore.getState().draft.pickup;
 
     return startPickupFromGps({
+      ...phonePosition,
       pickupIsPending: () => {
         const current = pickup();
         return !current || current.address === detecting;
@@ -32,32 +64,6 @@ export function usePickupFromGps(): void {
         const current = pickup();
         return current && current.address === detecting ? current.location : null;
       },
-      hasPermission: async () => (await Location.getForegroundPermissionsAsync()).status === 'granted',
-      lastKnown: async () => {
-        const pos = await Location.getLastKnownPositionAsync();
-        return pos ? toLatLng(pos) : null;
-      },
-      watchFirstFix: (onFix) => {
-        let subscription: Location.LocationSubscription | null = null;
-        let stopped = false;
-        Location.watchPositionAsync(
-          // No "turn on location" dialog: the rider did not ask for this.
-          { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
-          (pos) => onFix(toLatLng(pos)),
-        )
-          .then((sub) => {
-            if (stopped) sub.remove();
-            else subscription = sub;
-          })
-          .catch(() => {
-            // Location off: the rider types the pickup.
-          });
-        return () => {
-          stopped = true;
-          subscription?.remove();
-        };
-      },
-      reverseGeocode: (loc) => reverseGeocode(loc.latitude, loc.longitude),
       fill: (address, loc) => {
         const store = useRideStore.getState();
         store.setPrefetchedPickup({ address, location: loc });
@@ -71,7 +77,6 @@ export function usePickupFromGps(): void {
         store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
   }, [t]);
 }

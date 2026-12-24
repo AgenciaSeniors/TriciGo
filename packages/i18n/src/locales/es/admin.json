@@ -4564,6 +4564,7 @@
     "action_wallet": "abrir Billetera",
     "action_trips": "abrir Viajes",
     "action_book": "pedir un viaje",
+    "action_quote": "ver el precio de un viaje",
     "action_ride": "abrir un viaje",
     "tool_mis_viajes": "viajes"
   },
