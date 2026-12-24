@@ -557,6 +557,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.register-login-device]
 verify_jwt = true
+[functions.quote-business-delivery]
+verify_jwt = true
 
 [analytics]
 enabled = true

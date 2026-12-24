@@ -48,6 +48,8 @@ export default defineConfig({
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
       // check-netopia-payment (TG-133): real handler; supabase-js, the rate limiter and NETOPIA mocked.
       '../../supabase/functions/check-netopia-payment/*.test.ts',
+      // quote-business-delivery (TG-445): real handler; supabase-js, the rate limiter and the routers mocked.
+      '../../supabase/functions/quote-business-delivery/*.test.ts',
       // create-stripe-payment-intent: real handler, external clients mocked and Deno stubbed.
       '../../supabase/functions/create-stripe-payment-intent/*.test.ts',
       // create-stripe-recharge-intent: real handler, external clients mocked and Deno stubbed.
