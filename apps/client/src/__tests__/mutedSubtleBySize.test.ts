@@ -80,6 +80,11 @@ describe('the «subtle» size detector', () => {
     ['an ancestor whose size is in a branch', `<div style={on ? { fontSize: 18 } : { fontSize: 11 }}><span style={{ color: c.textFaint }}>x</span></div>`],
     ['a placeholder whose field is larger in a branch', `<TextInput placeholderTextColor={c.textSubtle} style={on ? { fontSize: 11 } : { fontSize: 14 }} />`],
     ['a placeholder whose size may be missing', `<TextInput placeholderTextColor={c.textSubtle} style={{ ...(on && { fontSize: 11 }) }} />`],
+    // Cycle 5, round 1 (R3): the colour the style ends with, in the order of its properties.
+    ['a larger child whose colour a later spread turns into inherit', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on ? { color: 'inherit' } : {}) }}>x</span></div>`],
+    ['a larger child whose colour a later spread takes away', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on && { color: undefined }) }}>x</span></div>`],
+    ['a larger child with a colour that a spread sets and another takes away', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...{ color: c.text }, ...(on ? { color: 'unset' } : { color: c.textMuted }) }}>x</span></div>`],
+    ['a larger child whose colour goes through something we cannot read', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...extra }}>x</span></div>`],
   ];
   it.each(caught)('catches %s', (_name, jsx) => {
     expect(tooLargeForSubtle(wrap(jsx))).toHaveLength(1);
@@ -106,6 +111,9 @@ describe('the «subtle» size detector', () => {
     ['a child as small as the parent in both branches', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={on ? { fontSize: 11 } : { fontSize: 12 }}>x</span></div>`],
     ['an ancestor of 11 px or 12 px', `<div style={on ? { fontSize: 11 } : { fontSize: 12 }}><span style={{ color: c.textFaint }}>x</span></div>`],
     ['a child as small as the parent', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={{ fontSize: 11 }}>x</span></div>`],
+    ['a larger child that says inherit and then its own colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...(on ? { color: 'inherit' } : {}), color: c.text }}>x</span></div>`],
+    ['a larger child whose later spread is another colour', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, color: c.text, ...(on ? { color: c.textMuted } : {}) }}>x</span></div>`],
+    ['a larger child whose colour is set after what we cannot read', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 18, ...extra, color: c.text }}>x</span></div>`],
   ];
   it.each(allowed)('lets %s through', (_name, jsx) => {
     expect(tooLargeForSubtle(wrap(jsx))).toEqual([]);

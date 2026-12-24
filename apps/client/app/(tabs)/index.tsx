@@ -3916,6 +3916,12 @@ function SelectingView({ openPicker }: {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
+  // TG-100: the texts of a chosen option, on its orange tint. The brand's orange stays at 3.1–4:1 there, and the
+  // lighter greys of the dark theme at 3.2–3.9:1.
+  const chosenInk = mode === 'dark' ? colors.primary[300] : colors.link.onLight;
+  const chosenHint = mode === 'dark' ? { color: tokens.ink.secondary } : undefined;
+  // An option that cannot be taken now: told apart by its surface and its border, not by dimming its texts.
+  const lockedSurface = mode === 'dark' ? tokens.bg.paper : colors.neutral[100];
   const {
     draft,
     prefetchedPickup,
@@ -5097,11 +5103,11 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
-                  <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
+                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderStyle: motoLocked ? 'dashed' : 'solid', borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: motoLocked ? lockedSurface : isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                  <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12, opacity: motoLocked ? 0.55 : 1 }} resizeMode="contain" />
                   <View style={{ flex: 1 }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
-                    <Text variant="caption" color="tertiary">
+                    <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
                     </Text>
                   </View>
@@ -5122,7 +5128,7 @@ function SelectingView({ openPicker }: {
                             hitSlop={8}
                             style={{ marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: colors.brand.orange }}
                           >
-                            <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '600' }}>
+                            <Text variant="caption" style={{ color: chosenInk, fontWeight: '600' }}>
                               {motoCard.waitlist === 'join'
                                 ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
                                 : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
@@ -5132,16 +5138,16 @@ function SelectingView({ openPicker }: {
                       </>
                     ) : est && !tooClose ? (
                       <>
-                        <Text variant="body" style={{ fontWeight: '700', color: isSelected ? colors.brand.orange : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
+                        <Text variant="body" style={{ fontWeight: '700', color: isSelected ? chosenInk : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
                         {est.estimated_duration_s ? (
-                          <Text variant="caption" color="tertiary">{t('ride.trip_minutes', { minutes: Math.ceil(est.estimated_duration_s / 60), defaultValue: '~{{minutes}} min de viaje' })}</Text>
+                          <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('ride.trip_minutes', { minutes: Math.ceil(est.estimated_duration_s / 60), defaultValue: '~{{minutes}} min de viaje' })}</Text>
                         ) : null}
                         {slug === 'mensajeria' ? (
-                          <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
+                          <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
                     ) : deliveryWithoutVehicle && !tooClose ? (
-                      <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
+                      <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                     ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
                       <ActivityIndicator
                         size="small"
@@ -5197,12 +5203,12 @@ function SelectingView({ openPicker }: {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel, disabled: blocked }}
                         accessibilityLabel={reason ? `${vLabel} — ${reason}` : vLabel}
-                        style={{ flexGrow: 1, flexBasis: deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
+                        style={{ flexGrow: 1, flexBasis: deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, borderWidth: isSel ? 2 : 1, borderStyle: blocked ? 'dashed' : 'solid', borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: blocked ? lockedSurface : isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
-                        <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
+                        <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                         {/* TG-106: what each vehicle costs for this delivery. */}
                         {vehicleEst && !tooClose ? (
-                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.subtle : colors.neutral[600]) }}>
+                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>
                             {formatFare(vehicleEst.estimated_fare_cup, vehicleEst.estimated_fare_trc)}
                           </Text>
                         ) : null}
@@ -5284,7 +5290,7 @@ function SelectingView({ openPicker }: {
                           accessibilityState={{ selected: isCatSel }}
                           accessibilityLabel={catLabels[cat]}
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
-                          <Text variant="caption" style={{ color: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
+                          <Text variant="caption" style={{ color: isCatSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
                         </Pressable>
                       );
                     })}
@@ -5419,9 +5425,9 @@ function SelectingView({ openPicker }: {
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
                   <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[600] }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );
@@ -5516,10 +5522,10 @@ function SelectingView({ openPicker }: {
                 >
                   <Ionicons name="people-outline" size={22} color={draft.shareRide ? colors.brand.orange : colors.neutral[400]} />
                   <View style={{ flex: 1 }}>
-                    <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
+                    <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
                       {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                     </Text>
-                    <Text variant="caption" color="tertiary">
+                    <Text variant="caption" color="tertiary" style={draft.shareRide ? chosenHint : undefined}>
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
                       {draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })

@@ -28,6 +28,8 @@
 // the default, so that size counts too; and both sides of `||` and `??` count.
 // Cycle 4 (R2): `color: 'inherit'` is no colour of its own, and a `style` chosen by a
 // condition is read branch by branch.
+// Cycle 5, round 1 (R3): the colour, like the size, is the one the merged style ends with: a later
+// spread may take away the one set before it.
 
 import ts from 'typescript';
 
@@ -189,11 +191,42 @@ function alwaysAColour(e: ts.Expression): boolean {
   return !isNothing(e) && !(ts.isStringLiteralLike(e) && INHERITS.test(e.text.trim()));
 }
 
-/** A style object that always sets its own `color` (top level or in a spread). */
-function setsColour(obj: ts.ObjectLiteralExpression): boolean {
-  return obj.properties.some((p) => (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color' && alwaysAColour(p.initializer))
-    || (ts.isSpreadAssignment(p) && ts.isObjectLiteralExpression(unwrap(p.expression)) && setsColour(unwrap(p.expression) as ts.ObjectLiteralExpression)));
+/** What a style may do to the colour: set its own, or leave the one of the parent; 'none' = it does not say. */
+type Colour = 'own' | 'parent' | 'none';
+
+/** The colours a spread expression may leave set. */
+function spreadColours(e: ts.Expression): Set<Colour> {
+  e = unwrap(e);
+  if (isNothing(e)) return new Set<Colour>(['none']);
+  if (ts.isObjectLiteralExpression(e)) return finalColours(e);
+  if (ts.isConditionalExpression(e)) return new Set([...spreadColours(e.whenTrue), ...spreadColours(e.whenFalse)]);
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return new Set<Colour>(['none', ...spreadColours(e.right)]);
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      return new Set([...spreadColours(e.left), ...spreadColours(e.right)]);
+    }
+  }
+  // Something we cannot read: it may take the colour away.
+  return new Set<Colour>(['parent']);
 }
+
+/** The colours an object literal may end with, reading its properties in order. */
+function finalColours(obj: ts.ObjectLiteralExpression): Set<Colour> {
+  let cur = new Set<Colour>(['none']);
+  for (const p of obj.properties) {
+    if (ts.isPropertyAssignment(p) && nameOf(p.name) === 'color') cur = new Set([alwaysAColour(p.initializer) ? 'own' : 'parent']);
+    else if (ts.isShorthandPropertyAssignment(p) && p.name.text === 'color') cur = new Set(['own']);
+    else if (ts.isSpreadAssignment(p)) {
+      const spread = spreadColours(p.expression);
+      cur = new Set([...spread].flatMap((c) => (c === 'none' ? [...cur] : [c])));
+    }
+  }
+  return cur;
+}
+
+/** A style object that ends with its own `color` on every path. */
+const setsColour = (obj: ts.ObjectLiteralExpression): boolean => [...finalColours(obj)].every((c) => c === 'own');
 
 /** The largest size a descendant that inherits the colour sets (NaN if unknown). */
 function inheritingDescendantSize(owner: ts.JsxOpeningElement | ts.JsxSelfClosingElement): number | undefined {

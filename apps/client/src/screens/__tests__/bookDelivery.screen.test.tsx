@@ -30,7 +30,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { painted } from './renderedContrast';
+import { painted, textElement } from './renderedContrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -206,6 +206,38 @@ describe('a delivery by bicycle', () => {
 });
 
 describe('rider books a delivery from the home screen', () => {
+  // TG-100: a dimmed vehicle still says its name and its price.
+  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('every vehicle reads at 4.5:1 or more, also one that cannot take the package (%s)', async (mode, tokens) => {
+    try {
+      await openDeliveryToHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      await fill({ length: '100' });
+      await waitFor(() => expect(isDisabled(getButton(/^Moto —/))).toBe(true), WAIT_MS);
+      const measured: string[] = [];
+      const measure = () => {
+        for (const name of [/^Moto —/, /^Triciclo$/]) {
+          const texts = Array.from(getButton(name).querySelectorAll<HTMLElement>('*')).filter((el) => !el.children.length && el.textContent);
+          expect(texts.map((el) => el.textContent).join(' ')).toMatch(/CUP/);
+          for (const el of texts) {
+            const p = painted(el, tokens.bg.paper);
+            if (p.ratio < 4.5) measured.push(`${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+          }
+        }
+      };
+      measure();
+      await press(getButton(/^Triciclo$/));
+      measure();
+      // The chosen package category, on the same tint.
+      const category = getButton(/^Paquete pequeño$/);
+      await press(category);
+      const p = painted(textElement('Paquete pequeño'), tokens.bg.paper);
+      if (p.ratio < 4.5) measured.push(`${category.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+      expect(measured).toEqual([]);
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
+    }
+  }, 30000);
+
   it('keeps the package form and the request in the booking sheet, anchored at the bottom', async () => {
     await openDeliveryToHotelNacional();
     const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;

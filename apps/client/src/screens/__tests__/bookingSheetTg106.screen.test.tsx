@@ -35,7 +35,7 @@ import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
 import { themeStore } from '@/stores/theme.store';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { painted } from './renderedContrast';
+import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -177,6 +177,54 @@ describe('what each vehicle is', () => {
     await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo: 5,000/));
   }, 30000);
 });
+
+// TG-100: the way to pay, its name and what it means, chosen or not.
+it.each([['light', cubanLight], ['dark', cubanDark]] as const)('each way to pay reads at 4.5:1 or more, chosen or not (%s)', async (mode, tokens) => {
+  backend.onPath('/rest/v1/wallet_accounts', (req) =>
+    restRowsResponse(req, [{ id: 'w1', user_id: RIDER.id, account_type: 'customer_cash', balance: 5000, held_balance: 0, currency: 'CUP', is_active: true }]));
+  try {
+    await chooseHotelNacional();
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo/));
+    const low: string[] = [];
+    for (const chosen of ['Efectivo', 'Mixto', 'TriciCoin']) {
+      await press(getButton(chosen));
+      for (const name of ['Efectivo', 'Mixto', 'TriciCoin']) {
+        for (const el of Array.from(getButton(name).querySelectorAll<HTMLElement>('*')).filter((n) => !n.children.length && n.textContent)) {
+          const p = painted(el, tokens.bg.paper);
+          if (p.ratio < 4.5) low.push(`${chosen} chosen, ${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
+  } finally {
+    themeStore.setState({ resolvedScheme: 'light' } as never);
+  }
+}, 30000);
+
+// The same tint under the chosen service and «Compartir viaje», and a Moto Deportiva nobody can ask for now.
+it.each([['light', cubanLight], ['dark', cubanDark]] as const)('the chosen service, sharing it and a locked one read at 4.5:1 or more (%s)', async (mode, tokens) => {
+  await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'offline', waiting: false }));
+  try {
+    await chooseHotelNacional();
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await press(await waitFor(shareSwitch));
+    const texts = [
+      ...Array.from(card('Triciclo').querySelectorAll<HTMLElement>('*')).filter((el) => /CUP$/.test(el.textContent ?? '') && !el.children.length),
+      textElement('Compartir viaje'),
+      await waitFor(() => textElement('Avísame')),
+    ];
+    expect(texts).toHaveLength(3);
+    const low = texts.map((el) => ({ el, p: painted(el, tokens.bg.paper) })).filter(({ p }) => p.ratio < 4.5)
+      .map(({ el, p }) => `${el.textContent}: ${p.text} on ${p.background}, ${p.ratio.toFixed(2)}`);
+    expect(low).toEqual([]);
+    // Its name and its reason take their colour from a class: nothing may dim them.
+    for (let el: HTMLElement | null = card('Moto Deportiva'); el; el = el.parentElement) expect(getComputedStyle(el).opacity || '1').toBe('1');
+  } finally {
+    themeStore.setState({ resolvedScheme: 'light' } as never);
+  }
+}, 30000);
 
 describe('the vehicle selected before a tap', () => {
   it('with no history, the cheapest one', async () => {

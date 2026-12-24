@@ -7,9 +7,9 @@
 // hex literals and palette tokens (`colors.neutral[500]` and lighter) in a style's
 // `color:`, a palette's `text…:` key or a placeholder colour, and the classes
 // `text-neutral-500` and lighter. Icons (`color=` props), borders, backgrounds and
-// dark-theme branches are not matched. Every hit that stays has a reason
+// dark-theme branches are not matched. Every use that stays has a reason
 // below: it sits on a fixed dark surface, or it is a known follow-up.
-// A new hit fails; an entry that no longer matches anything fails too.
+// A new use fails; an entry that no longer matches anything fails too.
 // ============================================================
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -20,21 +20,37 @@ import { findLowGreys } from './lowContrastGreys';
 const REPO = join(__dirname, '..', '..', '..', '..');
 const ROOTS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'];
 
-/** `file` + a substring of the matched text → why it may stay. */
-const ALLOWED: Array<{ file: string; match: string; reason: string }> = [
-  { file: 'apps/client/src/components/AcceptedDriverCard.tsx', match: 'colors.neutral[', reason: 'subtitle, rating and vehicle on the card\'s fixed rgba(17,17,17,0.97)' },
-  { file: 'apps/client/app/(tabs)/index.tsx', match: "'#FFFBF5'", reason: 'cream on the brand\'s oranges: the unread count, the avatar and the button of an announcement' },
-  { file: 'apps/client/app/notifications/index.tsx', match: "'#6b7280'", reason: 'the icon of a category, not a text (3:1)' },
-  { file: 'apps/client/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
-  { file: 'apps/driver/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
-  { file: 'apps/driver/app/(tabs)/index.tsx', match: "'#9ca3af'", reason: 'offline pill, omega banner and break button: fixed dark surfaces (7–8:1)' },
-  { file: 'apps/driver/app/(tabs)/profile.tsx', match: "'#B7C4CF'", reason: 'the silver tier of the dark theme, on its own #262D40 (7.7:1)' },
-  { file: 'apps/driver/src/components/chat/ChatInput.tsx', match: "'#D1D5DB'", reason: 'quickReplyTextDark, on the dark sheet of the chat (11:1)' },
-  { file: 'apps/driver/src/components/chat/ChatInput.tsx', match: "'#F1F1F3'", reason: 'textInputDark, on its own #1c1c24' },
-  { file: 'apps/driver/src/components/chat/ChatBubble.tsx', match: "'#F1F1F3'", reason: 'otherTextDark, on the dark bubble' },
-  { file: 'apps/driver/app/notifications/index.tsx', match: "'#6b7280'", reason: 'the icon of a category, not a text (3:1)' },
-  { file: 'apps/client/app/profile/recurring-rides.tsx', match: 'text-neutral-400', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
-  { file: 'packages/ui/src/StatusBadge.tsx', match: 'text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },
+/**
+ * Each use that may stay, by the style object or the classes it is part of, and why. One entry is one use: the same
+ * grey in another style of the file, or a second copy of the same style, is a new one.
+ */
+const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
+  { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }", reason: 'cream on the brand\'s orange: the unread count' },
+  { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }", reason: 'cream on the brand\'s orange: the avatar' },
+  { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 0.5, color: '#FFFBF5', }", reason: 'cream on the brand\'s orange: the button of an announcement' },
+  { file: 'apps/client/app/notifications/index.tsx', within: "{ name: 'information-circle', color: isDark ? '#9CA3AF' : '#6b7280' }", reason: 'the icon of a category, not a text (3:1)' },
+  { file: 'apps/client/app/notifications/index.tsx', within: "{ name: 'information-circle', color: '#6b7280', }", reason: 'the icon of a category, not a text (3:1)' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400 dark:text-neutral-500 mt-3 text-center', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-sm text-neutral-400 dark:text-neutral-500 mt-1 text-center', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400 dark:text-neutral-500', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-xs text-neutral-400 dark:text-neutral-500 mb-2', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: '{ color: colors.neutral[400], fontSize: 14, marginBottom: 16, }', reason: 'the subtitle, on the card\'s fixed rgba(17,17,17,0.97)' },
+  { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: "{ color: colors.neutral[300], fontSize: 13, fontWeight: '600', }", reason: 'the rating, on the card\'s fixed rgba(17,17,17,0.97)' },
+  { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: '{ color: colors.neutral[400], fontSize: 12, }', reason: 'the vehicle, on the card\'s fixed rgba(17,17,17,0.97)' },
+  { file: 'apps/client/src/components/NetopiaCheckout.tsx', within: '{ color: colors.neutral[400], fontSize: 12 }', reason: 'footer on the checkout\'s fixed #0d0d1a' },
+  { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ color: isOnline ? '#4ade80' : '#9ca3af' }", reason: 'the offline pill, a fixed dark surface (7–8:1)' },
+  { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ color: '#9ca3af', fontSize: 11, fontFamily: 'Inter', marginTop: 2, }", reason: 'the omega banner, a fixed dark surface (7–8:1)' },
+  { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ fontSize: 11, color: '#9ca3af', fontFamily: 'Inter', fontWeight: '500', marginTop: 6, marginBottom: 3, }", reason: 'the label of a figure, on its fixed rgba(20,20,30,0.85) (7:1 or more)' },
+  { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ fontSize: 14, fontWeight: '600', fontFamily: 'Inter', color: '#9ca3af', }", reason: 'the break button, on its fixed rgba(20,20,30,0.6) (7:1 or more)' },
+  { file: 'apps/driver/app/(tabs)/profile.tsx', within: "{ bg: '#262D40', color: '#B7C4CF' }", reason: 'the silver tier of the dark theme, on its own #262D40 (7.7:1)' },
+  { file: 'apps/driver/app/notifications/index.tsx', within: "{ name: 'information-circle', color: '#6b7280' }", reason: 'the icon of a category, not a text (3:1)' },
+  { file: 'apps/driver/app/notifications/index.tsx', within: "{ name: 'information-circle', color: '#6b7280', }", reason: 'the icon of a category, not a text (3:1)' },
+  { file: 'apps/driver/src/components/chat/ChatBubble.tsx', within: "{ color: '#F1F1F3', }", reason: 'otherTextDark, on the dark bubble' },
+  { file: 'apps/driver/src/components/chat/ChatInput.tsx', within: "{ color: '#D1D5DB', }", reason: 'quickReplyTextDark, on the dark sheet of the chat (11:1)' },
+  { file: 'apps/driver/src/components/chat/ChatInput.tsx', within: "{ backgroundColor: '#1c1c24', borderColor: 'rgba(255,255,255,0.08)', color: '#F1F1F3', }", reason: 'textInputDark, on its own #1c1c24' },
+  { file: 'apps/driver/src/components/IncomingRideCard.tsx', within: '{ ...midnightEmber.text.caption, color: isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary, }', reason: 'the chip is light only when isAccent, and then its ink is accent[800]' },
+  { file: 'apps/driver/src/components/NetopiaCheckout.tsx', within: '{ color: colors.neutral[400], fontSize: 12 }', reason: 'footer on the checkout\'s fixed #0d0d1a' },
+  { file: 'packages/ui/src/StatusBadge.tsx', within: 'ml-1 text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },
 ];
 
 function files(dir: string): string[] {
@@ -48,37 +64,52 @@ function files(dir: string): string[] {
   return out;
 }
 
-interface Hit {
+interface Use {
   file: string;
   line: number;
   text: string;
+  within: string;
 }
 
-function hits(): Hit[] {
-  const found: Hit[] = [];
-  for (const root of ROOTS) {
-    for (const path of files(join(REPO, root))) {
-      const file = relative(REPO, path).replace(/\\/g, '/');
-      const source = readFileSync(path, 'utf8');
-      const at = (index: number) => source.slice(0, index).split('\n').length;
-      for (const h of findLowGreys(source)) found.push({ file, line: at(h.index), text: h.text });
-    }
-  }
-  return found;
+function usesIn(file: string, source: string): Use[] {
+  return findLowGreys(source).map((h) => ({ file, line: source.slice(0, h.index).split('\n').length, text: h.text, within: h.within }));
+}
+
+/** The uses no entry covers, and the entries left without a use. Each entry covers one. */
+function compare(uses: Use[], allowed = ALLOWED) {
+  const stale = [...allowed];
+  const unexpected = uses.filter((u) => {
+    const i = stale.findIndex((a) => a.file === u.file && a.within === u.within);
+    if (i >= 0) stale.splice(i, 1);
+    return i < 0;
+  });
+  return { unexpected: unexpected.map((u) => `${u.file}:${u.line}  ${u.text}  in  ${u.within}`), stale };
 }
 
 describe('TG-100 low-contrast greys guard', () => {
-  const all = hits();
+  const all = ROOTS.flatMap((root) => files(join(REPO, root)))
+    .flatMap((path) => usesIn(relative(REPO, path).replace(/\\/g, '/'), readFileSync(path, 'utf8')));
 
   it('no light grey below 4.5:1 is used as a text colour', () => {
-    const unexpected = all
-      .filter((h) => !ALLOWED.some((a) => a.file === h.file && h.text.includes(a.match)))
-      .map((h) => `${h.file}:${h.line}  ${h.text}`);
-    expect(unexpected).toEqual([]);
+    expect(compare(all).unexpected).toEqual([]);
   });
 
   it('every allowlist entry still matches something', () => {
-    const stale = ALLOWED.filter((a) => !all.some((h) => h.file === a.file && h.text.includes(a.match)));
-    expect(stale).toEqual([]);
+    expect(compare(all).stale).toEqual([]);
+  });
+
+  // Cycle 5, round 1 (R2): an entry used to allow the grey in the whole file.
+  it('an allowed grey in another style of the same file is a new use', () => {
+    const file = 'apps/driver/app/(tabs)/index.tsx';
+    const source = readFileSync(join(REPO, file), 'utf8');
+    const more = `${source}\nconst More = () => <Text style={{ backgroundColor: '#fff', color: '#9ca3af' }}>x</Text>;\n`;
+    const { unexpected } = compare([...all.filter((u) => u.file !== file), ...usesIn(file, more)]);
+    expect(unexpected).toHaveLength(1);
+    expect(unexpected[0]).toContain("{ backgroundColor: '#fff', color: '#9ca3af' }");
+  });
+
+  it.each(ALLOWED.map((a) => [a.file, a.within] as const))('a second copy of what %s allows is a new use: %s', (file, within) => {
+    const use = all.find((u) => u.file === file && u.within === within)!;
+    expect(compare([...all, use]).unexpected).toHaveLength(1);
   });
 });
