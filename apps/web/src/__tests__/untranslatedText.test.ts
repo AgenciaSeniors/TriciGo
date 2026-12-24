@@ -31,18 +31,11 @@ const ALLOWED: Allowed[] = [
   { text: 'Código de referido inválido', file: 'src/app/complete-profile/page.tsx', reason: 'not shown: compared with the message referralService.applyInviteCode throws (REFERRAL_CODE_INVALID)' },
   { text: 'Solicita la cuenta corporativa de TriciGo para tu empresa: viajes de tus empleados con presupuesto y control.', file: 'src/app/empresas/registro/layout.tsx', reason: 'page metadata (description, Open Graph) rendered on the server in Spanish for search engines and link previews' },
   { text: 'CUI 54552055 &middot; Nr. Reg. Com. J2026027319006', file: 'src/app/profile/about/page.tsx', reason: 'registration numbers of MACH DIGITAL TECH S.R.L. (Romania), legal identifiers' },
-  { text: 'soporte@tricigo.com', file: 'src/app/profile/about/page.tsx', reason: 'an e-mail address' },
   { text: 'Str. Lungă nr. 149, Ap. P3, Brașov,', file: 'src/app/profile/about/page.tsx', reason: 'postal address of MACH DIGITAL TECH S.R.L. (Romania)' },
-  { text: 'T', file: 'src/app/profile/about/page.tsx', reason: 'the logo\'s letter' },
-  { text: 'TriciGo', file: 'src/app/profile/about/page.tsx', reason: 'brand name' },
   { text: 'Admin', file: 'src/app/profile/corporate/page.tsx', reason: 'the same word in es, en and pt (badge of a company admin)' },
   { text: 'Período: ${}', file: 'src/app/profile/corporate/page.tsx', reason: 'text of the corporate invoice PDF (jsPDF), a fiscal document issued in Spanish with es-CU formats; translating it is a product and legal decision' },
   { text: 'Teléfono', file: 'src/app/profile/corporate/page.tsx', reason: 'column of the corporate invoice PDF (jsPDF), a fiscal document issued in Spanish; translating it is a product and legal decision' },
   { text: 'TriciCoin', file: 'src/app/profile/corporate/page.tsx', reason: 'the currency\'s name, the same in every language' },
-  // helpFaq.screen checks the complete address and mailto target across the word break.
-  ...['soporte@', 'tricigo.com'].map((text) => ({
-    text, file: 'src/app/profile/help/page.tsx', reason: 'the support address wraps at <wbr /> after @',
-  })),
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },

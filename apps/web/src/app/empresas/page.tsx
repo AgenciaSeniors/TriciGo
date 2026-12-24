@@ -14,6 +14,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
+import { ButtonLink } from '@/components/ui/Button';
+import { Feature, FeatureGrid } from '@/components/ui/Group';
+import type { IconName } from '@/components/ui/Icon';
 import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
@@ -32,60 +35,45 @@ export const metadata: Metadata = {
   }),
 };
 
-function FeatureCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: ReactNode;
-  title: string;
-  description: string;
-}) {
+const FEATURES: { icon: IconName; title: string; description: string }[] = [
+  {
+    icon: 'card',
+    title: 'Recarga vía NETOPIA',
+    description: 'Carga tu billetera corporativa con tarjeta (USD). $100 a $10,000 por recarga.',
+  },
+  {
+    icon: 'chart',
+    title: 'Control de presupuesto',
+    description: 'Define el límite mensual, el tope por viaje y los horarios permitidos.',
+  },
+  {
+    icon: 'car',
+    title: 'Flota exclusiva (opcional)',
+    description: 'Si tu empresa tiene flota propia, los viajes corporativos van solo a esos conductores.',
+  },
+  {
+    icon: 'people',
+    title: 'Empleados ilimitados',
+    description: 'Agrega a todos tus empleados como pasajeros con rol de administrador o de empleado.',
+  },
+  {
+    icon: 'document',
+    title: 'Facturas mensuales PDF',
+    description: 'Descarga la factura mes a mes con desglose por empleado y servicio.',
+  },
+  {
+    icon: 'tag',
+    title: 'Comisión reducida',
+    description: 'Para empresas calificadas, comisión de plataforma reducida (descuento al pasajero).',
+  },
+];
+
+/** One question and its answer, under the h2 of the section. */
+function Question({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div
-      style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-light)',
-        borderRadius: '0.75rem',
-        paddingBlock: '1.25rem',
-        paddingInline: 'min(1.25rem, 5vw)',
-      }}
-    >
-      <svg
-        aria-hidden="true"
-        focusable="false"
-        width="1.6rem"
-        height="1.6rem"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ display: 'block', color: 'var(--primary-text)', marginBottom: '0.75rem' }}
-      >
-        {icon}
-      </svg>
-      <h3
-        style={{
-          fontSize: '1rem',
-          fontWeight: 700,
-          marginBottom: '0.4rem',
-          color: 'var(--text-primary)',
-        }}
-      >
-        {title}
-      </h3>
-      <p
-        style={{
-          margin: 0,
-          fontSize: '0.85rem',
-          color: 'var(--text-secondary)',
-          lineHeight: 1.6,
-        }}
-      >
-        {description}
-      </p>
+    <div style={{ marginTop: '1.25rem' }}>
+      <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.3rem' }}>{title}</h3>
+      <p>{children}</p>
     </div>
   );
 }
@@ -119,87 +107,14 @@ export default function EmpresasPage() {
         exclusivas, reportes por empleado y facturas mensuales en PDF.
       </p>
 
-      {/* Primary CTA */}
-      <Link
-        href="/empresas/registro"
-        style={{
-          display: 'inline-block',
-          paddingBlock: '0.85rem',
-          paddingInline: 'min(1.75rem, 5vw)',
-          background: 'var(--primary)',
-          color: 'var(--on-primary)',
-          borderRadius: '0.75rem',
-          fontSize: '0.95rem',
-          fontWeight: 700,
-          textDecoration: 'none',
-          marginBottom: '3rem',
-        }}
-      >
-        Solicitar mi cuenta corporativa
-      </Link>
+      <div style={{ marginBottom: '3rem' }}>
+        <ButtonLink look="primary" href="/empresas/registro">Solicitar mi cuenta corporativa</ButtonLink>
+      </div>
 
-      {/* Features grid */}
       <Section size="large" title="Por qué TriciGo Empresas">
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))',
-            gap: '0.85rem',
-            marginTop: '1rem',
-          }}
-        >
-          <FeatureCard
-            icon={
-              <>
-                <rect x="2" y="5" width="20" height="14" rx="2" />
-                <path d="M2 10h20M6 15h4" />
-              </>
-            }
-            title="Recarga vía NETOPIA"
-            description="Carga tu billetera corporativa con tarjeta (USD). $100 a $10,000 por recarga."
-          />
-          <FeatureCard
-            icon={<path d="M3 3v17h18M8 15v-4m5 4V5m5 10V8" />}
-            title="Control de presupuesto"
-            description="Define el límite mensual, el tope por viaje y los horarios permitidos."
-          />
-          <FeatureCard
-            icon={
-              <>
-                <path d="m4 10 2-5h12l2 5M3 17v2m18-2v2" />
-                <rect x="3" y="10" width="18" height="7" rx="2" />
-                <path d="M7 13.5h1m8 0h1" />
-              </>
-            }
-            title="Flota exclusiva (opcional)"
-            description="Si tu empresa tiene flota propia, los viajes corporativos van solo a esos conductores."
-          />
-          <FeatureCard
-            icon={
-              <>
-                <circle cx="9" cy="8" r="4" />
-                <path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v1" />
-              </>
-            }
-            title="Empleados ilimitados"
-            description="Agrega a todos tus empleados como pasajeros con rol de administrador o de empleado."
-          />
-          <FeatureCard
-            icon={<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" />}
-            title="Facturas mensuales PDF"
-            description="Descarga la factura mes a mes con desglose por empleado y servicio."
-          />
-          <FeatureCard
-            icon={
-              <>
-                <path d="M3 3h9l10 10-9 9L3 12z" />
-                <circle cx="8" cy="8" r="1" />
-              </>
-            }
-            title="Comisión reducida"
-            description="Para empresas calificadas, comisión de plataforma reducida (descuento al pasajero)."
-          />
-        </div>
+        <FeatureGrid>
+          {FEATURES.map((feature) => <Feature key={feature.title} {...feature} />)}
+        </FeatureGrid>
       </Section>
 
       <Section size="large" title="Para qué tipo de empresa">
@@ -225,8 +140,8 @@ export default function EmpresasPage() {
             . Necesitas tener una cuenta de cliente TriciGo (o crearla).
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
-            <strong>Te aprobamos</strong> en menos de 24 horas hábiles
-            (revisamos sector, tamaño y caso de uso).
+            <strong>Revisamos tu solicitud</strong> (sector, tamaño y caso de
+            uso) y te contactamos en 1 a 2 días hábiles.
           </li>
           <li style={{ marginBottom: '0.5rem' }}>
             <strong>Recargas tu billetera</strong> vía NETOPIA desde la cuenta
@@ -245,75 +160,31 @@ export default function EmpresasPage() {
       </Section>
 
       <Section size="large" title="Preguntas frecuentes">
-        <h3
-          style={{
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            color: 'var(--text-primary)',
-            marginTop: '0.5rem',
-            marginBottom: '0.3rem',
-          }}
-        >
-          ¿Qué tipos de servicio puedo restringir?
-        </h3>
-        <p>
+        <Question title="¿Qué tipos de servicio puedo restringir?">
           Triciclo, moto, auto, confort y mensajería. Defines en el panel
           cuáles están habilitados para tu cuenta.
-        </p>
-
-        <h3
-          style={{
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            color: 'var(--text-primary)',
-            marginTop: '1rem',
-            marginBottom: '0.3rem',
-          }}
-        >
-          ¿Cobran una mensualidad?
-        </h3>
-        <p>
+        </Question>
+        <Question title="¿Cobran una mensualidad?">
           No. Solo pagas los viajes que hace tu empresa, sin mínimos.
-        </p>
-
-        <h3
-          style={{
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            color: 'var(--text-primary)',
-            marginTop: '1rem',
-            marginBottom: '0.3rem',
-          }}
-        >
-          ¿Qué pasa con el saldo no consumido?
-        </h3>
-        <p>
-          Tu saldo no expira. Se acumula entre meses y puedes pedir reembolso
-          en cualquier momento vía el panel de admin.
-        </p>
-
-        <h3
-          style={{
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            color: 'var(--text-primary)',
-            marginTop: '1rem',
-            marginBottom: '0.3rem',
-          }}
-        >
-          ¿Puedo tener mi propia flota de conductores?
-        </h3>
-        <p>
+        </Question>
+        <Question title="¿Qué pasa con el saldo no consumido?">
+          Tu saldo no expira y se acumula entre meses. TriciCoin no se
+          reembolsa; las dos excepciones están en la{' '}
+          <Link href="/refunds" style={{ color: 'var(--primary-text)' }}>
+            política de reembolsos
+          </Link>
+          .
+        </Question>
+        <Question title="¿Puedo tener mi propia flota de conductores?">
           Si tu empresa quiere convertirse en operador de flota, contáctanos a{' '}
           <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
           y evaluamos el caso. Cuando aprobemos tu flota, los viajes de tu
           empresa irán solo a tus conductores.
-        </p>
+        </Question>
       </Section>
 
-      {/* Secondary CTA */}
       <div
         style={{
           marginTop: '3rem',
@@ -321,45 +192,17 @@ export default function EmpresasPage() {
           paddingInline: 'min(2rem, 5vw)',
           background: 'var(--bg-card)',
           borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
+          border: '1px solid var(--line)',
           textAlign: 'center',
         }}
       >
-        <h2
-          style={{
-            fontSize: '1.2rem',
-            fontWeight: 700,
-            marginBottom: '0.5rem',
-            color: 'var(--text-primary)',
-          }}
-        >
+        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           ¿Listo para empezar?
         </h2>
-        <p
-          style={{
-            color: 'var(--text-secondary)',
-            marginBottom: '1.25rem',
-            fontSize: '0.95rem',
-          }}
-        >
-          Te respondemos en menos de 24 horas hábiles.
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
+          Te contactamos en 1 a 2 días hábiles.
         </p>
-        <Link
-          href="/empresas/registro"
-          style={{
-            display: 'inline-block',
-            paddingBlock: '0.85rem',
-            paddingInline: 'min(1.75rem, 5vw)',
-            background: 'var(--primary)',
-            color: 'var(--on-primary)',
-            borderRadius: '0.75rem',
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            textDecoration: 'none',
-          }}
-        >
-          Solicitar mi cuenta corporativa
-        </Link>
+        <ButtonLink look="primary" href="/empresas/registro">Solicitar mi cuenta corporativa</ButtonLink>
       </div>
     </main>
   );

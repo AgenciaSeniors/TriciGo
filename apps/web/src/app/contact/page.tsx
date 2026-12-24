@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
-import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
+import { SUPPORT_EMAIL } from '@/lib/contact';
+import { SupportWhatsAppLink } from './SupportWhatsAppLink';
 
 export const metadata: Metadata = {
   title: 'Contacto',
   description:
-    'Ponte en contacto con el equipo de TriciGo. Correo de soporte y datos del operador del servicio.',
+    'Ponte en contacto con el equipo de TriciGo. Correo de soporte, WhatsApp y datos del operador del servicio.',
   alternates: {
     canonical: 'https://tricigo.com/contact',
   },
@@ -45,17 +46,13 @@ export default function ContactPage() {
         </p>
       </Section>
 
-      {CONTACT_PHONE && (
-        <Section title="Teléfono">
-          <p>
-            También puedes comunicarte con nosotros por teléfono al{' '}
-            <a href={`tel:${CONTACT_PHONE}`} style={contactLinkStyle}>
-              {CONTACT_PHONE}
-            </a>
-            .
-          </p>
-        </Section>
-      )}
+      <Section title="WhatsApp">
+        <p>
+          También puedes{' '}
+          <SupportWhatsAppLink style={contactLinkStyle}>chatear con soporte por WhatsApp</SupportWhatsAppLink>
+          .
+        </p>
+      </Section>
 
       <Section title="Datos del operador">
         <p>

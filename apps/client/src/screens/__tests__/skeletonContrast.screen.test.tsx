@@ -4,8 +4,8 @@
 //
 // They were #E2E8F0 (light) and #262626 (dark) pulsing at 40-80 % opacity:
 // 1.03-1.27:1 against their surface on every screen that uses them. Now
-// colors.skeleton reaches 3:1, the rule for non-text UI, also at the faint end
-// of the pulse. The surfaces come from a survey of the callers (2026-12-18):
+// colors.skeleton is seen on all of them, and is lighter than the page that
+// comes after, also at the faint end of the pulse (Eduardo, 2026-12-23). The surfaces come from a survey of the callers (2026-12-18):
 // the page each Screen draws, the cuban paper and cards, and the boxes of
 // SkeletonCard and SkeletonBalance, whose bars sit on the box. The cuban elev2
 // of both themes is in the list too: a card can sit there.
@@ -35,6 +35,9 @@ const SURFACES = {
   },
 } as const;
 
+/** Enough to be seen. The 3:1 of the controls weighed more than the page: a placeholder is not one. */
+const SEEN = 1.35;
+
 describe('Skeleton placeholders', () => {
   it('pulse no lower than SKELETON_OPACITY.min and start opaque', async () => {
     expect(SKELETON_OPACITY.min).toBeGreaterThan(0);
@@ -54,7 +57,7 @@ describe('Skeleton placeholders', () => {
     expect(targets).toEqual([SKELETON_OPACITY.min, SKELETON_OPACITY.max]);
   });
 
-  it.each(['light', 'dark'] as const)('reach 3:1 on every %s surface, also at the faint end of the pulse', async (mode) => {
+  it.each(['light', 'dark'] as const)('are seen on every %s surface, also at the faint end of the pulse, and weigh less than a control', async (mode) => {
     const { container } = await renderScreen(Skeleton, { mode, testID: 'bar' });
     const bar = container.querySelector<HTMLElement>('[data-testid="bar"]')!;
     const fill = getComputedStyle(bar).backgroundColor;
@@ -63,7 +66,8 @@ describe('Skeleton placeholders', () => {
     const [r, g, b] = parseColour(fill);
     for (const [name, surface] of Object.entries(SURFACES[mode])) {
       const faintest = over(`rgba(${r}, ${g}, ${b}, ${SKELETON_OPACITY.min})`, surface);
-      expect(contrast(faintest, surface), `${mode} ${name} ${surface}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(faintest, surface), `${mode} ${name} ${surface}`).toBeGreaterThanOrEqual(SEEN);
+      expect(contrast(fill, surface), `${mode} ${name} ${surface}`).toBeLessThan(3);
     }
   });
 });
