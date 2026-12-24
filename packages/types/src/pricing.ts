@@ -100,6 +100,10 @@ export interface ServiceTypeConfig {
 // Only weather can move fares now (zone + demand surge were removed).
 export type SurgeType = 'none' | 'weather';
 
+/** Of a scheduled ride's surcharge: it leaves soon and pays the weather of now, the forecast of its
+ *  hour, nobody knows yet (more than 5 days ahead), or weather surcharges are switched off. */
+export type WeatherSource = 'now' | 'forecast' | 'none' | 'off';
+
 /** Fare estimate returned to the client before ride request */
 export interface FareEstimate {
   service_type: ServiceTypeSlug;
@@ -113,6 +117,8 @@ export interface FareEstimate {
   estimated_duration_s: number;
   surge_multiplier: number;
   surge_type: SurgeType;
+  /** Only for a ride scheduled for later: which weather its price uses (00830). */
+  weather_source?: WeatherSource;
   pricing_rule_id: string;
   /** Effective per-km rate used (CUP/TRC whole units) */
   per_km_rate_cup: number;

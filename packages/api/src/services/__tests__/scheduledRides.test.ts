@@ -9,6 +9,11 @@ const RIDER = '11111111-1111-4111-8111-111111111111';
 let rides: Row[] = [];
 let rpcs: string[] = [];
 let cancelAnswer: { status: number; body: unknown } = { status: 200, body: null };
+/** The weather of now, and what get_weather_surge_at (00830) answers for another hour. */
+let weatherNow = 1;
+const NO_FORECAST = { status: 200, body: { multiplier: 1, source: 'none', condition: null } as unknown };
+let weatherAt = NO_FORECAST;
+let asked: string[] = [];
 
 const CONFIG = { id: 'cfg', slug: 'triciclo_basico', is_active: true, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0, min_fare_cup: 1000 };
 const band = (id: string, start: string, end: string, min: number) => ({
@@ -27,7 +32,7 @@ function holds(row: Row, cond: string): boolean {
   return (String(row[col]) === value) === (op !== 'neq');
 }
 
-const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
+const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(String(input));
   const table = url.pathname.split('/').pop()!;
   const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -35,7 +40,11 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   if (table === 'cancel_scheduled_ride') {
     return new Response(JSON.stringify(cancelAnswer.body), { status: cancelAnswer.status, headers: { 'content-type': 'application/json' } });
   }
-  if (table === 'get_weather_surge') return reply(1);
+  if (table === 'get_weather_surge') return reply(weatherNow);
+  if (table === 'get_weather_surge_at') {
+    asked.push(String((JSON.parse(String(init?.body ?? '{}')) as { p_at?: unknown }).p_at));
+    return new Response(JSON.stringify(weatherAt.body), { status: weatherAt.status, headers: { 'content-type': 'application/json' } });
+  }
   if (table === 'service_type_configs') return reply(CONFIG);
   if (table === 'pricing_rules') return reply(RULES);
   if (table !== 'rides') return reply([]);
@@ -67,7 +76,7 @@ import { rideService } from '../ride.service';
 const base = { customer_id: RIDER, status: 'searching', is_scheduled: false, scheduled_notified: false, created_at: '2026-12-10T10:00:00Z' };
 const later = { ...base, id: 'later', is_scheduled: true, scheduled_at: '2026-12-11T14:00:00Z', created_at: '2026-12-10T12:00:00Z' };
 
-beforeEach(() => { rides = []; });
+beforeEach(() => { rides = []; weatherNow = 1; weatherAt = NO_FORECAST; asked = []; });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('a ride waiting for its hour is not the active ride', () => {
@@ -124,5 +133,84 @@ describe('the price is the one of its hour', () => {
     // 8 at night in Cuba; already the next day in UTC.
     expect(await rideService.getLocalFareEstimate({ ...trip, scheduled_at: '2026-12-11T00:00:00.000Z' }))
       .toMatchObject({ estimated_fare_cup: 1800, pricing_rule_id: 'night' });
+  });
+});
+
+describe('and so is its weather (00830)', () => {
+  const ends = { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+  const TUESDAY = '2026-12-29T14:00:00.000Z'; // the morning band: 1250
+  /** Two prices are remembered for a moment by their hour: each case asks for another minute. */
+  let minute = 0;
+  const price = (over: { scheduled_at?: string; service_type?: 'triciclo_basico' | 'moto_deportiva' } = {}) =>
+    rideService.getLocalFareEstimate({ service_type: 'triciclo_basico', ...ends, ...over });
+  const another = () => TUESDAY.replace(':00:00.000', `:${String(++minute).padStart(2, '0')}:00.000`);
+  const forecast = (multiplier: number, condition = 'rain') => ({ status: 200, body: { multiplier, source: 'forecast', condition } as unknown });
+
+  it('the rain of now does not raise a dry Tuesday', async () => {
+    weatherNow = 1.7;
+    weatherAt = forecast(1, 'clear');
+    const at = another();
+    expect(await price({ scheduled_at: at })).toMatchObject({ estimated_fare_cup: 1250, surge_multiplier: 1, surge_type: 'none', weather_source: 'forecast' });
+    expect(asked).toEqual([at]);
+  });
+
+  it('the rain of Tuesday raises it on a dry day, with the same multiplier', async () => {
+    weatherAt = forecast(1.7);
+    expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 2125, surge_multiplier: 1.7, surge_type: 'weather', weather_source: 'forecast' });
+  });
+
+  it('beyond the forecast nothing is added, and the price says so', async () => {
+    weatherNow = 2.2;
+    expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 1250, surge_multiplier: 1, weather_source: 'none' });
+  });
+
+  it('a ride that leaves soon pays the weather of now: the server decides it', async () => {
+    weatherAt = { status: 200, body: { multiplier: 1.7, source: 'now', condition: null } };
+    expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 2125, weather_source: 'now' });
+  });
+
+  it('a ride without an hour asks for the weather of now, as always', async () => {
+    weatherNow = 1.7;
+    const estimate = await price();
+    expect(estimate).toMatchObject({ surge_multiplier: 1.7, surge_type: 'weather' });
+    expect(estimate.weather_source).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it('without the migration it does what it did', async () => {
+    vi.resetModules();
+    const { rideService: fresh } = await import('../ride.service');
+    weatherNow = 1.7;
+    weatherAt = { status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.get_weather_surge_at' } };
+    const estimate = await fresh.getLocalFareEstimate({ service_type: 'triciclo_basico', ...ends, scheduled_at: another() });
+    expect(estimate).toMatchObject({ estimated_fare_cup: 2125, surge_multiplier: 1.7 });
+    expect(estimate.weather_source).toBeUndefined();
+  });
+
+  it.each([
+    ['an error', { status: 500, body: { code: 'XX000', message: 'boom' } }],
+    ['an answer that is not one', { status: 200, body: 'rain' }],
+    ['a multiplier that is not a number', { status: 200, body: { multiplier: 'x', source: 'forecast' } }],
+  ])('%s leaves the price without a surcharge and without a word about the weather', async (_name, answer) => {
+    weatherNow = 1.7;
+    weatherAt = answer as typeof weatherAt;
+    const estimate = await price({ scheduled_at: another() });
+    expect(estimate).toMatchObject({ estimated_fare_cup: 1250, surge_multiplier: 1 });
+    expect(estimate.weather_source).toBeUndefined();
+  });
+
+  it('two hours never share an answer', async () => {
+    const first = another();
+    const second = another();
+    weatherAt = forecast(1.7);
+    expect((await price({ scheduled_at: first })).surge_multiplier).toBe(1.7);
+    weatherAt = forecast(1, 'clear');
+    expect((await price({ scheduled_at: second })).surge_multiplier).toBe(1);
+    expect(asked).toEqual([first, second]);
+  });
+
+  it('the Sport Motorbike quote carries it too', async () => {
+    weatherAt = forecast(1.7);
+    expect(await price({ scheduled_at: another(), service_type: 'moto_deportiva' })).toMatchObject({ surge_multiplier: 1.7, weather_source: 'forecast' });
   });
 });

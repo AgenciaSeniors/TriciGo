@@ -17,6 +17,7 @@ import type {
   Promotion,
   Tip,
   SurgeType,
+  WeatherSource,
   DemandHotspot,
   PopularLocation,
   RideOfferStats,
@@ -369,6 +370,42 @@ function dedupeRead<T>(key: string, fetcher: () => Promise<T | null>): Promise<T
 
 function quoteExchangeRate(): Promise<number | null> {
   return dedupeRead('exchange:usd_cup', () => optionalRateWithin(() => exchangeRateService.getConfirmedUsdCupRate(), 1000));
+}
+
+/** The weather surcharge of a quote. It is global (city-wide), so the prices of all the vehicles that are
+ *  worked out together share the call. A ride for later pays the weather of its own hour, which the server
+ *  chooses (get_weather_surge_at, 00830); before that migration it paid the one of now. */
+interface QuoteWeather { multiplier: number; source?: WeatherSource }
+const WEATHER_SOURCES: readonly WeatherSource[] = ['now', 'forecast', 'none', 'off'];
+
+function weatherOfNow(supabase: ReturnType<typeof getSupabaseClient>): Promise<QuoteWeather> {
+  return dedupe('weather_surge', async () => {
+    try {
+      const { data } = await supabase.rpc('get_weather_surge');
+      return { multiplier: typeof data === 'number' && data > 1 ? data : 1 };
+    } catch {
+      console.warn('[ride.service] Weather surge RPC failed, falling back to multiplier 1.0');
+      return { multiplier: 1 };
+    }
+  });
+}
+
+function quoteWeather(supabase: ReturnType<typeof getSupabaseClient>, scheduledAt?: string): Promise<QuoteWeather> {
+  if (!scheduledAt || !Number.isFinite(Date.parse(scheduledAt))) return weatherOfNow(supabase);
+  return dedupe(`weather_surge:${scheduledAt}`, async (): Promise<QuoteWeather> => {
+    try {
+      const { data, error } = await supabase.rpc('get_weather_surge_at', { p_at: scheduledAt });
+      if (error?.code === 'PGRST202') return await weatherOfNow(supabase);
+      const answer = data as { multiplier?: unknown; source?: unknown } | null;
+      const source = WEATHER_SOURCES.find((known) => known === answer?.source);
+      const multiplier = Number(answer?.multiplier);
+      if (!error && source && Number.isFinite(multiplier)) return { multiplier: Math.max(multiplier, 1), source };
+      console.warn('[ride.service] get_weather_surge_at did not answer: no surcharge');
+    } catch {
+      console.warn('[ride.service] get_weather_surge_at failed: no surcharge');
+    }
+    return { multiplier: 1 };
+  });
 }
 
 // ─── Waiting at the pickup, to say it before booking (TG-36) ───
@@ -925,10 +962,6 @@ export const rideService = {
     // request hits the wire exactly once instead of four times.
     const waypointKeyPart = params.waypoints?.map((w) => `${w.lat.toFixed(6)},${w.lng.toFixed(6)}`).join('+') ?? '';
     const routeKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${waypointKeyPart ? waypointKeyPart + '->' : ''}${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
-    // Weather surge is global (city-wide), so one shared key dedupes the call
-    // across all concurrent per-service-type estimates.
-    const surgeKey = 'weather_surge';
-
     const allRoutePoints = [
       { lat: params.pickup_lat, lng: params.pickup_lng },
       ...(params.waypoints ?? []),
@@ -942,7 +975,7 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
+    const [configResult, rulesResult, routeResult, weather, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -966,12 +999,7 @@ export const rideService = {
                 { lat: params.dropoff_lat, lng: params.dropoff_lng },
               ).catch(() => null),
         ),
-        dedupe(surgeKey, () =>
-          Promise.resolve(supabase.rpc('get_weather_surge')).catch(() => {
-            console.warn('[ride.service] Weather surge RPC failed, falling back to multiplier 1.0');
-            return { data: 1.0 as number, error: null };
-          }),
-        ),
+        quoteWeather(supabase, params.scheduled_at),
         supabase
           .from('pricing_experiments')
           .select('*')
@@ -1130,9 +1158,8 @@ export const rideService = {
     // can raise fares. Zone-based and demand-based surge were removed.
     let surgeMultiplier = 1.0;
     let surgeType: SurgeType = 'none';
-    const surgeData = surgeResult?.data;
-    if (typeof surgeData === 'number' && surgeData > 1.0) {
-      surgeMultiplier = surgeData;
+    if (weather.multiplier > 1.0) {
+      surgeMultiplier = weather.multiplier;
       surgeType = 'weather';
     }
 
@@ -1253,6 +1280,7 @@ export const rideService = {
         estimated_duration_s: displayDuration,
         surge_multiplier: surgeMultiplier,
         surge_type: surgeType,
+        ...(weather.source ? { weather_source: weather.source } : {}),
         pricing_rule_id: ruleId,
         per_km_rate_cup: perKmRate,
         base_fare_cup: baseFare,
