@@ -175,6 +175,19 @@ const render = (props: Record<string, unknown> = {}) => {
 const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '');
 
 describe('web search box (TG-126 step 2)', () => {
+  it('a first search that the server cuts short is asked again, as the person who signed in (P33)', async () => {
+    let cuts = 1;
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => (cuts-- > 0
+      ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+      : json([poi(1, 'Hotel Nacional de Cuba', 'Calle O, Plaza de la Revolución, La Habana', HOTEL)])));
+    await render({ proximity: HAVANA });
+    await typeInto(getField('Buscar'), 'Hotel Nacional');
+    await waitFor(() => expect(options()[0]).toContain('Hotel Nacional de Cuba'), 8000);
+    const asked = backend.requests.filter((r) => r.path.includes('search_pois_smart'));
+    expect(asked).toHaveLength(2);
+    for (const { headers } of asked) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+  }, 20000);
+
   it('Hotel Nacional: our row wins over a high-specificity code and a different business within 100 m', async () => {
     backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([poi(1, 'Hotel Nacional de Cuba', 'Calle O, Plaza de la Revolución, La Habana', HOTEL)]));
     backend.onFunction('search-places-google', () => json({ source: 'live', data: [

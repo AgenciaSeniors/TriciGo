@@ -10,6 +10,7 @@ import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressP
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
+import { askSearchRpc } from './searchRpc';
 
 export interface GeoPoint {
   latitude: number;
@@ -4333,31 +4334,12 @@ export async function searchPoisSupabase(
   }
 
   try {
-    const supabaseUrl =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_URL ??
-        process.env?.EXPO_PUBLIC_SUPABASE_URL
-      )) || '';
-    const supabaseKey =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-        process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY
-      )) || '';
-    if (!supabaseUrl || !supabaseKey) return noAnswer(outcome);
-
     // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
     // Havana results. Both RPCs receive null coordinates for a national search.
     const lat = origin?.latitude ?? null;
     const lng = origin?.longitude ?? null;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    // Abort internal controller when external signal fires
-    if (externalSignal) {
-      if (externalSignal.aborted) { clearTimeout(timeout); return []; }
-      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
-    }
     // search_pois_smart (migration 00255) supersedes the legacy search_pois:
     //   - Detects category intent via Spanish/Cuban-vernacular keyword
     //     dictionary (longest-prefix match on `cuba_search_keywords`).
@@ -4366,21 +4348,8 @@ export async function searchPoisSupabase(
     //     to the bottom server-side, so we don't have to re-rank here.
     //   - Returns `matched_category`, `match_reason`, `tricigo_category`
     //     which the cliente uses to suppress unrelated streets.
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/search_pois_smart`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': supabaseKey,
-        'Authorization': `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify({ query, lat, lng, radius_m: 30000, max_results: limit }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-
-    if (!res.ok) return noAnswer(outcome);
-    const data = await res.json();
-    if (!Array.isArray(data)) return noAnswer(outcome);
+    const data = await askSearchRpc('search_pois_smart', { query, lat, lng, radius_m: 30000, max_results: limit }, externalSignal);
+    if (!data) return noAnswer(outcome);
 
     const results: SearchBoxResult[] = data.map((r: Record<string, unknown>) => {
       const name = (r.name as string) || '';
@@ -4474,21 +4443,11 @@ export async function searchStreetsSupabase(
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   try {
-    const supabaseUrl =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_URL ??
-        process.env?.EXPO_PUBLIC_SUPABASE_URL
-      )) || '';
-    const supabaseKey =
-      (typeof process !== 'undefined' && (
-        process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-        process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY
-      )) || '';
     // One character is a legitimate Cuban street query: the single-letter and
     // single-digit grids of Vedado, Miramar and dozens of repartos are 11% of
     // every intersection in the country. search_streets (00553) answers those
     // with exact matching only, so it stays cheap and precise.
-    if (!supabaseUrl || !supabaseKey || query.trim().length < 1) return [];
+    if (query.trim().length < 1) return [];
 
     // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
@@ -4496,23 +4455,8 @@ export async function searchStreetsSupabase(
     const lat = origin?.latitude ?? null;
     const lng = origin?.longitude ?? null;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/search_streets`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': supabaseKey,
-        'Authorization': `Bearer ${supabaseKey}`,
-      },
-      body: JSON.stringify({ query, lat, lng, max_results: limit }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) return noAnswer(outcome);
-    const data = await res.json();
-    if (!Array.isArray(data)) return noAnswer(outcome);
+    const data = await askSearchRpc('search_streets', { query, lat, lng, max_results: limit });
+    if (!data) return noAnswer(outcome);
 
     return data
       .filter((r: Record<string, unknown>) => !isSelfIntersectionLabel(String(r.address ?? '')))

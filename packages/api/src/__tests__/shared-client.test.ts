@@ -12,6 +12,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PENDING_LOGIN_STORAGE_KEY } from '@tricigo/utils/authCallback';
+import { askSearchRpc } from '@tricigo/utils/searchRpc';
 import { AUTH_STORAGE_KEY, getSupabaseClient, setSupabaseClient } from '../client';
 
 type AuthListener = (event: string, session: { access_token: string } | null) => void;
@@ -142,5 +143,16 @@ describe('setSupabaseClient', () => {
     expect(() => setSupabaseClient(client as unknown as SupabaseClient)).not.toThrow();
     expect(() => emit('TOKEN_REFRESHED', { access_token: 'tok-2' })).not.toThrow();
     expect(getSupabaseClient()).toBe(client);
+  });
+
+  it('lets the search box ask as the person of the session, and as nobody without one (P33)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.test');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'public-key');
+    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('[]'));
+    for (const token of ['tok-1', null]) {
+      setSupabaseClient(fakeClient(token).client as unknown as SupabaseClient);
+      await askSearchRpc('search_pois_smart', { query: 'coppelia' });
+    }
+    expect(asked.mock.calls.map(([, init]) => (init!.headers as Record<string, string>).Authorization)).toEqual(['Bearer tok-1', 'Bearer public-key']);
   });
 });

@@ -90,6 +90,24 @@ async function search(query: string) {
 
 const release = (query: string) => act(async () => { held[query]!.splice(0).forEach((go) => go()); });
 
+describe('the first search after a quiet while (P33)', () => {
+  it('that the server cuts short is asked again as the person, and never blames the connection', async () => {
+    let cuts = 1;
+    backend.onPath(`${RPC}search_pois_smart`, () => (cuts-- > 0
+      ? json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+      : json(rows(['Coppelia']))));
+    backend.onPath(`${RPC}search_streets`, () => json([]));
+    await openSearch();
+    await search('coppelia');
+    await waitFor(() => getByText('Coppelia'), 4000);
+    expect(screenText()).not.toMatch(/No pudimos buscar|Revisa tu conexión/);
+    const asked = backend.requests.filter((r) => /search_pois_smart|search_streets/.test(r.path));
+    expect(asked.filter((r) => r.path.includes('pois'))).toHaveLength(2);
+    // The token of the session and not the public key, which goes in its own header.
+    for (const { headers } of asked) expect(headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\./);
+  });
+});
+
 describe('an answer that arrives late', () => {
   it('never replaces the rows of the words now in the box', async () => {
     places = { 'cafe uno': ['Café Uno Viejo'], 'cafe dos': ['Café Dos'] };
