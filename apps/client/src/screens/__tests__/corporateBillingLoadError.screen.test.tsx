@@ -14,7 +14,7 @@ import { getButton, getField, press, queryAllButtons, renderScreen, screenText, 
 import { tr } from '@tricigo/screen-test/i18n';
 import { AppState } from 'react-native';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const checkout = vi.hoisted(() => ({ present: vi.fn(async () => undefined), prewarm: vi.fn(async () => undefined) }));
 // The payment WebView is a native module.
@@ -54,7 +54,9 @@ let recent: Record<string, Answer>;
 let balance: Record<string, Answer>;
 
 const failure: Answer = () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 });
-const rides = (...fares: number[]): Answer => () => json(fares.map((fare_trc, i) => ({ id: `ride-${i}`, fare_trc, created_at: '2026-12-10T15:00:00Z' })));
+/** With the count: the month is read until its rides are as many as the server says. */
+const rides = (...fares: number[]): Answer => (req) =>
+  countedRowsResponse(req, fares.map((fare_trc, i) => ({ id: `ride-${i}`, fare_trc, created_at: '2026-12-10T15:00:00Z' })));
 const available = (n: number): Answer => () => json({ available: n, held: 0 });
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
 function gate() {
@@ -77,7 +79,7 @@ beforeEach(async () => {
     restRowsResponse(req, companies.map((c) => ({ role: 'admin', corporate_account_id: c.id, corporate_accounts: c }))));
   backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [[A, B].find((c) => req.path.includes(c.id)) ?? A]));
   backend.onPath('/rest/v1/corporate_rides', (req) =>
-    (req.path.includes('select=fare_trc') ? month : recent)[idOf(req)]!(req));
+    (req.path.includes('created_at=gte.') ? month : recent)[idOf(req)]!(req));
   backend.onPath('/rest/v1/rpc/get_corporate_balance', (req) =>
     balance[(req.body as { p_account_id: string }).p_account_id]!(req));
   useAuthStore.setState({ user: { id: USER } as never });
@@ -350,13 +352,13 @@ describe('Facturación: the month ends', { timeout: 30_000 }, () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it("a read that fails does not show the old month's figures as the last ones known", async () => {
-    at('2026-12-31T23:59:30');
+    at('2026-12-31T23:59:30-04:00');
     await backend.signIn({ id: USER });
     await renderScreen(CorporateProfileScreen);
     await openBilling();
     await loaded();
     await press(queryAllButtons(BILLING())[0]!);
-    at('2027-01-01T00:00:30');
+    at('2027-01-01T00:00:30-04:00');
     month[A.id] = failure;
     await press(queryAllButtons(BILLING())[0]!);
     await waitFor(() => expect(screenText()).toContain(BILLING_ERROR()));
@@ -365,13 +367,13 @@ describe('Facturación: the month ends', { timeout: 30_000 }, () => {
   });
 
   it('with the section open, the new month is read at the next change of the screen', async () => {
-    at('2026-12-31T23:59:30');
+    at('2026-12-31T23:59:30-04:00');
     await backend.signIn({ id: USER });
     await renderScreen(CorporateProfileScreen);
     await openBilling();
     await loaded();
     expect(screenText()).toMatch(amount('500'));
-    at('2027-01-01T00:00:30');
+    at('2027-01-01T00:00:30-04:00');
     month[A.id] = rides(70);
     await typeInto(getField(r('recharge_amount_usd')), '1');
     await waitFor(() => expect(screenText()).toMatch(amount('70')));

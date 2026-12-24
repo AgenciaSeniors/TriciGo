@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { corporateService, walletService } from '@tricigo/api';
+import { corporateService, cubaMonthNow, walletService } from '@tricigo/api';
 import type { CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { getErrorMessage, logger } from '@tricigo/utils';
 
@@ -18,11 +18,8 @@ export interface CompanyBilling {
 }
 type PartName = keyof CompanyBilling;
 
-/** The month getBillingSummary reads, on this phone's clock. */
-const monthNow = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${now.getMonth()}`;
-};
+/** The month getBillingSummary reads: the one of Cuba, wherever the phone is. */
+const monthNow = () => cubaMonthNow().join('-');
 /** "Viajes este mes" of another month is not a figure of this one, not even as the last one known. */
 const isOld = (part: PartName, value: unknown) => part === 'month' && (value as { of: string }).of !== monthNow();
 

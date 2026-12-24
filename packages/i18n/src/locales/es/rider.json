@@ -1224,7 +1224,7 @@
     "result_title_approved": "Tu solicitud ya fue aprobada",
     "result_title_rejected": "Tu solicitud fue rechazada",
     "result_name": "Empresa: {{name}}",
-    "result_pending_desc": "Un administrador la revisará en menos de 24 horas hábiles y recibirás una notificación cuando esté aprobada.",
+    "result_pending_desc": "Un administrador la revisará en 1–2 días hábiles. Verás el resultado en esta pantalla.",
     "result_approved_desc": "Ya puedes usar tu cuenta corporativa desde tu perfil.",
     "result_rejected_desc": "Mira el motivo en tu perfil. Si corriges los datos, puedes enviar una solicitud nueva.",
     "result_recovered_note": "Esta solicitud ya la habías enviado antes.",

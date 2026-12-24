@@ -50,7 +50,13 @@ let db: { corporate_accounts: Row[]; corporate_employees: Row[]; wallet_accounts
 
 const admins = () => db.corporate_employees.filter((e) => e.role === 'admin' && e.is_active).map((e) => e.user_id);
 
-function rpc(fn: string, args: Row): Promise<Result> {
+// A query is built before it is sent: these few rows fit in one part whatever the order and the limit.
+function rpc(fn: string, args: Row) {
+  const query = Object.assign(answerRpc(fn, args), { order: () => query, limit: () => query, or: () => query });
+  return query;
+}
+
+function answerRpc(fn: string, args: Row): Promise<Result> {
   rpcCalls.push({ fn, args });
   const failure = rpcFailure[fn];
   if (failure) return Promise.resolve({ data: null, error: failure });
@@ -124,7 +130,8 @@ function from(table: string) {
     },
     order: () => builder,
     gte: () => builder,
-    lte: () => builder,
+    lt: () => builder,
+    limit: () => builder,
     range: (a: number, b: number) => {
       range = [a, b];
       return builder;
@@ -181,7 +188,7 @@ function from(table: string) {
       if (readFailure[table]) return Promise.resolve({ data: null, error: readFailure[table] }).then(resolve, reject);
       let found = rows();
       if (range) found = found.slice(range[0], range[1] + 1);
-      return Promise.resolve({ data: found, error: null }).then(resolve, reject);
+      return Promise.resolve({ data: found, count: found.length, error: null }).then(resolve, reject);
     },
   };
   return builder;
@@ -239,8 +246,8 @@ beforeEach(() => {
       { id: 'new-hire', full_name: 'Hugo', phone: '+5350000008', confirmed_phone: '+5350000008' },
     ],
     corporate_rides: [
-      { corporate_account_id: COMPANY, employee_user_id: EMPLOYEE, fare_trc: 300, created_at: '2026-10-05T10:00:00Z' },
-      { corporate_account_id: COMPANY, employee_user_id: 'former', fare_trc: 200, created_at: '2026-10-04T12:00:00Z' },
+      { id: 'cr1', corporate_account_id: COMPANY, employee_user_id: EMPLOYEE, fare_trc: 300, created_at: '2026-10-05T10:00:00Z' },
+      { id: 'cr2', corporate_account_id: COMPANY, employee_user_id: 'former', fare_trc: 200, created_at: '2026-10-04T12:00:00Z' },
     ],
   };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
