@@ -73,7 +73,8 @@ export default function ContentPage() {
         { title_es: titleEs, title_en: titleEn, body_es: bodyEs, body_en: bodyEn },
       );
       setEditing(null);
-      await loadContent();
+      // Not waited for: another text can be opened meanwhile.
+      void loadContent();
       showToast('success', t('content.toast_saved', { defaultValue: 'Contenido guardado' }));
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -90,7 +91,8 @@ export default function ContentPage() {
         <div>
           <button
             onClick={() => setEditing(null)}
-            className="mb-2 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-ink-muted hover:text-ink"
+            disabled={saving}
+            className="mb-2 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-ink-muted hover:text-ink disabled:opacity-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t('content.back_to_list', { defaultValue: 'Volver a la lista' })}
@@ -171,7 +173,8 @@ export default function ContentPage() {
         <div className="flex justify-end gap-2">
           <button
             onClick={() => setEditing(null)}
-            className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+            disabled={saving}
+            className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken disabled:opacity-50"
           >
             {t('content.cancel', { defaultValue: 'Cancelar' })}
           </button>

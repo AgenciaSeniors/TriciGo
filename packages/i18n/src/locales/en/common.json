@@ -94,9 +94,12 @@
   },
   "sheet": {
     "handle_label": "Panel height",
-    "handle_hint": "Drag up or down to make it larger or smaller."
+    "handle_hint": "Drag up or down to make it larger or smaller.",
+    "show_again": "Show the panel",
+    "show_again_hint": "Use it only if the panel is not on the screen."
   },
   "loading": "Loading...",
+  "loading_slow": "The connection is slow. Still loading...",
   "error": "An error occurred",
   "retry": "Retry",
   "cancel": "Cancel",
@@ -1319,6 +1322,10 @@
     "syncing_changes_one": "Syncing {{count}} change...",
     "syncing_changes_many": "Syncing {{count}} changes...",
     "syncing_changes_other": "Syncing {{count}} changes...",
+    "waiting_one": "{{count}} pending · we'll try again soon",
+    "waiting_many": "{{count}} pending · we'll try again soon",
+    "waiting_other": "{{count}} pending · we'll try again soon",
+    "attempts": "{{current}} of {{total}} attempts",
     "action_ride_cancel": "Cancel ride",
     "action_ride_complete": "Finish ride",
     "action_review_submit": "Send review",

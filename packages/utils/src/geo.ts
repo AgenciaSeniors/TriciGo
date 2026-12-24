@@ -3221,12 +3221,16 @@ export async function searchAddressMapbox(
   query: string,
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 5,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
   const origin = searchOriginInCuba(proximity);
   // Cache lookup
   const key = geocodeCacheKey(query, origin, limit);
   const cached = geocodeCache.get(key);
-  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) return cached.results;
+  if (cached && Date.now() - cached.ts < GEOCODE_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
+    return cached.results;
+  }
 
   try {
     const token =
@@ -3318,11 +3322,12 @@ export async function searchAddress(
   query: string,
   limit = 5,
   proximity: { latitude: number; longitude: number } | null = null,
+  outcome?: SearchOutcome,
 ): Promise<AddressSearchResult[]> {
   if (!query || query.trim().length < 2) return [];
 
   // Try Mapbox first (faster, no rate limit)
-  const mapboxResults = await searchAddressMapbox(query, proximity, limit);
+  const mapboxResults = await searchAddressMapbox(query, proximity, limit, outcome);
   if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
 
   // Fallback to Nominatim
@@ -3712,6 +3717,26 @@ export function tricigoCategoryEmoji(category?: string | null): string {
 }
 
 /**
+ * What a search service tells besides its rows. All of them answer an empty
+ * list when they get no answer (no network, a timeout, an error status), so a
+ * caller that has to tell "there is no such place" from "we could not ask"
+ * passes one of these and reads `failed` afterwards (TG-408).
+ *
+ * `saved` says that the rows come from a copy in memory: nobody was asked now,
+ * so they do not prove that there is a connection.
+ */
+export interface SearchOutcome {
+  failed?: boolean;
+  saved?: boolean;
+}
+
+/** Notes that a service got no answer. It still returns its usual empty list. */
+function noAnswer(outcome: SearchOutcome | undefined): [] {
+  if (outcome) outcome.failed = true;
+  return [];
+}
+
+/**
  * Search using Mapbox Search Box API — returns real POI names.
  * e.g., "Hospital Hermanos Ameijeiras" instead of just "Hospital".
  */
@@ -3720,6 +3745,7 @@ export async function searchAddressSearchBox(
   proximity: { latitude: number; longitude: number } | null = null,
   signal?: AbortSignal,
   limit = 10,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   try {
@@ -3728,7 +3754,7 @@ export async function searchAddressSearchBox(
         process.env?.EXPO_PUBLIC_MAPBOX_TOKEN ??
         process.env?.NEXT_PUBLIC_MAPBOX_TOKEN
       )) || '';
-    if (!token) return [];
+    if (!token) return noAnswer(outcome);
 
     const params = new URLSearchParams({
       q: query,
@@ -3749,10 +3775,10 @@ export async function searchAddressSearchBox(
     const res = await fetch(url, effectiveSignal ? { signal: effectiveSignal } : undefined);
     if (timeout) clearTimeout(timeout);
 
-    if (!res.ok) return [];
+    if (!res.ok) return noAnswer(outcome);
     const data = await res.json();
     const features = data?.features;
-    if (!Array.isArray(features)) return [];
+    if (!Array.isArray(features)) return noAnswer(outcome);
 
     return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
@@ -3792,7 +3818,7 @@ export async function searchAddressSearchBox(
       };
     }).map(cleanProviderResult).filter((r: SearchBoxResult | null): r is SearchBoxResult => r !== null);
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
@@ -3867,6 +3893,7 @@ export async function searchAddressGoogle(
   signal?: AbortSignal,
   limit = 10,
   sessionToken?: string,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   if (!supabase || !query || query.trim().length < 2) return [];
@@ -3885,7 +3912,7 @@ export async function searchAddressGoogle(
 
     if (error) {
       // EF failure — caller will fall back to Mapbox
-      return [];
+      return noAnswer(outcome);
     }
 
     const payload = data as {
@@ -3895,7 +3922,7 @@ export async function searchAddressGoogle(
     } | null;
 
     if (!payload || !Array.isArray(payload.data) || payload.fallback) {
-      return [];
+      return noAnswer(outcome);
     }
 
     return payload.data
@@ -3926,7 +3953,7 @@ export async function searchAddressGoogle(
       .map(cleanProviderResult)
       .filter((r): r is SearchBoxResult => r !== null);
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
@@ -3952,14 +3979,16 @@ export async function searchAddressUnified(
   signal?: AbortSignal,
   limit = 10,
   sessionToken?: string,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   // Try Google first — it has the best Cuban coverage for the long-tail
   // of mypimes / paladares / kioscos that aren't in OSM/Mapbox.
   mapLogger.search({ query, provider: 'google', count: 0, stage: 'fire' });
   const startGoogle = Date.now();
+  const google: SearchOutcome = {};
   const googleResults = supabase
-    ? await searchAddressGoogle(query, supabase, proximity, signal, limit, sessionToken)
-    : [];
+    ? await searchAddressGoogle(query, supabase, proximity, signal, limit, sessionToken, google)
+    : noAnswer(google);
   mapLogger.search({
     query,
     provider: 'google',
@@ -3972,7 +4001,10 @@ export async function searchAddressUnified(
   // Fallback to Mapbox SearchBox (the existing implementation)
   mapLogger.search({ query, provider: 'mapbox', count: 0, stage: 'fire', fallback: true });
   const startMapbox = Date.now();
-  const mapboxResults = await searchAddressSearchBox(query, proximity, signal, limit);
+  const mapbox: SearchOutcome = {};
+  const mapboxResults = await searchAddressSearchBox(query, proximity, signal, limit, mapbox);
+  // One provider that answered "nothing" is an answer.
+  if (google.failed && mapbox.failed) noAnswer(outcome);
   mapLogger.search({
     query,
     provider: 'mapbox',
@@ -4289,12 +4321,14 @@ export async function searchPoisSupabase(
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
   externalSignal?: AbortSignal,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   // Cache lookup
   const cacheKey = poisSearchCacheKey(query, origin, limit);
   const cached = poisSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < POIS_SEARCH_CACHE_TTL) {
+    if (outcome) outcome.saved = true;
     return cached.results;
   }
 
@@ -4309,7 +4343,7 @@ export async function searchPoisSupabase(
         process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
         process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY
       )) || '';
-    if (!supabaseUrl || !supabaseKey) return [];
+    if (!supabaseUrl || !supabaseKey) return noAnswer(outcome);
 
     // Bug 1a: never default to Havana center — a null origin stays null so
     // the RPC ranks nationally instead of sending an out-of-province rider to
@@ -4344,9 +4378,9 @@ export async function searchPoisSupabase(
     });
     clearTimeout(timeout);
 
-    if (!res.ok) return [];
+    if (!res.ok) return noAnswer(outcome);
     const data = await res.json();
-    if (!Array.isArray(data)) return [];
+    if (!Array.isArray(data)) return noAnswer(outcome);
 
     const results: SearchBoxResult[] = data.map((r: Record<string, unknown>) => {
       const name = (r.name as string) || '';
@@ -4392,7 +4426,7 @@ export async function searchPoisSupabase(
 
     return results;
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
@@ -4436,6 +4470,7 @@ export async function searchStreetsSupabase(
   query: string,
   proximity: { latitude: number; longitude: number } | null = null,
   limit = 10,
+  outcome?: SearchOutcome,
 ): Promise<SearchBoxResult[]> {
   const origin = searchOriginInCuba(proximity);
   try {
@@ -4475,9 +4510,9 @@ export async function searchStreetsSupabase(
     });
     clearTimeout(timer);
 
-    if (!res.ok) return [];
+    if (!res.ok) return noAnswer(outcome);
     const data = await res.json();
-    if (!Array.isArray(data)) return [];
+    if (!Array.isArray(data)) return noAnswer(outcome);
 
     return data
       .filter((r: Record<string, unknown>) => !isSelfIntersectionLabel(String(r.address ?? '')))
@@ -4492,7 +4527,7 @@ export async function searchStreetsSupabase(
       specificity: computeSpecificity(r.name as string),
     }));
   } catch {
-    return [];
+    return noAnswer(outcome);
   }
 }
 
