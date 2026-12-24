@@ -176,6 +176,8 @@ export function driverPaymentView(
     ...paidParts(ride, kind, fareCup, false),
     ...(commissionRate == null
       ? { commissionCup: null, subsidyCup: null, netCup: null }
-      : { commissionCup, subsidyCup, netCup: keepsCup }),
+      // A company with its own rate pays a lower commission and a lower fare (the server does not say
+      // which before the charge); what the driver keeps is the same at either rate.
+      : { commissionCup: kind === 'corporate' ? null : commissionCup, subsidyCup, netCup: keepsCup }),
   };
 }

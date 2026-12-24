@@ -53,9 +53,9 @@ describe('driverPaymentView — estimate', () => {
     expect(v).toMatchObject({ walletCup: 2600, cashCup: 0 });
   });
 
-  it('corporate: nothing in cash, the company pays', () => {
+  it('corporate: nothing in cash, the company pays, and no commission before the charge: its rate may not be the general one', () => {
     const v = driverPaymentView({ ...base, status: 'driver_en_route', payment_method: 'corporate' }, 0.15)!;
-    expect(v).toMatchObject({ kind: 'corporate', cashCup: 0, walletCup: 0, commissionCup: 390, netCup: 2210 });
+    expect(v).toMatchObject({ kind: 'corporate', cashCup: 0, walletCup: 0, commissionCup: null, netCup: 2210 });
   });
 
   it('an offer still searching is the offer phase', () => {

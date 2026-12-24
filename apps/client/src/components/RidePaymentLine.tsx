@@ -15,7 +15,7 @@ import { isDeliveryRide } from '@/lib/deliveryCopy';
 import { useThemeStore } from '@/stores/theme.store';
 
 interface RidePaymentLineProps {
-  ride: RidePaymentInput & { ride_mode?: string | null };
+  ride: RidePaymentInput & { ride_mode?: string | null; requester_rides_along?: boolean | null };
   /**
    * The ride's fare splits: with invitees the rider pays their own part. Null while the
    * splits of a split ride have not been read: the line waits rather than say the whole
@@ -42,7 +42,7 @@ export function RidePaymentLine({ ride, splits = [] }: RidePaymentLineProps) {
   const view = ridePaymentView(ride, splits ?? []);
   if (!view) return null;
   // The rule and the texts are shared with the web ride page (@tricigo/utils, ridePayment.ts).
-  const { main, notes } = ridePaymentTexts(view, isDeliveryRide(ride));
+  const { main, notes } = ridePaymentTexts(view, isDeliveryRide(ride) || ride.requester_rides_along === false);
   const mainText = t(main.key, main.values);
   const noteTexts = notes.map((note) => t(note.key, note.values));
   const label = [mainText, ...noteTexts].join(' ');

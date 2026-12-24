@@ -16,7 +16,7 @@ import {
 } from '@tricigo/utils';
 
 interface RidePaymentLineProps {
-  ride: RidePaymentInput & { ride_mode?: string | null };
+  ride: RidePaymentInput & { ride_mode?: string | null; requester_rides_along?: boolean | null };
   /** The ride's fare splits: with invitees the rider pays their own part. */
   splits?: ReadonlyArray<RidePaymentSplit>;
 }
@@ -25,7 +25,7 @@ export function RidePaymentLine({ ride, splits = [] }: RidePaymentLineProps) {
   const { t } = useTranslation('rider');
   const view = ridePaymentView(ride, splits);
   if (!view) return null;
-  const { main, notes } = ridePaymentTexts(view, ride.ride_mode === 'cargo');
+  const { main, notes } = ridePaymentTexts(view, ride.ride_mode === 'cargo' || ride.requester_rides_along === false);
   const mainText = t(main.key, main.values);
   const noteTexts = notes.map((note) => t(note.key, note.values));
 

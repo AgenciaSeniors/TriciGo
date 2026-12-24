@@ -183,8 +183,11 @@ describe('a cash ride says the amount and "efectivo" in every state', () => {
     expect(paymentLine().textContent).toContain(rt('ride_payment.arrived_cash', { amount: cup(1344) }));
   });
 
-  it('a delivery at the destination keeps the neutral wording: its sender is usually not in the car', async () => {
-    await showActive(ride('arrived_at_destination', { ride_mode: 'cargo' }));
+  it.each([
+    ['a delivery', { ride_mode: 'cargo' }],
+    ['a ride for another person', { requester_rides_along: false }],
+  ])('%s at the destination keeps the neutral wording: who reads it is usually not in the car', async (_name, over) => {
+    await showActive(ride('arrived_at_destination', over));
     const text = paymentLine().textContent ?? '';
     expect(text).toContain(rt('ride_payment.before_cash', { amount: cup(1544) }));
     expect(text).not.toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));

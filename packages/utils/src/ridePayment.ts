@@ -141,7 +141,9 @@ export function ridePaymentView(
   const tip = fixed ? whole(ride.tip_amount) : 0;
   if (method === 'corporate') return view('corporate', 0, 0, fareCup, tip);
 
-  const split = ride.is_split === true && splits.length > 0;
+  // An invite nobody accepted is not a part of the fare: "Ya terminé" (00697) can close such a ride
+  // in cash, and its rows may still be the ones read before.
+  const split = ride.is_split === true && splits.some(isChargedSplit);
   if (fixed && split) {
     // As RideCompleteView's split card: the rider's own part, wallet and cash.
     const { requester } = completedSplitBreakdown(fareTrc, ride.tip_amount ?? 0, splits, ride);
@@ -192,13 +194,13 @@ export function shownRidePaymentKind(view: RidePaymentView): RidePaymentKind {
  *
  * Before completion every figure carries "~" and a note that it is an estimate.
  * At the destination a passenger ride says what to hand over ("Paga ~1,544 CUP
- * en efectivo"); a delivery keeps the neutral wording, because its sender is
- * usually not in the car. Once closed the line says only what the server
+ * en efectivo"); a delivery, or a ride for another person, keeps the neutral
+ * wording, because who reads it is usually not in the car. Once closed the line says only what the server
  * recorded: the amount and the method, never that the cash changed hands.
  */
 export function ridePaymentTexts(
   view: RidePaymentView,
-  isDelivery: boolean,
+  readerNotAboard: boolean,
 ): { main: RidePaymentText; notes: RidePaymentText[] } {
   const kind = shownRidePaymentKind(view);
   const cash = formatCUP(view.cashCup);
@@ -213,7 +215,7 @@ export function ridePaymentTexts(
     return { main: { key: `ride_payment.closed_${kind}`, values }, notes };
   }
 
-  const imperative = view.phase !== 'before' && !isDelivery;
+  const imperative = view.phase !== 'before' && !readerNotAboard;
   const main: RidePaymentText = { key: `ride_payment.${imperative ? 'arrived' : 'before'}_${kind}`, values };
   const notes: RidePaymentText[] = [];
   if (imperative && kind === 'mixed') notes.push({ key: 'ride_payment.note_mixed_wallet', values: { wallet } });

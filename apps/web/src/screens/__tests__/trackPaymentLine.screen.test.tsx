@@ -127,8 +127,11 @@ describe('web /track: the payment line (TG-109)', () => {
     expect(line()?.getAttribute('role')).toBe('status');
   });
 
-  it('a delivery at the destination keeps the neutral wording', async () => {
-    await showRide({ status: 'arrived_at_destination', ride_mode: 'cargo', service_type: 'mensajeria' });
+  it.each([
+    ['a delivery', { ride_mode: 'cargo', service_type: 'mensajeria' }],
+    ['a ride for another person', { requester_rides_along: false }],
+  ])('%s at the destination keeps the neutral wording', async (_name, over) => {
+    await showRide({ status: 'arrived_at_destination', ...over });
     await waitFor(() => expect(line()).not.toBeNull());
     expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1544) }));
     expect(line()?.textContent).not.toContain(rt('ride_payment.arrived_cash', { amount: formatCUP(1544) }));

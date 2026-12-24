@@ -12,7 +12,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, fareAmount, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
+import { driverFare, driverFareRows, fareAmount, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge, TRICICOIN_NAME } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -198,10 +198,12 @@ export default function TripDetailScreen() {
   const hasFigures = paid && driverPaymentView(ride, null, money) != null;
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
-  const lines = (paid ? driverFareRows(income) : []).map((row) => ({
+  // In TriciCoin when the ride went to the driver's balance, as the figures above and the end of the trip.
+  const unit = ride.payment_method === 'tricicoin' || ride.payment_method === 'corporate' ? TRICICOIN_NAME : undefined;
+  const lines = (paid ? driverFareRows(income, unit) : []).map((row) => ({
     key: row.word,
     label: t(`trip.${row.word}`, row.vars),
-    value: row.word.startsWith('platform_commission')
+    value: row.word.startsWith('platform_commission') && !unit
       ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
       : row.amount,
   }));
@@ -226,7 +228,7 @@ export default function TripDetailScreen() {
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: fareAmount(income.keepsCup) } : null;
+  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: fareAmount(income.keepsCup, unit) } : null;
   const mixed = paid ? paidMixed(ride) : null;
   const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
   // The three figures have their own label (DriverPaymentLine), read before this one.

@@ -87,6 +87,13 @@ describe('ridePaymentView', () => {
     expect(ridePaymentView({ ...base, payment_method: 'corporate' })).toMatchObject({ kind: 'corporate', companyCup: 1544, cashCup: 0, walletTrc: 0 });
   });
 
+  it('a ride closed in cash says cash also while the row of an invite nobody accepted is still there', () => {
+    const unanswered = { id: 's1', share_pct: 50, accepted_at: null, payment_status: 'pending' };
+    const ride = { ...base, status: 'completed', payment_method: 'cash', is_split: true, final_fare_cup: 2500, final_fare_trc: 2500 };
+    expect(ridePaymentView(ride, [unanswered])).toMatchObject({ kind: 'cash', cashCup: 2500, walletTrc: 0 });
+    expect(ridePaymentView(ride, [unanswered])).toEqual(ridePaymentView(ride, []));
+  });
+
   it('a closed split ride: the rider\'s own part, cash when an invitee\'s wallet fell short is theirs', () => {
     const view = ridePaymentView(
       {

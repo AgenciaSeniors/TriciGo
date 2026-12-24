@@ -120,6 +120,9 @@ describe('the money on the trip screen', () => {
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
     expect(screenText()).toContain(tr('trip_payment.note_cash', D));
     expect(screenText()).toContain(tr('trip_payment.note_estimate', D));
+    // The notes are not a card: they stand off the edge of the sheet as the text of the cards does.
+    const notes = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="driver-payment-"]')).find((el) => (el.textContent ?? '').includes(tr('trip_payment.note_cash', D)))!;
+    expect(getComputedStyle(notes.parentElement!).paddingLeft).toBe('14px');
   });
 
   it('a TriciCoin ride: nothing to collect, and at the destination why', async () => {

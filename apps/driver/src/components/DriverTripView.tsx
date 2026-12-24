@@ -1596,14 +1596,17 @@ export function DriverTripView() {
       {/* TG-109: the money line is pinned in the footer (sheetFooter); at the destination, where the
           money changes hands, the notes that say where it goes are here. When the line does not fit
           whole in the footer, all of it is here, after the step's own actions. */}
-      <DriverPaymentLine
-        ride={activeTrip}
-        commissionRate={commissionRate}
-        lead={moneyLead}
-        notes={atDestination}
-        size="compact"
-        part={pinnedPart === 'pinned' ? 'notes' : 'all'}
-      />
+      {/* Not a card: it keeps the inset of the cards' own text, away from the edge of the sheet. */}
+      <View style={{ paddingHorizontal: 14 }}>
+        <DriverPaymentLine
+          ride={activeTrip}
+          commissionRate={commissionRate}
+          lead={moneyLead}
+          notes={atDestination}
+          size="compact"
+          part={pinnedPart === 'pinned' ? 'notes' : 'all'}
+        />
+      </View>
 
       {/* Cancel — lower visual hierarchy than the primary action */}
       {canCancel && (

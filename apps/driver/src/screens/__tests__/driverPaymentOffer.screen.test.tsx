@@ -102,6 +102,8 @@ describe('the offer card money', () => {
   it('a company ride: nothing to collect', async () => {
     await showOffer(offer({ payment_method: 'corporate' }));
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    // The company may have its own rate: its commission is known only once the server charges it.
+    expect(document.querySelector('[data-testid="driver-payment-commission"]')).toBeNull();
     expect(cell('net')).toContain(`~${formatTRC(2210)}`);
   });
 });

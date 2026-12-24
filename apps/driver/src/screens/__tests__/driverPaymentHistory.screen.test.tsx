@@ -22,7 +22,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { formatCUP, formatTRC } from '@tricigo/utils';
+import { fareAmount, formatCUP, formatTRC, TRICICOIN_NAME } from '@tricigo/utils';
 import TripDetailScreen from '../../../app/trip/[id]';
 
 const D = { ns: 'driver' };
@@ -221,6 +221,10 @@ describe("TG-109: a past trip's money", () => {
       expect(rowAmount('trip.platform_commission_pct', { pct: 15 })).toBe(-want.commission);
       expect(total - want.commission + tip + (want.cover ?? 0)).toBe(want.net);
       expect(keepRowAmount()).toBe(want.net);
+      // One unit in the card: what went to the balance is TriciCoin in the figures and in the lines.
+      const inBalance = over.payment_method === 'tricicoin' || over.payment_method === 'corporate';
+      expect(screenText()).toContain(fareAmount(want.net, inBalance ? TRICICOIN_NAME : undefined));
+      expect(screenText().includes(fareAmount(want.net))).toBe(!inBalance);
 
       expect(figure('cash')).toBe(want.cash);
       expect(figure('commission')).toBe(want.commission);
