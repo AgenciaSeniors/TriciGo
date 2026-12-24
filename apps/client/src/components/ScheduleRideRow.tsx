@@ -70,11 +70,13 @@ export function ScheduleRideRow({ value, onChange, onWheelShown }: Props) {
 
   const doneRef = useRef<View>(null);
   const showWheel = () => { if (doneRef.current) onWheelShown?.(doneRef.current); };
+  /** Where "Listo" ended the last time it said so, in this opening. */
+  const doneEnd = useRef<number | null>(null);
 
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
       // Already up, the wheel only changes what it turns: nothing below it moves to say so.
-      onPress={() => { setTurning(null); setEditing(kind); showWheel(); }}
+      onPress={() => { if (!editing) doneEnd.current = null; setTurning(null); setEditing(kind); showWheel(); }}
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${text}`}
       style={{
@@ -146,7 +148,17 @@ export function ScheduleRideRow({ value, onChange, onWheelShown }: Props) {
           {editing && Platform.OS === 'ios' && (
             // The wheel comes up with no height and says its own a moment later, which moves this view:
             // measured as it opens, the wheel would not count (datetimepicker 8.6.0, updateMeasurements).
-            <View ref={doneRef} collapsable={false} onLayout={showWheel}>
+            // Less than a point is the phone rounding to its pixels: nothing opened.
+            <View
+              ref={doneRef}
+              collapsable={false}
+              onLayout={({ nativeEvent: { layout } }) => {
+                const end = layout.y + layout.height;
+                if (doneEnd.current !== null && Math.abs(end - doneEnd.current) < 1) return;
+                doneEnd.current = end;
+                showWheel();
+              }}
+            >
               <Button
                 title={t('done', { defaultValue: 'Listo' })}
                 size="sm"

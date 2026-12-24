@@ -37,7 +37,8 @@ const FADE = 20;
 /** The wheel of iOS. */
 const WHEEL = 216;
 const DONE_HEIGHT = 36;
-/** Where the fields of the day and the hour end, in the list's content. */
+/** Where "Programar viaje" starts and where its two fields end, in the list's content. */
+const ROW_START = 370;
 const FIELDS_END = 474;
 /** The list with those fields in view, as the rider has it when tapping one. */
 const SCROLLED = 250;
@@ -51,6 +52,8 @@ type Observed = (entries: { target: Element }[]) => void;
 /** react-native-web makes one observer for every onLayout of the file. */
 const observers: Observed[] = [];
 let wheel: number;
+let doneHeight: number;
+let listBottom: number;
 let scrolled: number;
 let scrollTo: ReturnType<typeof vi.fn>;
 
@@ -70,13 +73,17 @@ function sheetList(): HTMLElement {
   return list;
 }
 
-/** Only the list, its content and what holds "Listo" have a place. */
+/** What the phone tells its place to: the view around "Listo". */
+const holdsDone = (el: Element) => el.textContent === DONE && '__reactLayoutHandler' in el;
+
+/** Only the list, its content, the row of "Programar viaje" and "Listo" have a place. */
 function boxOf(el: HTMLElement): { top: number; height: number } {
   if (!el.closest('[data-testid="booking-sheet"]')) return { top: 0, height: 0 };
   const list = sheetList();
-  if (el === list) return { top: LIST_TOP, height: LIST_BOTTOM - LIST_TOP };
+  if (el === list) return { top: LIST_TOP, height: listBottom - LIST_TOP };
   if (el === list.firstElementChild) return { top: LIST_TOP - scrolled, height: 1200 };
-  if (el.textContent === DONE) return { top: LIST_TOP - scrolled + FIELDS_END + wheel, height: DONE_HEIGHT };
+  if (el.textContent === DONE) return { top: LIST_TOP - scrolled + FIELDS_END + wheel, height: doneHeight };
+  if (Array.from(el.children).some(holdsDone)) return { top: LIST_TOP - scrolled + ROW_START, height: 420 };
   return { top: 0, height: 0 };
 }
 
@@ -85,7 +92,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60
 
 /** What the phone does when "Listo" gets its place, and each time that place is another. */
 async function laidOut() {
-  const targets = Array.from(document.querySelectorAll('*')).filter((el) => el.textContent === DONE && '__reactLayoutHandler' in el);
+  const targets = Array.from(document.querySelectorAll('*')).filter(holdsDone);
   await act(async () => { for (const target of targets) for (const observed of observers) observed([{ target }]); });
   await settle();
 }
@@ -113,6 +120,8 @@ beforeEach(async () => {
   useRideStore.getState().setFlowStep('selecting');
 
   wheel = 0;
+  doneHeight = DONE_HEIGHT;
+  listBottom = LIST_BOTTOM;
   scrolled = SCROLLED;
   scrollTo = vi.fn();
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return boxOf(this).top; });
@@ -126,7 +135,8 @@ afterEach(() => {
 
 describe('the day and the hour of "Programar viaje" on an iPhone', { timeout: 30_000 }, () => {
   /** The scroll that leaves "Listo" over the end of the list and its fade. */
-  const shown = { y: FIELDS_END + WHEEL + DONE_HEIGHT + FADE - (LIST_BOTTOM - LIST_TOP), animated: true };
+  const shownOver = (bottom: number) => ({ y: FIELDS_END + WHEEL + DONE_HEIGHT + FADE - (bottom - LIST_TOP), animated: true });
+  const shown = shownOver(LIST_BOTTOM);
 
   it('come up with "Listo" over the fixed button, and turning the wheel does not move the list', async () => {
     await openBookingSheet('ios');
@@ -147,6 +157,16 @@ describe('the day and the hour of "Programar viaje" on an iPhone', { timeout: 30
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
+  // A finger on the wheel turns it, it does not move the sheet: "Listo" has to come up by itself.
+  it('on a list shorter than the wheel, "Listo" is what stays in view', async () => {
+    listBottom = LIST_TOP + 190;
+    await openBookingSheet('ios');
+    await press(field('day'));
+    wheel = WHEEL;
+    await laidOut();
+    expect(scrollTo.mock.calls).toEqual([[shownOver(listBottom)]]);
+  });
+
   // The wheel is up and does not change its place: only the tap says that the hour was asked for.
   it('the hour is brought up too when the wheel of the day was open', async () => {
     await openBookingSheet('ios');
@@ -165,6 +185,27 @@ describe('the day and the hour of "Programar viaje" on an iPhone', { timeout: 30
     await press(getButton(DONE));
     await settle();
     expect(queryAllButtons(DONE)).toHaveLength(0);
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  // The phone rounds every edge to its pixels, so the same button can come out a third of a point taller
+  // when something above it changes, and it says so as if it had moved.
+  it('a change smaller than a point does not take the list back from a rider who scrolled', async () => {
+    await openBookingSheet('ios');
+    await press(field('day'));
+    wheel = WHEEL;
+    await laidOut();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    scrolled = SCROLLED;
+    doneHeight = DONE_HEIGHT + 1 / 3;
+    await laidOut();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    // Closed and opened again, with the place it had: it is a new opening.
+    await press(getButton(DONE));
+    await press(field('day'));
+    await laidOut();
     expect(scrollTo).toHaveBeenCalledTimes(2);
   });
 
