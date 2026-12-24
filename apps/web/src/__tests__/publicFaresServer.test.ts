@@ -98,7 +98,7 @@ describe('public fares: what is read', () => {
     const log: string[] = [];
     const read = createPublicFaresReader({ client: () => fakeClient(answers(), log) as never, now: () => 0 });
     const result = await read();
-    expect(result).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+    expect(result).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], zoneMinimumsRead: false } });
     const vehicles = PUBLIC_FARE_VEHICLES.join(',');
     expect(PUBLIC_FARE_VEHICLES).toEqual(['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort']);
     // The zone read runs alongside the three table reads: the order is not fixed.
@@ -242,7 +242,7 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
         client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: null, error }) }), []) as never,
         now: () => 0,
       });
-      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], zoneMinimumsRead: false } });
     }
   });
 
@@ -251,7 +251,7 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
       client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: AIRPORT_ROWS, error: null }) }), []) as never,
       now: () => 0,
     });
-    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS } });
+    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS, zoneMinimumsRead: true } });
   });
 
   it('drops rows that are not a usable amount', async () => {
@@ -266,22 +266,23 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
       client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: rows, error: null }) }), []) as never,
       now: () => 0,
     });
-    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS } });
+    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS, zoneMinimumsRead: false } });
   });
 
   it('(c) an error, a thrown call or a non-array keeps the prices and shows no zone minimum', async () => {
-    const cases: (() => Answer | Promise<Answer>)[] = [
-      () => ({ data: null, error: { code: '42501', message: 'permission denied' } }),
-      () => Promise.reject(new TypeError('Network request failed')),
-      () => ({ data: { not: 'a list' }, error: null }),
-      () => ({ data: [], error: null }),
+    const cases: [() => Answer | Promise<Answer>, boolean][] = [
+      [() => ({ data: null, error: { code: '42501', message: 'permission denied' } }), false],
+      [() => Promise.reject(new TypeError('Network request failed')), false],
+      [() => ({ data: { not: 'a list' }, error: null }), false],
+      // It answered: no minimum applies today.
+      [() => ({ data: [], error: null }), true],
     ];
-    for (const answer of cases) {
+    for (const [answer, zoneMinimumsRead] of cases) {
       const read = createPublicFaresReader({
         client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': answer }), []) as never,
         now: () => 0,
       });
-      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], zoneMinimumsRead } });
     }
   });
 
@@ -293,7 +294,7 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
     });
     const pending = read();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(await pending).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+    expect(await pending).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], zoneMinimumsRead: false } });
   });
 
   it('the probe goes from the airport terminal 3 to the Capitolio', () => {

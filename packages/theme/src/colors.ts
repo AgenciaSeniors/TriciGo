@@ -126,6 +126,17 @@ export const colors = {
     pending: '#F59E0B',
     rejected: '#EF4444',
   },
+
+  // Loading placeholders (Skeleton in @tricigo/ui). 3:1 or more, the rule for
+  // non-text UI, against every surface they are drawn on, also at the faint
+  // end of the pulse (SKELETON_OPACITY.min = 0.85): light 3.15:1 on the cuban
+  // elev2 #F4EEE2, 3.19:1 inside SkeletonCard (#F0F0F0), 3.44:1 on paper;
+  // dark 3.19:1 on #18203A, 3.44:1 on elev1, 3.65:1 on the navy paper. They
+  // were #E2E8F0 and #262626 at 40-80 % opacity, 1.03-1.27:1 (TG-115).
+  skeleton: {
+    light: '#7A726B',
+    dark: '#6B7F8F',
+  },
 } as const;
 
 // ============================================================

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Show, hide or feature a review",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-reviews"
@@ -12,11 +12,13 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-1. Open **Reseñas** and select a star rating. Use **Desde** and **Hasta** to search by calendar day in Cuba.
-2. Check the author and recipient under **De → para**. Widen the window if you cannot see **Comentario**.
-3. Check **Estado** in the row. Choose **Ocultar** to hide the review or **Mostrar** to make it visible again.
-4. To feature a review, select **Destacar**. A star appears beside its status. **Quitar de destacadas** removes that mark and preserves visibility.
+1. Open **Reseñas** and choose the number of stars. To search by days in Cuba, select **Filtros** and fill in **Desde** and **Hasta**.
+2. Check who wrote the review and who it is about in **De → para**. If the **Comentario** is cut short, hold the pointer over it to read it all.
+3. Check **Estado** in the row. Use **Ocultar** to take the review out of sight or **Mostrar** to show it again. A hidden review also stops counting in the average of the person who received it.
+4. **Destacar** puts a star next to the status, which today is only seen in the panel. **Quitar de destacadas** removes that mark and leaves the visibility as it was.
 
-If someone reported the review, handle the report on the incident detail page. Ask a teammate to review it if you wrote or received the review.
+This list does not say whether a review was reported. Reports are in **Incidentes** with the type **Reseña denunciada**. If you hide the review here, close the incident afterwards with **Investigar** and **Resolver**.
+
+If you wrote or received the review, ask someone else on the team to look at it.

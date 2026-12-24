@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, TextInput, Pressable, Alert, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { disputeService } from '@tricigo/api';
+import { disputeService, DISPUTE_DESCRIPTION_MIN, DISPUTE_DESCRIPTION_MAX } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressImage } from '@/lib/compressImage';
 import { uploadDisputeEvidence } from '@/lib/disputeEvidence';
@@ -46,6 +46,7 @@ export default function DisputeFormScreen() {
   const [reason, setReason] = useState<DisputeReason | null>(null);
   const [description, setDescription] = useState('');
   const [evidenceUris, setEvidenceUris] = useState<string[]>([]);
+  const sending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -121,7 +122,16 @@ export default function DisputeFormScreen() {
   };
 
   const handleSubmit = async () => {
-    if (!reason || !description.trim() || !rideId || !userId) return;
+    const text = description.trim();
+    if (sending.current || !reason || !text || !rideId || !userId) return;
+    if (text.length < DISPUTE_DESCRIPTION_MIN || text.length > DISPUTE_DESCRIPTION_MAX) {
+      const message = text.length < DISPUTE_DESCRIPTION_MIN
+        ? t('dispute.description_short', { limit: DISPUTE_DESCRIPTION_MIN })
+        : t('dispute.description_long', { limit: DISPUTE_DESCRIPTION_MAX });
+      Alert.alert(t('common.error'), message);
+      return;
+    }
+    sending.current = true;
 
     setSubmitting(true);
     try {
@@ -131,13 +141,14 @@ export default function DisputeFormScreen() {
         ride_id: rideId,
         opened_by: userId,
         reason,
-        description: description.trim(),
+        description: text,
         evidence_urls: evidenceUrls,
       });
       setSubmitted(true);
     } catch (err: unknown) {
       Alert.alert(t('common.error'), getErrorMessage(err));
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };

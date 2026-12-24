@@ -165,6 +165,27 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Expected** The full button remains usable. The status stays visible and leaves no gap after reconnection.
 - **Retest** The [browser checks and screenshots](../superpowers/plans/2026-12-18-tg14-offline-nav.md) cover both positions and the last link in a short mobile menu. Integrated site and physical device checks remain pending.
 
+## Before round A · Waiting for the passenger at the destination · TG-403 (2026-12-23)
+
+Driver 1.8.1, base `7eba0610`, made-up backend that answers as the server of today and as the one with 00783.
+
+| Where | What was wrong | Status |
+|---|---|---|
+| Notice of «Llegué» | It gave the straight line (260 m) next to the title's 338 m | Fixed, device pending |
+| Trip sheet | No way to call the passenger from the wait | Fixed, device pending |
+| Notice of the yes | Lost when the app coming back was the first to read it | Fixed with 00783, device pending |
+| Trip sheet | With the yes, nothing on the sheet and the step button stayed outlined | Fixed with 00783, device pending |
+| Trip sheet, seen on the emulator (3 of 3) | Once the passenger confirmed, the sheet went down to the button and stayed there | Fixed, to see again on the emulator |
+| Server of today | A yes at the pickup opens the destination for 5 minutes; after that, nobody asks the passenger again | Server, closed by 00783 |
+| Distance | «40 m» with the pin 195 m past the end of the road, and the arrival still held | Fixed, device pending |
+
+- **Retest, server of today.** With test accounts, tap «Llegué al destino» 100 to 500 m from the pin. The wait shows over the
+  button, which does not move; the title and the wait give the same distance; «Llamar al pasajero» opens the
+  dialer. When the passenger confirms, the notice comes once and the wait goes, as before.
+- **Retest, with 00783 and 2.0.0 on both phones.** Confirm with the driver's app in the background, and open it: the
+  notice comes once, the sheet says it and the button leads again.
+- Captures: [states](arrival-wait/states.png), [whole screens](arrival-wait/screens.png).
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
@@ -1046,6 +1067,34 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
+
+### [TG-425](https://edua56621636.atlassian.net/browse/TG-425) · Terms and Privacy when the document cannot be read
+
+- **Medium severity, web build of the driver app only.** Driver 1.8.1 on `757db753`. When the
+  document could not be read, both pages embedded tricigo.com, which refuses to be embedded: an
+  empty page without «Reintentar».
+- **Fixed.** The page says the document could not be loaded, with a link that opens it in another
+  tab and «Reintentar». Phones still open the public page inside the app. The message, the link
+  and the button scroll, so large text never covers them.
+- **Retest.** On a phone without data, Perfil → Acerca de → Términos de servicio shows the error
+  with «Reintentar»; with data again, the button loads the document. Repeat with 200 % text.
+
+## Before round A · Driver profile pages · TG-7 (2026-12-23)
+
+| Where | What was wrong | Status |
+|---|---|---|
+| Acerca de, Blog | A white strip of 14 dp on each side of the cream page | Fixed, device pending |
+| Acerca de | On a 320 dp phone at 200 % text the app name took two lines aligned to the left | Fixed, device pending |
+| Términos, Privacidad | The text started 3.5 dp to the right of the title | Fixed, device pending |
+| Términos, Privacidad | In the dark theme «Reintentar» was white on orange, 3.2:1 | Fixed, device pending |
+| Blog | A card without a summary kept an empty line; in the dark theme the title was almost white on white | Fixed, device pending |
+| Missing page (404) | Grey page with a small button, whatever the theme | Fixed, device pending |
+
+Before and after: [pages](driver-round/pages.png), [large text and dark theme](driver-round/large-text-and-dark.png).
+The same white strips are in 12 more driver pages (vehicles, trusted contacts, documents, gift,
+settings, safety, referral, help, edit profile, edit vehicle, devices, cargo settings): not fixed here.
+
 ## Before round A · Driver legal document contrast · TG-12, item 13 (2026-12-19)
 
 | ID | App | Where | Reproduction | Status |
@@ -1334,6 +1383,15 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 | --- | --- | --- | --- | --- |
 | [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
 | [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
+
+### [TG-411](https://edua56621636.atlassian.net/browse/TG-411) · Partially translated driver articles
+
+- **Medium severity.** Driver 1.8.1 at `f60c0ff7`. A post with a blank English title showed
+  only its date and summary, and an open article with no English body went empty when the
+  app changed to English. Spanish and Portuguese had the same gap with English-only fields.
+- **Fixed.** Each field falls back to the other language on its own.
+- **Retest.** Publish a test post with one field empty in one language. In Perfil → Acerca de →
+  Blog, open it in Spanish, English and Portuguese: the title and the body are never blank.
 
 ## Before round A · Mobile 404 recovery · TG-12 and TG-13 (2026-12-19)
 

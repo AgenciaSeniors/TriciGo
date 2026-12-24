@@ -98,7 +98,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
       {/* TG-211: the sheet caps its height at 88 %, so in a short window the
           form scrolls inside it. flexGrow 0 keeps a small form at its own
           height; flexShrink 1 lets it shrink to the cap and scroll. */}

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   View,
   FlatList,
@@ -102,17 +102,29 @@ export default function ChatScreen() {
     chatService.markRead(rideId).catch(() => { /* best-effort */ });
   }, [rideId, messages.length]);
 
-  // After the pickup "Ya salgo" and "Espera un momento" make no sense (QA R8-08).
-  const quickReplies = getQuickRepliesForRole('rider', rideStatus).map((qr) => ({
-    key: qr.key,
-    icon: qr.icon,
-    message: qr.message,
-    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.message }),
-  }));
-  // The chip is translated, but the message goes out in Spanish: the driver
-  // reads Spanish whatever language the rider uses (TG-158).
-  const quickReplyMessage = (key: string) =>
-    quickReplies.find((qr) => qr.key === key)?.message ?? key;
+  // A notification may open another ride while its first status read is pending.
+  const quickReplies = getQuickRepliesForRole('rider', rideStatus)
+    .filter(qr => rideStatus != null || !qr.beforePickup)
+    .map(qr => ({
+      key: qr.key,
+      icon: qr.icon,
+      message: qr.message,
+      label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.message }),
+    }));
+
+  // Ignore taps retained by a bar that has been replaced or unmounted.
+  const activeBar = useRef<typeof quickReplies | null>(null);
+  useLayoutEffect(() => {
+    activeBar.current = chatOpen && rideId ? quickReplies : null;
+    return () => { activeBar.current = null; };
+  }, [chatOpen, rideId, quickReplies]);
+
+  function sendQuickReply(_label: string, key: string) {
+    if (activeBar.current !== quickReplies) return;
+    const reply = quickReplies.find(qr => qr.key === key);
+    // TG-158: use the Spanish message, never the translated label or a raw key.
+    if (reply) return sendMessage(reply.message);
+  }
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -414,7 +426,7 @@ export default function ChatScreen() {
         {/* Quick replies */}
         <QuickReplyBar
           replies={quickReplies}
-          onPress={(_label, key) => sendMessage(quickReplyMessage(key))}
+          onPress={sendQuickReply}
           variant="light"
         />
 
