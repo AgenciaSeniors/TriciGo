@@ -3,6 +3,27 @@ import { Icon, type IconName } from './Icon';
 import styles from './ui.module.css';
 
 /**
+ * The same inside a page that shows other things too: a card with one line and
+ * what to do. `error` is read out loud when it appears.
+ */
+export function CardMessage({ tone = 'empty', children, action }: {
+  tone?: 'empty' | 'error';
+  children: ReactNode;
+  /** One button. */
+  action?: ReactNode;
+}) {
+  return (
+    <div className={`${styles.card} ${styles.padded} ${styles.message}`} {...(tone === 'error' ? { role: 'alert' } : {})}>
+      <p className={styles.messageText}>
+        {tone === 'error' && <Icon name="warning" className={styles.messageIcon} />}
+        <span>{children}</span>
+      </p>
+      {action}
+    </div>
+  );
+}
+
+/**
  * What a list shows when it has nothing to list: the ring and the texts of the
  * app's empty and error states. WebEmptyState and WebErrorState are its two
  * uses. The red of `error` never stands alone: the title says what happened.
