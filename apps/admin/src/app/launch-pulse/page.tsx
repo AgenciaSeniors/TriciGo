@@ -464,7 +464,7 @@ export default function LaunchPulsePage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('launch_pulse.page_eyebrow', { defaultValue: 'Lanzamiento · cada lunes' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('launch_pulse.title', { defaultValue: 'Pulso del lanzamiento' })}
           </h1>
           <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">
@@ -512,7 +512,7 @@ export default function LaunchPulsePage() {
             <AlertTriangle className="h-5 w-5" strokeWidth={1.8} />
           </span>
           <div className="max-w-[60ch]">
-            <p className="font-display text-[15px] font-semibold text-ink">
+            <p className="font-display text-title font-semibold text-ink">
               {t('launch_pulse.error_title', { defaultValue: 'No pudimos cargar el pulso del lanzamiento' })}
             </p>
             <p className="mt-1 text-[12.5px] text-ink-muted">
@@ -543,7 +543,7 @@ export default function LaunchPulsePage() {
           {/* ── Latest complete week ─────────────────────────────────── */}
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
+              <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {latest
                   ? t('launch_pulse.kpi_week_title', {
                       from: dayLabel(latest.week_start),
@@ -687,7 +687,7 @@ export default function LaunchPulsePage() {
           {/* ── Right now ─────────────────────────────────────────────── */}
           <section className="admin-card p-5">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
+              <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {t('launch_pulse.now_title', { defaultValue: 'Ahora' })}
               </h2>
               {pulse && (
@@ -757,7 +757,7 @@ export default function LaunchPulsePage() {
           {/* ── What happened to each request ─────────────────────────── */}
           {rows.length > 0 && (
             <section className="admin-card p-5">
-              <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
+              <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {t('launch_pulse.funnel_title', { defaultValue: 'Qué pasó con cada pedido' })}
               </h2>
               <p className="mt-1 text-[12px] text-ink-muted">
@@ -828,7 +828,7 @@ export default function LaunchPulsePage() {
           {/* ── Week by week ──────────────────────────────────────────── */}
           <section className="admin-card min-w-0 overflow-hidden">
             <div className="px-5 pb-3 pt-5">
-              <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
+              <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
                 {t('launch_pulse.table_title', { defaultValue: 'Semana a semana' })}
               </h2>
               <p className="mt-1 text-[12px] text-ink-muted">
