@@ -2347,7 +2347,7 @@ function WebHomeScreen() {
                     borderRadius: 8,
                     border: 'none',
                     backgroundColor: colors.brand.orange,
-                    color: '#fff',
+                    color: colors.neutral[950],
                     fontSize: 13,
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -4896,7 +4896,7 @@ function SelectingView({ openPicker }: {
       {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
         <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
-          <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
+          <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
         </View>
@@ -5546,7 +5546,7 @@ function RadarPulseAnimation() {
         shadowColor: colors.brand.orange, shadowOpacity: 0.35,
         shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8,
       }}>
-        <Ionicons name="car" size={22} color="#fff" />
+        <Ionicons name="car" size={22} color={colors.neutral[950]} />
       </View>
     </View>
   );
