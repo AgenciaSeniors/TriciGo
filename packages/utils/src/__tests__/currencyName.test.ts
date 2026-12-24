@@ -117,14 +117,14 @@ const LEGAL_CODE = /apps[\\/]web[\\/]src[\\/]app[\\/]aml[\\/]page\.tsx$/;
 const LANGUAGES = ['es', 'en', 'pt'];
 
 /** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
-const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
+const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/, /^web:map\.credits$/];
 
-/** Also stuck to its amount: "500TC". */
-const OLD_UNITS = /(?:\b|\d)(?:TRC|TC)\b/;
+/** Also stuck to its amount, on either side: "500TC", "TRC500". */
+const OLD_UNITS = /(?<![\p{L}_])(?:TRC|TC)(?![\p{L}_])/u;
 const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits?\b/i;
 
 /** TG-120 (R1-03): the name has no plural, "TriciCoin" for one or many. The web said "gana TriciCoins". */
-const PLURAL_NAME = /\bTriciCoins\b/i;
+const PLURAL_NAME = /(?<![\p{L}_])TriciCoins(?![\p{L}_])/iu;
 
 /**
  * TG-470: the wallet called "Créditos" («Finanzas / Créditos», «Recarga de créditos», "Credit recharge").
@@ -191,7 +191,7 @@ describe('TG-81: one name for the currency', () => {
 
   // Amounts too: "+10,000 TC" and "12,345 TRC" were written in code, where the locale guard does not look.
   it('no text in the code of the apps, the web or the panel uses another name', () => {
-    expect(offendersIn([...CODE_DIRS, ...ADMIN_CODE_DIRS], usesAnotherName, /T(?:R)?C\b|TriciCoins|cr[eé]dito|credit/i)).toEqual([]);
+    expect(offendersIn([...CODE_DIRS, ...ADMIN_CODE_DIRS], usesAnotherName, /TR?C(?![A-Za-z_])|TriciCoins|cr[eé]dito|credit/i)).toEqual([]);
   }, 60_000);
 
   it('the code guard reads texts, on one line or several, and not identifiers', () => {
@@ -201,6 +201,7 @@ describe('TG-81: one name for the currency', () => {
       "const x = { defaultValue: 'Créditos de viaje' };", '<p className="text-sm">1 TRC = 1 CUP</p>', '<p>{amount} TRC</p>', '<p>{amount}TC</p>', 'const x = `${n}TRC`;', '<p>500TC</p>',
       '<p>\n  {amount} TRC\n</p>', '<p>Saldo TC {amount}</p>', '<p>\n  Saldo (TC)\n</p>', '<p>{amount} TriciCoins</p>',
       '<p>\n  Gana TriciCoins\n</p>', "const x = { defaultValue: 'Necesitas {{req}} TRC.' };", "<p>+{n.toLocaleString('es-CU')} TC</p>", "t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<>Gana {n} TriciCoins hoy</>',
+      '<p>{amount}TriciCoins</p>', '<p>500TriciCoins</p>', 'const x = `${n}TriciCoins`;', '<p>TRC{amount}</p>', '<p>TC500</p>',
     ]) expect(breaks(code), code).toBe(true);
     for (const code of [
       "if (accountType === 'tricicoin') go();", 'const x = r.fare_trc;', "t('receipts.col_tc')", "const x = { abbr: 'TCX' };",

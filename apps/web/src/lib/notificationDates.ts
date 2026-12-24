@@ -1,15 +1,12 @@
-import { cubaTimeZone } from '@tricigo/utils';
+import { cubaTimeZone, utcIsoToHavanaLocal } from '@tricigo/utils';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-/** The calendar day (YYYY-MM-DD) of a timestamp in Cuba time. Server rows are UTC. */
-function havanaDayKey(d: Date): string {
-  return d.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(d) });
-}
-
-/** The calendar day before a YYYY-MM-DD. 24 hours less is another day when Cuba changes its clock. */
-function dayBefore(key: string): string {
-  return new Date(Date.parse(`${key}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+/** The calendar day in Cuba, counted from its numbers: a browser without the en-CA format writes it another way. */
+function havanaDay(d: Date): number {
+  if (Number.isNaN(d.getTime())) return NaN;
+  const [year, month, day] = utcIsoToHavanaLocal(d.toISOString()).slice(0, 10).split('-').map(Number);
+  return Date.UTC(year!, month! - 1, day!) / 86400000;
 }
 
 function capitalizeFirst(text: string): string {
@@ -41,9 +38,9 @@ export function notificationTimeLabel(dateStr: string, t: Translate, lang: strin
  */
 export function notificationDayLabel(dateStr: string, t: Translate, lang: string, now: number = Date.now()): string {
   const date = new Date(dateStr);
-  const notifKey = havanaDayKey(date);
-  if (notifKey === havanaDayKey(new Date(now))) return t('web:notifications.date_today');
-  if (notifKey === dayBefore(havanaDayKey(new Date(now)))) return t('web:notifications.date_yesterday');
+  const daysAgo = havanaDay(new Date(now)) - havanaDay(date);
+  if (daysAgo === 0) return t('web:notifications.date_today');
+  if (daysAgo === 1) return t('web:notifications.date_yesterday');
   return capitalizeFirst(
     date.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: cubaTimeZone(date) }),
   );
