@@ -19,7 +19,7 @@ To travel later, look for **Schedule ride** when choosing a service on the websi
 
 1. Turn on **Schedule ride**. Choose a pickup date and time at least 30 minutes and up to 7 days ahead.
 2. Check the date and **Cuba time**, even if you are abroad. For a 9 a.m. pickup in Havana, choose 9 a.m.
-3. Check the route, the service and the price. If you change the time, check them again.
+3. Check the route, the service and the price. If you change the time, check them again. The price is the one for that time and does not change once the ride is scheduled: if bad weather is expected, it already includes that surcharge; if there is no forecast yet, it has none.
 4. Tap the button that starts with **Schedule**. In the app, if it is a delivery, the button says **Request delivery** even after you choose the time.
 
 ## What happens at ride time

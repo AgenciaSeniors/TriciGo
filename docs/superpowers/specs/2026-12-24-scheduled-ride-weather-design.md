@@ -35,7 +35,8 @@ The app says "El precio es el de esa hora y no cambia". The second half is true 
 - The passenger reads why: bad weather is expected at that hour and the price includes it, or there is no
   forecast yet and the price has no surcharge.
 - With `weather_surge_enabled` off, no ride has a surcharge.
-- Support's change of vehicle of a scheduled ride quotes its own hour too (it quoted the hour of now).
+- Support changes the vehicle of a scheduled ride only once its hour has come (`scheduled_not_due`), so
+  its quote goes on using the weather of now.
 
 ### How it is made
 
@@ -43,7 +44,7 @@ The app says "El precio es el de esa hora y no cambia". The second half is true 
   so the weather of now and the forecast cannot disagree.
 - `sync-weather-forecast` (Edge Function, hourly through `cron_http_post`) reads the forecast at the same
   five points of Havana, the worst one wins, and stores one row per 3 hours in `weather_forecast`.
-- `get_weather_surge_at(p_at)` decides in one place, for the app, the web and support:
+- `get_weather_surge_at(p_at)` decides in one place, for the app and the web:
   `{multiplier, source: now | forecast | none | off, condition}`.
 - `getLocalFareEstimate` asks it when the ride has an hour. Without the migration it does what it does today.
 

@@ -1972,6 +1972,8 @@
     "weather_cold_threshold_c_help": "Temperatura igual o menor a la que se aplica recargo por frío. Por defecto 12 °C.",
     "weather_cold_multiplier": "Multiplicador por frío extremo",
     "weather_cold_multiplier_help": "Recargo aplicado durante frío extremo. Por defecto 1.3.",
+    "weather_forecast_min_rain_chance_pct": "Lluvia prevista que sube el precio (%)",
+    "weather_forecast_min_rain_chance_pct_help": "Desde qué probabilidad de lluvia el pronóstico sube el precio de un viaje programado. De 0 a 100. Por defecto 60.",
     "weather_last_check": "Último chequeo de clima",
     "stripe_enabled": "Pagos con tarjeta por Stripe",
     "stripe_enabled_help": "Habilitar/deshabilitar pagos con tarjeta",

@@ -3,8 +3,10 @@
 import { useTranslation } from '@tricigo/i18n/web';
 import { serverNowMs } from '@tricigo/api';
 import {
-  defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT,
+  defaultScheduleAt, scheduleFromField, scheduleLimits, schedulePriceNote, scheduleProblem, scheduleToField, SCHEDULE_PRICE_NOTE_TEXT,
+  SCHEDULE_PROBLEM_TEXT,
 } from '@tricigo/utils';
+import type { FareEstimate } from '@tricigo/types';
 import './booking-fields.css';
 import './part-card.css';
 
@@ -13,14 +15,17 @@ interface Props {
   /** A `datetime-local` value on Cuba's clock, whatever the browser's zone. */
   value: string;
   onChange: (scheduled: boolean, value: string) => void;
+  /** The price of this hour, once there is one: the field says which weather it uses. */
+  estimate?: Pick<FareEstimate, 'surge_multiplier' | 'weather_source'> | null;
 }
 
 /** "Programar viaje" on /book (TG-90): the day and the hour of the pickup, in Cuba's time. */
-export function ScheduleRideField({ scheduled, value, onChange }: Props) {
+export function ScheduleRideField({ scheduled, value, onChange, estimate }: Props) {
   const { t } = useTranslation('common');
   const now = serverNowMs();
   const { min, max } = scheduleLimits(now);
   const problem = scheduled ? scheduleProblem(scheduleFromField(value), now) : null;
+  const note = schedulePriceNote(estimate);
   const toggleText = t('schedule.toggle', { defaultValue: 'Programar viaje' });
 
   return (
@@ -52,7 +57,7 @@ export function ScheduleRideField({ scheduled, value, onChange }: Props) {
           <p id="schedule-ride-notes" role={problem ? 'alert' : undefined} className={problem ? 'part-error' : 'schedule-note'}>
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'El precio es el de esa hora y no cambia.' })}
+              : t(`schedule.${note}`, { defaultValue: SCHEDULE_PRICE_NOTE_TEXT[note] })}
           </p>
         </>
       )}

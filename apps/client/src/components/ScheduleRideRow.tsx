@@ -7,15 +7,18 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import type { FareEstimate } from '@tricigo/types';
 import {
   defaultScheduleAt, formatScheduledAt, scheduleDayToCalendar, scheduleFromPicker, scheduleLimits, scheduleProblem, scheduleToPicker,
-  scheduleWithDay, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, triggerHaptic,
+  scheduleWithDay, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_PROBLEM_TEXT, schedulePriceNote, SCHEDULE_PRICE_NOTE_TEXT, triggerHaptic,
 } from '@tricigo/utils';
 import { useThemeStore } from '@/stores/theme.store';
 
 interface Props {
   value: Date | null;
   onChange: (at: Date | null) => void;
+  /** The price on the sheet, once it is the one of this hour: the row says which weather it uses. */
+  estimate?: Pick<FareEstimate, 'surge_multiplier' | 'weather_source'> | null;
 }
 
 /**
@@ -23,7 +26,7 @@ interface Props {
  * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
  * SCHEDULE_PICKER_TIME_ZONE; Android's calendar, scheduleDayToCalendar).
  */
-export function ScheduleRideRow({ value, onChange }: Props) {
+export function ScheduleRideRow({ value, onChange, estimate }: Props) {
   const { t, i18n } = useTranslation('common');
   const mode = useThemeStore((s) => s.resolvedScheme);
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
@@ -66,6 +69,7 @@ export function ScheduleRideRow({ value, onChange }: Props) {
     if (event.type === 'set' && picked) commit(picked);
   }, [commit]);
 
+  const note = schedulePriceNote(estimate);
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
       onPress={() => { setTurning(null); setEditing(kind); }}
@@ -156,7 +160,7 @@ export function ScheduleRideRow({ value, onChange }: Props) {
           >
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'El precio es el de esa hora y no cambia.' })}
+              : t(`schedule.${note}`, { defaultValue: SCHEDULE_PRICE_NOTE_TEXT[note] })}
           </Text>
         </>
       )}

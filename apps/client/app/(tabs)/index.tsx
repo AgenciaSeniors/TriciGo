@@ -5232,7 +5232,7 @@ function SelectingView({ openPicker }: {
 
             {/* TG-90 / TG-395: repricing can swap the two passenger controls
                 as well as the fare. Keep both below the day and time. */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} estimate={selectedEstimate} />}
 
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the

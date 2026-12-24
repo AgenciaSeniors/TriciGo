@@ -99,7 +99,7 @@ const toggle = () => document.querySelector('[role="switch"][aria-label="Program
 const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
 const [year, month, day] = DAY.split('-').map(Number) as [number, number, number];
 
-async function chooseThreeInTheMorning() {
+async function chooseThreeInTheMorning(minute = 30) {
   await waitFor(() => expect(toggle()).not.toBeNull());
   await press(toggle()!);
   await press(getButton(/^Día:/));
@@ -109,7 +109,7 @@ async function chooseThreeInTheMorning() {
   expect(openPicker().mode).toBe('time');
   // TG-90 R1: the dialog shows Cuba's wall clock in UTC, never in the phone's zone (Madrid here).
   expect(openPicker().timeZoneName).toBe('UTC');
-  await pickWallClock(year, month, day, 3, 30);
+  await pickWallClock(year, month, day, 3, minute);
 }
 
 describe('rider app, "Programar viaje"', () => {
@@ -143,6 +143,25 @@ describe('rider app, "Programar viaje"', () => {
     expect(useRideStore.getState().activeRide).toBeNull();
     expect(useRideStore.getState().draft.scheduledAt).toBeNull();
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', text1: 'Viaje programado' }));
+  }, 30000);
+
+  // 00830: the price of a ride for later used the weather of the moment it was booked.
+  it.each([
+    [{ multiplier: 1.7, source: 'forecast', condition: 'rain' }, '3,400', 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.', 1.7, 31],
+    [{ multiplier: 1, source: 'none', condition: null }, '2,000', 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.', 1, 32],
+  ])('the weather of its hour sets the price, says why and is what gets booked: %j', async (weather, price, note, multiplier, minute) => {
+    backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
+    await openBookingSheet();
+    // The answer for an hour is kept for a moment: each case asks for its own.
+    await chooseThreeInTheMorning(minute);
+    const book = await waitFor(() => getButton(`Programar Triciclo · ${price} CUP`));
+    expect(screenText()).toContain(note);
+    expect(screenText()).not.toContain('El precio es el de esa hora y no cambia.');
+    const asked = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_weather_surge_at')).at(-1)!;
+    expect(asked.body).toEqual({ p_at: scheduleFromField(`${DAY}T03:${minute}`)!.toISOString() });
+    await press(book);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: Number(price.replace(',', '')), surge_multiplier: multiplier });
   }, 30000);
 
   // The fare box leaves and comes back with every new price: under it, the day and the hour moved

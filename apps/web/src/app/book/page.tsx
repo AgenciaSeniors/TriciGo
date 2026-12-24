@@ -2646,7 +2646,7 @@ export default function BookPage() {
 
           {/* ═══ Schedule a future ride, only with scheduled_rides_enabled (TG-132) ═══ */}
           {scheduledRidesEnabled && (
-            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} />
+            <ScheduleRideField scheduled={isScheduled} value={scheduleDate} onChange={handleScheduleChange} estimate={selectedEstimate} />
           )}
 
           {showGuestRideForm && (

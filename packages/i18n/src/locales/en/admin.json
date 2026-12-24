@@ -1972,6 +1972,8 @@
     "weather_cold_threshold_c_help": "Temperature at or below which a cold-weather surcharge applies. Default 12 °C.",
     "weather_cold_multiplier": "Extreme cold multiplier",
     "weather_cold_multiplier_help": "Surcharge applied during extreme cold. Default 1.3.",
+    "weather_forecast_min_rain_chance_pct": "Forecast rain that raises the price (%)",
+    "weather_forecast_min_rain_chance_pct_help": "From this chance of rain on, the forecast raises the price of a scheduled ride. From 0 to 100. Default 60.",
     "weather_last_check": "Last weather check",
     "stripe_enabled": "Stripe card payments",
     "stripe_enabled_help": "Enable/disable card payments",

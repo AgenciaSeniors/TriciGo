@@ -125,6 +125,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   weather_manual_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_manual_surge_multiplier_help' },
   weather_cold_threshold_c: { type: 'number', helpKey: 'platform_config.weather_cold_threshold_c_help' },
   weather_cold_multiplier: { type: 'number', helpKey: 'platform_config.weather_cold_multiplier_help' },
+  // 00830: from this chance of rain on, the forecast raises the price of a scheduled ride.
+  weather_forecast_min_rain_chance_pct: { type: 'number', helpKey: 'platform_config.weather_forecast_min_rain_chance_pct_help' },
   // ── Stuck-ride watchdog (00538, Paso 4 incidente b428022b) ──
   stuck_ride_watchdog_enabled: { type: 'text', helpKey: 'platform_config.stuck_ride_watchdog_enabled_help' },
   stuck_ride_alert_email: { type: 'text', helpKey: 'platform_config.stuck_ride_alert_email_help' },

@@ -172,6 +172,21 @@ describe('web /book, a ride for later', () => {
     expect(body.estimated_fare_cup).toBe(1250);
   });
 
+  // 00830: the price of a ride for later used the weather of the moment it was booked.
+  it.each([
+    [{ multiplier: 1.7, source: 'forecast', condition: 'rain' }, '3,400', 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.', 1.7, '03:31'],
+    [{ multiplier: 1, source: 'none', condition: null }, '2,000', 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.', 1, '03:32'],
+  ])('the weather of its hour sets the price, says why and is what gets booked: %j', async (weather, price, note, multiplier, hour) => {
+    backend.onPath('/rest/v1/rpc/get_weather_surge_at', () => json(weather));
+    // The answer for an hour is kept for a moment: each case asks for its own.
+    await typeInto(field()!, `${DAY}T${hour}`);
+    await waitFor(() => expect(screenText()).toContain(price), WAIT_MS);
+    await waitFor(() => expect(screenText()).toContain(note), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(posted()).toHaveLength(1), WAIT_MS);
+    expect(posted()[0]!.body).toMatchObject({ estimated_fare_cup: Number(price.replace(',', '')), surge_multiplier: multiplier });
+  });
+
   it('a discount computed on the price of the previous hour goes', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
       json({ valid: true, promotion_id: '6f1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6f', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125 }));

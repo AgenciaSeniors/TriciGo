@@ -6,7 +6,7 @@
 --
 --   weather_forecast          one row per 3 hours, written every hour by the Edge Function
 --                             sync-weather-forecast. Closed: RLS without policies.
---   get_weather_surge_at(at)  what the app, the web and support ask to price a ride:
+--   get_weather_surge_at(at)  what the app and the web ask to price a ride:
 --                             {multiplier, source, condition}. source says where it comes from:
 --                               now       within 2 hours: get_weather_surge(), rain by hand included.
 --                                         Without it, scheduling half an hour later would skip the

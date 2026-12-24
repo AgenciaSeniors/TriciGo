@@ -35,6 +35,26 @@ export const SCHEDULE_PROBLEM_TEXT: Record<ScheduleProblem, string> = {
   too_far: 'Puedes programar un viaje hasta con 7 días de anticipación.',
 };
 
+export type SchedulePriceNote = 'price_note' | 'price_note_forecast' | 'price_note_now' | 'price_note_no_forecast';
+
+/** What the price of a scheduled ride says of the weather: key under `common:schedule` and its Spanish text. */
+export const SCHEDULE_PRICE_NOTE_TEXT: Record<SchedulePriceNote, string> = {
+  price_note: 'El precio es el de esa hora y no cambia.',
+  price_note_forecast: 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.',
+  price_note_now: 'Ahora hay mal tiempo: el precio ya incluye ese recargo y no cambia.',
+  price_note_no_forecast: 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.',
+};
+
+/** The one for this quote. A server that does not say which weather it used (before 00830) gets the plain one. */
+export function schedulePriceNote(
+  estimate: { surge_multiplier: number; weather_source?: 'now' | 'forecast' | 'none' | 'off' } | null | undefined,
+): SchedulePriceNote {
+  if (estimate?.weather_source === 'none') return 'price_note_no_forecast';
+  if (!estimate || !(estimate.surge_multiplier > 1)) return 'price_note';
+  if (estimate.weather_source === 'forecast') return 'price_note_forecast';
+  return estimate.weather_source === 'now' ? 'price_note_now' : 'price_note';
+}
+
 /** The hour offered first: in an hour, on the next five minutes. */
 export function defaultScheduleAt(nowMs: number): Date {
   return new Date(Math.ceil((nowMs + 60 * 60_000) / STEP_MS) * STEP_MS);
