@@ -4259,9 +4259,27 @@
     "manual_off_confirm": "As novas viagens voltam à taxa que o clima marcar. As viagens já pedidas mantêm o preço."
   },
   "pois": {
+    "result_one": "{{formatted}} resultado.",
+    "result_other": "{{formatted}} resultados.",
+    "result_many": "{{formatted}} resultados.",
+    "edit_hint": "As atualizações automáticas não alteram os locais editados pela equipe.",
+    "empty_filtered": "Nenhum local corresponde a estes filtros",
+    "empty": "Não há locais ativos",
+    "reset": "Limpar filtros",
     "deactivate": "Desativar"
   },
   "poi_submissions": {
+    "description": "Motoristas e passageiros sugerem locais pelo app. Os locais aprovados aparecem no mapa.",
+    "filter_label": "Status da sugestão",
+    "filter_pending": "Pendentes",
+    "filter_approved": "Aprovadas",
+    "filter_rejected": "Rejeitadas",
+    "filter_all": "Todas",
+    "empty_pending": "Não há sugestões pendentes",
+    "empty_approved": "Não há sugestões aprovadas",
+    "empty_rejected": "Não há sugestões rejeitadas",
+    "empty_all": "Ainda não há sugestões",
+    "view_all": "Ver todas as sugestões",
     "approve": "Aprovar",
     "reject": "Rejeitar",
     "approve_title": "Aprovar este lugar",
