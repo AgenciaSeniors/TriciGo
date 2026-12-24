@@ -108,6 +108,25 @@ describe('header with enlarged text (TG-212)', () => {
   });
 });
 
+describe('mobile notification count with enlarged text (TG-17)', () => {
+  const link = '.nav-mobile-menu a[href="/notifications"]';
+  const css = topLevel(CSS);
+
+  it('lets the label and count move onto separate lines in a narrow row', () => {
+    const row = declarations(css, link);
+    expect(row).toMatch(/flex-wrap:\s*wrap/);
+    expect(row).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it('keeps the count together and reserves room for enlarged text and the pulse', () => {
+    const badge = declarations(css, `${link} > .badge-pulse`);
+    expect(badge).toMatch(/flex-shrink:\s*0/);
+    expect(badge).toMatch(/white-space:\s*nowrap/);
+    expect(badge).toMatch(/min-height:\s*1\.5em/);
+    expect(badge).toMatch(/margin-block:\s*0\.15em/);
+  });
+});
+
 describe('footer with enlarged text (TG-213)', () => {
   it('is a size container', () => {
     const footer = declarations(topLevel(CSS), '.footer-enhanced');

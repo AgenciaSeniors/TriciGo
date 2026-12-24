@@ -1,0 +1,412 @@
+// ============================================================
+// TG-408: the passenger's address search with a slow or missing network.
+//
+// Every search service answers an empty list when it gets no answer, so the
+// screen could not tell "there is no such place" from "we could not ask": without
+// internet it said "No se encontraron resultados" and never showed the results
+// it keeps from earlier searches. And an answer that arrived late, for words the
+// rider had already changed, replaced the rows of the new ones.
+// ============================================================
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Location from 'expo-location';
+import { i18n } from '@tricigo/i18n';
+import { setOnlineStatus } from '@tricigo/api';
+import { clearPoiCaches } from '@tricigo/utils';
+import { flush, getButton, getByText, getField, press, queryAllButtons, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { AddressSearchInput } from '@/components/AddressSearchInput';
+import { colors } from '@tricigo/theme';
+import { clearGeocodeCache } from '@/services/geocodeCache';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
+import { contrast, over, sameColour } from './colour';
+
+const { setFakeLocation, setLocationPermission } = Location as unknown as {
+  setFakeLocation(latitude: number, longitude: number): void;
+  setLocationPermission(status: 'granted' | 'denied'): void;
+};
+// The street of the GPS point, at once: the real lookup asks four services in turn.
+vi.mock('@tricigo/utils', async (original) => ({
+  ...(await original<typeof import('@tricigo/utils')>()),
+  reverseGeocode: vi.fn(async () => 'Calle del GPS, La Habana'),
+}));
+
+const rider = (key: string) => tr(key, { ns: 'rider' });
+const FIELD = 'Buscar dirección...';
+const RPC = '/rest/v1/rpc/';
+
+let backend: FakeSupabase;
+/** What the fake server does with a search: answer, wait or fail like a phone without internet. */
+let connected: boolean;
+let places: Record<string, string[]>;
+let held: Record<string, Array<() => void>>;
+
+const noInternet = () => { throw new TypeError('Network request failed'); };
+
+function rows(names: string[] = []) {
+  return names.map((name, i) => ({ name, address: `Calle ${i + 1}`, latitude: 23.13 + i * 0.01, longitude: -82.36, category: 'cafe' }));
+}
+
+beforeEach(async () => {
+  setFakeLocation(23.1352, -82.3597);
+  clearPoiCaches();
+  await clearGeocodeCache();
+  connected = true;
+  places = {};
+  held = {};
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => (connected ? emptyRestResponse(req) : noInternet()));
+  backend.onPath(RPC, () => (connected ? json([]) : noInternet()));
+  backend.onPath(`${RPC}search_pois_smart`, async (req) => {
+    if (!connected) noInternet();
+    const { query } = req.body as { query: string };
+    if (held[query]) await new Promise<void>((resolve) => held[query]!.push(resolve));
+    return json(rows(places[query]));
+  });
+  backend.onFunction('search-places-google', () => (connected ? json({ source: 'cache', data: [] }) : noInternet()));
+  await backend.signIn({ id: '11111111-1111-4111-8111-111111111111' });
+});
+
+const initialMode = themeStore.getState().mode;
+afterEach(() => {
+  setOnlineStatus(true);
+  setThemeMode(initialMode);
+});
+
+async function openSearch(props: Partial<Parameters<typeof AddressSearchInput>[0]> = {}) {
+  const onSelect = vi.fn();
+  await renderScreen(AddressSearchInput, { onSelect, autoExpand: true, showFixedPlaces: false, ...props });
+  return onSelect;
+}
+
+/** Types and waits until the search for those words has asked the server. */
+async function search(query: string) {
+  const asked = backend.requests.length;
+  await typeInto(getField(FIELD), query);
+  await waitFor(() => expect(backend.requests.slice(asked).some((r) => (r.body as { query?: string })?.query === query)).toBe(true), 4000);
+  await flush();
+}
+
+const release = (query: string) => act(async () => { held[query]!.splice(0).forEach((go) => go()); });
+
+describe('an answer that arrives late', () => {
+  it('never replaces the rows of the words now in the box', async () => {
+    places = { 'cafe uno': ['Café Uno Viejo'], 'cafe dos': ['Café Dos'] };
+    held['cafe uno'] = [];
+    await openSearch();
+    await search('cafe uno');
+    await search('cafe dos');
+    await waitFor(() => getByText('Café Dos'), 4000);
+    await release('cafe uno');
+    await flush();
+    expect(getByText('Café Dos')).toBeTruthy();
+    expect(queryAllByText('Café Uno Viejo')).toHaveLength(0);
+  });
+
+  it('that failed does not say the current search has no connection', async () => {
+    places = { 'cafe dos': ['Café Dos'] };
+    let fail!: () => void;
+    backend.onPath(`${RPC}search_pois_smart`, async (req) => {
+      const { query } = req.body as { query: string };
+      if (query !== 'cafe uno') return json(rows(places[query]));
+      await new Promise<void>((resolve) => { fail = resolve; });
+      return noInternet();
+    });
+    backend.onPath(`${RPC}search_streets`, (req) => ((req.body as { query: string }).query === 'cafe uno' ? noInternet() : json([])));
+    backend.onFunction('search-places-google', (req) => ((req.body as { query: string }).query === 'cafe uno' ? noInternet() : json({ data: [] })));
+    await openSearch();
+    await search('cafe uno');
+    await search('cafe dos');
+    await waitFor(() => getByText('Café Dos'), 4000);
+    await act(async () => fail());
+    await flush();
+    expect(getByText('Café Dos')).toBeTruthy();
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+
+  it('for the same words typed twice does not speak for the search under way', async () => {
+    const waiting: Array<(answer: 'fail' | string[]) => void> = [];
+    backend.onPath(`${RPC}search_pois_smart`, async () => {
+      const answer = await new Promise<'fail' | string[]>((resolve) => { waiting.push(resolve); });
+      return answer === 'fail' ? noInternet() : json(rows(answer));
+    });
+    await openSearch();
+    await search('cafe uno');
+    // One letter less and back, before the first search answers.
+    await typeInto(getField(FIELD), 'cafe un');
+    await search('cafe uno');
+    expect(waiting).toHaveLength(2);
+    await act(async () => waiting[0]!('fail'));
+    await flush();
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+    await act(async () => waiting[1]!(['Café Uno']));
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+
+  it('after the box was cleared leaves the panel as it was', async () => {
+    held['cafe uno'] = [];
+    places = { 'cafe uno': ['Café Uno Viejo'] };
+    await openSearch();
+    await search('cafe uno');
+    // The field shows a spinner while it searches, so clear it by hand.
+    await typeInto(getField(FIELD), '');
+    connected = false;
+    await release('cafe uno');
+    await flush();
+    expect(screenText()).not.toMatch(/No pudimos buscar|Café Uno Viejo/);
+    expect(getByText(rider('ride.search_categories'))).toBeTruthy();
+  });
+});
+
+describe('"Usar mi ubicación" that answers late', () => {
+  let locate!: () => void;
+  const slowFix = () => vi.mocked(Location.getCurrentPositionAsync).mockImplementationOnce(() => new Promise((resolve) => {
+    locate = () => resolve({ coords: { latitude: 23.1, longitude: -82.4 }, timestamp: Date.now() } as Location.LocationObject);
+  }));
+  // The mount also asks for a fix when there is no last known one; here there is.
+  const myLocation = () => getByText(rider('ride.use_my_location'));
+
+  it('does not replace the place the rider picked meanwhile', async () => {
+    const home = { address: 'Calle 23 #100, La Habana', latitude: 23.14, longitude: -82.38, timestamp: Date.now() };
+    const onSelect = await openSearch({ showUseMyLocation: true, recentAddresses: [home] });
+    await flush();
+    slowFix();
+    await press(myLocation());
+    await press(getByText(home.address));
+    await act(async () => locate());
+    await flush();
+    expect(onSelect.mock.calls.map((call) => call[1])).toEqual([{ latitude: home.latitude, longitude: home.longitude }]);
+  });
+
+  it('does not close the search of someone who started typing, and can be asked again', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    const onSelect = await openSearch({ showUseMyLocation: true });
+    await flush();
+    slowFix();
+    await press(myLocation());
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    await act(async () => locate());
+    await flush();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(getByText('Café Uno')).toBeTruthy();
+    await press(getButton(rider('ride.clear_search_a11y')));
+    await press(myLocation());
+    expect(onSelect.mock.calls).toEqual([['Calle del GPS, La Habana', { latitude: 23.1352, longitude: -82.3597 }]]);
+  });
+
+  it('says so when the phone does not give the location', async () => {
+    const onSelect = await openSearch({ showUseMyLocation: true });
+    setLocationPermission('denied');
+    await press(myLocation());
+    expect(getByText(rider('home.geocode_error'))).toBeTruthy();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('without internet', () => {
+  it('shows what an earlier search found, says so and searches again on request', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    clearPoiCaches();
+    connected = false;
+    await typeInto(getField(FIELD), '');
+    await search('cafe uno');
+    await waitFor(() => getByText(rider('home.offline_results')), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+    expect(queryAllByText(rider('home.no_address_results'))).toHaveLength(0);
+
+    connected = true;
+    places = { 'cafe uno': ['Café Uno Reabierto'] };
+    await press(getButton(tr('retry')));
+    await waitFor(() => getByText('Café Uno Reabierto'), 4000);
+    expect(queryAllByText(rider('home.offline_results'))).toHaveLength(0);
+    expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+  });
+
+  // The emulator (P13): the places of the last 24 h stay in memory, so a repeated
+  // search had rows and never said that nobody had answered it.
+  it('says so when the rows of a repeated search come from memory', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(queryAllByText(rider('home.offline_results'))).toHaveLength(0);
+
+    connected = false;
+    const failed = () => backend.requests.filter((r) => r.path === `${RPC}search_streets`).length;
+    const before = failed();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => expect(failed()).toBeGreaterThan(before), 4000);
+    await waitFor(() => getByText(rider('home.offline_results')), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+
+    // With the network back, the same words are a new answer again.
+    connected = true;
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(queryAllByText(rider('home.offline_results'))).toHaveLength(0), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+  });
+
+  it('shows the rows in memory when the phone lost the saved ones', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    await clearGeocodeCache();
+    connected = false;
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => getByText(rider('home.offline_results')), 4000);
+    expect(getByText('Café Uno')).toBeTruthy();
+  });
+
+  it('does not call saved a search that one source answered now', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    backend.onFunction('search-places-google', () => noInternet());
+    const streets = () => backend.requests.filter((r) => r.path === `${RPC}search_streets`).length;
+    const before = streets();
+    await typeInto(getField(FIELD), '');
+    await typeInto(getField(FIELD), 'cafe uno');
+    await waitFor(() => expect(streets()).toBeGreaterThan(before), 4000);
+    await waitFor(() => getByText('Café Uno'), 4000);
+    await flush();
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+
+  it.each(['es', 'en', 'pt'])('with nothing saved says it could not search in %s, never that the place does not exist', async (language) => {
+    await i18n.changeLanguage(language);
+    connected = false;
+    const text = (key: string, ns = 'rider') => String(i18n.t(key, { ns }));
+    await openSearch({ placeholder: FIELD });
+    await search('cafe uno');
+    await waitFor(() => getByText(text('home.search_failed')), 4000);
+    expect(screenText()).not.toContain(text('home.no_address_results'));
+    connected = true;
+    places = { 'cafe uno': ['Café Uno'] };
+    await press(getButton(text('retry', 'common')));
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(screenText()).not.toContain(text('home.search_failed'));
+  });
+
+  it('searches again on its own when the connection comes back', async () => {
+    connected = false;
+    setOnlineStatus(false);
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText(rider('home.search_failed')), 4000);
+    connected = true;
+    places = { 'cafe uno': ['Café Uno'] };
+    setOnlineStatus(true);
+    // useOnlineStatus looks every 2 s.
+    await waitFor(() => getByText('Café Uno'), 6000);
+  });
+
+  it.each(['light', 'dark'] as const)('uses the brand notice in the %s theme, with a full size button', async (mode) => {
+    setThemeMode(mode);
+    connected = false;
+    await openSearch();
+    await search('cafe uno');
+    const text = await waitFor(() => getByText(rider('home.search_failed')), 4000);
+    const notice = getComputedStyle(document.querySelector('[data-testid="connection-notice"]')!);
+    expect(sameColour(notice.backgroundColor, colors.brand.black)).toBe(true);
+    expect(sameColour(notice.borderLeftColor, colors.brand.orange)).toBe(true);
+    const retry = getButton(tr('retry'));
+    for (const label of [text, getByText(tr('retry'))]) {
+      const ink = getComputedStyle(label).color;
+      expect(contrast(over(ink, notice.backgroundColor), notice.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
+    expect(parseFloat(getComputedStyle(retry).minWidth)).toBeGreaterThanOrEqual(44);
+    expect(document.querySelector('[data-testid="connection-notice"]')!.getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('still says there are no results when the server answered with none', async () => {
+    await openSearch();
+    await search('cafe inexistente');
+    await waitFor(() => getByText(rider('home.no_address_results')), 4000);
+    expect(screenText()).not.toMatch(/No pudimos buscar/);
+  });
+});
+
+// The emulator (P14): "¿Quisiste decir Capitolio?" for someone who wrote "capitolio".
+describe('a well-known place without results', () => {
+  const question = () => screenText().includes(rider('home.did_you_mean'));
+
+  it.each([['capitolio', 'Capitolio'], ['CAPITOLIO', 'Capitolio'], ['malecon', 'Malecón'], ['plaza de la  revolucion', 'Plaza de la Revolución']])(
+    'offers "%s" as the place it is, without asking', async (written, name) => {
+      const onSelect = await openSearch();
+      connected = false;
+      await search(written);
+      await waitFor(() => getByText(rider('home.search_failed')), 4000);
+      expect(question()).toBe(false);
+      await press(getByText(name));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0]![0]).toContain(name);
+    },
+  );
+
+  it('still asks when the words are only close to the name', async () => {
+    const onSelect = await openSearch();
+    connected = false;
+    await search('capitolo');
+    await waitFor(() => getByText(rider('home.search_failed')), 4000);
+    expect(question()).toBe(true);
+    await press(getByText('Capitolio'));
+    expect(onSelect.mock.calls[0]![0]).toContain('Capitolio');
+  });
+});
+
+describe('the rows', () => {
+  it('come back when the rider types again after a pick', async () => {
+    places = { 'cafe uno': ['Café Uno'], 'cafe dos': ['Café Dos'] };
+    await openSearch();
+    await search('cafe uno');
+    await press(await waitFor(() => getByText('Café Uno'), 4000));
+    await search('cafe dos');
+    await waitFor(() => getByText('Café Dos'), 4000);
+  });
+
+  it('commit one place for two quick taps', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    const onSelect = await openSearch();
+    await search('cafe uno');
+    const row = await waitFor(() => getByText('Café Uno'), 4000);
+    await act(async () => { row.click(); row.click(); });
+    await flush();
+    expect(onSelect.mock.calls.filter((call) => call[2] !== undefined)).toHaveLength(1);
+  });
+
+  it('are buttons with the name of the place', async () => {
+    places = { 'cafe uno': ['Café Uno'] };
+    await openSearch();
+    await search('cafe uno');
+    await waitFor(() => getByText('Café Uno'), 4000);
+    expect(queryAllButtons(/^Café Uno, Calle 1/)).toHaveLength(1);
+  });
+
+  it('keep one row per street completion when the list changes', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const crossStreets = (names: string[]) => json(names.map((cross_street) => ({ cross_street })));
+    backend.onPath(`${RPC}suggest_cross_streets`, (req) => crossStreets(
+      (req.body as { p_main: string }).p_main === 'Infanta' ? ['San Lázaro', 'Neptuno', 'San Rafael'] : ['Calle L', 'Calle M'],
+    ));
+    await openSearch();
+    await typeInto(getField(FIELD), 'Infanta e/ ');
+    await waitFor(() => getByText('Infanta e/ Neptuno'), 4000);
+    await typeInto(getField(FIELD), 'Línea e/ ');
+    await waitFor(() => getByText('Línea e/ Calle L'), 4000);
+    const shown = queryAllByText(/ e\/ /).map((row) => row.textContent);
+    expect(shown).toEqual(['Línea e/ Calle L', 'Línea e/ Calle M']);
+    expect(errors.mock.calls.filter(([message]) => String(message).includes('same key'))).toHaveLength(0);
+    errors.mockRestore();
+  });
+});
