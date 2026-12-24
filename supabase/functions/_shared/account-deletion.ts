@@ -39,6 +39,7 @@ export const DELETION_REFUSALS = [
   'deletion_open_case',
   'deletion_debt',
   'deletion_payment_pending',
+  'deletion_business',
 ] as const;
 
 export type DeletionRefusal = (typeof DELETION_REFUSALS)[number];

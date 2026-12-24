@@ -830,6 +830,7 @@
     "delete_blocker_open_case": "Has an open report or dispute",
     "delete_blocker_debt": "Owes money to TriciGo",
     "delete_blocker_payment_pending": "Has a payment in progress",
+    "delete_blocker_business": "Manages a business with TriciGo deliveries",
     "col_name": "Name",
     "col_phone": "Phone",
     "col_role": "Role",

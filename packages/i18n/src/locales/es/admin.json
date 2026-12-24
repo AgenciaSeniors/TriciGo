@@ -830,6 +830,7 @@
     "delete_blocker_open_case": "Tiene un reporte o una disputa abierta",
     "delete_blocker_debt": "Tiene una deuda con TriciGo",
     "delete_blocker_payment_pending": "Tiene un pago en proceso",
+    "delete_blocker_business": "Administra un negocio con envíos de TriciGo",
     "col_name": "Nombre",
     "col_phone": "Teléfono",
     "col_role": "Rol",
