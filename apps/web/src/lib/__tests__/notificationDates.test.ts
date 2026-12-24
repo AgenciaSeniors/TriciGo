@@ -30,6 +30,14 @@ describe('notification dates (TG-120)', () => {
   });
 });
 
+// 24 hours before 00:30 of the day after a change of hour is 23:30 of two days before.
+it.each([
+  ['the clock goes forward', '2026-03-08T18:00:00Z', '2026-03-09T04:30:00Z'],
+  ['the clock goes back', '2027-11-07T18:00:00Z', '2027-11-08T05:30:00Z'],
+])('yesterday is the day before in the calendar, also when %s', (_, notice, now) => {
+  expect(notificationDayLabel(notice, t, 'es', Date.parse(now))).toBe('web:notifications.date_yesterday');
+});
+
 describe('the /notifications page uses these helpers (TG-120)', () => {
   it('never formats a date in the browser language nor capitalizes every word', async () => {
     const { readFileSync } = await import('node:fs');

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { TRICICOIN_NAME } from '@tricigo/utils';
+import { isReasonValid } from '@/lib/actionReason';
 import { AdminDialog, DialogButton } from './AdminDialog';
 
 // Mirror the wallet_account_type Postgres enum (see
@@ -76,7 +77,7 @@ export function AdjustWalletModal({
     !isNaN(amount) &&
     amount > 0 &&
     amount <= 10_000_000 &&
-    reason.trim().length >= 3;
+    isReasonValid(reason);
 
   const signedAmount = direction === 'credit' ? amount : -amount;
 

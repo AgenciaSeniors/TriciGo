@@ -119,7 +119,8 @@ const LANGUAGES = ['es', 'en', 'pt'];
 /** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
 const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
 
-const OLD_UNITS = /\bTRC\b|\bTC\b/;
+/** Also stuck to its amount: "500TC". */
+const OLD_UNITS = /(?:\b|\d)(?:TRC|TC)\b/;
 const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits?\b/i;
 
 /** TG-120 (R1-03): the name has no plural, "TriciCoin" for one or many. The web said "gana TriciCoins". */
@@ -175,14 +176,14 @@ describe('TG-81: one name for the currency', () => {
 
   // Amounts too: "+10,000 TC" and "12,345 TRC" were written in code, where the locale guard does not look.
   it('no text in the code of the apps, the web or the panel uses another name', () => {
-    expect(offendersIn([...CODE_DIRS, ...ADMIN_CODE_DIRS], usesAnotherName, /\bTC\b|\bTRC\b|TriciCoins|cr[eé]dito|credit/i)).toEqual([]);
+    expect(offendersIn([...CODE_DIRS, ...ADMIN_CODE_DIRS], usesAnotherName, /T(?:R)?C\b|TriciCoins|cr[eé]dito|credit/i)).toEqual([]);
   }, 60_000);
 
   it('the code guard reads texts, on one line or several, and not identifiers', () => {
     const breaks = (code: string) => textsOf(code).some(({ text }) => usesAnotherName(text));
     for (const code of [
       "const x = { defaultValue: 'Ajustar saldo TC' };", '<Stat unit={stats ? "TRC" : undefined} />', 'const x = `${n} TRC`;',
-      "const x = { defaultValue: 'Créditos de viaje' };", '<p className="text-sm">1 TRC = 1 CUP</p>', '<p>{amount} TRC</p>',
+      "const x = { defaultValue: 'Créditos de viaje' };", '<p className="text-sm">1 TRC = 1 CUP</p>', '<p>{amount} TRC</p>', '<p>{amount}TC</p>', 'const x = `${n}TRC`;', '<p>500TC</p>',
       '<p>\n  {amount} TRC\n</p>', '<p>Saldo TC {amount}</p>', '<p>\n  Saldo (TC)\n</p>', '<p>{amount} TriciCoins</p>',
       '<p>\n  Gana TriciCoins\n</p>', "const x = { defaultValue: 'Necesitas {{req}} TRC.' };", "<p>+{n.toLocaleString('es-CU')} TC</p>", "t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<>Gana {n} TriciCoins hoy</>',
     ]) expect(breaks(code), code).toBe(true);
