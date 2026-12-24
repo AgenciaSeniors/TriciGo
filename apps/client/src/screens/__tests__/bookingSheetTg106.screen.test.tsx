@@ -1273,7 +1273,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       await sleep(50);
     }
     const discount = (percent: number) => () =>
-      json({ valid: true, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: PROMO_ID });
+      json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: PROMO_ID });
 
     async function tapAndCheck(expectedFares: number[], price: string) {
       await press(getButton('Aplicar'));
@@ -1368,7 +1368,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
   // The trip is priced again every 60 s, also while "Aplicar" waits for its answer.
   describe('the price changes during "Aplicar"', () => {
     const fares = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount);
-    const tenPercent = (fare: number) => json({ valid: true, discount_amount: Math.floor(fare * 0.1), promotion_id: PROMO_ID });
+    const tenPercent = (fare: number) => json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor(fare * 0.1), promotion_id: PROMO_ID });
     const original = MIN_FARE.triciclo_basico!;
     afterEach(() => { MIN_FARE.triciclo_basico = original; });
 
@@ -1753,7 +1753,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     const failedLine = (code: string) => tr('ride.promo_check_failed_line', { ns: 'rider', code });
     const failedLineShown = (code: string) => screenText().includes(failedLine(code));
     async function homeCheckFails(code = 'HOME10') {
-      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? outage() : json({ valid: true, discount_amount: 125 }));
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? outage() : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 }));
       await showHomePromos(code);
       await waitFor(() => {
         expect(checks()).toBe(1);
@@ -1815,7 +1815,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
 
     it('a late failure of the code before does not show the line for the one the rider wrote', async () => {
       const first = deferredResponse();
-      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? first.pending : json({ valid: true, discount_amount: 125 }));
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? first.pending : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 }));
       await showHomePromos('HOME10');
       await waitFor(() => expect(checks()).toBe(1));
       const field = await openPromoField();
@@ -1837,7 +1837,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     });
 
     it('a check of an accepted discount on its new price that fails takes the discount off and says so', async () => {
-      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? json({ valid: true, discount_amount: 125 }) : outage());
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1 ? json({ valid: true, promotion_id: PROMO_ID, discount_amount: 125 }) : outage());
       await showHomePromos('HOME10');
       await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
       const original = MIN_FARE.triciclo_basico!;
