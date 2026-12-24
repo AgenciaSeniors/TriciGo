@@ -1750,7 +1750,7 @@ Un lugar guardado antes de que existiera `kind` ocupa el slot de Casa o Trabajo 
   - esa misma fila, renombrada a una etiqueta que se lee como Casa o Trabajo (por ejemplo «Oficina», con la regla de `kindOf`), se guarda como `'other'`. Sin `kind`, la etiqueta le daba el atajo de otra fila o uno vacío (revisión cruzada, TG175-01).
 - **El editor abre con el chip del slot que la fila ocupa hoy**, también para una fila vieja.
 - **La búsqueda dentro del editor no ofrece «Agregar Casa/Trabajo»** (`showFixedPlaces={false}`): abría otro editor desde este. La búsqueda del viaje los conserva.
-- **Pendiente:** la web (`apps/web/src/app/profile/saved-locations/page.tsx`) tiene el mismo error del `'other'` al editar; la corrección es usar `heldFixedSlot` y `kindAfterEdit`, con la etiqueta nueva, ahí.
+- La web usa las mismas dos funciones (`apps/web/src/app/profile/saved-locations/page.tsx`).
 - Pruebas: `packages/utils/src/__tests__/savedPlacesEdit.test.ts` y `apps/client/src/screens/__tests__/savedPlacesShortcuts.screen.test.tsx`.
 
 #### Debugging guide cuando aparezca un bug nuevo de search
@@ -4788,7 +4788,8 @@ Julio→agosto es 24 %→7 % con n=302 y n=209: no es ruido. Los **dos roles cae
 - **Con el permiso negado por el teléfono, el interruptor se ve apagado** y dice por qué, con «Activar notificaciones» si el sistema todavía puede preguntar o «Abrir Ajustes» si ya no (`useNotificationPermission`, `canAsk` sale de `classifyPushPermission`). La preferencia guardada (`@tricigo/notifications_enabled`) no se pisa con `false`: al volver de Ajustes con el permiso dado, el interruptor vuelve a lo que eligió la persona.
 - **Si el token está registrado lo dice `registeredFor`, una variable del módulo de `useNotifications`** que comparten la pantalla y el hook. Apagar el interruptor borra el token con `unregisterPushTokenForUser` y la limpia. Un `denied`, un `error`, el permiso bloqueado o un token nuevo también la limpian. Al volver al frente se registra de nuevo si falta. Antes, un `registeredRef` de la primera inscripción quedaba en `true` y el teléfono se quedaba sin token con el interruptor encendido (revisión `pr1466-tg73`).
 - **Con el interruptor apagado no se registra nada**, tampoco al arrancar: el `push.service` del pasajero volvía a poner el token borrado en cada arranque.
-- **Pendiente:** cerrar sesión no borra el token, así que la cuenta anterior sigue recibiendo sus pushes en ese teléfono.
+- **Cerrar sesión borra el token de ese teléfono** (`removePushTokenBeforeLogout`, #1483). Una sesión que termina de otra forma (cuenta bloqueada, cierre desde otro dispositivo, sin conexión) no lo borra.
+- **Un teléfono recibe los avisos de una sola cuenta: la última que entró (00824, TG-472).** `user_devices` es única por cuenta y token, así que un teléfono donde entraba otra cuenta recibía los avisos de las dos: el 2026-12-24 había 42 teléfonos con 2 a 6 cuentas. Desde la 00824, registrar un token lo quita de las demás cuentas (trigger BEFORE INSERT, que también dispara con el upsert de las apps). La migración no borra nada, porque `created_at` no dice quién usa el teléfono hoy: cada uno se corrige la próxima vez que se abre la app. Si la limpieza falla, el registro sigue y queda `cleanup_failed` en `rpc_attempt_log` (`user_devices_one_account`). Ensayo: `supabase/tests/00824/run.sh`. **Estado:** sin aplicar en prod.
 
 **Consultas canónicas:**
 ```sql
