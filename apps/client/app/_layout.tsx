@@ -319,7 +319,6 @@ function RootLayoutInner() {
         tagline="Cuba"
         pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
-        vehicleSource={require('../assets/opening/triciclo.png')}
         onMeasured={reportOpening}
       />
     </ErrorBoundary>

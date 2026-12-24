@@ -1,21 +1,22 @@
 import type { MotionLevel } from '@tricigo/theme';
 
 // ============================================================
-// The opening of the app (TG-457): the pin of the native splash fills with
-// orange, moves up, the tricycle arrives and parks, "TriciGo" appears and the
-// screen opens onto the app.
+// The opening of the app (TG-457), «El rayo abre la pantalla»: the pin of the
+// native splash steps aside and "TriciGo" comes out from behind it, the bolt of
+// the logo strikes between them, and the screen opens in two onto the app.
 //
-// One clock (0 to 1) drives every part, so there is a single animation on the
-// interface thread whatever the number of parts. An interpolation with the
-// native driver has no easing: a curve is a few straight pieces.
+// One clock (0 to 1) drives the pin, the name and the strike, so there is a
+// single animation on the interface thread. An interpolation with the native
+// driver has no easing: a curve is a few straight pieces.
+//
+// No React Native in this file: its tests check the drawing on every screen.
 // ============================================================
 
 /**
- * How long the opening plays: the times of the preview Eduardo approved, so the
- * movement ends at 2.1 s at most and what it drew is seen for a moment. It was
+ * How long the opening plays: the times of the proposal Eduardo chose. It was
  * 800 ms at first, with the movement over at 620, and nobody could see it.
  */
-export const OPENING_MS = { full: 2350, simple: 1820, basic: 1350 } as const satisfies Record<MotionLevel, number>;
+export const OPENING_MS = { full: 2000, simple: 2000, basic: 1350 } as const satisfies Record<MotionLevel, number>;
 
 /**
  * Still for this long at the start, on the very picture of the native splash.
@@ -37,12 +38,15 @@ export const OPENING_CAP_MS = 3000;
  */
 export const OPENING_SETTLE_MS = 150;
 
-/** The screen opening onto the app, once the opening ends. */
+/**
+ * The screen opening onto the app, once the opening ends: its two halves leave,
+ * or it fades. The halves are the heavy part, so a weaker phone only fades.
+ */
 export const OPENING_EXIT = {
-  full: { waveMs: 560, fadeDelayMs: 480, fadeMs: 200 },
-  simple: { waveMs: 0, fadeDelayMs: 0, fadeMs: 300 },
-  basic: { waveMs: 0, fadeDelayMs: 0, fadeMs: 210 },
-} as const satisfies Record<MotionLevel, { waveMs: number; fadeDelayMs: number; fadeMs: number }>;
+  full: { doorsMs: 680, fadeMs: 0 },
+  simple: { doorsMs: 0, fadeMs: 300 },
+  basic: { doorsMs: 0, fadeMs: 210 },
+} as const satisfies Record<MotionLevel, { doorsMs: number; fadeMs: number }>;
 
 export interface Track {
   inputRange: number[];
@@ -50,58 +54,107 @@ export interface Track {
   extrapolate: 'clamp';
 }
 
-const PIECES = 6;
-const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const PIECES = 12;
+const CURVES = {
+  inOut: (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2),
+  in: (t: number) => t * t,
+} as const;
 
-/** Values at given moments, eased out between each two, on a clock of `totalMs`. */
-export function track(totalMs: number, points: ReadonlyArray<readonly [ms: number, value: number]>): Track {
-  const inputRange: number[] = [];
-  const outputRange: number[] = [];
-  points.forEach(([ms, value], i) => {
-    if (i === 0) {
-      inputRange.push(ms / totalMs);
-      outputRange.push(value);
-      return;
-    }
-    const [fromMs, from] = points[i - 1]!;
-    for (let piece = 1; piece <= PIECES; piece++) {
-      const t = piece / PIECES;
-      inputRange.push((fromMs + (ms - fromMs) * t) / totalMs);
-      outputRange.push(from + (value - from) * easeOut(t));
-    }
-  });
-  return { inputRange, outputRange, extrapolate: 'clamp' };
+/** From 0 to 1 between two moments of a clock of `totalMs`, along a curve. */
+export function track(totalMs: number, fromMs: number, toMs: number, curve: keyof typeof CURVES): Track {
+  const steps = Array.from({ length: PIECES + 1 }, (_, i) => i / PIECES);
+  return {
+    inputRange: steps.map((t) => (fromMs + (toMs - fromMs) * t) / totalMs),
+    outputRange: steps.map(CURVES[curve]),
+    extrapolate: 'clamp',
+  };
 }
 
-/** Where each part ends, in dp from the centre of the screen. */
-export const OPENING_LAYOUT = { pinY: -128, wordmarkY: -14, vehicleY: 114, roadY: 190 } as const;
+export function openingTracks() {
+  const total = OPENING_MS.full;
+  return {
+    /** The pin goes to the left and the name comes out. */
+    aside: track(total, OPENING_STILL_MS, 880, 'inOut'),
+    /** The bolt strikes from top to bottom. */
+    strike: track(total, 1360, 1700, 'in'),
+  };
+}
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** How far the bolt leans, in degrees. */
+const ANGLE = 22;
+/** Its thickness, half its middle stretch, and how far each step goes to the side. */
+const BOLT = 10;
+const MIDDLE = 50;
+const STEP = 52;
+/** What hides it until it strikes goes this much past it. */
+const COVER_MARGIN = 8;
+/** The orange edge of the right half, seen only when they separate. */
+const EDGE = 28;
+/** Two pieces of the same half overlap: turned edges side by side let light through. */
+const OVERLAP = 12;
+/** The pin that shows in the 120 dp picture of the native splash. */
+const PIN_GLYPH = { width: 47.8, height: 56.4 };
+/** The narrowest screen where the pin and the name fit at their size. */
+const FULL_WIDTH = 330;
+
+const box = (left: number, right: number, top: number, bottom: number): Box => ({ left, top, width: right - left, height: bottom - top });
 
 /**
- * What each part does. The tricycle comes in from the right: the drawing looks
- * to the left, and from the other side it would arrive in reverse.
+ * Where everything goes on a screen, in dp from its centre. The bolt and the
+ * two halves are straight pieces on axes of their own, turned ANGLE degrees
+ * around (boltX, 0).
  */
-export function openingTracks(level: 'full' | 'simple') {
-  const total = OPENING_MS[level];
-  if (level === 'full') {
-    return {
-      fill: track(total, [[OPENING_STILL_MS, 0], [896, 1]]),
-      pinY: track(total, [[784, 0], [1344, OPENING_LAYOUT.pinY]]),
-      pinScale: track(total, [[784, 1], [1064, 1.08], [1344, 1]]),
-      road: track(total, [[896, 0], [1456, 1]]),
-      vehicleX: track(total, [[1120, 320], [1904, -8], [2072, 0]]),
-      vehicleOpacity: track(total, [[1120, 0], [1200, 1]]),
-      wordmark: track(total, [[1568, 0], [2016, 1]]),
-      wordmarkShift: track(total, [[1568, 10], [2016, 0]]),
-    };
-  }
+export function openingLayout(width: number, height: number) {
+  const fit = Math.min(1, width / FULL_WIDTH);
+  const boltX = -88 * fit;
+  const turn = (ANGLE * Math.PI) / 180;
+  /** Farther than any corner of the screen. */
+  const far = Math.ceil(Math.hypot(width / 2 - boltX, height / 2)) + 40;
+  /** How much screen there is on each side of the bolt, along the axis the halves move on. */
+  const across = (side: number) => side * Math.cos(turn) + (height / 2) * Math.sin(turn);
+  const cover = box(-STEP - COVER_MARGIN, STEP + BOLT + COVER_MARGIN, -far, far);
+  const under = OVERLAP;
+
   return {
-    fill: track(total, [[OPENING_STILL_MS, 0], [622, 1]]),
-    pinY: track(total, [[546, 0], [926, OPENING_LAYOUT.pinY]]),
-    pinScale: track(total, [[0, 1], [1, 1]]),
-    road: track(total, [[850, 0], [1230, 1]]),
-    vehicleX: track(total, [[850, 40], [1230, 0]]),
-    vehicleOpacity: track(total, [[850, 0], [1230, 1]]),
-    wordmark: track(total, [[774, 0], [1078, 1]]),
-    wordmarkShift: track(total, [[774, 0], [1078, 0]]),
+    angle: ANGLE,
+    boltX,
+    far,
+    left: [
+      box(-far, -STEP, -far, -MIDDLE + OVERLAP),
+      box(-far, 0, -MIDDLE, MIDDLE + OVERLAP),
+      box(-far, STEP, MIDDLE, far),
+    ],
+    bolt: [
+      box(-STEP, -STEP + BOLT, -far, -MIDDLE),
+      box(-STEP, BOLT, -MIDDLE - BOLT, -MIDDLE),
+      box(0, BOLT, -MIDDLE - BOLT, MIDDLE),
+      box(0, STEP + BOLT, MIDDLE - BOLT, MIDDLE),
+      box(STEP, STEP + BOLT, MIDDLE - BOLT, far),
+    ],
+    right: [
+      box(-STEP - under, far, -far, -MIDDLE + OVERLAP),
+      box(-under, far, -MIDDLE, MIDDLE + OVERLAP),
+      box(STEP - under, far, MIDDLE, far),
+    ],
+    edge: [
+      box(-STEP - under - EDGE, -STEP - under + 1, -far, -MIDDLE + EDGE),
+      box(-under - EDGE, -under + 1, -MIDDLE, MIDDLE + EDGE),
+      box(STEP - under - EDGE, STEP - under + 1, MIDDLE, far),
+    ],
+    cover,
+    coverTravel: 2 * far,
+    leftTravel: Math.ceil(across(width / 2 + boltX) + cover.left + cover.width) + 10,
+    rightTravel: Math.ceil(across(width / 2 - boltX) + STEP + under + EDGE) + 10,
+    pin: { x: -129 * fit, scale: 1.18 * fit, glyph: { width: PIN_GLYPH.width * 1.18 * fit, height: PIN_GLYPH.height * 1.18 * fit } },
+    /** The name slides out inside a window that moves the other way. */
+    window: { x: 34 * fit, shift: 145 * fit, width: 244 * fit, height: 60 * fit },
+    name: { x: 44 * fit, width: 220 * fit, height: 52 * fit, inWindow: 10 * fit, hidden: -250 * fit },
   };
 }
