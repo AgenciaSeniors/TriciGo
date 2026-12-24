@@ -10,7 +10,7 @@
 
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -48,21 +48,27 @@ const status = () => document.querySelector('p[role="status"]')?.textContent ?? 
 /** Every place the page asked to go to, and how. */
 let trips: { to: Element; how: unknown }[] = [];
 const lastTrip = () => trips.at(-1)!;
+/** The lists of places that were sent to be saved. */
+let saves: unknown[] = [];
 
 beforeEach(async () => {
   localStorage.clear();
   resetMapbox();
   geocode.gates.length = 0;
   trips = [];
+  saves = [];
   Element.prototype.scrollIntoView = function scrollIntoView(how) { trips.push({ to: this, how }); };
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
-  backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{
-    id: 'cp1',
-    user_id: RIDER.id,
-    saved_locations: [{ label: 'Museo', address: 'Obispo 55', latitude: 23.1352, longitude: -82.3597, kind: 'other', details: null }],
-  }]));
+  backend.onPath('/rest/v1/customer_profiles', (req) => {
+    if (req.method === 'PATCH') saves.push((req.body as { saved_locations: unknown[] }).saved_locations);
+    return restRowsResponse(req, [{
+      id: 'cp1',
+      user_id: RIDER.id,
+      saved_locations: [{ label: 'Museo', address: 'Obispo 55', latitude: 23.1352, longitude: -82.3597, kind: 'other', details: null }],
+    }]);
+  });
   await backend.signIn(RIDER);
 });
 afterEach(() => {
@@ -161,6 +167,50 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     expect(screenText()).toContain(ADDRESS);
     expect(document.activeElement).toBe(nameField());
     expect(trips).toEqual([]);
+  });
+
+  // The text was typed already: nothing else on the page changes when it is typed again.
+  it('typing the address again ends the wait for the one of the point', async () => {
+    await openForm();
+    await finishStyle();
+    const address = getField(common('web.address')) as HTMLInputElement;
+    await typeInto(address, 'Calle 2');
+    await press(getButton(common('web.pick_from_map')));
+    await onMap('click', { lngLat: POINT });
+    expect(status()).toBe(web('track.stop_picker_resolving'));
+    await typeInto(address, 'Calle 23');
+    expect(status()).toContain(common('web.tap_map_to_select'));
+    await answer();
+    expect(address.value).toBe('Calle 23');
+  });
+
+  // The pin is already at the new point and the form still has the old one: that is what was saved.
+  it('Save waits for the address of the point', async () => {
+    await openForm();
+    await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
+    await finishStyle();
+    await press(getButton(common('web.pick_from_map')));
+    expect(isDisabled(getButton(common('save')))).toBe(false);
+    await onMap('click', { lngLat: POINT });
+    const save = getButton(common('save'));
+    expect(isDisabled(save)).toBe(true);
+    expect(document.getElementById(save.getAttribute('aria-describedby')!)!.textContent).toBe(web('track.stop_picker_resolving'));
+    await press(save);
+    await answer();
+    expect(isDisabled(getButton(common('save')))).toBe(false);
+    await press(getButton(common('save')));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toEqual([expect.objectContaining({ label: 'Museo', address: ADDRESS, latitude: POINT.lat, longitude: POINT.lng })]);
+  });
+
+  it('leaving the map without waiting gives Save back', async () => {
+    await openForm();
+    await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
+    await finishStyle();
+    await press(getButton(common('web.pick_from_map')));
+    await onMap('click', { lngLat: POINT });
+    await press(getButton(common('web.selecting_on_map')));
+    expect(isDisabled(getButton(common('save')))).toBe(false);
   });
 
   it('can be chosen again, and leaving without a new point keeps the one there was', async () => {

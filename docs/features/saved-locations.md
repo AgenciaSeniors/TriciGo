@@ -24,7 +24,8 @@ The map is above the list and the form is under it. "Elegir en el mapa" scrolls 
 to the map and leaves the focus on it, so the arrows and Enter work right away; if
 it is still loading, the focus arrives with it. A point ends the map mode once its
 address is there, and the page goes back to that address in the form. It stays
-where it is when the rider already went on with another field.
+where it is when the rider already went on with another field. Until the address
+arrives the form has the place before it, so Save waits and says so.
 
 ## Keeping a shortcut
 

@@ -117,6 +117,9 @@ function SavedLocations({ userId }: { userId: string | null }) {
   const formAddressRef = useRef(formAddress);
   formAddressRef.current = formAddress;
   const [addressEditing, setAddressEditing] = useState(false);
+  // The map click whose address is on its way: the form still has the place before it.
+  const [lookupGen, setLookupGen] = useState(-1);
+  const findingAddress = lookupGen === formGenRef.current;
 
   /** A new place for the form: saved as its name and address, completed by its street line. */
   function pickFormPlace(place: LocationPreset) {
@@ -138,6 +141,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
   /** The form has no place: its point and pending lookup go (an edit, a clear, a cancel). */
   function dropFormPlace(keepText = false) {
     ++formGenRef.current;
+    setLookupGen(-1);
     formLineRef.current = Promise.resolve(null);
     if (!keepText) setFormAddress('');
     setFormLat(0);
@@ -199,11 +203,13 @@ function SavedLocations({ userId }: { userId: string | null }) {
   // Save stayed enabled, said nothing and sent nothing.
   const saveMissing = !formLabel.trim()
     ? t('web.location_missing_name')
-    : !formAddress.trim()
-      ? t('web.location_missing_address')
-      : addressEditing || !usablePosition(formLat, formLng)
-        ? t('web.location_pick_address_again')
-        : null;
+    : findingAddress
+      ? t('web:track.stop_picker_resolving')
+      : !formAddress.trim()
+        ? t('web.location_missing_address')
+        : addressEditing || !usablePosition(formLat, formLng)
+          ? t('web.location_pick_address_again')
+          : null;
 
   async function handleSave() {
     // A place without a point (an edited text not picked again) is never saved.
@@ -348,8 +354,6 @@ function SavedLocations({ userId }: { userId: string | null }) {
    * its address reach the form together, and end the map mode.
    */
   const mapClickGenRef = useRef(-1);
-  const [lookupGen, setLookupGen] = useState(-1);
-  const findingAddress = lookupGen === formGenRef.current;
   function handleMapClick(lat: number, lng: number) {
     const gen = ++formGenRef.current;
     mapClickGenRef.current = gen;
