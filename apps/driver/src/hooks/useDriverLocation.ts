@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import i18next from 'i18next';
@@ -19,6 +19,7 @@ import {
 import { acquirePosition } from '@/services/currentPosition';
 import { settingsDialogRefused, takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
 import NetInfo from '@react-native-community/netinfo';
+import { alertOverHome } from '@/stores/homeCover.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 
@@ -310,7 +311,7 @@ async function showBackgroundLocationDisclosure(): Promise<void> {
       return;
     }
     try {
-      Alert.alert(
+      alertOverHome(
         i18next.t('driver:location_permission.background_title'),
         i18next.t('driver:location_permission.background_body'),
         [
@@ -656,7 +657,7 @@ export function useDriverLocationTracking(
         if (status !== 'granted') {
           setError('location_denied');
           if (!cancelled && !positionSentRef.current) setPositionStatus('no_fix');
-          Alert.alert(
+          alertOverHome(
             i18next.t('driver:location_permission.required_title', { defaultValue: 'Ubicación requerida' }),
             i18next.t('driver:location_permission.required_body', {
               defaultValue:

@@ -866,6 +866,24 @@ describe('the home map with its sheet', () => {
     }
   });
 
+  it('a sheet that moves while the map goes to the driver does not stop it half way', async () => {
+    const map = createRef<RideMapViewRef>();
+    await renderMap({ driverLocation: null, vehicleType: 'moto', ref: map, ...covered(314) });
+    await fakeMap.loads();
+    await act(async () => map.current!.flyTo(PICKUP.latitude, PICKUP.longitude, 15));
+    await advance(200);
+    await setProps(covered(380));
+    expect(fakeMap.camera()).toMatchObject({ centerCoordinate: [PICKUP.longitude, PICKUP.latitude], zoomLevel: 15, padding: { paddingBottom: 380 } });
+    // Arrived: from here a new height moves only the margins, and the end of the journey is no order.
+    const orders = () => JSON.stringify(fakeMap.camera());
+    const last = orders();
+    await advance(1000);
+    expect(orders()).toBe(last);
+    await setProps(covered(314));
+    expect(fakeMap.camera()).toMatchObject({ padding: { paddingBottom: 314 } });
+    for (const key of ['centerCoordinate', 'zoomLevel']) expect(fakeMap.camera()).not.toHaveProperty(key);
+  });
+
   it('a sheet of the same height gives no order: a finger keeps the map', async () => {
     await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', ...covered(314) });
     await fakeMap.loads();

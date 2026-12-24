@@ -12,13 +12,14 @@
 // the front (lib/offerLaunch.ts).
 // The rules: nextOverlayStep in @tricigo/utils. Spec:
 // docs/superpowers/specs/2026-11-18-driver-offer-autoopen-reach-design.md
-import { Alert, AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import i18next from 'i18next';
 import { isXiaomiFamily, logger, nextOverlayStep, type OverlayStep } from '@tricigo/utils';
 import DriverOverlay, { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { getDeviceMaker } from '@/lib/device';
 import { reportOverlayStatus, XIAOMI_OK_KEY } from '@/lib/overlayReport';
+import { alertOverHome } from '@/stores/homeCover.store';
 
 const OVERLAY_PROMPT_AT_KEY = (userId: string): string => `@tricigo/overlay_prompt_at:${userId}`;
 const XIAOMI_PROMPT_AT_KEY = (userId: string): string => `@tricigo/xiaomi_prompt_at:${userId}`;
@@ -65,7 +66,7 @@ async function markXiaomiDone(userId: string): Promise<void> {
 
 async function showXiaomiAlert(userId: string): Promise<void> {
   await AsyncStorage.setItem(XIAOMI_PROMPT_AT_KEY(userId), String(Date.now()));
-  Alert.alert(
+  alertOverHome(
     i18next.t('driver:overlay.xiaomi_title', { defaultValue: 'Un permiso más en tu Xiaomi' }),
     i18next.t('driver:overlay.xiaomi_body', {
       defaultValue:
@@ -109,7 +110,7 @@ function armReturnFromSettings(userId: string): void {
 
 async function showOverlayAlert(userId: string): Promise<void> {
   await AsyncStorage.setItem(OVERLAY_PROMPT_AT_KEY(userId), String(Date.now()));
-  Alert.alert(
+  alertOverHome(
     i18next.t('driver:overlay.prompt_title', { defaultValue: 'No te pierdas ningún viaje' }),
     i18next.t('driver:overlay.prompt_body', {
       defaultValue:
