@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
@@ -133,7 +133,23 @@ describe('the ground of the maps of the panel', () => {
 
 describe('guards', () => {
   const src = resolve(import.meta.dirname, '../..');
-  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
+  // Windows lists `components\\maps`; the names below are written with `/`.
+  const all = readdirSync(src, { recursive: true, encoding: 'utf8' }).map((name) => name.split(sep).join('/'));
+  const files = all.filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
+
+  it('no two modules have names that differ only in the case', () => {
+    // Windows and macOS open the same file for both: the build breaks there and
+    // stays green in CI.
+    const seen = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const name of all.filter((file) => /\.tsx?$/.test(file))) {
+      const key = name.replace(/\.tsx?$/, '').toLowerCase();
+      const other = seen.get(key);
+      if (other) clashes.push(`${other} / ${name}`);
+      seen.set(key, name);
+    }
+    expect(clashes).toEqual([]);
+  });
 
   it('no map of the panel brings its own tiles', () => {
     const own = files.filter((name) => /\bTileLayer\b|tile\.openstreetmap|tiles\/(256|512)/.test(readFileSync(join(src, name), 'utf8')));

@@ -18,7 +18,7 @@ import L from 'leaflet';
 import { TileLayer, useMap } from 'react-leaflet';
 import { useTranslation } from '@tricigo/i18n';
 import { useTheme } from '@/components/layout/ThemeProvider';
-import { PANEL_MIN_ZOOM, PANEL_TILE_SIZE, PANEL_ZOOM_OFFSET, panelAttribution, panelMapToken, panelTileUrl } from './panelTiles';
+import { PANEL_MIN_ZOOM, PANEL_TILE_SIZE, PANEL_ZOOM_OFFSET, panelAttribution, panelMapToken, panelTileUrl } from './panelTileConfig';
 import './panelTiles.css';
 
 /** A click on something that lies over the map is not a click on the map: the
