@@ -849,6 +849,9 @@ function afterOtherStops<T>(rideId: string, add: () => Promise<T>): Promise<T> {
 /** respondDriverArrival: the saved answer, or `legacy` when the server has no request UUIDs. */
 export type RiderArrivalResponse = { legacy: true } | ({ legacy: false } & ArrivalAnswerResult);
 
+/** Why the server refuses a promo code: every reason of validate_promo_code (00684) that is about the code. */
+const PROMO_REFUSALS: ReadonlySet<string> = new Set(['invalid', 'expired', 'max_uses', 'already_used', 'phone_required', 'first_ride_only']);
+
 export const rideService = {
   /**
    * Get fare estimate using local calculation (no RPC needed).
@@ -2953,9 +2956,10 @@ export const rideService = {
    * directa a `promotions` — sigue funcionando porque la policy
    * vieja `promo_select` aún existe pre-migración.
    *
-   * `valid: false` is a refusal of the code, with its reason. An answer that says nothing about the
-   * code (no body, another shape, no session) throws, like a call that failed: the app takes the
-   * home's code out of the field when it is refused (TG-84).
+   * `valid: false` is a refusal of the code, for one of the reasons in PROMO_REFUSALS. Any other
+   * answer (no body, another shape, a reason we do not know, no session) says nothing about the code
+   * and throws, like a call that failed: the app takes the home's code out of the field when it is
+   * refused (TG-84).
    */
   async validatePromoCode(params: {
     code: string;
@@ -2976,36 +2980,27 @@ export const rideService = {
     });
 
     if (!rpcError) {
-      const result = rpcData as {
-        valid?: boolean;
-        promotion_id?: string;
-        code?: string;
-        type?: Promotion['type'];
-        discount_amount?: number;
-        error?: string;
-      } | null;
-      if (result?.valid) {
+      const result = (rpcData ?? {}) as Record<string, unknown>;
+      const { promotion_id: id, discount_amount: discount, error: reason } = result;
+      if (result.valid === true && typeof id === 'string' && id !== '' && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
         return {
           valid: true,
           // Minimal Promotion stub — callers only need id + code + type.
-          promotion: {
-            id: result.promotion_id!,
-            code: result.code!,
-            type: result.type!,
-          } as Promotion,
-          discountAmount: result.discount_amount ?? 0,
+          promotion: { id, code: result.code, type: result.type } as Promotion,
+          discountAmount: discount,
         };
       }
-      if (result?.valid !== false || !result.error || result.error === 'unauthenticated' || result.error === 'forbidden') {
-        throw new Error(`validate_promo_code: the code was not checked (${result?.error ?? 'unexpected answer'})`);
+      if (result.valid === false && typeof reason === 'string' && PROMO_REFUSALS.has(reason)) {
+        return { valid: false, discountAmount: 0, error: reason };
       }
-      return { valid: false, discountAmount: 0, error: result.error };
+      throw new Error(`validate_promo_code: the code was not checked (${typeof reason === 'string' && reason.trim() ? reason : 'unexpected answer'})`);
     }
 
-    // Tolerate missing RPC (migration 00321 not yet applied).
+    // Tolerate missing RPC (migration 00321 not yet applied). This one: a helper it calls that is
+    // missing (42883) is a failed check, not a server without the function.
     const isMissingFn =
       rpcError.code === 'PGRST202' ||
-      /function .* does not exist|could not find the function/i.test(rpcError.message ?? '');
+      /function (?:public\.)?validate_promo_code\b.* does not exist|could not find the function (?:public\.)?validate_promo_code\b/i.test(rpcError.message ?? '');
     if (!isMissingFn) {
       throw rpcError;
     }

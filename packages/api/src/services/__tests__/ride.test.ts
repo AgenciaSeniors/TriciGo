@@ -2732,10 +2732,40 @@ describe('rideService.validatePromoCode', () => {
     ['a refusal without its reason', { valid: false }],
     ['no session', { valid: false, error: 'unauthenticated' }],
     ['another account', { valid: false, error: 'forbidden' }],
+    ['a reason that is an object', { valid: false, error: { code: 'expired' } }],
+    ['a blank reason', { valid: false, error: '   ' }],
+    ['a reason the contract does not have', { valid: false, error: 'internal_error' }],
+    ['valid as a text', { valid: 'false', error: 'expired' }],
+    ['valid as a text, with a discount', { valid: 'false', promotion_id: 'promo-1', discount_amount: 125 }],
+    ['accepted without its promotion', { valid: true, discount_amount: 125 }],
+    ['accepted without its discount', { valid: true, promotion_id: 'promo-1' }],
+    ['accepted with a negative discount', { valid: true, promotion_id: 'promo-1', discount_amount: -5 }],
+    ['accepted with a discount that is a text', { valid: true, promotion_id: 'promo-1', discount_amount: '125' }],
   ])('throws when the answer is not about the code: %s', async (_, data) => {
     mockRpc.mockResolvedValueOnce({ data, error: null });
     await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('validate_promo_code');
     expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each(['invalid', 'expired', 'max_uses', 'already_used', 'phone_required', 'first_ride_only'])('a refusal for «%s» is about the code', async (error) => {
+    mockRpc.mockResolvedValueOnce({ data: { valid: false, error }, error: null });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).resolves.toEqual({ valid: false, discountAmount: 0, error });
+  });
+
+  it('a missing helper of the function is a failed check, not a server without the function', async () => {
+    const error = { code: '42883', message: 'function public._reward_claim_status(uuid, text) does not exist' };
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toMatchObject(error);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Could not find the function public.validate_promo_code(p_code, p_fare_amount, p_user_id) in the schema cache',
+    'function public.validate_promo_code(text, uuid, integer) does not exist',
+  ])('a server without the function still reads the table: %s', async (message) => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42883', message } });
+    mockFrom.mockImplementation(() => { throw new Error('legacy read'); });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('legacy read');
   });
 
   it('rethrows non-missing RPC errors instead of falling back', async () => {

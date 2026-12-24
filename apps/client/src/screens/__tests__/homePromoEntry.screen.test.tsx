@@ -545,6 +545,10 @@ describe('c3 B5: only a refusal of the code takes the home code out', { timeout:
     ['a refusal without its reason', () => json({ valid: false })],
     ['unauthenticated', () => refused('unauthenticated')],
     ['forbidden', () => refused('forbidden')],
+    ['a reason that is not one of the code', () => refused('internal_error')],
+    ['a reason that is an object', () => json({ valid: false, error: { code: 'expired' } })],
+    ['valid as a text, with a discount', () => json({ valid: 'false', promotion_id: PROMO_ID, discount_amount: 125 })],
+    ['a helper of the server missing', () => json({ code: '42883', message: 'function public._reward_claim_status(uuid, text) does not exist' }, { status: 404 })],
     ['503', outage],
   ] as const)('%s: the code stays, with no discount or message, and waits for "Aplicar"', async (_, answer) => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () => (checks() === 1 ? answer() : json({ valid: true, promotion_id: PROMO_ID, discount_amount: 145 })));
@@ -597,6 +601,34 @@ describe('c3 B6: one decision between the code and the partner place', { timeout
     await press(getButton(request));
     await waitFor(() => expect(rideInserts()).toHaveLength(1));
     expect(sentPromo()).toBe(promoId);
+  });
+
+  // Round 2 of the same review: the tap came while the place's answer was on its way.
+  it.each([
+    ['larger', 150, null],
+    ['equal', 125, PROMO_ID],
+    ['smaller', 100, PROMO_ID],
+  ] as const)('the place\'s answer comes after the tap, with a %s discount: only a code that wins goes', async (_, cup, promoId) => {
+    const waiting: Array<(r: Response) => void> = [];
+    const PARTNER = '/rest/v1/rpc/get_partner_discount_for_dropoff';
+    backend.onPath(PARTNER, () => new Promise<Response>((resolve) => { waiting.push(resolve); }));
+    await showHomePromos('HOME10');
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await settled();
+    expect(rideInserts()).toHaveLength(0);
+    await act(async () => { for (const answer of waiting.splice(0)) answer(json({ found: true, place_name: 'Paladar Prueba', discount_cup: cup })); });
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
+    expect(sentPromo()).toBe(promoId);
+  });
+
+  it('no answer from the place in five seconds: the ride goes with the price on the button', async () => {
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => new Promise<Response>(() => {}));
+    await showHomePromos('HOME10');
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await settled();
+    expect(rideInserts()).toHaveLength(0);
+    await waitFor(() => expect(rideInserts()).toHaveLength(1), 8000);
+    expect(sentPromo()).toBe(PROMO_ID);
   });
 
   it('a home code that was not sent is not carried when the ride is canceled', async () => {

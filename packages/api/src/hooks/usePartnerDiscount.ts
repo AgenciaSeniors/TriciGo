@@ -14,12 +14,17 @@ import { partnerPlaceService } from '../services/partner-place.service';
  *
  * `fareCup` is the fare the server discounts: without the stops (discountBaseCup).
  */
-export function usePartnerDiscount(
+export function usePartnerDiscount(...args: Parameters<typeof usePartnerDiscountRead>): PartnerDiscount | null {
+  return usePartnerDiscountRead(...args).discount;
+}
+
+/** The same, telling «there is none» from «the answer is still on its way» (TG-84). */
+export function usePartnerDiscountRead(
   dropoff: { latitude: number; longitude: number } | null | undefined,
   fareCup: number,
   rideMode: 'passenger' | 'cargo',
   quote: unknown,
-): PartnerDiscount | null {
+): { discount: PartnerDiscount | null; pending: boolean } {
   const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null }>();
   const key = dropoff && fareCup > 0 ? [dropoff.latitude, dropoff.longitude, fareCup, rideMode].join(',') : null;
 
@@ -33,5 +38,6 @@ export function usePartnerDiscount(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
   }, [key, quote]);
 
-  return read && read.key === key && read.quote === quote ? read.discount : null;
+  const landed = !!read && read.key === key && read.quote === quote;
+  return { discount: landed ? read.discount : null, pending: key !== null && !landed };
 }

@@ -116,7 +116,7 @@ import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
-import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
+import { usePartnerDiscountRead } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
@@ -3923,7 +3923,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide({ partnerDiscountCup });
+    void confirmRide({ partnerDiscountCup: partnerPending ? undefined : partnerDiscountCup });
   });
   const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4098,7 +4098,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const { discount: partnerDiscount, pending: partnerPending } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
   const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
   const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;

@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService, partnerPlaceService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
@@ -145,6 +145,8 @@ let fareRequestSeq = 0;
  * cancel waits, so "the same ride on screen" no longer says whose loading it is (TG-10 review v3, B1).
  */
 let rideLoadingHolder = 0;
+/** How long a request waits for the partner place's discount, when the tap came before it. */
+const PARTNER_DISCOUNT_WAIT_MS = 5000;
 
 /**
  * Ride actions for the customer flow.
@@ -484,7 +486,8 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it. */
+  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it.
+   *  Undefined while the sheet has no answer yet. */
   const confirmRide = useCallback(async (opts?: { partnerDiscountCup?: number }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
@@ -516,10 +519,6 @@ export function useRideActions() {
     // what is sent: a canceled ride carries its code to the next booking only if it had one.
     const promoResult = promoResultOf(useRideStore.getState());
     if (promoResult !== lastPromoResult) setPromoResult(promoResult);
-    // The server takes the larger of the code's discount and the partner place's, and spends the
-    // code's use even when it loses (00559, 00665). A code the home put there does not go to lose.
-    const sentPromo = promoResult?.valid && !(promoOrigin === 'home' && partnerDiscountWins(promoResult.discountAmount, opts?.partnerDiscountCup ?? 0))
-      ? promoResult : null;
     const guestRequired = !!motoReplacement?.guestRequired;
     const guestOptionsAllowed = allowsGuestRide({
       cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
@@ -775,11 +774,25 @@ export function useRideActions() {
         } catch { /* fall through to coordinates */ }
         return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
       };
-      const [pickupAddressFinal, dropoffAddressFinal] = await Promise.all([
+      // The server takes the larger of the code's discount and the partner place's, and spends the
+      // code's use even when it loses (00559, 00665). A code the home put there does not go to lose,
+      // so when the tap came before the sheet had the place's answer, it is read here, on the fare
+      // that is sent. With no answer in time the code goes: it is the price on the button.
+      const partnerDiscountCup = async (at: { latitude: number; longitude: number }): Promise<number> => {
+        if (!promoResult?.valid || promoOrigin !== 'home' || d.corporateAccountId) return 0;
+        if (opts?.partnerDiscountCup !== undefined) return opts.partnerDiscountCup;
+        const read = partnerPlaceService
+          .getDiscountForDropoff(at.latitude, at.longitude, discountBaseCup(selectedFare), isDelivery ? 'cargo' : 'passenger')
+          .then((place) => (place.found ? place.discount_cup ?? 0 : 0), () => 0);
+        return Promise.race([read, new Promise<number>((resolve) => setTimeout(() => resolve(0), PARTNER_DISCOUNT_WAIT_MS))]);
+      };
+      const [pickupAddressFinal, dropoffAddressFinal, partnerCup] = await Promise.all([
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
+        partnerDiscountCup(d.dropoff.location),
       ]);
       if (scheduleChanged()) return;
+      const sentPromo = promoResult?.valid && !partnerDiscountWins(promoResult.discountAmount, partnerCup) ? promoResult : null;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
