@@ -105,7 +105,7 @@ export function FareRaiseCard({ ride, onRaised }: Props) {
           : <>{t('track.fare_raise_body')} {t('track.fare_raise_keep', { price: pays(ride.estimated_fare_cup) })}</>}
       </p>
       {/* Always in the page, so the answer is read out. */}
-      <p role="status" className={notice ? undefined : 'sr-only'}>{notice}</p>
+      <p role="status" className={notice ? 'track-notice-answer' : 'sr-only'}>{notice}</p>
     </TrackNotice>
   );
 }

@@ -150,7 +150,8 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       console.error('[TipFlow] add_tip failed:', err);
       if (serverRefused(err)) {
         forgetTipSent(rideId);
-        if (/insufficient balance/i.test((err as { message?: string }).message ?? '')) setError('balance');
+        const { code, message = '' } = err as { code?: string; message?: string };
+        if (code === 'TIP_NO_BALANCE' || /insufficient balance/i.test(message)) setError('balance');
         // Or it says no because the ride got its tip from the app while this one was on its way.
         else if (await wentOut()) thank();
         else setError('failed');

@@ -378,7 +378,7 @@ function GiftForm() {
                 <input {...control} type="text" value={note} disabled={submitting} onChange={(e) => { setSendError(null); setNote(e.target.value); }} maxLength={200} placeholder={t('gift.message_placeholder', { defaultValue: '¡Feliz cumple!' })} className="input-base" />
               )}
             </FormField>
-            <div>
+            <div style={{ display: 'grid', gap: '0.75rem' }}>
               {sendError && <FormMessage tone="error">{sendError}</FormMessage>}
               <FormButton id="gift-send" type="submit" disabled={!amountValid || submitting} busy={submitting} missing={amount ? null : t('web:gift.missing_amount')}>
                 {submitting ? t('gift.sending', { defaultValue: 'Enviando…' })

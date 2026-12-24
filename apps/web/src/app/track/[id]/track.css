@@ -346,6 +346,12 @@
   color: var(--text-secondary);
 }
 
+.track-notice-answer {
+  margin-top: 0.5rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 /* ── Who drives ── */
 .track-driver {
   display: flex;
