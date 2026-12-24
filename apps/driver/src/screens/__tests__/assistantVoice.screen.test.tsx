@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import type { AssistantApproval, AssistantCharacter } from '@tricigo/types';
@@ -53,7 +54,7 @@ async function speaking(character: AssistantCharacter = 'pancho') {
   await choose(character);
   await waitFor(() => expect(audioPlayers()).toHaveLength(1));
   await sound({ playing: true, currentTime: 0.1 });
-  expect(byId('assistant-voice-text')!.textContent).toBe(VOICES[character].text);
+  expect(byId('assistant-voice-text')!.textContent).toBe(VOICES[character].words[0]);
   return screen;
 }
 
@@ -153,7 +154,7 @@ describe('the button', () => {
     await street();
     await press(await waitFor(() => getButton(tr('assistant.voice_play', { name: 'Yani' }))));
     await sound({ playing: true, currentTime: 0.1 });
-    expect(byId('assistant-voice-text')!.textContent).toBe(VOICES.yani.text);
+    expect(byId('assistant-voice-text')!.textContent).toBe(VOICES.yani.words[0]);
     await press(getButton(tr('assistant.voice_stop')));
     silent();
     getButton(tr('assistant.voice_play', { name: 'Yani' }));
@@ -196,6 +197,21 @@ describe('the mouth', () => {
     await waitFor(() => expect(mouths()).toEqual(['0', '0', '0']));
     mouth = 2;
     await waitFor(() => expect(mouths()).toEqual(['0', '0', '1']));
+  });
+  it('is not covered by the words on a short phone: the character stands a little higher', async () => {
+    const size = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 1 });
+    const topAt = async (height: number) => {
+      const screen = await renderScreen(() => <CharacterStage character="pancho" mode="talk" height={height} label="Pancho" />);
+      const top = parseFloat(byId('assistant-pose-talk')!.style.top);
+      await screen.unmount();
+      return top;
+    };
+    // The words take the last 76 points and a mouth ends at 212 on a phone of 360.
+    expect(await topAt(318)).toBe(-30);
+    expect(await topAt(275)).toBe(-43);
+    // With big letters there is hardly any picture: the head stays in it.
+    expect(await topAt(190)).toBe(-46);
+    size.mockRestore();
   });
   it('does not move for who asked for less movement, and the words are there', async () => {
     await renderScreen(() => <CharacterStage character="yani" mode="talk" height={300} label="Yani" voice={{ text: 'Oye', mouth: () => 1 }} />);

@@ -34,8 +34,12 @@ describe('mouthAt', () => {
 
 describe('the four greetings', () => {
   it.each(ASSISTANT_CHARACTERS.map(({ id, name }) => [name, id] as const))('%s says who they are, and the mouth lasts what the sound lasts', (name, id) => {
-    const { source, text, mouths } = VOICES[id];
-    expect(text).toContain(name);
+    const { source, words, second, mouths } = VOICES[id];
+    expect(words.join(' ')).toContain(name);
+    // Two lines of a small phone each, so that they do not cover the mouth.
+    for (const part of words) expect(part.length).toBeLessThanOrEqual(62);
+    // The second part comes in when nothing is being said.
+    for (const at of [second - 0.05, second, second + 0.05]) expect(mouthAt(mouths, at)).toBe(-1);
     expect(mouths).toMatch(/^([A-Y][A-Y]|ZZ)+$/);
     // The recordings have 40 kbit a second, always the same.
     const seconds = statSync(join(dirname(fileURLToPath(import.meta.url)), '..', (source as { uri: string }).uri)).size * 8 / 40_000;

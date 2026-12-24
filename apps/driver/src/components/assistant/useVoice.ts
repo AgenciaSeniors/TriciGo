@@ -6,7 +6,7 @@ import type { AssistantCharacter } from '@tricigo/types';
 import { mouthAt, VOICE_TICK_MS, VOICES, type Mouth } from './voices';
 
 export interface Voice {
-  /** The words that are being said, from the first sound to the last one. */
+  /** The words that are being said now, from the first sound to the last one. */
   speaking: string | null;
   /** What the mouth does at this instant. */
   mouth: () => Mouth;
@@ -64,7 +64,8 @@ export function useVoice(): Voice {
         const listener = it.addListener('playbackStatusUpdate', (status) => {
           if (mine !== turn.current) return;
           if (status.playing) {
-            if (!sound.current) setSpeaking(VOICES[character].text);
+            const { words, second } = VOICES[character];
+            setSpeaking(words[status.currentTime < second ? 0 : 1]);
             sound.current = { character, time: status.currentTime, at: performance.now() };
           } else if (status.didJustFinish || (sound.current && !status.isBuffering)) {
             // It ended, or the phone gave the sound to something else: a call.

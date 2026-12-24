@@ -15,6 +15,9 @@ const MOUTHS = [0, 1, 0, 2, -1, 1, 2, 0, 1, -1, -1] as const;
 const ARRIVE_STEPS = 10;
 /** A tablet does not need a head of forty centimetres. */
 const MAX_WIDTH = 520;
+/** On a phone of 360 points: where the mouths end, and what two lines of words take at the end of the picture. */
+const MOUTH_END = 212;
+const WORDS_ROOM = 76;
 
 function useTicks(running: boolean, ms = TICK_MS): number {
   const [tick, setTick] = useState(0);
@@ -88,6 +91,8 @@ export function CharacterStage({ character, mode, height, label, voice, onArrive
   const look = LOOKS[character];
   // Nobody is drawn until the phone says whether it wants movement: whoever arrives was not there.
   const arriving = mode === 'arrive' && still !== true;
+  // On a short phone they stand a little higher, or the words would cover the mouth that says them.
+  const lift = Math.min(Math.max((MOUTH_END * width) / 360 - (height - WORDS_ROOM), 0), 16);
   const pose = mode === 'think' || mode === 'serious' ? mode : mode === 'glad' || mode === 'arrive' ? 'glad' : 'talk';
 
   const arrived = useRef(onArrived);
@@ -103,7 +108,7 @@ export function CharacterStage({ character, mode, height, label, voice, onArrive
         {arriving ? (still === null ? null : (
           <Arrival look={look} width={width} height={height} onArrived={onArrived} />
         )) : (
-          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360, aspectRatio: BODY_RATIO }}>
+          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360 - lift, aspectRatio: BODY_RATIO }}>
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}
@@ -114,7 +119,7 @@ export function CharacterStage({ character, mode, height, label, voice, onArrive
       <SkyFade />
       {voice ? (
         <View testID="assistant-voice-text" pointerEvents="none" style={[styles.words, { backgroundColor: palette.bg.paper }]}>
-          <Text variant="bodySmall" maxFontSizeMultiplier={1.3} style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' }}>{voice.text}</Text>
+          <Text variant="bodySmall" maxFontSizeMultiplier={1.3} style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 19, fontWeight: '600', textAlign: 'center' }}>{voice.text}</Text>
         </View>
       ) : null}
     </View>
@@ -125,5 +130,5 @@ const styles = StyleSheet.create({
   stage: { overflow: 'hidden', alignItems: 'center', backgroundColor: '#E9D5B7' },
   fill: { width: '100%', height: '100%' },
   // Over the edge of the sheet that covers the end of the picture.
-  words: { position: 'absolute', bottom: 32, left: 16, right: 16, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
+  words: { position: 'absolute', bottom: 28, left: 14, right: 14, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5 },
 });

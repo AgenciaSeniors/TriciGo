@@ -46,7 +46,10 @@ describe('useVoice', () => {
     // Asked, and it does not sound yet.
     expect(voice.speaking).toBeNull();
     await act(async () => { last().tell({ playing: true, currentTime: 0.05 }); });
-    expect(voice.speaking).toBe(VOICES.yani.text);
+    expect(voice.speaking).toBe(VOICES.yani.words[0]);
+    // What is said is written when it is said.
+    await act(async () => { last().tell({ playing: true, currentTime: VOICES.yani.second }); });
+    expect(voice.speaking).toBe(VOICES.yani.words[1]);
     await act(async () => { last().tell({ didJustFinish: true, currentTime: 5.6 }); });
     quiet();
   });
@@ -61,18 +64,20 @@ describe('useVoice', () => {
     await act(async () => { last().tell({ playing: true, currentTime: 0.08 }); });
     vi.advanceTimersByTime(300);
     const stuck = voice.mouth();
-    vi.advanceTimersByTime(2000);
-    expect(voice.mouth()).toBe(stuck);
+    for (let ms = 0; ms < 2000; ms += 80) {
+      vi.advanceTimersByTime(80);
+      expect(voice.mouth()).toBe(stuck);
+    }
   });
   it('one voice at a time', async () => {
     await start('pancho');
     await start('mariela');
     expect(audioPlayers()).toHaveLength(2);
     expect(audioPlayers()[0]!.removed).toBe(true);
-    expect(voice.speaking).toBe(VOICES.mariela.text);
+    expect(voice.speaking).toBe(VOICES.mariela.words[0]);
     // What the first one still says is nobody's.
     await act(async () => { audioPlayers()[0]!.tell({ didJustFinish: true }); });
-    expect(voice.speaking).toBe(VOICES.mariela.text);
+    expect(voice.speaking).toBe(VOICES.mariela.words[0]);
     // Twice before the phone is ready: only the last one plays.
     await act(async () => { voice.say('yani'); voice.say('rafa'); });
     expect(audioPlayers().slice(2).map((player) => player.source)).toEqual([VOICES.rafa.source]);
