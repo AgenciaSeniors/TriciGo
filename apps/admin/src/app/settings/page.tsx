@@ -36,11 +36,10 @@ export default function SettingsPage() {
     { href: '/settings/cities', title: t('settings_hub.section_cities_title', { defaultValue: 'Ciudades activas' }), description: t('settings_hub.section_cities_desc', { defaultValue: 'En qué municipios opera TriciGo' }), icon: Building2, group: 'geografia' },
     { href: '/settings/zones', title: t('settings_hub.section_zones_title', { defaultValue: 'Zonas operativas' }), description: t('settings_hub.section_zones_desc', { defaultValue: 'Delimitaciones dentro de cada ciudad' }), icon: Map, group: 'geografia' },
     // Points at the real map. `/settings/live-map` was a second, mapbox-gl
-    // copy whose token (`NEXT_PUBLIC_MAPBOX_TOKEN`) the admin deploy workflow
-    // never passed, so it rendered an empty box in every deployed build —
-    // while `/live-map` (react-leaflet, no token) works and is already in the
-    // sidebar. Removed rather than resuscitated: #642 consolidated the maps
-    // there, and that copy was the leftover.
+    // copy that rendered an empty box in every deployed build, because the
+    // deploy passed no Mapbox token then, while `/live-map` (react-leaflet)
+    // worked and is already in the sidebar. Removed rather than resuscitated:
+    // #642 consolidated the maps there, and that copy was the leftover.
     { href: '/live-map', title: t('settings_hub.section_live_map_title', { defaultValue: 'Mapa en vivo' }), description: t('settings_hub.section_live_map_desc', { defaultValue: 'Visualización operativa en tiempo real' }), icon: MapPin, group: 'geografia' },
     { href: '/settings/pricing', title: t('settings_hub.section_pricing_title', { defaultValue: 'Reglas de tarifa' }), description: t('settings_hub.section_pricing_desc', { defaultValue: 'Base, por km, por minuto, mínimos y cargos' }), icon: DollarSign, group: 'dinero' },
     { href: '/settings/exchange-rate', title: t('settings_hub.section_exchange_title', { defaultValue: 'Tasa de cambio' }), description: t('settings_hub.section_exchange_desc', { defaultValue: 'CUP ↔ TriciCoin y reglas de conversión' }), icon: ArrowLeftRight, group: 'dinero' },
@@ -66,7 +65,7 @@ export default function SettingsPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('settings_hub.page_eyebrow', { defaultValue: 'Sistema · ajustes' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('settings_hub.title', { defaultValue: 'Ajustes' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -85,23 +84,24 @@ export default function SettingsPage() {
               </span>
               <span className="flex-1 border-t border-dashed border-line" aria-hidden="true" />
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {/* Two columns, then three, and one less when large text leaves no room for the title. */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(auto-fill,minmax(max(13rem,calc(50%-0.75rem)),1fr))] lg:grid-cols-[repeat(auto-fill,minmax(max(13rem,calc(33.3%-0.5rem)),1fr))]">
               {groupSections.map((s) => {
                 const Icon = s.icon;
                 return (
                   <Link
                     key={s.href}
                     href={s.href}
-                    className="admin-card group flex items-start gap-3 p-4 transition-colors hover:bg-surface-sunken/50"
+                    className="admin-card group flex items-start gap-[12px] p-[16px] transition-colors hover:bg-surface-sunken/50"
                   >
-                    <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-primary-500">
+                    <span className="flex h-[40px] w-[40px] flex-shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-primary-500">
                       <Icon className="h-4.5 w-4.5" strokeWidth={1.8} />
                     </span>
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-display text-[14px] font-semibold text-ink">{s.title}</h3>
+                      <h3 className="break-words font-display text-title-sm font-semibold text-ink">{s.title}</h3>
                       <p className="mt-0.5 text-[11.5px] text-ink-muted">{s.description}</p>
                     </div>
-                    <ArrowRight className="h-4 w-4 flex-shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+                    <ArrowRight className="h-[16px] w-[16px] flex-shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
                   </Link>
                 );
               })}

@@ -225,7 +225,7 @@ export default function IncidentDetailPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('incidents.page_eyebrow', { defaultValue: 'Operación · incidentes' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {typeLabel} <span className="font-mono text-base text-ink-subtle">#{incident.id.slice(0, 8)}</span>
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
