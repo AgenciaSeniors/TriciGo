@@ -2216,9 +2216,9 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 
 ### Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23)
 
-Los PNG de los marcadores de las dos apps salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
+Los PNG de los marcadores de las dos apps, la web y el panel salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
 
-- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`.
+- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`. Un `<img>` con el mismo ancho y alto los aplasta si no lleva `object-fit: contain`. mapbox-gl registra un `<img>` con su `width` y su `height`: `new Image(80, 80)` también los aplasta (en la web se usa `new Image()` con `pixelRatio`).
 - **Cambiar los dibujos no pide tocar código:** se reemplazan los archivos de esa carpeta (un SVG o un PNG grande con fondo transparente por vehículo) y se corre el script, que recorta, centra y pone el contorno blanco. Para comparar otra versión antes, `--sheet <carpeta>`: aparece en `docs/qa/tg8-vehicles/index.html`, que los dibuja a 28 y 44 puntos, en ocho rumbos, sobre cada superficie y con daltonismo.
 - **La lista de vehículos es una sola: `MAP_VEHICLES`** (`packages/utils/src/markers.ts`). Los registros de las dos apps (`src/components/mapMarkerImages.ts`) se tipan con ella, así que una app no compila si le falta uno, y el nombre de la imagen sale de `vehicleMarkerImage()`.
 - **Un tipo que llega del servidor pasa antes por `isMapVehicle()`.** Con un nombre que nadie registró, Mapbox no dibuja nada y no da error: así, un tipo de vehículo nuevo en la base dejaría al conductor sin marcador en las apps que no lo conocen.
