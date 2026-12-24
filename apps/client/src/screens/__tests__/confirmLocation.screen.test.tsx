@@ -336,10 +336,10 @@ describe('"Confirmar" while the map is still loading its streets', () => {
   });
 
   // rider-map-v5 B3: the camera says it changed when it opens, or on a zoom, without moving its middle.
-  it.each([
+  it.each<[string, () => Promise<[number, number] | null>]>([
     ['cannot say where its middle is', async () => null],
     ['fails when asked', async () => { throw new Error('no'); }],
-  ] as const)('a camera change that brings the same middle keeps the point to confirm, also when the map %s', async (_what, answerCenter) => {
+  ])('a camera change that brings the same middle keeps the point to confirm, also when the map %s', async (_what, answerCenter) => {
     const onConfirm = vi.fn();
     await open({ onConfirm });
     await finishStyle();
