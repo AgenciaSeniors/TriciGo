@@ -3,6 +3,7 @@ import { AppError } from '../errors';
 import type { AppNotification, NotificationLog, NotificationType, PanelPerson } from '@tricigo/types';
 import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { realtimeStatusLogger } from './_realtime-status';
+import { postgrestQuote } from './_search';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 
@@ -666,11 +667,13 @@ export const notificationService = {
    */
   async getSmsPreference(userId: string): Promise<boolean> {
     const supabase = getSupabaseClient();
-    const { data } = await supabase
+    // A failed read is not "off": the settings showed it as the person's choice (TG-17).
+    const { data, error } = await supabase
       .from('users')
       .select('sms_notifications_enabled')
       .eq('id', userId)
-      .single();
+      .maybeSingle();
+    if (error) throw error;
     return data?.sms_notifications_enabled ?? false;
   },
 
@@ -691,7 +694,8 @@ export const notificationService = {
 
   async getPreferences(userId: string) {
     const supabase = getSupabaseClient();
-    const { data } = await supabase.rpc('ensure_notification_preferences', { p_user_id: userId });
+    const { data, error } = await supabase.rpc('ensure_notification_preferences', { p_user_id: userId });
+    if (error) throw error;
     return data as {
       id: string;
       user_id: string;
@@ -728,6 +732,7 @@ export const notificationService = {
    * mail this ride's receipt to the signed-in user's proven address. An optional
    * role selects the rider receipt or driver income statement; the server checks it. The function
    * checks that the caller is the rider or the driver of a completed ride.
+   * `language` is the app's: the e-mail is written in it (Spanish when it has no such version).
    *
    * Resolves only when the receipt went out. Otherwise throws an AppError whose
    * code is the function's error code (`no_proven_email`, `rate_limited`,
@@ -735,12 +740,12 @@ export const notificationService = {
    * `internal`), or `network` when the function could not be reached.
    * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider', language?: string): Promise<void> {
     const supabase = getSupabaseClient();
     let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
       result = await supabase.functions.invoke('send-ride-receipt', {
-        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}), ...(language ? { locale: language } : {}) },
       });
     } catch {
       // supabase-js can reject with the fetch error itself when nothing answered.
@@ -772,14 +777,17 @@ export const notificationService = {
   // ============================================================
 
   /**
-   * Get paginated inbox notifications for a user.
+   * Inbox notifications of a user, newest first. `before` continues after the
+   * last one that was read: an `offset` skips or repeats one when another
+   * arrives, or is marked as read, between two pages. The server answers 1,000
+   * rows at most, whatever the `limit`.
    */
   async getInboxNotifications(
     userId: string,
-    options: { unreadOnly?: boolean; limit?: number; offset?: number } = {},
+    options: { unreadOnly?: boolean; limit?: number; offset?: number; before?: Pick<AppNotification, 'id' | 'created_at'> } = {},
   ): Promise<AppNotification[]> {
     const supabase = getSupabaseClient();
-    const { unreadOnly = false, limit = 20, offset = 0 } = options;
+    const { unreadOnly = false, limit = 20, offset = 0, before } = options;
 
     let query = supabase
       .from('notifications')
@@ -789,9 +797,14 @@ export const notificationService = {
     if (unreadOnly) {
       query = query.eq('read', false);
     }
+    if (before) {
+      const at = postgrestQuote(before.created_at);
+      query = query.or(`created_at.lt.${at},and(created_at.eq.${at},id.lt.${postgrestQuote(before.id)})`);
+    }
 
     query = query
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     const { data, error } = await query;

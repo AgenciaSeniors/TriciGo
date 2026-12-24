@@ -1,14 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { MapPin, Plus, X, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MapPin, Plus, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
 import type { Poi, PoiInput, TriciGoCategory, PoiSource } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -93,18 +94,19 @@ export default function PoisAdminPage() {
     return () => clearTimeout(timer);
   }, [load, search]);
 
-  const resetForm = () => {
-    setForm({ ...emptyForm });
-    setShowForm(false);
-  };
-
-  const openCreate = () => {
-    setForm({ ...emptyForm });
+  // Counts the openings of the form: a late answer only touches the one it was sent from.
+  const opening = useRef(0);
+  const openForm = (next: typeof form) => {
+    opening.current += 1;
+    setForm(next);
+    setSaving(false);
     setShowForm(true);
   };
+  const closeForm = () => setShowForm(false);
+  const openCreate = () => openForm({ ...emptyForm });
 
   const openEdit = (poi: Poi) => {
-    setForm({
+    openForm({
       _editingId: poi.id,
       name: poi.name,
       tricigo_category: (poi.tricigo_category ?? 'other') as TriciGoCategory,
@@ -117,14 +119,15 @@ export default function PoisAdminPage() {
       website: poi.website ?? '',
       hours: poi.hours ?? '',
     });
-    setShowForm(true);
   };
 
   const handleSave = async () => {
+    if (saving) return;
     if (!form.name.trim()) {
       showToast('error', 'El nombre es obligatorio.');
       return;
     }
+    const sentFrom = opening.current;
     setSaving(true);
     try {
       const payload: PoiInput = {
@@ -146,12 +149,14 @@ export default function PoisAdminPage() {
         await poiService.create(payload);
         showToast('success', 'POI creado');
       }
-      resetForm();
-      await load();
+      if (opening.current === sentFrom) closeForm();
+      // Not waited for: the form of another place can be opened meanwhile.
+      void load();
     } catch (err) {
+      // The window stays with what was typed, to try again.
       showToast('error', getErrorMessage(err));
     } finally {
-      setSaving(false);
+      if (opening.current === sentFrom) setSaving(false);
     }
   };
 
@@ -419,139 +424,127 @@ export default function PoisAdminPage() {
       )}
 
       {/* Form modal */}
-      {canAct && showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-neutral-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-neutral-800 sticky top-0 bg-white dark:bg-neutral-900">
-              <h2 className="text-lg font-semibold">
-                {form._editingId ? 'Editar POI' : 'Agregar POI'}
-              </h2>
-              <button onClick={resetForm} className="p-1 hover:bg-surface-sunken rounded">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-xs font-medium mb-1">Nombre *</label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="ej. Paladar Las Margaritas"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Categoría *</label>
-                <select
-                  value={form.tricigo_category}
-                  onChange={(e) => setForm({ ...form, tricigo_category: e.target.value as TriciGoCategory })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                >
-                  {TRICIGO_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Municipio</label>
-                <input
-                  type="text"
-                  value={geoInputValue('municipality', form.municipality)}
-                  onChange={(e) => setForm({ ...form, municipality: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="ej. Centro Habana"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Latitud *</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={form.latitude}
-                  onChange={(e) => setForm({ ...form, latitude: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Longitud *</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={form.longitude}
-                  onChange={(e) => setForm({ ...form, longitude: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-medium mb-1">Dirección</label>
-                <input
-                  type="text"
-                  value={form.address ?? ''}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="ej. Calle 23 e/ M y N"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Provincia</label>
-                <input
-                  type="text"
-                  value={geoInputValue('province', form.province)}
-                  onChange={(e) => setForm({ ...form, province: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="ej. La Habana"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Teléfono</label>
-                <input
-                  type="tel"
-                  value={form.phone ?? ''}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="+5378334501"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Sitio web</label>
-                <input
-                  type="url"
-                  value={form.website ?? ''}
-                  onChange={(e) => setForm({ ...form, website: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="https://ejemplo.com"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1">Horarios</label>
-                <input
-                  type="text"
-                  value={form.hours ?? ''}
-                  onChange={(e) => setForm({ ...form, hours: e.target.value })}
-                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
-                  placeholder="ej. Mo-Su 12:00-23:00"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 p-4 border-t border-neutral-200 dark:border-neutral-800 sticky bottom-0 bg-white dark:bg-neutral-900">
-              <button
-                onClick={resetForm}
-                className="px-4 py-2 rounded border border-neutral-300 dark:border-neutral-700 text-sm"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !form.name.trim()}
-                className="px-4 py-2 rounded bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium disabled:opacity-50"
-              >
-                {saving ? 'Guardando...' : (form._editingId ? 'Guardar' : 'Crear')}
-              </button>
-            </div>
+      <AdminDialog
+        open={canAct && showForm}
+        size="xl"
+        title={form._editingId ? 'Editar POI' : 'Agregar POI'}
+        onClose={closeForm}
+        busy={saving}
+        closeButton
+        actions={
+          <>
+            <DialogButton onClick={closeForm} disabled={saving}>{t('common.cancel')}</DialogButton>
+            <DialogButton tone="primary" onClick={handleSave} disabled={saving || !form.name.trim()}>
+              {saving ? 'Guardando...' : (form._editingId ? 'Guardar' : 'Crear')}
+            </DialogButton>
+          </>
+        }
+      >
+        <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium mb-1">Nombre *</label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="ej. Paladar Las Margaritas"
+            />
           </div>
-        </div>
-      )}
+          <div>
+            <label className="block text-xs font-medium mb-1">Categoría *</label>
+            <select
+              value={form.tricigo_category}
+              onChange={(e) => setForm({ ...form, tricigo_category: e.target.value as TriciGoCategory })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+            >
+              {TRICIGO_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Municipio</label>
+            <input
+              type="text"
+              value={geoInputValue('municipality', form.municipality)}
+              onChange={(e) => setForm({ ...form, municipality: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="ej. Centro Habana"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Latitud *</label>
+            <input
+              type="number"
+              step="0.000001"
+              value={form.latitude}
+              onChange={(e) => setForm({ ...form, latitude: parseFloat(e.target.value) || 0 })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Longitud *</label>
+            <input
+              type="number"
+              step="0.000001"
+              value={form.longitude}
+              onChange={(e) => setForm({ ...form, longitude: parseFloat(e.target.value) || 0 })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium mb-1">Dirección</label>
+            <input
+              type="text"
+              value={form.address ?? ''}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="ej. Calle 23 e/ M y N"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Provincia</label>
+            <input
+              type="text"
+              value={geoInputValue('province', form.province)}
+              onChange={(e) => setForm({ ...form, province: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="ej. La Habana"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Teléfono</label>
+            <input
+              type="tel"
+              value={form.phone ?? ''}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="+5378334501"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Sitio web</label>
+            <input
+              type="url"
+              value={form.website ?? ''}
+              onChange={(e) => setForm({ ...form, website: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="https://ejemplo.com"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Horarios</label>
+            <input
+              type="text"
+              value={form.hours ?? ''}
+              onChange={(e) => setForm({ ...form, hours: e.target.value })}
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              placeholder="ej. Mo-Su 12:00-23:00"
+            />
+          </div>
+        </fieldset>
+      </AdminDialog>
 
       {canAct && (
         <>

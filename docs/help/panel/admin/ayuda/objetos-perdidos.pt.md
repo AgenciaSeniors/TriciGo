@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir um objeto perdido e encerrar o relato",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-lost"
@@ -12,9 +12,11 @@
 }
 ---
 
-1. Abra **Objetos perdidos**. A lista começa em **Reportados**. Para buscar em outras situações, escolha **Todos**. Os rótulos do painel estão em espanhol.
-2. Selecione o relato e confira **Viaje**. Compare **Relato del pasajero** com **Respuesta del conductor**. Se a devolução estiver sendo combinada, confira os detalhes antes de encerrar.
-3. Registre o acompanhamento em **Notas internas** e clique em **Guardar notas**. Revise o texto completo antes de salvar, pois ele substitui a nota anterior.
-4. Use **Cerrar reporte** apenas quando o atendimento terminar. O relato passa para **Cerrados**. Para conferir se o motorista registrou a devolução, procure em **Devueltos**.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-Se a situação mudar durante a análise, abra o relato de novo antes de continuar.
+1. Abra **Objetos perdidos**. A lista começa em **Reportados**. Para buscar em outras situações, escolha **Todos**.
+2. Selecione o relato e compare **Relato del pasajero** com **Respuesta del conductor**. **Viaje** só mostra um código: para saber quem são, procure os 8 primeiros caracteres em **Viajes**.
+3. Escreva o acompanhamento em **Notas internas** e clique em **Guardar notas** antes de abrir outro relato, porque o texto que não foi salvo se perde. O que você salva substitui a nota anterior.
+4. Use **Cerrar reporte** só quando o atendimento terminar de verdade. Se fechar antes da hora, o motorista não poderá mais responder nem registrar a devolução. O relato passa para **Cerrados**. As devoluções que o motorista registrou ficam em **Devueltos**.
+
+Se a situação mudou enquanto você analisava o caso, abra o relato de novo antes de continuar.

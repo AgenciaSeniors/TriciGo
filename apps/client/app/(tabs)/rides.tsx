@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, readErrorKey, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -335,16 +335,11 @@ function WebRidesScreen() {
                     // method. Previously fell back to TRC fields and showed
                     // "0 TRC" for cash rides where only *_fare_cup is set.
                     const rShowTrc = ride.payment_method === 'tricicoin';
-                    // BUG-fare-display-parity: incluir tip en "Total cobrado".
-                    // El RPC no suma tip al final_fare_cup pero el wallet sí
-                    // debita final + tip. Sin esto, la lista muestra menos
-                    // de lo que el rider pagó cuando hay propina.
-                    const rTrc = riderChargedTotalTrc(ride);
-                    const rCup = riderChargedTotal(ride);
-                    const fareLabel =
-                      rShowTrc && rTrc != null
-                        ? formatTRC(rTrc)
-                        : formatCUP(rCup ?? 0);
+                    // TG-123: the status decides what was charged (with the tip).
+                    const rCharge = rideCharge(ride);
+                    const fareLabel = rCharge.kind === 'not_charged'
+                      ? t('common:ride_charge.not_charged')
+                      : rShowTrc ? formatTRC(rCharge.cup) : formatCUP(rCharge.cup);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -448,7 +443,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc && rTrc != null ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -514,6 +509,8 @@ function NativeRidesScreen() {
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // TG-390: why the next page did not come. The rides already here stay.
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(0);
   // Whether the last read came back full, so another page may follow. Counted
@@ -645,11 +642,15 @@ function NativeRidesScreen() {
           setShown({ userId, filters, page });
           covered = true;
           setError(null);
+          setMoreError(null);
         }
       } catch (err) {
         logger.error('Error fetching rides', { error: String(err) });
         // A failed quiet reload leaves the list it had on screen.
-        if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) setError(getErrorMessage(err));
+        if (isCurrentQuery() && seq > appliedSeqRef.current.history && !quiet) {
+          if (page === 0) setError(readErrorKey(err, 'rider/rides'));
+          else setMoreError(readErrorKey(err, 'rider/rides_more'));
+        }
       } finally {
         if (isCurrentQuery()) {
           // A quiet reload that failed leaves the page still being read as it was.
@@ -698,6 +699,14 @@ function NativeRidesScreen() {
     if (hasMore && pageShown) setPage(page + 1);
   }, [hasMore, pageShown, page]);
 
+  // `page` is already the one that failed: the tick reads it again.
+  const retryMore = useCallback(() => {
+    setMoreError(null);
+    setLoading(true);
+    quietReloadRef.current = false;
+    setReloadTick((n) => n + 1);
+  }, []);
+
   // Pull-to-refresh is the same quiet reload as a focus, so successful
   // responses share their ordering, and it refreshes the scheduled rides
   // too: reading them from the history query (which never returns them)
@@ -714,23 +723,17 @@ function NativeRidesScreen() {
     // Previously formatted all rides as TRC, even cash ones whose only
     // populated field is estimated_fare_cup.
     const showTrc = item.payment_method === 'tricicoin';
-    // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
-    // suma tip al final_fare_cup pero el wallet sí debita final + tip.
-    const iTrc = riderChargedTotalTrc(item);
+    // TG-123: the status decides what was charged (with the tip), as in the detail.
     const charge = rideCharge(item);
-    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
+    const iCup = charge.cup;
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    const fareLabel = isCanceled ? formatCUP(charge.cup) :
-      showTrc && iTrc != null
-        ? formatTRC(iTrc)
-        : formatCUP(iCup ?? 0);
+    const fareLabel = showTrc && !isCanceled ? formatTRC(iCup) : formatCUP(iCup);
     // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Desde
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
-    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
-    // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
+    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico.
     const rate = item.exchange_rate_usd_cup;
-    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup ?? 0, rate) : null;
+    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup, rate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
@@ -860,7 +863,7 @@ function NativeRidesScreen() {
               </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
+                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
                 </Text>
               )}
             </View>
@@ -1009,7 +1012,7 @@ function NativeRidesScreen() {
         {error && !loading ? (
           <ErrorState
             title={t('rides_history.error_title', { defaultValue: 'Error al cargar viajes' })}
-            description={error}
+            description={t(error)}
             onRetry={() => {
               setError(null);
               setPage(0);
@@ -1074,7 +1077,14 @@ function NativeRidesScreen() {
               )
             }
             ListFooterComponent={
-              hasMore ? (
+              moreError && !loading ? (
+                <EmptyState
+                  compact
+                  icon="cloud-offline-outline"
+                  title={t(moreError)}
+                  action={{ label: t('common:retry', { defaultValue: 'Reintentar' }), onPress: retryMore }}
+                />
+              ) : hasMore ? (
                 <Button
                   title={t('rides_history.load_more')}
                   variant="outline"

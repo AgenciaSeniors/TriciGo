@@ -15,6 +15,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { NavigationStep } from '@tricigo/utils';
+import { cubanDark } from '@tricigo/theme';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import {
@@ -23,6 +24,7 @@ import {
   compileNativewind,
   contrast,
   hex,
+  over,
   parseColor,
   textColor,
   type NativewindResolver,
@@ -80,6 +82,18 @@ function measure(el: HTMLElement, nw: NativewindResolver) {
 }
 
 describe('navigation banner text', () => {
+  it('paints the navy card and next step even with light NativeWind', async () => {
+    const { nw } = await renderBanner();
+    // NativeWind encodes /95 as an eight-bit alpha channel.
+    const surface = { ...parseColor(cubanDark.bg.elev1)!, a: Math.round(0.95 * 255) / 255 };
+    for (const base of BASES) {
+      const card = backgroundBehind(getByText(/^350 m$/), nw, 'light', base);
+      const strip = backgroundBehind(getByText(/^Luego: /), nw, 'light', base);
+      expect.soft(card).toEqual(over(surface, base));
+      expect.soft(strip).toEqual(parseColor(cubanDark.bg.elev2));
+    }
+  });
+
   it.each([
     ['the maneuver', /^Gira a la derecha/],
     ['the distance to the maneuver', /^350 m$/],
@@ -96,6 +110,19 @@ describe('navigation banner text', () => {
     const { nw } = await renderBanner({ isRerouting: true });
     const m = measure(getByText(/^Recalculando/), nw);
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the arrow stands out as much as a sign on the road, and the orange is left to the step\'s button (TG-8)', async () => {
+    await renderBanner();
+    const banner = document.querySelector<HTMLElement>('[data-testid="nav-banner"]')!;
+    const tile = document.querySelector<HTMLElement>('[data-testid="nav-maneuver"]')!;
+    expect(contrast(parseColor('#111111')!, parseColor(tile.style.backgroundColor)!)).toBeGreaterThan(15);
+    expect(banner.innerHTML).not.toMatch(/255, ?77, ?0|FF4D00|primary-\d/i);
+  });
+
+  it('the next street is not cut short: it has a second line in the same row (TG-8)', async () => {
+    await renderBanner();
+    expect(getComputedStyle(getByText(/^Luego: /)).getPropertyValue('-webkit-line-clamp')).toBe('2');
   });
 
   // The cause, so the fix is not undone: a color class on the banner's Text

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { clearPoiCaches } from '@tricigo/utils';
+import { clearPoiCaches, resolveFixedPlaces } from '@tricigo/utils';
 
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
@@ -62,7 +62,35 @@ async function typeDetails(text: string) {
   });
 }
 
+/** The pencil of the saved place whose row says `text`. */
+const editButton = (text: string) =>
+  [...document.querySelectorAll('li')].find((row) => row.textContent?.includes(text))!
+    .querySelector<HTMLElement>(`[aria-label^="${tr('web.edit_location_named', { ns: 'common', name: '' }).trim()}"]`)!;
+
 describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
+  it.each([
+    ['Casa', undefined, 'home'],
+    ['Trabajo', undefined, 'work'],
+    ['Home', undefined, 'home'],
+    ['Work', undefined, 'work'],
+    ['Casa de prueba', 'home', 'home'],
+    ['Local', 'work', 'work'],
+    ['Casa', 'other', 'others'],
+  ] as const)('keeps the shortcut on a details-only edit of %s (%s)', async (label, kind, slot) => {
+    const place = { label, address: A_FULL, latitude: A.latitude, longitude: A.longitude, ...(kind ? { kind } : {}) };
+    saved = [place];
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain(A_FULL), 8000);
+    await press(editButton(A_FULL));
+    await flush();
+    await typeDetails('Puerta azul');
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1), 8000);
+    expect(saved).toEqual([expect.objectContaining({ ...place, details: 'Puerta azul' })]);
+    const slots = resolveFixedPlaces(saved as (typeof place)[]);
+    expect(slots[slot]).toEqual(slot === 'others' ? saved : saved[0]);
+  });
+
   it('B11: saving Capitolio as Museo keeps the public place, its street and its point, the nickname apart', async () => {
     await renderScreen(SavedLocationsPage);
     await press(await waitFor(() => getButton(tr('web.add_location', { ns: 'common' })), 8000));
@@ -84,8 +112,7 @@ describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
     saved = [{ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, kind: 'other', details: 'Puerta azul' }];
     await renderScreen(SavedLocationsPage);
     await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
-    const edit = [...document.querySelectorAll('button')].find((b) => b.querySelector('svg') && b.parentElement?.textContent?.includes('Museo'));
-    await press(edit as HTMLElement);
+    await press(editButton('Museo'));
     await flush();
     expect(addressField().value).toContain('Capitolio Nacional');
     await press(getButton(tr('save', { ns: 'common' })));
@@ -124,5 +151,42 @@ describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
     await press(getButton(tr('save', { ns: 'common' })));
     await waitFor(() => expect(patches()).toHaveLength(1), 8000);
     expect(saved).toEqual([expect.objectContaining({ label: 'Museo', latitude: A.latitude, longitude: A.longitude })]);
+  });
+});
+
+describe('legacy shortcut choices (TG-242)', () => {
+  const place = { label: 'Casa', address: A_FULL, latitude: A.latitude, longitude: A.longitude };
+  const edit = async () => {
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain(A_FULL));
+    await press(editButton(A_FULL));
+    await flush();
+  };
+
+  it.each(['Casa', 'Oficina'])('does not promote a duplicate renamed to %s', async label => {
+    const home = { ...place, address: 'Primera', kind: 'home' };
+    saved = [home, place];
+    await edit();
+    if (label !== place.label) await typeInto(labelField(), label);
+    await typeDetails('Entrada');
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(saved[0]).toEqual(home);
+    expect(saved[1]).toEqual({ ...place, label, details: 'Entrada', ...(label === 'Casa' ? {} : { kind: 'other' }) });
+  });
+
+  it('an explicit Other choice survives a failed save and retry', async () => {
+    saved = [place];
+    await edit();
+    expect(getButton('Casa').getAttribute('aria-pressed')).toBe('true');
+    await press(getButton('Otro'));
+    backend.onPath('/rest/v1/customer_profiles', () => json({ message: 'offline' }, { status: 503 }));
+    await press(getButton(tr('save', { ns: 'common' })));
+    await flush();
+    expect(getButton('Otro').getAttribute('aria-pressed')).toBe('true');
+    backend.onPath('/rest/v1/customer_profiles', req => restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id }]));
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]?.body).toMatchObject({ saved_locations: [{ ...place, kind: 'other' }] });
   });
 });

@@ -657,6 +657,16 @@ export interface RecordWalletEntry {
   transaction: { id: string; type: string; status: string; reference_type: string | null; reference_id: string | null; description: string | null; created_at: string } | null;
 }
 
+/**
+ * RLS answers an update of somebody without permission with no row and no error: a role that changed
+ * with the page open, or a session closed in another tab. Without this, the panel says it was saved.
+ * The panel has the words for the code (`ops_errors.NOTHING_WRITTEN`).
+ */
+function requireWrittenRow(rows: unknown[] | null): void {
+  if (rows?.length) return;
+  throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
+}
+
 export const adminService = {
   async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
     return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
@@ -1269,11 +1279,13 @@ export const adminService = {
     const supabase = getSupabaseClient();
     // 00441: keep USD anchors in sync so the FX recompute doesn't revert edits.
     const anchored = await withUsdAnchors(updates as Record<string, unknown>);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('service_type_configs')
       .update({ ...anchored, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) throw error;
+    requireWrittenRow(data);
   },
 
   // ==================== PRICING RULES ====================
@@ -1558,11 +1570,13 @@ export const adminService = {
     updates: Partial<Pick<Zone, 'name' | 'is_active'>>,
   ): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('zones')
       .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) throw error;
+    requireWrittenRow(data);
   },
 
   // ==================== PROMOTIONS ====================
@@ -1619,28 +1633,10 @@ export const adminService = {
 
   // ==================== INCIDENTS ====================
 
-  async getIncidents(
-    status?: string,
-    page = 0,
-    pageSize = 20,
-  ) {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('incident_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (status && status !== 'all') {
-      query = query.eq('status', status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data as Record<string, unknown>[];
+  async getIncidentPage(status: string | undefined, page: number, pageSize: number) {
+    let query = getSupabaseClient().from('incident_reports').select('*');
+    if (status && status !== 'all') query = query.eq('status', status);
+    return readPage<Record<string, unknown>>(query, { page, pageSize }, ['created_at']);
   },
 
   /**

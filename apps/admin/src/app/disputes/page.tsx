@@ -365,20 +365,21 @@ export default function DisputesPage() {
                 type="button"
                 onClick={() => handleSelect(d)}
                 aria-current={active ? 'true' : undefined}
-                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
+                className={`flex w-full items-start gap-[12px] px-[16px] py-3 text-left transition-colors ${
                   active ? 'bg-primary-500/[0.08]' : 'hover:bg-surface-sunken'
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Scale className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {reasonLabel(d.reason)}
                     </span>
                     <StatusBadge domain="dispute" status={d.status} />
@@ -426,7 +427,7 @@ export default function DisputesPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('disputes.page_eyebrow', { defaultValue: 'Operación · disputas' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('disputes.title', { defaultValue: 'Disputas' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -455,7 +456,7 @@ export default function DisputesPage() {
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('disputes.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
-            <h2 className="font-display text-[15px] font-semibold text-ink">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t('disputes.tray_title', { defaultValue: 'Disputas' })} ({disputes.length})
             </h2>
           </div>
@@ -483,7 +484,7 @@ export default function DisputesPage() {
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
                     {t('disputes.field_reason', { defaultValue: 'Motivo' })}
                   </p>
-                  <h2 className="font-display text-[17px] font-semibold text-ink">
+                  <h2 className="font-display text-title-md font-semibold text-ink">
                     {reasonLabel(selected.reason)}
                   </h2>
                 </div>
@@ -527,7 +528,7 @@ export default function DisputesPage() {
               )}
 
               <section className="px-5 py-4">
-                <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                   {t('disputes.rider_version', { defaultValue: 'Versión del pasajero' })}
                 </h3>
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -551,7 +552,7 @@ export default function DisputesPage() {
               </section>
 
               <section className="px-5 py-4">
-                <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                   {t('disputes.driver_version', { defaultValue: 'Versión del conductor' })}
                 </h3>
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -585,10 +586,10 @@ export default function DisputesPage() {
               {escalation && (
                 <section className="px-5 pt-4">
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
-                    <h3 className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-800 dark:text-amber-400">
+                    <h3 className="mb-1 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-amber-800 dark:text-amber-400">
                       {t('disputes.escalation_title', { defaultValue: 'Reembolso propuesto' })}
                     </h3>
-                    <p className="font-display text-[15px] font-semibold text-ink">
+                    <p className="font-display text-title font-semibold text-ink">
                       {formatTRC(escalation.suggested_trc)} · {resolutionLabel(escalation.resolution)}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] text-ink-muted">{escalation.reason}</p>
@@ -618,7 +619,7 @@ export default function DisputesPage() {
               {canResolve && (
                 <section className="px-5 py-4">
                   <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4">
-                    <h3 className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-primary-700 dark:text-primary-400">
+                    <h3 className="mb-3 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-primary-700 dark:text-primary-400">
                       {t('disputes.resolve_title', { defaultValue: 'Resolver' })}
                     </h3>
                     <div className="flex flex-col gap-3">
@@ -721,7 +722,7 @@ export default function DisputesPage() {
                 selected.resolution && (
                   <section className="px-5 py-4">
                     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                      <h3 className="font-display text-[14px] font-semibold text-ink">
+                      <h3 className="font-display text-title-sm font-semibold text-ink">
                         {resolutionLabel(selected.resolution)}
                       </h3>
                       {selected.refund_amount_trc != null && selected.refund_amount_trc > 0 && (
@@ -740,7 +741,7 @@ export default function DisputesPage() {
 
               {canAct ? (
                 <section className="px-5 py-4">
-                  <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                  <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                     {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
                   </h3>
                   <textarea
@@ -761,7 +762,7 @@ export default function DisputesPage() {
               ) : fullData ? (
                 // Read-only: the full detail without cases.act. Marketing's view has no notes.
                 <section className="px-5 py-4">
-                  <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                  <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                     {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
                   </h3>
                   {selected.admin_notes?.trim() ? (

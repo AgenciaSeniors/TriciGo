@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
@@ -22,6 +23,7 @@ import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
+import { describeError } from '@/utils/rideActionOutcome';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -37,6 +39,7 @@ function useSteps() {
 }
 
 export default function DocumentsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
@@ -117,7 +120,7 @@ export default function DocumentsScreen() {
         // surfaced as an error — nothing the driver can act on, and a failed
         // hydration only costs a redundant re-upload.
         if (!cancelled) hydratedProfileRef.current = null;
-        console.warn('[Documents] Hydration failed:', getErrorMessage(err));
+        console.warn('[Documents] Hydration failed:', describeError(err));
       })
       .finally(() => {
         if (!cancelled) setHydrating(false);
@@ -372,10 +375,11 @@ export default function DocumentsScreen() {
           })
         : t('onboarding.docs_still_uploading');
 
+  // TG-99: the scroll runs to the bottom edge, and its content ends with the inset.
   return (
-    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right']} scroll bg="dark" statusBarStyle="light-content" padded style={{ paddingBottom: insets.bottom }}>
       <View className="pt-4">
-        <StatusStepper steps={STEPS} currentStep="documents" className="mb-6" />
+        <StatusStepper steps={STEPS} currentStep="documents" variant="dark" className="mb-6" />
 
         <Text variant="h3" color="inverse" className="mb-1">
           {t('onboarding.step_documents')}

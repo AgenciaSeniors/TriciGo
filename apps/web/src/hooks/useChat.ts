@@ -23,23 +23,15 @@
  *   - Toast in mobile → caller decides (we surface a `pendingCount`).
  */
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
+import { AppError, chatService, createChatQueue, isFinalChatSendError, type ChatQueueObserver } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { ChatMessage } from '@tricigo/types';
+import { addChatMessage } from '@tricigo/utils';
 
 const QUEUE_KEY = 'tricigo_chat_outgoing_queue';
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
 const POLL_INTERVAL_MS = 8000;
-
-type QueuedMessage = {
-  localId: string;
-  rideId: string;
-  senderId: string;
-  body: string;
-  attemptCount: number;
-  queuedAt: number;
-};
 
 /** Optimistic UI marker — added to ChatMessage shape on the wire only. */
 export type ChatMessageUI = ChatMessage & {
@@ -47,35 +39,14 @@ export type ChatMessageUI = ChatMessage & {
   _failed?: boolean;
 };
 
-function readQueue(): QueuedMessage[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(QUEUE_KEY);
-    return raw ? (JSON.parse(raw) as QueuedMessage[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeQueue(items: QueuedMessage[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
-  } catch {
-    /* best effort — quota exceeded etc. */
-  }
-}
-
-function enqueue(msg: QueuedMessage): void {
-  const q = readQueue();
-  q.push(msg);
-  writeQueue(q);
-}
-
-function removeFromQueue(localId: string): void {
-  const q = readQueue();
-  writeQueue(q.filter((m) => m.localId !== localId));
-}
+// The rules (one entry per message, one drain for all mounted hooks, only the
+// signed-in account's messages) live in createChatQueue, shared with the two apps.
+const chatQueue = createChatQueue(QUEUE_KEY, {
+  keys: () => Object.keys(window.localStorage),
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+  removeItem: (key) => window.localStorage.removeItem(key),
+});
 
 export interface UseChatResult {
   messages: ChatMessageUI[];
@@ -128,11 +99,9 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       });
 
     msgChannel = chatService.subscribeToMessages(rideId, (msg) => {
-      // Dedup by id — avoids the polling fallback double-inserting.
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
+      // Dedup by id and by key: the poll, or the sender's own bubble, may
+      // already show it.
+      setMessages((prev) => addChatMessage(prev, msg));
     });
 
     // Typing AND presence ride this one channel — a second channel per open
@@ -156,7 +125,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
         const existingIds = new Set(messagesRef.current.map((m) => m.id));
         const newMessages = fresh.filter((m) => !existingIds.has(m.id));
         if (newMessages.length > 0) {
-          setMessages((prev) => [...prev, ...newMessages]);
+          setMessages((prev) => newMessages.reduce(addChatMessage, prev));
         }
       } catch {
         /* network error — next interval will retry */
@@ -180,42 +149,23 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
   // closes that gap.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const drain = async () => {
-      const q = readQueue();
-      if (q.length === 0) return;
-      for (const item of q) {
-        try {
-          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
-          removeFromQueue(item.localId);
-          // Replace the local pending bubble with the real server msg — but
-          // ONLY when the queued item belongs to THIS ride. The queue is
-          // global; injecting another ride's message into the open thread
-          // showed a foreign bubble until reload.
-          if (item.rideId !== rideId) continue;
-          setMessages((prev) => {
-            const without = prev.filter((m) => m.id !== item.localId);
-            if (without.some((m) => m.id === msg.id)) return without;
-            return [...without, msg];
-          });
-        } catch (err) {
-          if (isFinalChatSendError(err)) {
-            // Retrying would get the same answer: forget it.
-            removeFromQueue(item.localId);
-            if (item.rideId === rideId) setMessages((prev) => prev.filter((m) => m.id !== item.localId));
-            continue;
-          }
-          // Still failing — bump attempt count and leave queued.
-          const all = readQueue();
-          writeQueue(all.map((m) => (m.localId === item.localId
-            ? { ...m, attemptCount: m.attemptCount + 1 }
-            : m)));
-        }
-      }
+    const observer: ChatQueueObserver = (item, msg) => {
+      // The queue is global; echo only into this mounted ride's thread.
+      if (item.rideId !== rideId) return;
+      setMessages((prev) => {
+        const without = prev.filter((m) => m.id !== item.localId);
+        return msg ? addChatMessage(without, msg) : without;
+      });
     };
-    if (navigator.onLine) void drain();
+    const stopObserving = chatQueue.observe(observer);
+    const drain = () => { void chatQueue.drain(); };
+    if (navigator.onLine) drain();
     window.addEventListener('online', drain);
-    return () => window.removeEventListener('online', drain);
-  }, [rideId]);
+    return () => {
+      stopObserving();
+      window.removeEventListener('online', drain);
+    };
+  }, [rideId, userId]);
 
   // ── Send (optimistic + queue on failure) ──
   const sendMessage = useCallback(async (body: string) => {
@@ -238,25 +188,23 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
     ]);
 
     try {
-      const msg = await chatService.sendMessage(rideId, userId, trimmed);
+      const msg = await chatService.sendMessage(rideId, userId, trimmed, localId);
       setMessages((prev) => {
         const without = prev.filter((m) => m.id !== localId);
-        if (without.some((m) => m.id === msg.id)) return without;
-        return [...without, msg];
+        return addChatMessage(without, msg);
       });
     } catch (err) {
       // The server gives the same answer on every retry: drop the bubble, say why.
-      if (isFinalChatSendError(err)) {
+      if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(userId))) {
         setMessages((prev) => prev.filter((m) => m.id !== localId));
         setSendError(err instanceof AppError ? err.message : t('chat.send_failed', { defaultValue: 'No se pudo enviar el mensaje.' }));
         return;
       }
-      enqueue({
+      await chatQueue.enqueue({
         localId,
         rideId,
         senderId: userId,
         body: trimmed,
-        attemptCount: 1,
         queuedAt: Date.now(),
       });
       // Keep the bubble visible with _pending so the user knows it's queued.

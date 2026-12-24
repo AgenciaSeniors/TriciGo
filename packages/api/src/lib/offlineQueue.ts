@@ -102,13 +102,23 @@ export function registerOfflineMutation(
   if (isOnline) void processQueue();
 }
 
+const reconnectListeners = new Set<() => void>();
+
+/** Signal physical connectivity transitions, independent of queue retries. */
+export function onDeviceReconnect(listener: () => void) {
+  reconnectListeners.add(listener);
+  return () => { reconnectListeners.delete(listener); };
+}
+
 /**
  * Set online/offline status.
  */
 export function setOnlineStatus(online: boolean) {
+  const reconnected = online && !deviceOnline;
   deviceOnline = online;
   isOnline = online;
   if (online) void processQueue();
+  if (reconnected) reconnectListeners.forEach(listener => listener());
 }
 
 /** A request failed on the network. The device may still report a connection. */
