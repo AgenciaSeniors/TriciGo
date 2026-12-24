@@ -475,9 +475,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // Add-stop flow (parity con RideActiveView): pick address → estimate the
   // fare delta → confirm → addWaypointToActiveRide → refetch the list.
   // TG-353: the minutes the stop adds as the trip will show them: the server sets the duration from
-  // the distance plus the detour with the booking's per-vehicle model (00795), not 25 km/h.
+  // the distance plus the detour with the booking's per-vehicle model (00795), not 25 km/h, and it
+  // changes from the minutes the trip shows now, which can be another vehicle's after a service change.
   const extraMinFromKm = (km: number) =>
-    (ride ? addedTripMinutes(ride.estimated_distance_m, km * 1000, ride.service_type) : null) ?? 0;
+    (ride ? addedTripMinutes(ride.estimated_distance_m, km * 1000, ride.service_type, ride.estimated_duration_s) : null) ?? 0;
 
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);

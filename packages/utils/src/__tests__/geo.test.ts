@@ -295,6 +295,21 @@ describe('addedTripMinutes (TG-353)', () => {
     expect(addedTripMinutes(null, 1000, 'moto_standard')).toBeNull();
     expect(addedTripMinutes(5000, Number.NaN, 'moto_standard')).toBeNull();
   });
+
+  it('counts from the minutes the trip shows when it has them (cross-review r9, R1)', () => {
+    // A car trip of 6000 m (914 s) moved to a triciclo keeps its 914 s: the stop takes it to the
+    // triciclo's minutes for 7000 m, 10 more than the 16 it shows.
+    expect(vehicleTripMinutes(7000, 'triciclo_basico')).toBe(26);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 914)).toBe(10);
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 1320)).toBe(4);
+    // Without stored minutes, or with ones the trip cannot show, the vehicle's.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', null)).toBe(
+      vehicleTripMinutes(7000, 'triciclo_basico')! - vehicleTripMinutes(6000, 'triciclo_basico')!,
+    );
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 0)).toBe(addedTripMinutes(6000, 1000, 'triciclo_basico'));
+    // Stored minutes longer than the new total: nothing added, never negative.
+    expect(addedTripMinutes(6000, 1000, 'triciclo_basico', 5000)).toBe(0);
+  });
 });
 
 describe('vehicleTripMinutes', () => {
