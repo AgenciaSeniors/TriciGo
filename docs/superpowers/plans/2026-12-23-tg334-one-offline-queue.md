@@ -88,7 +88,7 @@ a rating that was sent is not changed. Now it is the same without one (decided o
 - **One way out** (B3): `send()` asks for the session of whoever the work belongs to, for the first
   request and for every one after it.
 - **Help opened without a connection** (B4) keeps the form and the questions. The error is where the
-  list goes, in both apps. The driver's one said "No hay tickets".
+  list goes, in both apps. The driver's one said "No tienes tickets de soporte".
 - **The last attempt is stored as failed before it goes out** (B5). If the phone takes no more writes,
   the next start does not send it again by itself. If it does not take that one either, the attempt
   waits for the phone.
