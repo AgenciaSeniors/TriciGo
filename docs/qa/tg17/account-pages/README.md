@@ -15,6 +15,7 @@ header (from `master`) and `soporte` changed, so only `soporte` was repeated.
 | `foto` | The crop of the photo, in /profile/edit |
 | `seguridad` `contactos` | /profile/safety, trusted-contacts |
 | `lugares` `lugares-nuevo` `preferencias` `recurrentes` | saved-locations (and its form), ride-preferences, recurring-rides |
+| `elegir-mapa` | "Elegir en el mapa" of a saved place: what the button did, and now to the map, to the point and back to the form |
 | `referidos` | /profile/referral |
 | `empresa` `empresa-solicitud` | /profile/corporate and /empresas/registro |
 | `soporte` `ticket` | /support with a session, and one ticket |
@@ -40,5 +41,5 @@ The states of `avisos`, a balance that could not be read again and a "Ver más"
 that failed were measured the same way: 576 more views, only the referral link
 and the word "Unread" that only a screen reader reads.
 
-`avisos` is the only sheet taken after the site changed to Inter (#2073): the
-others show the same pages in Montserrat.
+`avisos` and `elegir-mapa` were taken after the site changed to Inter (#2073):
+the others show the same pages in Montserrat.

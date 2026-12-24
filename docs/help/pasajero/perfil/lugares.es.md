@@ -15,7 +15,7 @@
 
 1. Abre **Perfil**, entra en **Lugares guardados** y toca **Agregar lugar**.
 2. Ponle un nombre que reconozcas, como «Casa de mi abuela». Elige **Casa**, **Trabajo** u **Otro**.
-3. Busca la dirección y elige un resultado, o marca el punto en el mapa. Escribirla sin elegirla no basta. Comprueba que el punto caiga en la entrada correcta.
+3. Busca la dirección y elige un resultado, o marca el punto en el mapa. En la web, toca **Elegir en el mapa**, marca el punto y toca **Usar este punto**. Escribirla sin elegirla no basta. Comprueba que el punto caiga en la entrada correcta.
 4. Si quieres, añade una referencia para el conductor, como «Entrada por la calle lateral». Toca **Guardar** y comprueba que el lugar aparezca en la lista. Si el botón está apagado, falta el nombre o elegir la dirección.
 
 ## Usarlo en un viaje
