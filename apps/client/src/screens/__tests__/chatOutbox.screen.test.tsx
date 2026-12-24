@@ -250,3 +250,54 @@ describe('Rider app: a message the server will never take', () => {
     expect(vi.mocked(Toast.show).mock.calls.map(([t]) => t.text1)).toEqual(['El chat de este viaje ya se cerró.']);
   });
 });
+
+/** ride_messages as the server has it: the guard (BEFORE INSERT) answers before the unique index. */
+function server() {
+  const rows: Record<string, unknown>[] = [];
+  let loseNext = true;
+  backend.onPath('/rest/v1/ride_messages', async (req) => {
+    if (req.method !== 'POST') return restRowsResponse(req, rows);
+    const body = req.body as { body: string; client_key: string };
+    sent.push(body.body);
+    if (rideStatus !== 'in_progress') return chatClosed();
+    if (rows.some((r) => r.client_key === body.client_key)) {
+      return json({ code: '23505', message: 'duplicate key value violates unique constraint "ride_messages_sender_client_key"' }, { status: 409 });
+    }
+    rows.push({ ...body, id: `row-${rows.length}`, created_at: new Date().toISOString(), read_at: null });
+    if (loseNext) { loseNext = false; throw new TypeError('Network request failed'); }
+    return json(rows[rows.length - 1], { status: 201 });
+  });
+  return rows;
+}
+
+describe('the server saved it, its answer was lost, and the ride ended before the retry', () => {
+  it('app open: never says that a delivered message was not sent', async () => {
+    const show = vi.spyOn(Toast, 'show');
+    rideStatus = 'in_progress';
+    const rows = server();
+    await store(waiting('a', 'Estoy en la esquina'));
+    await renderScreen(App);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(rows).toHaveLength(1); // the driver has it
+
+    rideStatus = 'completed';
+    await flush();
+    for (const listener of foreground) listener('active');
+    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    await flush();
+    expect(rows).toHaveLength(1);
+    expect(show.mock.calls.map((c) => [(c[0] as { text1?: string }).text1, (c[0] as { text2?: string }).text2])).toEqual([]);
+  });
+
+  it('app closed between the save and the removal, opened after the ride', async () => {
+    const show = vi.spyOn(Toast, 'show');
+    rideStatus = 'completed';
+    const rows = server();
+    rows.push({ id: 'row-0', ride_id: RIDE_ID, sender_id: ME.id, body: 'Ya bajo', client_key: 'a', created_at: new Date().toISOString(), read_at: null });
+    await store(waiting('a', 'Ya bajo')); // the entry was still there when the app died
+    await renderScreen(App);
+    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    await flush();
+    expect(show.mock.calls.map((c) => (c[0] as { text1?: string }).text1)).toEqual([]);
+  });
+});

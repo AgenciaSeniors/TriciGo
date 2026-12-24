@@ -10,14 +10,17 @@ import { AppError } from '../errors';
 
 /**
  * Whether a failed send should be dropped instead of queued for retry: the
- * ride's chat closed, the message is too long, or it did not pass validation.
+ * ride's chat closed, the message is too long, it did not pass validation, or
+ * the database cannot store it (22: an invalid value, 23: a constraint).
  * Retrying gives the same answer, so the offline queues would hold it forever.
  */
 export function isFinalChatSendError(err: unknown): boolean {
   if (err instanceof AppError) {
     return err.code === 'CHAT_CLOSED' || err.code === 'CHAT_MESSAGE_LENGTH' || err.code === 'VALIDATION_ERROR';
   }
-  return err instanceof Error && err.message.startsWith('Validation error');
+  if (err instanceof Error && err.message.startsWith('Validation error')) return true;
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^2[23][0-9A-Z]{3}$/.test(code);
 }
 
 /**
@@ -140,13 +143,14 @@ export const chatService = {
       // Nothing was saved, so sending it without the key cannot repeat it.
       ({ data, error } = await insert(row));
     }
+    const readSaved = () => supabase
+      .from('ride_messages')
+      .select('*')
+      .eq('sender_id', valid.senderId)
+      .eq('client_key', valid.clientKey ?? '')
+      .maybeSingle();
     if (error && valid.clientKey && error.code === '23505' && error.message.includes(CLIENT_KEY_INDEX)) {
-      const { data: saved } = await supabase
-        .from('ride_messages')
-        .select('*')
-        .eq('sender_id', valid.senderId)
-        .eq('client_key', valid.clientKey)
-        .maybeSingle();
+      const { data: saved } = await readSaved();
       // It is saved even if it cannot be read back now. The stand-in carries
       // the key, so `addChatMessage` swaps it for the row when that arrives.
       return (saved as ChatMessage | null) ?? {
@@ -161,6 +165,13 @@ export const chatService = {
       // 00653: the chat closes when the ride ends, and a message is at most
       // 1000 characters. The server's message is a sentence for the user.
       if (error.details === 'chat_closed' && error.message) {
+        // The guard answers before the key does, so a message whose answer was lost looks refused
+        // once the ride ended. The rider can still read it. A driver cannot (00295).
+        if (valid.clientKey) {
+          const { data: saved, error: unread } = await readSaved();
+          if (unread) throw unread;
+          if (saved) return saved as ChatMessage;
+        }
         throw new AppError(error.message, 'CHAT_CLOSED', 409);
       }
       if (error.details === 'chat_message_length' && error.message) {

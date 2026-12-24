@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '@tricigo/types';
+import { forgetOnDevice } from '../accountDeletion';
 import { createChatQueue, type QueuedChatMessage } from '../chatQueue';
 import { chatService } from '../services/chat.service';
 import { AppError } from '../errors';
 
-const session = vi.hoisted(() => ({ userId: null as string | null }));
-vi.mock('../services/_caller', () => ({ currentCallerId: async () => session.userId }));
+const session = vi.hoisted(() => ({ userId: null as string | null, hang: false }));
+vi.mock('../services/_caller', () => ({
+  currentCallerId: async () => {
+    if (session.hang) { session.hang = false; await new Promise(() => {}); }
+    return session.userId;
+  },
+}));
 const web = vi.hoisted(() => ({ locks: undefined as unknown }));
 vi.mock('../webLockManager', () => ({
   originalWebLockManager: () => web.locks,
@@ -574,11 +580,16 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     expect(await queue.send(item('not-asked'))).toBe('waiting');
     expect(d.ids()).toEqual(['not-asked']);
 
-    ask = async () => {};
+    // The heartbeat arrived and the ride is still not theirs: it can come back with the next one (00686).
+    const later = device();
+    const again = createChatQueue(NAME, later.storage, async () => {});
     send.mockRejectedValue(closed());
-    expect(await queue.send(item('gone'))).toBe('rejected');
-    await queue.drain(); // the one that waited was asked for too
-    await vi.waitFor(() => expect(d.ids()).toEqual([]));
+    expect(await again.send(item('gone'))).toBe('waiting');
+    expect(later.ids()).toEqual(['gone']);
+    await vi.waitFor(async () => {
+      await again.drain();
+      expect(later.ids()).toEqual([]);
+    });
   });
 
   it('a message the server can never save is dropped without asking about the ride', async () => {
@@ -608,5 +619,99 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     expect(queue.isWatched('ride')).toBe(false);
     await queue.send(item('later'));
     expect(heard).toHaveLength(3);
+  });
+});
+
+const never = () => new Promise<never>(() => {});
+
+describe('chat queue: order', () => {
+  it('two messages, the first request fails once: they arrive in order', async () => {
+    const d = device({ ...item('1-Voy al porton'), queuedAt: 1 }, { ...item('2-El azul, no el verde'), queuedAt: 2 });
+    const server: string[] = [];
+    let n = 0;
+    send.mockImplementation(async (_r, _s, body, key) => {
+      if (++n === 1) throw new Error('Network request failed');
+      server.push(body);
+      return { id: `row-${key}` } as ChatMessage;
+    });
+    const q = queueOn(d);
+    await q.drain();
+    await q.drain();
+    expect(server).toEqual(['1-Voy al porton', '2-El azul, no el verde']);
+  });
+});
+
+describe('chat queue: a call that never answers does not stop it (TG-471)', () => {
+  it.each(['keys', 'getItem', 'setItem', 'removeItem'] as const)('storage %s', async (method) => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    const queue = queueOn(d);
+    d.hold[method] = never();
+    const stop = queue.start(ME);
+    if (method === 'setItem') void queue.send(item('hung'));
+    await vi.advanceTimersByTimeAsync(50);
+    d.hold[method] = undefined; // only the calls already made never answer
+    let outcome = 'stuck';
+    void queue.send({ ...item('later'), queuedAt: 5 }).then((o) => { outcome = o; });
+    await vi.advanceTimersByTimeAsync(60_000);
+    stop();
+    vi.useRealTimers();
+    expect(outcome).toBe('sent');
+    expect(new Set(sentKeys())).toEqual(new Set(method === 'setItem' ? ['first', 'hung', 'later'] : ['first', 'later']));
+  });
+});
+
+describe('chat queue: an answer that will never change', () => {
+  it('a 22xxx refusal (a body Postgres cannot store) is not retried for ever', async () => {
+    vi.useFakeTimers();
+    const d = device(item('bad'));
+    const heard: string[] = [];
+    const q = queueOn(d);
+    q.observe((m) => heard.push(m.localId));
+    send.mockRejectedValue({ code: '22P05', message: 'unsupported Unicode escape sequence', details: '\\u0000 cannot be converted to text.' });
+    const stop = q.start(ME);
+    await vi.advanceTimersByTimeAsync(3600_000);
+    stop();
+    vi.useRealTimers();
+    expect({ tries: send.mock.calls.length, heard }).toEqual({ tries: 1, heard: ['bad'] });
+  });
+});
+
+describe('chat queue: the session never answers once', () => {
+  it('an hour of timers, notices and new messages still sends what waits', async () => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    const q = queueOn(d);
+    session.hang = true;
+    const stop = q.start(ME);
+    await vi.advanceTimersByTimeAsync(60_000);
+    let out = 'STUCK';
+    void q.send(item('later')).then((o) => { out = o; });
+    for (let i = 0; i < 60; i++) { void q.drain(); await vi.advanceTimersByTimeAsync(60_000); }
+    stop();
+    vi.useRealTimers();
+    expect({ out, sent: sentKeys() }).toEqual({ out: 'sent', sent: ['first', 'later'] });
+  });
+});
+
+describe('chat queue: a deleted account', () => {
+  it('takes its messages off the device, also from the old list, and only its own', async () => {
+    const d = device(item('mine'), item('theirs', OTHER));
+    d.items.set(NAME, JSON.stringify([item('old')]));
+    queueOn(d);
+    await forgetOnDevice(ME);
+    expect(d.ids()).toEqual(['theirs']);
+  });
+
+  it('a storage that never answers does not hold the person there', async () => {
+    vi.useFakeTimers();
+    const d = device(item('mine'));
+    d.hold.keys = never();
+    queueOn(d);
+    let done = false;
+    void forgetOnDevice(ME).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(3_100);
+    vi.useRealTimers();
+    expect(done).toBe(true);
   });
 });

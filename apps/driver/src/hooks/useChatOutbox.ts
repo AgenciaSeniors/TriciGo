@@ -11,15 +11,18 @@ import { useAuthStore } from '@/stores/auth.store';
 // Not sent and not said yet to have been seen: a second notice counts the first ones.
 let unseen: QueuedChatMessage[] = [];
 
-/** A message the server will never take, with its chat closed: say it, and lead there. */
+/**
+ * A message the server will never take, with its chat closed: say it, and lead there. "May not": once the
+ * ride ended a driver cannot read the chat, so one that did arrive and lost its answer looks the same.
+ */
 function tellNotSent(item: QueuedChatMessage, reason: unknown): void {
   unseen = [...unseen, item];
   const closed = reason instanceof AppError && reason.code === 'CHAT_CLOSED';
   Toast.show({
     type: 'error',
     text1: unseen.length === 1
-      ? i18next.t('driver:chat.not_sent', { message: item.body, defaultValue: 'No se envió: «{{message}}»' })
-      : i18next.t('driver:chat.not_sent_count', { count: unseen.length, defaultValue: 'No se enviaron {{count}} mensajes' }),
+      ? i18next.t('driver:chat.not_sent', { message: item.body, defaultValue: 'Puede que no se haya enviado: «{{message}}»' })
+      : i18next.t('driver:chat.not_sent_count', { count: unseen.length, defaultValue: 'Puede que no se hayan enviado {{count}} mensajes' }),
     text2: closed
       ? i18next.t('driver:chat.not_sent_closed', { defaultValue: 'El chat ya se cerró. Toca para verlo.' })
       : i18next.t('driver:chat.not_sent_open', { defaultValue: 'Toca para abrir el chat.' }),

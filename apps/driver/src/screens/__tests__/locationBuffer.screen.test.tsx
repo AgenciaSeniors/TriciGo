@@ -70,11 +70,12 @@ const callerOf = (req: FakeRequest): string | null => {
 /** The app starts: its modules are new, the phone's storage is not. */
 async function startApp() {
   vi.resetModules();
-  const [{ setSupabaseClient }, { useDriverStore }, hook, buffer] = await Promise.all([
+  const [{ setSupabaseClient }, { useDriverStore }, hook, buffer, { forgetOnDevice }] = await Promise.all([
     import('@tricigo/api'), import('@/stores/driver.store'), import('@/hooks/useDriverLocation'), import('@/services/locationBuffer'),
+    import('../../../../../packages/api/src/accountDeletion'),
   ]);
   setSupabaseClient(backend.client);
-  return { useDriverStore, hook, buffer };
+  return { useDriverStore, hook, buffer, forgetOnDevice };
 }
 type App = Awaited<ReturnType<typeof startApp>>;
 
@@ -92,7 +93,7 @@ const uploads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.parse('2026-12-24T12:20:00Z') });
   saved.length = 0;
   refuse = () => null;
   heartbeat = () => json({ success: true });
@@ -158,23 +159,52 @@ describe('two drivers on one phone', () => {
     expect(await stored()).toHaveLength(3);
   });
 
+  it('a refusal that comes back once the account changed drops nothing', async () => {
+    await store(...points(1, 3));
+    const app = await startApp();
+    await signIn(app, ME);
+    // An answer about the points, given to the next session.
+    refuse = () => {
+      app.useDriverStore.setState({ profile: OTHER.profile as never });
+      return json({ code: '23503', message: 'violates foreign key constraint' }, { status: 409 });
+    };
+    await openHome(app, ME);
+    await wait(10_000);
+    expect(await stored()).toHaveLength(3);
+  });
+
   it('a long trip of one does not push out what the other has waiting', async () => {
     await store(...points(1, 5, OTHER.profile.id));
     const app = await startApp();
     await app.buffer.initLocationBuffer();
-    for (const p of points(101, 640)) app.buffer.bufferLocation(p);
+    // One every 5 s, as the queue keeps them.
+    const trip = Array.from({ length: 540 }, (_, i) => point(100 + i * 5));
+    for (const p of trip) app.buffer.bufferLocation(p);
     await wait(6_000);
     const left = await stored();
     expect(left.filter((p) => p.driverId === OTHER.profile.id)).toHaveLength(5);
-    expect(left.filter((p) => p.driverId === ME.profile.id).map(second)).toEqual(points(141, 640).map(second));
+    expect(left.filter((p) => p.driverId === ME.profile.id).map(second)).toEqual(trip.slice(-500).map(second));
   });
 
   it('deleting an account takes its points off the phone, and only its own', async () => {
     await store(...points(1, 3), ...points(4, 6, OTHER.profile.id));
     const app = await startApp();
-    await app.buffer.forgetBufferedLocations(ME.profile.id);
+    app.useDriverStore.setState({ profile: ME.profile as never });
+    await app.forgetOnDevice(ME.user.id);
     expect((await stored()).map((p) => p.driverId)).toEqual(Array(3).fill(OTHER.profile.id));
   });
+});
+
+it('a point of more than a day ago goes away: nobody would use it, and its driver may never come back', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  await store(...points(1, 3, OTHER.profile.id).map((p) => ({ ...p, timestamp: Date.now() - day - 1_000 })), { ...point(4), timestamp: Date.now() - day / 2 });
+  refuse = unavailable;
+  const app = await startApp();
+  await signIn(app, ME);
+  await openHome(app, ME);
+  app.buffer.bufferLocation({ ...point(5), timestamp: Date.now() });
+  await wait(20_000);
+  expect((await stored()).map((p) => p.driverId)).toEqual([ME.profile.id, ME.profile.id]);
 });
 
 describe('a point the server refuses for good', () => {
@@ -209,29 +239,31 @@ describe('a point the server refuses for good', () => {
     expect(await stored()).toEqual([]);
   });
 
-  it('and still waits when the heartbeat said yes and the ride came back only with the next one', async () => {
+  it('and still waits when the heartbeat said yes and the ride came back with a later one', async () => {
     await store(...points(1, 25));
     let beats = 0;
-    refuse = () => (beats > 1 ? null : rlsRefusal());
+    refuse = () => (beats > 10 ? null : rlsRefusal());
     heartbeat = () => { beats++; return json({ success: true }); };
     const app = await startApp();
     await signIn(app, ME);
     await openHome(app, ME);
-    await wait(20_000);
+    await wait(14 * 60_000);
     expect(savedSeconds()).toEqual(points(1, 25).map(second));
   });
 
-  it('and is dropped when it is still not this driver’s in a later send: whole, without holding up another ride', async () => {
-    await store(...points(1, 500), ...points(501, 503).map((p) => ({ ...p, rideId: OTHER_RIDE })));
+  it('and is dropped when it can no longer come back: whole, without holding up another ride', async () => {
+    await store(...points(1, 400), ...points(401, 403).map((p) => ({ ...p, rideId: OTHER_RIDE })));
     refuse = (rows) => (rows.some((r) => r.ride_id === RIDE) ? rlsRefusal() : null);
     const app = await startApp();
     await signIn(app, ME);
     await openHome(app, ME);
     await wait(20_000);
-    expect(savedSeconds()).toEqual([501, 502, 503]);
+    expect(savedSeconds()).toEqual([401, 402, 403]);
+    expect(await stored()).toHaveLength(400);
+    await wait(21 * 60_000);
     expect(await stored()).toEqual([]);
-    // Two sends that ask twice each, and the other ride's. By halves it was about two for each point.
-    expect(uploads().length).toBeLessThanOrEqual(5);
+    // Once a minute, asked twice, and the other ride's. By halves it was about two for each point.
+    expect(uploads().length).toBeLessThanOrEqual(45);
   });
 
   it.each([
@@ -294,11 +326,11 @@ describe('the background task writes to the same queue', () => {
     await backend.signIn(ME.user);
     refuse = unavailable;
     await startTask(ME);
-    for (let n = 1; n <= 6; n++) {
+    for (let n = 0; n < 18; n += 3) {
       await task.run!(batch(n));
       await vi.advanceTimersByTimeAsync(3_000);
     }
-    expect((await stored()).length).toBeGreaterThanOrEqual(4);
+    expect((await stored()).map(second)).toEqual(expect.arrayContaining([0, 6]));
   });
 
   it('its first try does not go out with the session of whoever opened the app since', async () => {
@@ -336,16 +368,15 @@ describe('a call that never answers', () => {
     expect(savedSeconds()).toEqual([1, 2, 3]);
   });
 
-  it('nor when it is the storage, and what could not be read is not written over', async () => {
+  it('nor when it is the storage: what it has goes out, and the rest is not written over', async () => {
     await store(...points(1, 3));
     const app = await startApp();
     vi.spyOn((await import('@react-native-async-storage/async-storage')).default, 'getItem').mockImplementationOnce(never);
     app.buffer.bufferLocation(point(50));
     await signIn(app, ME);
     await openHome(app, ME);
-    await wait(40_000);
-    expect(savedSeconds()).toEqual([50]);
-    expect((await stored()).map(second)).toEqual([1, 2, 3]);
+    await wait(20_000);
+    expect(savedSeconds()).toEqual([1, 2, 3, 50]);
   });
 });
 
@@ -383,3 +414,28 @@ describe('a phone that cannot read its storage', () => {
     expect(await stored()).toEqual([]);
   });
 });
+
+it('a 12-minute trip without a connection keeps the pickup in its trail', async () => {
+  const app = await startApp();
+  await signIn(app, ME);
+  const { setOnlineStatus } = await import('@tricigo/api');
+  const Location = await import('expo-location');
+  let fix: (loc: unknown) => void = () => {};
+  vi.spyOn(Location, 'watchPositionAsync').mockImplementation((async (_o: unknown, cb: (l: unknown) => void) => { fix = cb; return { remove: () => undefined }; }) as never);
+  setOnlineStatus(false);
+  refuse = () => { throw new TypeError('Network request failed'); };
+  const Home = () => { app.hook.useDriverLocationTracking(ME.profile.id, true, RIDE); return null; };
+  await renderScreen(Home);
+  await wait(1_000);
+  const start = Date.now();
+  // The watcher's own options during a trip: a fix a second, every 3 m (12 min at 35 km/h).
+  for (let s = 0; s < 720; s++) {
+    fix({ coords: { latitude: 23.13 + s * 0.00009, longitude: -82.35, heading: 1, speed: 10, accuracy: 5 }, timestamp: Date.now() });
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+  refuse = () => null;
+  setOnlineStatus(true);
+  await wait(60_000);
+  const times = saved.map((t) => Date.parse(t)).sort((a, b) => a - b);
+  expect(times[0]! - start).toBeLessThan(5_000);
+}, 60_000);

@@ -68,14 +68,34 @@ saved it or the chat is known to be over. Not knowing is waiting.
 - With the old list half moved, a message already sent or refused is not written
   again from it: its notice came back on every try.
 
+## Before the second cross-review: four reviewers, one of them only to break it
+
+- **A message that arrived was reported as not sent.** The server saved it, the
+  answer was lost, and the ride ended before the retry: the guard answers "chat
+  closed" before the key can say "already saved". Now the message is read back
+  first. That works for the rider, who keeps reading the chat. A driver cannot
+  read it once the ride ends (00295), so the driver's notice says "Puede que no
+  se haya enviado". Saying it for sure needs a change in the server's guard.
+- **Two messages could arrive in the opposite order** when only the first request
+  failed. The ones behind it, of the same ride, now wait for it.
+- **One call that never answered stopped the queue** until the app restarted. The
+  storage and the session have 10 s, and a request 45 s.
+- **A refusal the database will always repeat** (22, 23) was tried every minute
+  without a word. It is now final, as a message that is too long.
+- **"Not theirs" after a heartbeat is final only in a later try:** the heartbeat
+  says yes also when giving the ride back failed inside it.
+- **Deleting the account left its messages on the device.** What an app keeps for
+  later goes away in one place, `onAccountDeleted`, whatever screen asked: the
+  chat of the three surfaces and the driver's trip points. It also works when the
+  sign-out fails, or when the answer was lost and GoTrue says the account is gone.
+
+Discarded: two tabs that both say that a message was refused. Each tab tells its
+own reader, and a lock across tabs would let a stuck one stop the other.
+
 ## Limits
 
-- If the heartbeat reaches the server but giving the ride back fails inside it,
-  the ride looks like somebody else's and the message is dropped, with its
-  notice. The server logs it as `reclaim_failed`.
-
-- One request at a time, oldest first, so messages arrive in order. A new one
-  waits for the request that is on its way (30 s at most each).
+- One request at a time, oldest first. A new one waits for the request that is
+  on its way (30 s at most each).
 
 - Without a sign of life the app cannot send: Android stops its timers in the
   background. It goes out on coming back.

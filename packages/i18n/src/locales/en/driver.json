@@ -952,10 +952,10 @@
   },
 
   "chat": {
-    "not_sent": "Not sent: “{{message}}”",
-    "not_sent_count_one": "{{count}} message was not sent",
-    "not_sent_count_many": "{{count}} messages were not sent",
-    "not_sent_count_other": "{{count}} messages were not sent",
+    "not_sent": "This may not have been sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message may not have been sent",
+    "not_sent_count_many": "{{count}} messages may not have been sent",
+    "not_sent_count_other": "{{count}} messages may not have been sent",
     "not_sent_closed": "The chat is closed. Tap to see it.",
     "not_sent_open": "Tap to open the chat.",
     "title": "Chat",

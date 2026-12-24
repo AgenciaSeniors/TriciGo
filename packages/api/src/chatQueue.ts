@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
+import { onAccountDeleted } from './accountDeletion';
 import { currentCallerId } from './services/_caller';
 import { AppError } from './errors';
 import { chatService, isFinalChatSendError, type ChatState } from './services/chat.service';
@@ -41,6 +42,21 @@ export interface ChatQueueWatcher {
  * message (00811).
  */
 export const CHAT_QUEUE_RETRY_DELAYS = [5_000, 15_000, 30_000, 60_000];
+
+/**
+ * How long the queue waits for the phone, or for the session it keeps. One call
+ * that never answered would stop every message until the app restarts. Requests
+ * have their own limit (30 s); this one is for what goes with them.
+ */
+const DEVICE_LIMIT = 10_000;
+const REQUEST_LIMIT = 45_000;
+
+function limited<T>(work: () => T | Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+    void (async () => work())().then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 export interface ChatQueue {
   /** Keep a message for the next connection notice. Never rejects. */
@@ -102,13 +118,21 @@ const inOrder = (a: QueuedChatMessage, b: QueuedChatMessage) =>
  */
 export function createChatQueue(
   name: string,
-  storage: ChatQueueStorage,
+  device: ChatQueueStorage,
   /**
    * The ride is not this person's now: do what could give it back, and reject if
    * that did not reach the server. The queue asks about the chat again after it.
    */
   askForRide?: (item: QueuedChatMessage) => Promise<void>,
 ): ChatQueue {
+  const storage = {
+    keys: () => limited(() => device.keys(), DEVICE_LIMIT),
+    getItem: (key: string) => limited(() => device.getItem(key), DEVICE_LIMIT),
+    setItem: (key: string, value: string) => limited(() => device.setItem(key, value), DEVICE_LIMIT),
+    removeItem: (key: string) => limited(() => device.removeItem(key), DEVICE_LIMIT),
+  };
+  const currentSession = () => limited(currentCallerId, DEVICE_LIMIT).catch(() => null);
+
   const entryKey = (m: QueuedChatMessage) => `${name}:${m.senderId}:${m.rideId}:${m.localId}`;
 
   // Messages whose entry could not be written yet: sent from here, and written
@@ -225,7 +249,11 @@ export function createChatQueue(
   // The session itself, not what a screen last knew: the server judges a
   // message by it, and answers "chat closed" to anyone but the ride's people,
   // which would drop the message of an account that signed out.
-  const isSignedIn = async (userId: string) => (await currentCallerId()) === userId;
+  const isSignedIn = async (userId: string) => (await currentSession()) === userId;
+
+  // Refused once after `askForRide`. The heartbeat answers "ok" also when the ride did not come
+  // back with it (00686), so it is final only in a later try.
+  const refusedOnce = new Set<string>();
 
   /** Whether the chat is really over, after the server refused a message because it is closed. */
   async function chatState(item: QueuedChatMessage): Promise<ChatState | 'unknown'> {
@@ -233,7 +261,11 @@ export function createChatQueue(
       const state = await chatService.getChatState(item.rideId);
       if (state !== 'not_mine' || !askForRide) return state;
       await askForRide(item);
-      return await chatService.getChatState(item.rideId);
+      const after = await chatService.getChatState(item.rideId);
+      if (after !== 'not_mine') return after;
+      if (refusedOnce.delete(item.localId)) return after;
+      refusedOnce.add(item.localId);
+      return 'unknown';
     } catch (err) {
       logger.warn('[Chat] A closed chat could not be checked: its message waits', { error: String(err) });
       return 'unknown';
@@ -280,7 +312,7 @@ export function createChatQueue(
         drainRequested = false;
         await moveOldList();
         for (const item of [...unsaved.values()]) await persist(item);
-        const session = await currentCallerId();
+        const session = await currentSession();
         // While the account changes, the next one's messages wait for its own
         // start: before that nobody would hear what happened to them.
         const userId = started !== undefined && started?.userId !== session ? null : session;
@@ -290,21 +322,27 @@ export function createChatQueue(
           if (drainRequested) continue;
           return;
         }
+        // A ride whose earlier message could not go out: the server dates a message when it
+        // arrives, so the ones behind it wait, or both people would read them in another order.
+        const held = new Set<string>();
         for (const item of batch) {
           // Capture immediately before this attempt: an earlier notice must not
           // retry a later item that has not started sending yet.
           attempted.set(item.localId, connectionGeneration);
+          if (held.has(item.rideId)) { tell(item.localId, 'waiting'); continue; }
           if (await isGone(item)) continue;
           if (!(await isSignedIn(item.senderId))) break;
           try {
-            const message = await post(item);
+            const message = await limited(() => post(item), REQUEST_LIMIT);
             await settle(item);
             notify(item, message);
           } catch (err) {
-            // Anything else stays queued for the next try.
             if (isFinalChatSendError(err) && (await isSignedIn(item.senderId))) {
               await settle(item);
               notify(item, null, err);
+            } else {
+              // It stays for the next try.
+              held.add(item.rideId);
             }
             tell(item.localId, 'waiting');
           }
@@ -352,6 +390,11 @@ export function createChatQueue(
   }
 
   const watched = new Map<string, number>();
+
+  onAccountDeleted(async (userId) => {
+    await moveOldList();
+    for (const item of (await pendingItems(userId)).items) await settle(item);
+  });
 
   return {
     enqueue,

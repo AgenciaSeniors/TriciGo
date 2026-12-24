@@ -213,7 +213,7 @@ describe('Driver app: a message the server will never take', () => {
     await store(waiting('a', 'Ya llego'), waiting('b', 'Espérame', 2, ME.id, '44444444-4444-4444-8444-444444444471'));
     await renderScreen(App);
     await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(Toast.show).mock.calls[1]![0].text1).toBe('No se enviaron 2 mensajes');
+    expect(vi.mocked(Toast.show).mock.calls[1]![0].text1).toBe('Puede que no se hayan enviado 2 mensajes');
 
     vi.mocked(Toast.hide).mockClear();
     await act(async () => useAuthStore.getState().setUser(null));
@@ -295,9 +295,15 @@ describe('Driver app: a message the server will never take', () => {
     it('when somebody else has it now, the message is not sent and the app says it', async () => {
       beat = () => json(null);
       await renderScreen(App);
+      await vi.waitFor(() => expect(beats).toHaveLength(1));
+      await flush();
+      // The heartbeat says yes also when the ride did not come back with it: the next one can.
+      expect(await stored()).toHaveLength(1);
+      expect(Toast.show).not.toHaveBeenCalled();
+      again();
       await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(1));
       expect(await stored()).toEqual([]);
-      expect(sent).toEqual(['Ya llego']);
+      expect(answer).toBe(chatClosed);
     });
   });
 });

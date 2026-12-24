@@ -12,23 +12,30 @@
 // it. The background task writes here too, with no screen to load the buffer
 // first: every write waits until what was stored has been read.
 //
-// The answer to a trip of a released ride is known only later: the server gives
-// the ride back with a heartbeat (00686), so a refusal by a policy is final the
-// second time, in a later send.
+// The trail of a ride released by silence waits: for 15 minutes the server can give
+// the ride back with a heartbeat (00686). A policy refusal is final only after that.
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { driverService, getSupabaseClient, locationService } from '@tricigo/api';
+import { driverService, getSupabaseClient, locationService, onAccountDeleted } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { withActionTimeout } from '@/utils/rideActionOutcome';
 
 const BUFFER_KEY = '@tricigo/location-buffer';
-const MAX_PER_DRIVER = 500; // ~80 min at 10s intervals
+/** On a trip the phone gives a point every second. One in 5 s draws the same trail, and keeps its start. */
+const MIN_GAP_MS = 5_000;
+const MAX_PER_DRIVER = 500; // ~40 min at one every 5 s
 /** Of every account together: Android reads a stored value only up to 2 MB. */
 const MAX_BUFFER_SIZE = 2000;
 const PERSIST_DEBOUNCE_MS = 5000;
-const BATCH_SIZE = 20;
+/** In one request: after a long time without data, a slow line must not take minutes. */
+const BATCH_SIZE = 100;
+/** Nobody uses an older point: the server drops what arrives after the ride ended (00698). */
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** The server gives a released ride back for 15 minutes (00686). */
+const REFUSED_RIDE_FINAL_MS = 20 * 60 * 1000;
+const REFUSED_RIDE_RETRY_MS = 60 * 1000;
 const RETRY_DELAY_MS = 3000;
 const MAX_RETRIES = 2;
 /** Every wait has an end: a call that never answers would stop the queue until the app restarts. */
@@ -73,8 +80,8 @@ let loading: Promise<boolean> | null = null;
 /** The buffer changed since it was last written. */
 let dirty = false;
 let flushing: Promise<void> | null = null;
-/** `driver:ride` whose trail a policy refused, also after a heartbeat. Refused again in a later send, it is final. */
-const refusedRides = new Set<string>();
+/** `driver:ride` whose trail a policy refused, also after a heartbeat: since when, and when to try again. */
+const refusedRides = new Map<string, { since: number; next: number }>();
 let readWarned = false;
 /** Accounts deleted on this phone while the app is open: nothing of theirs is kept again. */
 const forgotten = new Set<string>();
@@ -87,10 +94,12 @@ function isTripPoint(value: unknown): value is BufferedLocation & { rideId: stri
     && typeof p.timestamp === 'number' && !Number.isNaN(new Date(p.timestamp).getTime());
 }
 
-/** The oldest go first, and one driver's never push out another's. */
+/** Too old, out. The oldest go first, and one driver's never push out another's. */
 function capped(points: BufferedLocation[]): BufferedLocation[] {
   const kept = new Map<string, number>();
+  const oldest = Date.now() - MAX_AGE_MS;
   return points
+    .filter((p) => p.timestamp > oldest)
     .reduceRight<BufferedLocation[]>((newest, p) => {
       const n = kept.get(p.driverId) ?? 0;
       if (n < MAX_PER_DRIVER) {
@@ -110,13 +119,13 @@ function capped(points: BufferedLocation[]): BufferedLocation[] {
 function load(): Promise<boolean> {
   if (loaded) return Promise.resolve(true);
   loading ??= read().finally(() => { loading = null; });
-  return withActionTimeout(loading, STORAGE_TIMEOUT_MS).catch(() => false);
+  return loading;
 }
 
 async function read(): Promise<boolean> {
   let raw: string | null;
   try {
-    raw = await AsyncStorage.getItem(BUFFER_KEY);
+    raw = await withActionTimeout(AsyncStorage.getItem(BUFFER_KEY), STORAGE_TIMEOUT_MS);
   } catch (err) {
     // Asked again every 5 s: once is enough to know.
     if (!readWarned) logger.warn('[LocationBuffer] The stored points could not be read', { error: String(err) });
@@ -147,6 +156,8 @@ export async function initLocationBuffer(): Promise<void> {
  */
 export function bufferLocation(loc: BufferedLocation): void {
   if (!isTripPoint(loc) || forgotten.has(loc.driverId)) return;
+  const last = buffer.filter((p) => p.driverId === loc.driverId && p.rideId === loc.rideId).at(-1);
+  if (last && Math.abs(loc.timestamp - last.timestamp) < MIN_GAP_MS) return;
   buffer = capped([...buffer, loc]);
   dirty = true;
 
@@ -271,12 +282,16 @@ export function flushBuffer(driverId: string): Promise<void> {
   flushing ??= (async () => {
     try {
       await load();
-      // The policy answers for the whole ride. Refused, its trail waits for the next send and
-      // the other rides go on: the heartbeat says "sent" also when the ride did not come back.
-      const waiting = new Set<string | null>();
+      // The policy answers for the whole ride. Refused, its trail waits and the other rides go on:
+      // the heartbeat says "sent" also when the ride did not come back with it.
+      const waits = (p: BufferedLocation) => {
+        const next = refusedRides.get(`${driverId}:${p.rideId}`)?.next ?? 0;
+        // Further away than a retry: the phone's clock went back.
+        return next > Date.now() && next <= Date.now() + REFUSED_RIDE_RETRY_MS;
+      };
       while (true) {
         const mine = buffer
-          .filter((p) => p.driverId === driverId && !waiting.has(p.rideId))
+          .filter((p) => p.driverId === driverId && !waits(p))
           .sort((a, b) => a.timestamp - b.timestamp);
         const rideId = mine[0]?.rideId;
         if (!rideId) break;
@@ -285,12 +300,15 @@ export function flushBuffer(driverId: string): Promise<void> {
         const key = `${driverId}:${rideId}`;
         if (outcome === 'done') {
           refusedRides.delete(key);
-        } else if (refusedRides.delete(key)) {
+          continue;
+        }
+        const since = refusedRides.get(key)?.since ?? Date.now();
+        if (Math.abs(Date.now() - since) < REFUSED_RIDE_FINAL_MS) {
+          refusedRides.set(key, { since, next: Date.now() + REFUSED_RIDE_RETRY_MS });
+        } else {
+          refusedRides.delete(key);
           remove(buffer.filter((p) => p.driverId === driverId && p.rideId === rideId));
           logger.warn('[LocationBuffer] The trail of a ride was refused for good', { ride_id: rideId });
-        } else {
-          refusedRides.add(key);
-          waiting.add(rideId);
         }
       }
       await persistBuffer();
@@ -302,11 +320,13 @@ export function flushBuffer(driverId: string): Promise<void> {
 }
 
 /** The account was deleted: its trail leaves the phone with it. */
-export async function forgetBufferedLocations(driverId: string): Promise<void> {
-  forgotten.add(driverId);
-  remove(buffer.filter((p) => p.driverId === driverId));
+onAccountDeleted(async (userId) => {
+  const profile = useDriverStore.getState().profile;
+  if (profile?.user_id !== userId) return;
+  forgotten.add(profile.id);
+  remove(buffer.filter((p) => p.driverId === profile.id));
   await persistBuffer();
-}
+});
 
 let writes: Promise<void> = Promise.resolve();
 

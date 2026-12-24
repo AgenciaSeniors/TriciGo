@@ -34,6 +34,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock is set up
+import { onAccountDeleted } from '../../accountDeletion';
 import { authService, isAccountDeletionRefusal, isSmsPausedError, isForeignCodesUsedUp, isRateLimitError } from '../auth.service';
 import { AppError } from '../../errors';
 
@@ -899,6 +900,45 @@ describe('authService', () => {
 
       expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', { method: 'POST', body: {} });
       expect(mockAuth.signOut).toHaveBeenCalled();
+    });
+
+    // What this device kept for later (chat, trip points) goes away with the account (TG-471, TG-477).
+    describe('what the device keeps', () => {
+      const forgotten: string[] = [];
+      onAccountDeleted(async (userId) => { forgotten.push(userId); });
+      onAccountDeleted(async () => { throw new Error('storage'); });
+      beforeEach(() => {
+        forgotten.length = 0;
+        mockAuth.getSession.mockResolvedValue({ data: { session: { user: { id: 'u-1' } } }, error: null });
+        mockAuth.signOut.mockResolvedValue({ error: null });
+      });
+
+      it('goes away also when the sign-out fails after the server deleted it', async () => {
+        mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
+        mockAuth.signOut.mockResolvedValue({ error: new Error('Network request failed') });
+        await authService.deleteAccount().catch(() => undefined);
+        expect(forgotten).toEqual(['u-1']);
+      });
+
+      it('and when the answer was lost: GoTrue says the account is gone', async () => {
+        mockFunctions.invoke.mockResolvedValue({ data: null, error: new Error('Failed to send a request to the Edge Function') });
+        mockAuth.getUser.mockResolvedValue({ data: { user: null }, error: Object.assign(new Error('User from sub claim in JWT does not exist'), { code: 'user_not_found' }) });
+        await authService.deleteAccount();
+        expect(forgotten).toEqual(['u-1']);
+        expect(mockAuth.signOut).toHaveBeenCalled();
+      });
+
+      it.each([
+        ['is still there', { data: { user: { id: 'u-1' } }, error: null }],
+        ['cannot be asked for', { data: { user: null }, error: Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError' }) }],
+      ])('stays while the account %s', async (_, answer) => {
+        const lost = new Error('Failed to send a request to the Edge Function');
+        mockFunctions.invoke.mockResolvedValue({ data: null, error: lost });
+        mockAuth.getUser.mockResolvedValue(answer);
+        await expect(authService.deleteAccount()).rejects.toBe(lost);
+        expect(forgotten).toEqual([]);
+        expect(mockAuth.signOut).not.toHaveBeenCalled();
+      });
     });
 
     it("sends the code of Apple's sheet when there is one", async () => {

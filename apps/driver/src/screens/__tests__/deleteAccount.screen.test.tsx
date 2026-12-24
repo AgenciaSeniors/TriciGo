@@ -87,6 +87,7 @@ describe('deleting the driver account', () => {
   // TG-477: the trip points that could not go out are where this person was.
   it('takes its trip points off the phone, and keeps them when the server refuses', async () => {
     const driverId = '22222222-2222-4222-8222-222222222477';
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111' });
     useDriverStore.setState({ profile: { id: driverId, user_id: '11111111-1111-4111-8111-111111111111' } as never });
     bufferLocation({
       latitude: 23.13, longitude: -82.35, heading: null, speed: null, accuracy: 5, timestamp: Date.now(),
