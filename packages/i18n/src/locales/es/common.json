@@ -99,6 +99,7 @@
     "show_again_hint": "Úsalo solo si el panel no aparece en la pantalla."
   },
   "loading": "Cargando...",
+  "loading_slow": "La conexión está lenta. Seguimos cargando...",
   "error": "Ha ocurrido un error",
   "retry": "Reintentar",
   "cancel": "Cancelar",

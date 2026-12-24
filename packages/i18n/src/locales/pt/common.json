@@ -99,6 +99,7 @@
     "show_again_hint": "Use só se o painel não aparecer na tela."
   },
   "loading": "Carregando...",
+  "loading_slow": "A conexão está lenta. Ainda carregando...",
   "error": "Ocorreu um erro",
   "retry": "Tentar novamente",
   "cancel": "Cancelar",
