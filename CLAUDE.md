@@ -2416,6 +2416,10 @@ FROM cancellation_rating_events ORDER BY created_at DESC LIMIT 20;
 
 ---
 
+### Quien pidió el viaje es su pasajero, aunque su cuenta sea de conductor (00826, TG-474)
+
+`enforce_ride_transition` decide qué puede hacer una persona con un viaje según el rol de su cuenta, salvo que lo maneje. Un conductor que pedía un viaje como pasajero contaba como `driver`, y `searching → canceled` es solo del pasajero: `cancel_ride` lo aceptaba y el trigger lo rechazaba con «Invalid ride transition from searching to canceled for role driver». El 2026-12-23 dos personas tocaron Cancelar 27 y 18 veces, y sus viajes siguieron sonando en otros teléfonos 18 y 56 minutos. Desde la 00826, quien pidió el viaje cuenta como `customer`, salvo que además lo maneje (también con el perfil suspendido). Una regla nueva sobre un viaje mira el lado de la persona en ese viaje (`customer_id`, el conductor asignado), nunca `users.role` solo. Cuerpo tras 00826 (md5): `e1fcdfde…`; una migración que redefina la función parte de ahí y conserva su línea `-- 00826`. Ensayo: `supabase/tests/00826/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Pausa de ofertas a conductores que cancelan, y el motivo (00726, TG-64)
 
 Decidido por Eduardo el 2026-12-05 (TG-64). Medido en 90 días de cuentas reales: 24 de 69 viajes aceptados los canceló el conductor (20 conductores, 18 una sola vez), 14 en los primeros 2 minutos, y ningún castigo aplicado. Plan: `docs/superpowers/plans/2026-12-05-driver-cancel-pause-tg64.md`. Ensayo: `supabase/tests/00726/run.sh`.
@@ -4535,6 +4539,26 @@ GROUP BY 1, 2 HAVING count(*) FILTER (WHERE d.status <> 'succeeded') > 0 ORDER B
 
 **A `check_cron_sql_failures` lo vigila GitHub Actions** (2026-10-11). Es lo único que avisa cuando falla una tarea programada SQL, y nada dentro de la base lo vigila. `.github/workflows/supabase-uptime.yml` (cada 10 min) lee `platform_config.cron_sql_health_at`, que ese job escribe en cada corrida. Si tiene más de 150 min, abre el issue `[watchdog] El vigilante de las tareas SQL dejó de correr` y hace fallar esa corrida; mientras el issue siga abierto, las corridas siguientes no comentan ni fallan. Cubre los tres casos que nada más ve: el vigilante falla (su escritura se deshace), deja de estar programado, o pg_cron deja de arrancar tareas. El aviso sale por GitHub y no por `send-email`, así que tampoco depende del correo. Solo corre cuando la base responde; si no, el issue de uptime ya lo cubre.
 
+### Un `UPDATE` o `DELETE` sin `WHERE` dentro de una función falla por la API y anda en el SQL Editor (2026-12-24, TG-473)
+
+Las conexiones de PostgREST cargan `safeupdate` (`session_preload_libraries` del rol `authenticator`): todo `UPDATE` o `DELETE` sin `WHERE` da `21000 UPDATE requires a WHERE clause`, también dentro de una función SECURITY DEFINER o de un trigger. El SQL Editor, el MCP, pg_cron y los ensayos no lo cargan, así que ahí no se ve.
+
+**Caso real:** la 00725 agregó a `recompute_cup_from_usd_prices()` los mínimos de zona sin `WHERE`. La llama el trigger de `exchange_rates` cuando `sync-exchange-rate` guarda una tasa por la API, y ese trigger convierte el error en un WARNING. Desde el 2026-12-18 ningún precio en CUP siguió al dólar, con 64 avisos por día en los logs de Postgres y nadie enterado. No hubo daño porque la tasa no se movió de 970.
+
+- **Una función que se puede alcanzar desde la API lleva `WHERE` siempre**, aunque sea `WHERE <columna NOT NULL> IS NOT NULL`. `INSERT … ON CONFLICT DO UPDATE` no cuenta.
+- **`check_prices_follow_rate()` (00825, cada 15 minutos)** falla si un precio en CUP no es su precio en USD a la tasa vigente, sea cual sea la causa; avisa `check_cron_sql_failures`. También salta si alguien edita solo el CUP por SQL.
+- **Para probarlo en un ensayo** sin la extensión: un trigger por sentencia que lee la sentencia en `PG_CONTEXT` (`tg_like_safeupdate` en `supabase/tests/00825/scaffold.sql`).
+- **Para buscar más** (el 2026-12-24 quedaba solo `refresh_cuba_landmask`, que corre desde el servidor):
+  ```sql
+  SELECT DISTINCT p.proname, left(regexp_replace(m[1], '\s+', ' ', 'g'), 120) AS after_set FROM pg_proc p,
+    regexp_split_to_table(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'), ';') AS s,
+    regexp_matches(s, '(?:\mupdate\s+(?:only\s+)?[a-z_][a-z_0-9."]*(?:\s+(?:as\s+)?[a-z_][a-z_0-9]*)?\s+set\M|\mdelete\s+from\M)(.*)$', 'i') AS m
+  WHERE p.pronamespace = 'public'::regnamespace AND s !~* 'on conflict'
+    -- What is between parentheses goes first: the WHERE of a subquery is not the one of the UPDATE.
+    AND regexp_replace(regexp_replace(regexp_replace(m[1], '\([^()]*\)', '', 'g'), '\([^()]*\)', '', 'g'), '\([^()]*\)', '', 'g') !~* '\mwhere\M';
+  ```
+- Cuerpo tras 00825 (md5): `recompute_cup_from_usd_prices` `eb5304aa…`. **Estado:** sin aplicar en prod.
+
 ### Una función de cron no atrapa sus propios errores (00640, 2026-10-08)
 
 **El problema.** `check_cron_sql_failures` cuenta una corrida como fallida solo si `return_message` empieza con `ERROR:`. Una función que envuelve todo su cuerpo en `EXCEPTION WHEN OTHERS THEN RAISE WARNING …; RETURN '{"ok": false}'` deja la corrida en `succeeded`. Además, el manejador deshace todo lo que hizo el bloque: el estado en `platform_config` y los correos encolados. Un vigilante roto dejaba de escribir su estado, no mandaba nada y parecía sano. Medido el 2026-10-08: 17 de los 28 crons SQL tenían algún manejador así; 11 envolvían el cuerpo entero (8 vigilantes y 3 podas) y había 2 auxiliares iguales, cuyo resultado descartaba quien las llamaba. El peor caso era `sample_database_health`: `evaluate_database_health` no mira la antigüedad de la última muestra, así que con el muestreo roto `check_database_health` seguía diciendo "ok" sobre la última muestra buena y renovaba `db_health_at`.
@@ -4789,7 +4813,7 @@ Julio→agosto es 24 %→7 % con n=302 y n=209: no es ruido. Los **dos roles cae
 - **Si el token está registrado lo dice `registeredFor`, una variable del módulo de `useNotifications`** que comparten la pantalla y el hook. Apagar el interruptor borra el token con `unregisterPushTokenForUser` y la limpia. Un `denied`, un `error`, el permiso bloqueado o un token nuevo también la limpian. Al volver al frente se registra de nuevo si falta. Antes, un `registeredRef` de la primera inscripción quedaba en `true` y el teléfono se quedaba sin token con el interruptor encendido (revisión `pr1466-tg73`).
 - **Con el interruptor apagado no se registra nada**, tampoco al arrancar: el `push.service` del pasajero volvía a poner el token borrado en cada arranque.
 - **Cerrar sesión borra el token de ese teléfono** (`removePushTokenBeforeLogout`, #1483). Una sesión que termina de otra forma (cuenta bloqueada, cierre desde otro dispositivo, sin conexión) no lo borra.
-- **Un teléfono recibe los avisos de una sola cuenta: la última que entró (00824, TG-472).** `user_devices` es única por cuenta y token, así que un teléfono donde entraba otra cuenta recibía los avisos de las dos: el 2026-12-24 había 42 teléfonos con 2 a 6 cuentas. Desde la 00824, registrar un token lo quita de las demás cuentas (trigger BEFORE INSERT, que también dispara con el upsert de las apps). La migración no borra nada, porque `created_at` no dice quién usa el teléfono hoy: cada uno se corrige la próxima vez que se abre la app. Si la limpieza falla, el registro sigue y queda `cleanup_failed` en `rpc_attempt_log` (`user_devices_one_account`). Ensayo: `supabase/tests/00824/run.sh`. **Estado:** sin aplicar en prod.
+- **Un teléfono recibe los avisos de una sola cuenta: la última que entró (00824, TG-472).** `user_devices` es única por cuenta y token, así que un teléfono donde entraba otra cuenta recibía los avisos de las dos: el 2026-12-24 había 42 teléfonos con 2 a 6 cuentas. Desde la 00824, registrar un token lo quita de las demás cuentas (trigger BEFORE INSERT, que también dispara con el upsert de las apps). La migración no borra nada, porque `created_at` no dice quién usa el teléfono hoy: cada uno se corrige la próxima vez que una cuenta lo registra, al abrir la app con el interruptor de notificaciones encendido y el permiso dado. Si la limpieza falla, el registro sigue y queda `cleanup_failed` en `rpc_attempt_log` (`user_devices_one_account`). Ensayo: `supabase/tests/00824/run.sh`. **Estado:** sin aplicar en prod.
 
 **Consultas canónicas:**
 ```sql
