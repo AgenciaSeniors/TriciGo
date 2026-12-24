@@ -2,7 +2,7 @@ import { act, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { fetchRoute } from '@tricigo/utils';
-import { flush, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { flush, getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
@@ -176,6 +176,18 @@ describe('the distance to pickup on the offer card', () => {
 
     expect(screenText()).toContain(pickupText(0.5));
     expect(mockRoute).toHaveBeenCalledExactlyOnceWith(DRIVER, PICKUP);
+  });
+
+  // At 360 dp the line broke inside a figure: «4.2» at the end of one line and «KM» on the next (emulator, 23/12/2026).
+  it('keeps every figure on the line of its unit', async () => {
+    mockRoute.mockResolvedValueOnce({ ...ROUTE, distance_m: 4200 });
+    await renderScreen(IncomingRideCard, {
+      ...props, riderRating: 4.8, ride: offer({ estimated_distance_m: 12_300, estimated_duration_s: 1500 }),
+    });
+    await flush();
+
+    const line = getByText(/AL RECOGER/).textContent!;
+    expect(line.match(/[\d.]+\s(KM|MIN)|★\s[\d.]+/g)).toEqual(['4.2\u00a0KM', '12.3\u00a0KM', '25\u00a0MIN', '★\u00a04.8']);
   });
 
   it('omits the pickup distance when the pickup location is missing', async () => {

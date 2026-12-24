@@ -571,7 +571,8 @@ function IncomingRideCardInner({
           </RNText>
         )}
 
-        {/* ── META LINE: trip stats + rating en una sola tira ── */}
+        {/* ── META LINE: trip stats + rating en una sola tira ──
+             The spaces inside a figure do not break: at 360 dp «4.2» and «KM» were on different lines. */}
         <RNText style={{
           ...midnightEmber.text.meta,
           color: midnightEmber.map.text.secondary,
@@ -597,11 +598,12 @@ function IncomingRideCardInner({
                 })
               : null,
             riderRating != null
-              ? `★ ${riderRating.toFixed(1)}`
+              ? `★\u00a0${riderRating.toFixed(1)}`
               : null,
           ]
             .filter(Boolean)
-            .join('  •  ')}
+            .join('  •  ')
+            .replace(/(\d) (?=\S)/g, '$1\u00a0')}
         </RNText>
 
         {/* ── Pickup → Dropoff en superficie anidada (route block) ── */}
