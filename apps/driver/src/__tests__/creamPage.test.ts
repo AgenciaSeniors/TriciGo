@@ -1,8 +1,9 @@
 /**
  * The driver's cream page (`palette.bg.paper`) runs to the edges of the phone:
  * its Screen is `padded={false}` and the page carries the 20 pt gutter. Inside a
- * padded Screen it leaves a white strip on each side, and each state a screen
- * returns early (loading, a failed read) has its own Screen (TG-104).
+ * padded Screen the two margins add up, and the page is narrower than its Screen: a
+ * strip on each side, white until the Screen was cream too (#2096, pageBackground.test.ts).
+ * Each state a screen returns early (loading, a failed read) has its own Screen (TG-104).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';

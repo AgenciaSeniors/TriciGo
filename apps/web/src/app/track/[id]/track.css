@@ -4,7 +4,6 @@
 .track-page {
   min-height: 100vh;
   background: var(--bg-page);
-  font-family: 'Montserrat', system-ui, sans-serif;
 }
 
 .track-layout {
@@ -337,7 +336,7 @@
 .track-fare-amount {
   font-size: var(--text-2xl);
   font-weight: 800;
-  color: var(--primary-text);
+  color: var(--text-primary);
   letter-spacing: -0.02em;
 }
 

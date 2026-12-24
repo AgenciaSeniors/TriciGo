@@ -251,3 +251,19 @@ Still left, besides the list above:
 - Rider Settings: its hex tints keep green on the payment method and amber on notifications,
   which say nothing. Move its rows to `iconBg` once #2025 lands.
 - The two fleet forms and the legal pages: `px-4` / `px-5` (14 and 17.5 pt).
+
+## After master 8e95f4c2a (2026-12-24)
+
+Master changed the same pages while this branch was open. No second header came with it, so
+`ScreenHeader` is still the only one, and master's way was kept where it did the same work:
+
+- #2096 paints the driver's pages with `<Screen bg="cuban">` (guard `pageBackground.test.ts`)
+  and left them `padded`. Both rules hold now: `bg="cuban"` and `padded={false}`, with the 20 pt
+  gutter inside the page.
+- #2036 rewrote driver About, Blog and the legal pages with the paper on the `Screen` and one 20 pt
+  margin. That layout stays; its numbers are the tokens now. This closes the legal pages of the
+  driver in the list above.
+- #2058 gave the rider's inbox and support ticket the same margin and top space. Its layout stays
+  ("mark all read" beside the filters, wrapping below them), with the tokens. This closes the
+  rider's `profile/ticket-detail`.
+- #2034 draws the driver's inbox skeleton and notices inside the list. They follow the gutter.

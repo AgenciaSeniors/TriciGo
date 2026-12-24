@@ -5,8 +5,8 @@
 // calculate_wait_charge adds the waiting at the pickup to the fare and keeps it
 // in rides.wait_time_charge_cup and wait_time_minutes. The screen showed only
 // the total, so a driver who waited 45 minutes could not tell that the waiting
-// was paid. It now shows "Incluye espera de N min" with the amount, under the
-// total, and nothing when there was no charge.
+// was paid. It shows "Cargo por espera (N min)" with the amount, the words of
+// the trip's detail and the receipts, and nothing when there was no charge.
 // ============================================================
 
 import type { Ride } from '@tricigo/types';
@@ -57,9 +57,9 @@ describe('driver trip complete: the waiting in the fare', () => {
     useDriverRideStore.setState({ activeTrip: completedTrip({ wait_time_minutes: 45, wait_time_charge_cup: 2200 }) });
     await renderScreen(TripComplete);
 
-    await waitFor(() => expect(screenText()).toContain(tr('trip.wait_included', { ns: 'driver', minutes: 45 })));
-    expect(tr('trip.wait_included', { ns: 'driver', minutes: 45 })).toBe('Incluye espera de 45 min');
-    expect(screenText()).toMatch(/2[.,\s ]?200/);
+    await waitFor(() => expect(screenText()).toContain('Cargo por espera (45 min)+2,200 CUP'));
+    expect(screenText()).toContain('Tarifa del viaje4,071 CUP');
+    expect(screenText()).toContain('Tarifa total6,271 CUP');
   });
 
   it('shows nothing about waiting when there was no charge', async () => {
@@ -67,6 +67,6 @@ describe('driver trip complete: the waiting in the fare', () => {
     await renderScreen(TripComplete);
 
     await waitFor(() => expect(screenText()).toContain(tr('trip.trip_completed', { ns: 'driver' })));
-    expect(screenText()).not.toContain('Incluye espera');
+    expect(screenText()).not.toContain('espera');
   });
 });

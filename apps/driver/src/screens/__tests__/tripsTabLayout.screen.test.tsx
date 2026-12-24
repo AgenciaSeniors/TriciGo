@@ -2,7 +2,8 @@
 // TG-104, decision D26 (one gutter of 20, 14 on top, the title in Bricolage bold
 // 24): the driver's Mis viajes tab put 16 pt of its own inside the padded Screen,
 // 36 pt on each side, with a white strip beside the cream page. Every state is
-// checked: loading, the list and its «Cargar más», both empty ones and a failed read.
+// checked: loading, the list and its «Cargar más», the notice of a subsidy that could
+// not be read (TG-36), both empty ones and a failed read.
 //
 // jsdom lays nothing out, so the title's line is worked out from the margins that
 // are drawn and compared with the width of the longest title, measured with
@@ -64,6 +65,16 @@ describe('driver Mis viajes (TG-104)', () => {
     expectTopOfTab();
     expect(sideMargin(getButton(/Origen 1\b/))).toBe(SCREEN_GUTTER);
     expect(sideMargin(getButton(label('load_more')))).toBe(SCREEN_GUTTER);
+  });
+
+  it('puts the notice of a subsidy that could not be read on the same gutter', async () => {
+    rides = () => json([{ ...trip(1), discount_amount_cup: 200, shared_ride_discount_cup: 0 }]);
+    backend.onPath('/rest/v1/ledger_transactions', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderScreen(TripsScreen);
+    const notice = await waitFor(() => getByText(tr('earnings.subsidy_unread', { ns: 'driver' })));
+    expectTopOfTab();
+    expect(sideMargin(notice)).toBe(SCREEN_GUTTER);
   });
 
   it.each([320, 360])('at %i pt the title fits on its line beside the export button', async (width) => {

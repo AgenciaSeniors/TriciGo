@@ -248,7 +248,7 @@ export default function PerformanceScreen() {
 
   if (!driverId) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
         <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -269,7 +269,7 @@ export default function PerformanceScreen() {
 
   if (!current || current.status === 'loading') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
         <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -285,7 +285,7 @@ export default function PerformanceScreen() {
 
   if (current.status === 'error') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
         <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -310,7 +310,7 @@ export default function PerformanceScreen() {
 
   if (!snapshot) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
         <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -329,7 +329,7 @@ export default function PerformanceScreen() {
   const cancellationOverPolicy = snapshot.cancellationRate > 0.15;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
       <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}

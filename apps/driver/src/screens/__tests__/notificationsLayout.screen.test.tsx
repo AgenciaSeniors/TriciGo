@@ -7,10 +7,12 @@
 // fixed light, so its title keeps the light ink with the dark theme saved.
 // ============================================================
 
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { contrastRatio, headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
@@ -82,7 +84,23 @@ describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)'
     await renderScreen(NotificationsScreen);
     expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
     expect(sideMargin(getButton('Volver'))).toBe(SCREEN_GUTTER);
+    // The loading rows are inside the list since TG-223: their box carries the gutter once.
+    const rowsBox = Array.from(document.querySelectorAll<HTMLElement>('div')).find((el) =>
+      el.children.length === 6 && el.style.paddingLeft === `${SCREEN_GUTTER}px`);
+    expect(rowsBox, 'the box of the six loading rows').toBeTruthy();
+    expect(sideMargin(rowsBox!.firstElementChild!.firstElementChild!)).toBe(SCREEN_GUTTER);
   });
+});
+
+it('puts the notice of a refresh that failed on the same gutter (TG-223)', async () => {
+  await renderScreen(NotificationsScreen);
+  await waitFor(() => getByText('Aviso nuevo'), 3000);
+  rows = () => json({ message: 'Unavailable' }, { status: 503 });
+  await act(async () => refocusScreens());
+  const retry = await waitFor(() => getButton('Reintentar'), 3000);
+  const notice = retry.parentElement!;
+  expect(notice.textContent).toContain('No se pudieron actualizar las notificaciones.');
+  expect(sideMargin(notice)).toBe(SCREEN_GUTTER);
 });
 
 it('keeps the title readable on the fixed light page with the dark theme saved', async () => {

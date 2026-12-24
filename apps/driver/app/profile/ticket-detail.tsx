@@ -190,7 +190,7 @@ export default function DriverTicketDetailScreen() {
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
       {/* TG-104 R1-02: the page and its dividers run to the edges; the header, the
           messages and the reply bar each carry the 20 pt gutter once. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>

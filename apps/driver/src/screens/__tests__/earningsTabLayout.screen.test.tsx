@@ -95,16 +95,25 @@ describe.each([320, 360])('driver Ganancias at %i pt (TG-104)', (width) => {
     expect(sideMargin(skeletons.firstElementChild!)).toBe(SCREEN_GUTTER);
   });
 
-  it.each([
-    ['without trips', () => json([])],
-    ['when the read fails', () => json({ message: 'Unavailable' }, { status: 503 })],
-  ])('keeps it %s', async (_name, answer) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    rides = answer;
+  it('keeps it without trips', async () => {
+    rides = () => json([]);
     await renderScreen(EarningsScreen);
     await waitFor(() => getButton(label('go_online_cta')));
     expectTabMargins(hero());
     expect(sideMargin(tabs())).toBe(SCREEN_GUTTER);
     expect(sideMargin(getByText(label('no_earnings_today_title')))).toBe(SCREEN_GUTTER);
+  });
+
+  it('keeps it when the read fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    rides = () => json({ message: 'Unavailable' }, { status: 503 });
+    await renderScreen(EarningsScreen);
+    // A failed read is not an empty period (TG-36): it says so and offers a retry.
+    const title = await waitFor(() => getByText(label('load_error')));
+    getButton('Reintentar');
+    expectTabMargins(hero());
+    expect(sideMargin(tabs())).toBe(SCREEN_GUTTER);
+    // The box of the message starts on the gutter; its text is centred inside it.
+    expect(sideMargin(title.parentElement!)).toBe(SCREEN_GUTTER);
   });
 });

@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ICON_TILE_TINT } from '@tricigo/ui/IconTile';
 import { act } from 'react';
+import { logger } from '@tricigo/utils';
 import { Alert, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -318,6 +319,95 @@ async function expectPromos(enabled: boolean) {
 }
 
 describe('driver settings: promotion notifications (TG-12)', () => {
+
+  // TG-188: release each PATCH independently of the order of the taps.
+  async function startPromoChanges(initial: boolean, count: number) {
+    const replies: ((response: Response) => void)[] = [];
+    backend.onPath(prefRead, () => json({ chat_messages: true, promotions: initial }));
+    backend.onPath(prefWrite, ({ body }) => {
+      if (body && typeof body === 'object' && 'promotions' in body) {
+        return new Promise<Response>(resolve => { replies.push(resolve); });
+      }
+      return json(body);
+    });
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+    for (let i = 0; i < count; i++) await toggle(promos());
+    expect(replies).toHaveLength(count);
+    return async (index: number, response: Response) => {
+      await act(async () => replies[index]!(response));
+      await flush();
+    };
+  }
+
+  it.each([true, false])('ignores a late failure after two successful saves starting at %s', async (initial) => {
+    const reply = await startPromoChanges(initial, 3);
+    await toggle(getSwitch(tr('profile.notif_chat')));
+    await reply(1, json({ promotions: initial }));
+    await reply(2, json({ promotions: !initial }));
+    await reply(0, unavailable());
+    await expectPromos(!initial);
+    expect(getSwitch(tr('profile.notif_chat')).checked).toBe(false);
+    expect(await AsyncStorage.getItem('@tricigo/notif_chat')).toBe('false');
+  });
+
+  it('keeps the first save when it succeeds after the second fails', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+  });
+
+  it('keeps the second save when the third fails and the first succeeds last', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(2, unavailable());
+    await expectPromos(true);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when both saves fail in reverse order', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the last confirmed choice when the next two saves fail', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(0, json({ promotions: false }));
+    await reply(1, unavailable());
+    const warn = vi.spyOn(logger, 'warn');
+    try {
+      await reply(2, unavailable());
+      await expectPromos(false);
+      expect(warn).toHaveBeenCalledWith(
+        '[DriverSettings] Failed to save notification preference',
+        { error: expect.any(String) },
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rolls back to the newer success even if an older success arrives later', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+    await reply(2, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when neither save succeeds', async () => {
+    const reply = await startPromoChanges(false, 2);
+    await reply(0, unavailable());
+    await reply(1, unavailable());
+    await expectPromos(false);
+  });
   it.each([true, false])('changes just promotions from %s and keeps the local copy', async (initial) => {
     backend.onPath(prefRead, () => json({ promotions: initial, chat_messages: true }));
     backend.onPath(prefWrite, req => json(req.body));

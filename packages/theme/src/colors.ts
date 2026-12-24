@@ -126,6 +126,19 @@ export const colors = {
     pending: '#F59E0B',
     rejected: '#EF4444',
   },
+
+  // Loading placeholders (Skeleton in @tricigo/ui): seen, and lighter than the
+  // page that comes after them. Eduardo chose this tone on 2026-12-23. The one
+  // before (#7A726B and #6B7F8F) reached the 3:1 of a control, and weighed more
+  // than the page. A placeholder says nothing and is not touched, so that rule
+  // is not for it. 1.35:1 or more on every surface, also at the faint end of
+  // the pulse (SKELETON_OPACITY.min = 0.85): light 1.37:1 on the cuban elev2
+  // #F4EEE2, 1.55:1 on white; dark 1.45:1 on #18203A. They started as #E2E8F0
+  // and #262626 at 40-80 % opacity, 1.03-1.27:1, which nobody saw (TG-115).
+  skeleton: {
+    light: '#CFC7B9',
+    dark: '#33405F',
+  },
 } as const;
 
 // ============================================================

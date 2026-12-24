@@ -4,7 +4,7 @@
 // the title then had the page's own color.
 // ============================================================
 
-import { act, createElement, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { act, createElement, useEffect, useState, type ComponentType } from 'react';
 import { useColorScheme } from 'nativewind';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush, getByText, renderScreen } from '@tricigo/screen-test/dom';
@@ -23,11 +23,6 @@ vi.mock('react-native', async (importOriginal) => ({
   ...(await import('./support/phoneAppearance')).reactNative,
 }));
 vi.mock('nativewind', async () => (await import('./support/phoneAppearance')).nativewind);
-// The page's background is a class, which the browser of the tests does not draw: keep its name.
-vi.mock('@tricigo/ui/Screen', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Screen: ({ bg, children }: { bg: string; children: ReactNode }) => createElement('main', { 'data-bg': bg }, children),
-}));
 
 const USER = { id: '11111111-1111-4111-8111-111111111104', full_name: 'Yoel Prueba', phone: '+5350000001', role: 'driver' };
 
@@ -79,7 +74,8 @@ describe.each([
     expect(schemes()).toEqual({ reactNative: forgets ? phone : theme, nativewind: theme });
 
     const heading = getByText(title());
-    const page = parseColor(heading.closest('main')!.dataset.bg === 'dark' ? '#0d0d1a' : '#ffffff')!;
+    // The page paints its own paper, inline, over the Screen's (#2096: `bg="cuban"` in both themes).
+    const page = parseColor(heading.closest<HTMLElement>('[style*="background-color"]')!.style.backgroundColor)!;
     const ink = parseColor(getComputedStyle(heading).color)!;
     expect(contrast(ink, page), `${hex(ink)} on ${hex(page)}`).toBeGreaterThanOrEqual(4.5);
   });

@@ -58,6 +58,7 @@
     "./StatCard": "./src/StatCard.tsx",
     "./Toast": "./src/Toast.tsx",
     "./MenuRow": "./src/MenuRow.tsx",
+    "./NotificationIcon": "./src/NotificationIcon.tsx",
     "./MultiCurrencyPrice": "./src/MultiCurrencyPrice.tsx",
     "./QuotaCard": "./src/QuotaCard.tsx",
     "./TripProgressBar": "./src/TripProgressBar.tsx",

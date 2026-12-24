@@ -52,16 +52,19 @@ describe.each([0, 47, 59])('rider inbox layout with a %i pt top inset (TG-104)',
     expect(sideMargin(getButton('Todas'))).toBe(SCREEN_GUTTER);
     // «Marcar todo leído» is not on the title's line: at 320 dp the title (163.5 pt in
     // Bricolage 24) and the action (89) no longer fit in the 228 pt the gutter leaves,
-    // and the title broke in the middle of its only word. It ends on the right gutter.
+    // and the title broke in the middle of its only word. It ends the row of the filters
+    // on the right gutter (#2058), and wraps below them with large text.
     const action = getButton('Marcar todo leído');
     const line = getButton('Volver').parentElement!;
     expect(line.contains(action)).toBe(false);
-    expect(getButton('Todas').parentElement!.contains(action)).toBe(true);
-    expect(action.style.marginLeft).toBe('auto');
+    const row = action.parentElement!;
+    expect(row.contains(getButton('Todas'))).toBe(true);
+    expect([row.style.justifyContent, row.style.flexWrap]).toEqual(['space-between', 'wrap']);
+    expect(row.style.paddingRight).toBe(`${SCREEN_GUTTER}px`);
     // The row's own box (its unread tint) runs to the edge; its icon starts on the gutter.
-    const row = getButton('Aviso nuevo: Detalle');
-    expect(sideMargin(row)).toBe(0);
-    expect(sideMargin(row.firstElementChild!)).toBe(SCREEN_GUTTER);
+    const notice = getButton('Aviso nuevo: Detalle');
+    expect(sideMargin(notice)).toBe(0);
+    expect(sideMargin(notice.firstElementChild!)).toBe(SCREEN_GUTTER);
   });
 });
 
@@ -69,7 +72,7 @@ describe('rider inbox without rows (TG-104)', () => {
   it('draws the loading rows on the gutter', async () => {
     answer = () => new Promise<Response>(() => undefined);
     await renderScreen(NotificationsScreen);
-    const filters = getButton('Todas').parentElement!;
+    const filters = getButton('Todas').parentElement!.parentElement!;
     const skeletons = filters.nextElementSibling!;
     expect(skeletons.children).toHaveLength(6);
     expect(sideMargin(skeletons.firstElementChild!)).toBe(SCREEN_GUTTER);
