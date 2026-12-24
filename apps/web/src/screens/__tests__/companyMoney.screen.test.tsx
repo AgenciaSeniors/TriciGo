@@ -587,6 +587,26 @@ describe('the month and its invoice', () => {
     expect(pdf.file).toBe('');
   });
 
+  // Another month chosen meanwhile had a button that did nothing, and then the error of the first one.
+  it('stay the ones on the page while the invoice is being made', async () => {
+    rides = [ride(1, LUIS, 1_500)];
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('account.company_invoice')));
+    const month = () => field('month') as unknown as HTMLSelectElement;
+    const asked = month().value;
+    expect(month().disabled).toBe(false);
+    let fail: (() => void) | undefined;
+    backend.onPath('/rest/v1/corporate_rides', () => new Promise<Response>((resolve) => { fail = () => resolve(failed()); }));
+    await press(getButton(web('account.company_invoice')));
+    await waitFor(() => expect(fail).toBeDefined());
+    expect(month().disabled).toBe(true);
+
+    await act(async () => { fail!(); });
+    await waitFor(() => expect(alerts()).toContain(web('corporate_invoice_error')));
+    expect(month().value).toBe(asked);
+    expect(month().disabled).toBe(false);
+  });
+
   it('go back to the month the company started', async () => {
     await open();
     const options = [...(await waitFor(() => field('month') as unknown as HTMLSelectElement)).options].map((o) => o.value);

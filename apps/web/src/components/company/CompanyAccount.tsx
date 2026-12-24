@@ -485,7 +485,8 @@ function Month({ accountId, userId, since }: { accountId: string; userId: string
     <Group title={t('account.company_month')}>
       <div className={styles.stack}>
         <Fields>
-          <SelectField id={`month-${accountId}`} label={t('account.company_month_label')} value={month} onChange={(e) => { setMonth(e.target.value); setInvoice('idle'); }}>
+          {/* The invoice being made, and its error, are of the month on the page. */}
+          <SelectField id={`month-${accountId}`} label={t('account.company_month_label')} value={month} disabled={invoice === 'busy'} onChange={(e) => { setMonth(e.target.value); setInvoice('idle'); }}>
             {months.map((key) => (
               <option key={key} value={key}>{new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}-01`))}</option>
             ))}

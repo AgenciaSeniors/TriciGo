@@ -93,6 +93,20 @@ describe('the saved places in the colours of the brand (TG-8)', () => {
     expect(right + 22).toBeLessThanOrEqual(width - 54);
   });
 
+  // No phone is that narrow. The room for the buttons was wider than what was left of the map,
+  // and then Mapbox does not move the camera.
+  it.each([80, 100, 130])('in a map %i px wide, with less room than the buttons ask for, all of them still show', async (width) => {
+    Object.assign(mapSize, { width, height: 280 });
+    await renderScreen(SavedLocationsMap, { locations: PLACES });
+    await finishStyle();
+    const { padding } = theMap().moves.find((m) => m.kind === 'fitBounds')!.options as { padding: { left: number; right: number } };
+    expect(padding.left + padding.right).toBeLessThan(width);
+    for (const { longitude, latitude } of PLACES) {
+      const { x } = theMap().project([longitude, latitude]);
+      expect(x > 0 && x < width).toBe(true);
+    }
+  });
+
   it('with the keyboard, Enter takes the middle of the map while a point is being chosen', async () => {
     const onMapClick = vi.fn();
     await renderScreen(SavedLocationsMap, { locations: PLACES.slice(0, 1), selectMode: true, onMapClick });
