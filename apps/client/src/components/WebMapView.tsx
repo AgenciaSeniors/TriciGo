@@ -122,7 +122,6 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
       center,
       zoom,
       interactive,
-      attributionControl: false,
     });
     mapRef.current = map;
     loadedRef.current = false;

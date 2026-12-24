@@ -253,12 +253,6 @@ function RideMapViewInner(
   );
   // Where "Recentrar", the logo and the "i" float over the sheet. A page has none over it.
   const controlsBottom = place === 'trip' ? sheetHeight + 12 : recenterBottom;
-  const credit = mapCredit({
-    covered: controlsBottom == null ? 0 : controlsBottom - MAP_CREDIT.margin,
-    mapHeight: height,
-    // Only the trip and the home maps reach the bottom of the phone.
-    safeBottom: Platform.OS === 'ios' && place !== 'page' ? insets.bottom : 0,
-  });
 
   // ── What there is to show ──
   const pickup = usePlace(pickupLocation);
@@ -388,7 +382,12 @@ function RideMapViewInner(
         importantForAccessibility="no-hide-descendants"
         styleURL={mapStyleFor(theme)}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        {...credit}
+        {...mapCredit({
+          covered: controlsBottom == null ? 0 : controlsBottom - MAP_CREDIT.margin,
+          mapHeight: height,
+          // Only the trip and the home maps reach the bottom of the phone.
+          safeBottom: Platform.OS === 'ios' && place !== 'page' ? insets.bottom : 0,
+        })}
         compassEnabled={false}
         scaleBarEnabled={false}
         onDidFinishLoadingStyle={styleLoaded}
@@ -494,7 +493,6 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
       container: container.current,
       style: mapStyleFor(picture.theme),
       ...view,
-      attributionControl: false,
       interactive: true,
     });
     if (padding) created.setPadding(padding);

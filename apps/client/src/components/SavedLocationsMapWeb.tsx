@@ -45,7 +45,6 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
       style: styleURL,
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
-      attributionControl: false,
     });
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
