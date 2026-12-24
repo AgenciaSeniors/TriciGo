@@ -1,7 +1,7 @@
 // The chat follows the driver of the ride: a ride can change driver with the chat open (TG-18).
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { advance, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -66,4 +66,87 @@ it('names, and blocks, the driver the ride has now', async () => {
   await press(confirm);
   const blocked = () => backend.requests.filter((r) => r.path.includes('/rpc/block_user')).map((r) => (r.body as { p_blocked_id: string }).p_blocked_id);
   await waitFor(() => expect(blocked()).toEqual([SECOND.user]));
+});
+
+// Review of #2065: the ride brought the new driver, but the read that says who that is failed. The page noted
+// the driver as read and never asked again: the menu to block and report was gone for good.
+describe('the new driver is there and who that is could not be read', () => {
+  const MENU = tr('driver_safety.menu_label', { ns: 'web' });
+  const whoIs = () => backend.requests.filter((r) => r.path.includes('/rpc/get_assigned_driver_info')).length;
+  const failing = () => backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json({ message: 'upstream' }, { status: 503 }));
+  const answering = () => backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([{ user_id: driver!.user }]));
+
+  /** Beatriz takes the ride of Carlos while the server cannot say who she is. */
+  async function changeDriver() {
+    await renderScreen(ChatPage);
+    await waitFor(() => getButton(MENU));
+    failing();
+    driver = SECOND;
+    const before = whoIs();
+    await advance(20_000);
+    await waitFor(() => expect(whoIs()).toBeGreaterThan(before));
+    await flush();
+    // Nothing of the first one is left.
+    expect(queryAllButtons(MENU)).toHaveLength(0);
+    expect(screenText()).not.toContain('Carlos');
+    expect(screenText()).not.toContain('P111111');
+  }
+  async function expectSecondCanBeBlocked() {
+    await waitFor(() => getButton(MENU));
+    expect(screenText()).toContain('Beatriz');
+    expect(screenText()).toContain('P222222');
+    await press(getButton(MENU));
+    await press(getButton(tr('block.block_driver')));
+    const inDialog = () => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')];
+    await waitFor(() => expect(inDialog().length).toBeGreaterThan(0));
+    await press(inDialog().at(-1)!);
+    await waitFor(() => expect(backend.requests.filter((r) => r.path.includes('/rpc/block_user')).map((r) => (r.body as { p_blocked_id: string }).p_blocked_id)).toEqual([SECOND.user]));
+  }
+
+  it('asks again until it knows, and then does not ask any more', async () => {
+    await changeDriver();
+    const before = whoIs();
+    await advance(20_000);
+    await waitFor(() => expect(whoIs()).toBe(before + 1));
+    answering();
+    await advance(20_000);
+    await expectSecondCanBeBlocked();
+    const known = whoIs();
+    await advance(60_000);
+    await flush();
+    expect(whoIs()).toBe(known);
+  });
+
+  it('also when the ride ended meanwhile, which stops the reads of its status', async () => {
+    await changeDriver();
+    status = 'completed';
+    await advance(20_000);
+    await flush();
+    answering();
+    await advance(20_000);
+    await expectSecondCanBeBlocked();
+    const reads = backend.requests.length;
+    await advance(60_000);
+    await flush();
+    expect(backend.requests.length).toBe(reads);
+  });
+
+  // On a slow line each turn dropped the read of the one before, which was about to answer.
+  it('waits for a read that takes longer than a turn', async () => {
+    await renderScreen(ChatPage);
+    await waitFor(() => getButton(MENU));
+    let answer: () => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => { answer = () => resolve(json([{ user_id: SECOND.user }])); });
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', async () => (await slow).clone());
+    driver = SECOND;
+    const before = whoIs();
+    await advance(20_000);
+    await waitFor(() => expect(whoIs()).toBe(before + 1));
+    await advance(40_000);
+    await flush();
+    expect(whoIs()).toBe(before + 1);
+    answer();
+    await waitFor(() => getButton(MENU));
+    expect(screenText()).toContain('P222222');
+  });
 });

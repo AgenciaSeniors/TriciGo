@@ -59,8 +59,13 @@ function RideChat({ rideId, userId, authLoading }: {
   // users.id, and the ride's rider, who is the only one who may use it.
   const [driverUserId, setDriverUserId] = useState<string | null>(null);
   const [rideCustomerId, setRideCustomerId] = useState<string | null>(null);
-  // The driver (profile id) those names are of: a ride can change driver with the chat open.
-  const driverReadRef = useRef<string | null | undefined>(undefined);
+  // A ride can change driver with the chat open. Seeing another one (profile id) is not knowing who that is:
+  // the read that says so can fail, and it is asked again until it answers.
+  const driverSeenRef = useRef<string | null | undefined>(undefined);
+  const driverKnownRef = useRef(false);
+  const readingDriverRef = useRef(false);
+  // That read failed for now, not for good: it is asked again also once the ride closes.
+  const [driverUnread, setDriverUnread] = useState(false);
   const [driverReads, setDriverReads] = useState(0);
 
   // Connectivity banner (parity con el banner offline del chat móvil).
@@ -95,14 +100,23 @@ function RideChat({ rideId, userId, authLoading }: {
   useEffect(() => {
     if (!rideId) return;
     let cancelled = false;
+    readingDriverRef.current = true;
     (async () => {
       try {
         const ride = await rideService.getRideWithDriver(rideId);
         if (cancelled || !ride) return;
-        driverReadRef.current = ride.driver_id;
+        const failed = !!ride.detail_unresolved?.length;
+        const same = ride.driver_id === driverSeenRef.current;
+        if (!same) {
+          setDriverName(null);
+          setDriverSubtitle(null);
+        }
+        driverSeenRef.current = ride.driver_id;
+        driverKnownRef.current = !ride.driver_id || (!!ride.driver_user_id && !failed);
+        setDriverUnread(failed);
         setRideStatus(ride.status);
         setForSomeoneElse(ride.requester_rides_along === false);
-        setDriverUserId(ride.driver_user_id);
+        setDriverUserId((known) => ride.driver_user_id ?? (same ? known : null));
         setRideCustomerId(ride.customer_id);
         if (ride.driver_name) setDriverName(ride.driver_name.split(' ')[0] || ride.driver_name);
         const veh = [
@@ -112,7 +126,9 @@ function RideChat({ rideId, userId, authLoading }: {
         ].filter(Boolean).join(' ');
         if (veh) setDriverSubtitle(veh);
       } catch {
-        /* fallback to default driverName */
+        if (!cancelled) setDriverUnread(true);
+      } finally {
+        if (!cancelled) readingDriverRef.current = false;
       }
     })();
     return () => { cancelled = true; };
@@ -122,10 +138,10 @@ function RideChat({ rideId, userId, authLoading }: {
   // read its status again every 20 s until it closes. While the status is
   // still unknown (the first read failed) it keeps trying. Only these two
   // columns: the full getRideWithDriver also fetches the driver's phone, and it
-  // is read again only for another driver. "Bloquear conductor" was left
-  // pointing at the first one.
+  // is read again only for another driver, or until it says who the driver is.
+  // "Bloquear conductor" was left pointing at the first one, or missing.
   useEffect(() => {
-    if (!rideId || !(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))) return;
+    if (!rideId || !(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus) || driverUnread)) return;
     let cancelled = false;
     const timer = setInterval(() => {
       getSupabaseClient()
@@ -136,10 +152,16 @@ function RideChat({ rideId, userId, authLoading }: {
         .then(({ data }) => {
           if (cancelled || !data?.status) return;
           setRideStatus(data.status as string);
-          if (data.driver_id === driverReadRef.current) return;
-          setDriverUserId(null);
-          setDriverName(null);
-          setDriverSubtitle(null);
+          if (data.driver_id !== driverSeenRef.current) {
+            driverSeenRef.current = data.driver_id;
+            setDriverUserId(null);
+            setDriverName(null);
+            setDriverSubtitle(null);
+          } else if (driverKnownRef.current || readingDriverRef.current) {
+            // A new read drops the one on its way: on a slow line none would ever answer.
+            return;
+          }
+          driverKnownRef.current = false;
           setDriverReads((n) => n + 1);
         }, () => { /* keep the last known status */ });
     }, 20_000);
@@ -147,7 +169,7 @@ function RideChat({ rideId, userId, authLoading }: {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [rideId, rideStatus]);
+  }, [rideId, rideStatus, driverUnread]);
 
   const { messages, loading, remoteTyping, remotePresent, sendMessage, notifyTyping, sendError } = useChat(rideId, userId);
 
