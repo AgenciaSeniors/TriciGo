@@ -57,6 +57,7 @@ DECLARE
   v_ride uuid;
   v_body text;
   v_name text;
+  v_before bigint;
 BEGIN
   -- S: the status SMS, one part each.
   v_ride := pg_temp.new_ride('María Pérez');
@@ -139,6 +140,21 @@ BEGIN
   PERFORM pg_temp.expect('K2 no client executes the five functions, service_role does',
     (SELECT string_agg(DISTINCT p.proacl::text, ' ') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'notify\_%'),
     '{postgres=X/postgres,service_role=X/postgres}');
+
+  -- F: with the SMS broken, the ride moves on and the SOS is stored.
+  CREATE OR REPLACE FUNCTION net.http_post(url text, headers jsonb, body jsonb) RETURNS bigint LANGUAGE plpgsql AS $b$
+  BEGIN RAISE EXCEPTION 'pg_net is down'; END $b$;
+  v_ride := pg_temp.new_ride('María Pérez');
+  PERFORM pg_temp.move(v_ride, 'accepted');
+  PERFORM pg_temp.move(v_ride, 'canceled', (SELECT customer_id FROM public.rides WHERE id = v_ride));
+  PERFORM pg_temp.expect('F1 a ride is accepted and canceled', (SELECT status::text FROM public.rides WHERE id = v_ride), 'canceled');
+  v_ride := pg_temp.new_ride('María Pérez', 'cargo');
+  PERFORM pg_temp.move(v_ride, 'accepted');
+  PERFORM pg_temp.move(v_ride, 'completed');
+  PERFORM pg_temp.expect('F2 a delivery ends', (SELECT status::text FROM public.rides WHERE id = v_ride), 'completed');
+  SELECT count(*) INTO v_before FROM public.incident_reports;
+  PERFORM pg_temp.expect('F3 an SOS sends nothing', pg_temp.sos('María Pérez', true), NULL);
+  PERFORM pg_temp.expect('F3 and is stored', ((SELECT count(*) FROM public.incident_reports) - v_before)::text, '1');
 END
 $cases$;
 COMMIT;

@@ -26,12 +26,16 @@ describe('payment_failed', () => {
 
   it('does not promise that nothing was charged: a payment can be confirmed after a first failure', () => {
     expect(html).not.toMatch(/ningún cargo/);
-    expect(html).toContain('Si el pago se confirma después, el saldo se acredita solo.');
+    expect(html).toContain('Si el pago se confirma después, se acredita solo.');
   });
 
   it('does not ask to pay again before looking at the balance', () => {
     expect(html).not.toMatch(/volver a intentarlo|reintentar/i);
-    expect(html).toContain('Antes de pagar otra vez, mira si el saldo ya llegó a tu billetera.');
+    expect(html).toContain('Antes de pagar otra vez, mira si el saldo ya llegó.');
+  });
+
+  it('names no wallet: the top-up of a company goes to the one of the company', () => {
+    expect(html).not.toMatch(/tu billetera/);
   });
 
   it('is also right for who gets a top-up that somebody else pays', () => {
@@ -88,6 +92,13 @@ describe('first_ride_celebration', () => {
 });
 
 describe('new_device_login', () => {
+  it('asks only for steps that exist: nobody has a TriciGo password', () => {
+    const html = text(newDeviceLoginHtml({ email: 'ana@example.com', date: '23 de diciembre' }));
+    expect(html).not.toMatch(/Restablece tu contraseña|pantalla de inicio de sesión/);
+    expect(html).toContain('Cierra sesión en todos tus dispositivos desde tu perfil.');
+    expect(html).toContain('Si entras con Google, Apple o tu correo, cambia la contraseña de esa cuenta.');
+  });
+
   it('does not forbid an answer that support receives (reply_to)', () => {
     const html = text(newDeviceLoginHtml({ email: 'ana@example.com', date: '23 de diciembre', ip: '10.0.0.1', device: 'Pixel', os: 'Android' } as Parameters<typeof newDeviceLoginHtml>[0]));
     expect(html).not.toMatch(/No respondas/);

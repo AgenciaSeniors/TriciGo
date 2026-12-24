@@ -9,7 +9,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getButton, getField, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { installFakeSupabase, rateLimitedResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import EmailLoginScreen from '../../../app/(auth)/email-login';
 
@@ -39,6 +39,14 @@ describe('driver login by e-mail', () => {
     expect(screenText()).toContain('Si ana@example.test está confirmado en tu cuenta, te llega un enlace');
     expect(screenText()).toContain('Si no llega, revisa el correo no deseado.');
     expect(screenText()).not.toContain('te llegó un enlace');
+  });
+
+  // The limit also counts the other phones on the same connection, so it does not say "you asked".
+  it('after a 429 it says to wait, without blaming who reads it', async () => {
+    backend.onFunction('send-login-email-link', () => rateLimitedResponse(3600));
+    await renderScreen(EmailLoginScreen);
+    await askFor('ana@example.test');
+    expect(screenText()).toContain('Se pidieron varios enlaces seguidos. Espera una hora e intenta de nuevo.');
   });
 
   it('an address that is not one never reaches the server', async () => {

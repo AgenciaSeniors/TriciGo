@@ -687,7 +687,7 @@ export default function DriverSettingsScreen() {
             <SettingsRow
               icon="chatbubble-ellipses-outline"
               title={t('profile.notif_sms')}
-              // The only SMS a driver can get is "El pasajero cancelo el viaje"
+              // The only SMS a driver can get is "El pasajero canceló el viaje"
               // (notify_ride_status_sms): the shared rider text promised more.
               subtitle={t('profile.notif_sms_desc_driver')}
               toggle={{ value: smsEnabled, onValueChange: handleSmsToggle, disabled: smsLoading }}

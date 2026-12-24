@@ -29,6 +29,8 @@ const db = vi.hoisted(() => ({
   /** The table whose reads fail. */
   signalError: null as 'driver_profiles' | 'app_opens' | 'rides' | 'users' | 'email_sends' | null,
   signalMessage: 'timeout',
+  /** A send cannot be saved. */
+  insertError: null as { message: string } | null,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -46,7 +48,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     }
     q.insert = (row: unknown) => {
       db.inserts.push({ table, row });
-      return Promise.resolve({ error: null });
+      return Promise.resolve({ error: db.insertError });
     };
     const byUser = <T extends { user_id: string }>(list: T[]): T[] => {
       const ids = filters.find((f) => f.op === 'in' && f.col === 'user_id')?.val as string[] | undefined;
@@ -132,6 +134,7 @@ beforeEach(() => {
   db.appOpens = [];
   db.signalError = null;
   db.signalMessage = 'timeout';
+  db.insertError = null;
   db.users = [
     { id: VICTIM, email: 'victim@x.test', full_name: 'Visita la web de spam' },
     { id: PROVEN, email: 'proven@x.test', full_name: 'Flor' },
@@ -184,6 +187,31 @@ describe('behavioral-emails', () => {
     err.mockRestore();
     expect(sent.filter((s) => s.template === 'win_back')).toEqual([]);
     expect([res.status, await res.json()]).toEqual([500, { error: expect.stringContaining('win-back: could not read') }]);
+  });
+
+  it('sends no win-back, and fails the run, when the recent rides come back cut', async () => {
+    const now = new Date().toISOString();
+    // PROVEN rode today, past the 1000 rows that one answer holds.
+    db.rides.push(...Array.from({ length: 1000 }, () => ({ customer_id: 'another', completed_at: now, status: 'completed' })),
+      { customer_id: PROVEN, completed_at: now, status: 'completed' });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await run();
+    err.mockRestore();
+    expect(sent.filter((s) => s.template === 'win_back')).toEqual([]);
+    expect([res.status, await res.json()]).toEqual([500, { error: 'win-back: the recent rides came back cut at 1000 rows' }]);
+  });
+
+  // Without its row, the same person gets it again tomorrow: one repeated e-mail, not all of them.
+  it('stops at the first win-back it cannot save, and fails the run', async () => {
+    db.users.push({ id: 'second', email: 'second@x.test', full_name: 'Rosa' });
+    db.proven.second = 'second@x.test';
+    db.rides.push({ ...db.rides[0]!, customer_id: 'second' });
+    db.insertError = { message: 'timeout' };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await run();
+    err.mockRestore();
+    expect(sent.filter((s) => s.template === 'win_back')).toHaveLength(1);
+    expect([res.status, await res.json()]).toEqual([500, { error: 'win-back: a send could not be saved' }]);
   });
 
   it('gives the win-back the reader\'s own unsubscribe link, and the welcome none', async () => {

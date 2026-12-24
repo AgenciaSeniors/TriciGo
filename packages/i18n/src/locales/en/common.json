@@ -146,7 +146,7 @@
     "send_email_link": "Send me the link",
     "email_link_sent_title": "Check your email",
     "email_link_sent_body": "If {{email}} is confirmed on your account, a sign-in link will arrive in a few minutes. It expires in 1 hour and works once. If it doesn't arrive, check your spam folder.",
-    "email_link_rate_limited": "You requested several links in a row. Wait an hour and try again.",
+    "email_link_rate_limited": "Several links were requested in a row. Wait an hour and try again.",
     "login": "Sign in",
     "tagline": "Your mobility platform in Cuba",
     "welcome": "Welcome",

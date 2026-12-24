@@ -30,7 +30,7 @@
 // a los números que pusiera en sus contactos de confianza.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
 import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { buildSosSmsBody, cleanSmsField, smsPersonName, validCoordinates } from '../_shared/sos-message.ts';
@@ -123,10 +123,8 @@ Deno.serve(async (req) => {
         lookup = await admin.from('rides').select('id, customer_id, driver_id')
           .eq('id', body.ride_id).maybeSingle<RideContext>();
       }
-      if (lookup.error) {
-        return new Response(JSON.stringify({ error: 'Ride lookup failed' }),
-          { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
-      }
+      // The ride only adds who is driving. Without it the SOS still goes out.
+      if (lookup.error) console.error('[broadcast-emergency] ride lookup failed:', lookup.error.message);
       ride = lookup.data;
       if (ride?.customer_id === user.id && ride.requester_rides_along === false) {
         return new Response(JSON.stringify({ success: true, contacts_notified: 0 }),
@@ -139,6 +137,8 @@ Deno.serve(async (req) => {
       .eq('user_id', user.id)
       .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
+      // Nobody was texted, so the next tap must not wait out the minute.
+      await refundRateLimit(`broadcast-emergency:${user.id}`, 60 * 1000, rl.source);
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }

@@ -71,18 +71,19 @@ async function sendEmail(
   }
 }
 
-// ── Track that an email was sent ──
+// ── Track that an email was sent; false when it could not be saved ──
 async function trackSend(
   supabase: ReturnType<typeof getSupabase>,
   userId: string,
   template: string,
-): Promise<void> {
+): Promise<boolean> {
   const { error } = await supabase
     .from('email_sends')
     .insert({ user_id: userId, template });
   if (error) {
     console.error(`[behavioral-emails] Failed to track send for ${userId}/${template}:`, error.message);
   }
+  return !error;
 }
 
 // ── Job A: Welcome email for new users (registered in last 24h) ──
@@ -208,12 +209,19 @@ function rowsOf<T>(read: { data: T[] | null; error: { message: string } | null }
   return read.data ?? [];
 }
 
+/** The same, for a read where a missing row writes to someone it should not: a full answer may be cut. */
+function allRowsOf<T>(read: { data: T[] | null; error: { message: string } | null }, what: string): T[] {
+  const rows = rowsOf(read, what);
+  if (rows.length >= MAX_ROWS) throw new Error(`win-back: ${what} came back cut at ${MAX_ROWS} rows`);
+  return rows;
+}
+
 async function processWinBackInactive(
   supabase: ReturnType<typeof getSupabase>,
   sevenDaysAgo: string,
 ): Promise<number> {
   // Customers who completed a ride within the last 7 days — excluded below.
-  const recentRiders = rowsOf(await supabase
+  const recentRiders = allRowsOf(await supabase
     .from('rides')
     .select('customer_id')
     .eq('status', 'completed')
@@ -274,7 +282,7 @@ async function sendWinBackBatch(
 
   // Filter out users who already received a win_back email in the last 30 days
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000).toISOString();
-  const alreadySent = rowsOf(await supabase
+  const alreadySent = allRowsOf(await supabase
     .from('email_sends')
     .select('user_id')
     .in('user_id', userIds)
@@ -308,7 +316,8 @@ async function sendWinBackBatch(
     );
 
     if (ok) {
-      await trackSend(supabase, user.id, 'win_back');
+      // Without its row the same person gets it again tomorrow, so the run stops at the first one.
+      if (!(await trackSend(supabase, user.id, 'win_back'))) throw new Error('win-back: a send could not be saved');
       count++;
     }
   }

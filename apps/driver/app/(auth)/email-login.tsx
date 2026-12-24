@@ -55,7 +55,7 @@ export default function EmailLoginScreen() {
       setError(
         code === 'rate_limited'
           ? t('auth.email_link_rate_limited', {
-              defaultValue: 'Pediste varios enlaces seguidos. Espera una hora e intenta de nuevo.',
+              defaultValue: 'Se pidieron varios enlaces seguidos. Espera una hora e intenta de nuevo.',
             })
           : t('errors.generic'),
       );

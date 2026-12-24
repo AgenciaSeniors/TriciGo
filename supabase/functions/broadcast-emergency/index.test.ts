@@ -24,9 +24,12 @@ const db = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   queries: [] as Query[],
   user: null as Row | null,
+  /** The table whose reads fail. */
+  down: '',
 }));
 const limiter = vi.hoisted(() => ({
   rateLimit: vi.fn(),
+  refundRateLimit: vi.fn(),
   rateLimitResponse: vi.fn(
     (ms: number) =>
       new Response(
@@ -56,6 +59,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       (anyTrue.length === 0 || anyTrue.some((key) => row[key] === true));
     const result = () => {
       db.queries.push(structuredClone(call));
+      if (table === db.down) return { data: null, error: { code: '57014', message: 'timeout' } };
       const rows = db.rows[table] ?? [];
       const found = rows.filter(matches).slice(0, limit);
       return { data: found.map((r) => ({ ...r })), error: null };
@@ -83,11 +87,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       maybeSingle: async () => {
         const r = result();
-        return { ...r, data: r.data[0] ?? null };
+        return { ...r, data: r.data?.[0] ?? null };
       },
       single: async () => {
         const r = result();
-        return { ...r, data: r.data[0] ?? null };
+        return { ...r, data: r.data?.[0] ?? null };
       },
       then: (
         ok: (value: unknown) => unknown,
@@ -158,6 +162,7 @@ beforeEach(() => {
   db.rows = {};
   db.queries = [];
   db.user = { id: USER, phone_confirmed_at: NOW };
+  db.down = '';
   sent.length = 0;
   unexpected.length = 0;
   relay.mockClear();
@@ -165,6 +170,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ allowed: true, remaining: 1, retryAfterMs: 0 });
   limiter.rateLimitResponse.mockClear();
+  limiter.refundRateLimit.mockReset().mockResolvedValue(undefined);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
 });
@@ -293,6 +299,28 @@ describe('broadcast-emergency handler', () => {
         body: 'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000',
       },
     ]);
+  });
+  it('still goes out, without the driver, when the ride cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.down = 'rides';
+    const response = await sos();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
+    expect(sent.map((s) => s.body)).toEqual([
+      {
+        user_id: USER,
+        phone: '+5355550101',
+        event_type: 'emergency_broadcast',
+        body: 'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000',
+      },
+    ]);
+  });
+  it('lets the person try again at once when the contacts cannot be read', async () => {
+    limiter.rateLimit.mockResolvedValue({ allowed: true, retryAfterMs: 0, source: 'db' });
+    db.down = 'trusted_contacts';
+    expect((await sos()).status).toBe(500);
+    expect(sent).toEqual([]);
+    expect(limiter.refundRateLimit.mock.calls).toEqual([[`broadcast-emergency:${USER}`, 60_000, 'db']]);
   });
   it('uses database names as first name plus initial and only the caller contacts', async () => {
     const response = await sos();

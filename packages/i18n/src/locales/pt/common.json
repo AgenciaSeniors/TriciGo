@@ -146,7 +146,7 @@
     "send_email_link": "Enviar o link",
     "email_link_sent_title": "Confira seu e-mail",
     "email_link_sent_body": "Se {{email}} estiver confirmado na sua conta, um link de acesso chega em alguns minutos. Vence em 1 hora e serve uma única vez. Se não chegar, confira a caixa de spam.",
-    "email_link_rate_limited": "Você pediu vários links seguidos. Espere uma hora e tente de novo.",
+    "email_link_rate_limited": "Vários links foram pedidos seguidos. Espere uma hora e tente de novo.",
     "login": "Entrar",
     "tagline": "Sua plataforma de mobilidade em Cuba",
     "welcome": "Bem-vindo",
