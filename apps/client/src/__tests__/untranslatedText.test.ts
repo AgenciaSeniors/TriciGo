@@ -36,7 +36,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Vehículos de prueba', file: 'app/(tabs)/index.tsx', reason: 'test-vehicle preview switch, only in development builds' },
   { text: 'km ·', file: 'app/(tabs)/rides.tsx', reason: 'unit (kilometres) and a separator' },
   { text: '+${} TriciCoin', file: 'app/(tabs)/wallet.tsx', reason: 'an amount and the name of the currency, the same in every language' },
-  { text: 'TriciGo logo', file: 'app/profile/about.tsx', reason: 'the brand name with \'logo\', the same in es, en and pt' },
   { text: 'PDF', file: 'app/profile/corporate.tsx', reason: 'file format name' },
   { text: 'Período: ${}', file: 'app/profile/corporate.tsx', reason: 'line of the corporate invoice PDF, a Spanish document for a Cuban company (all its text and its es-CU dates are Spanish)' },
   { text: 'Español', file: 'app/profile/settings.tsx', reason: 'a language in its own language' },

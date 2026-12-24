@@ -193,6 +193,8 @@ describe('driver trip complete: one main action', { timeout: 30_000 }, () => {
     const skip = getButton(t('ride.skip_rating'));
     expect(before(block, star(1))).toBe(true);
     expect(before(star(5), skip)).toBe(true);
+    // It was 14.5 points high.
+    expect(Number.parseFloat(block.style.minHeight)).toBeGreaterThanOrEqual(44);
   });
 
   it('puts "Descargar recibo" at the end, as a text button under "Listo"', async () => {

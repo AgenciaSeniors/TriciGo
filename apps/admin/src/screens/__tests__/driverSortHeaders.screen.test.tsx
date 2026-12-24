@@ -5,7 +5,7 @@ import { SortableHeader } from '@/components/ui/SortableHeader';
 
 const columns = [
   ['status', 'Estado'],
-  ['rating_avg', 'Rating'],
+  ['rating_avg', 'Calificación'],
   ['created_at', 'Registro'],
 ] as const;
 

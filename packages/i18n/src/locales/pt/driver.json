@@ -1094,6 +1094,7 @@
     "today": "Hoje",
     "yesterday": "Ontem",
     "older": "Anteriores",
+    "unread_mark": "Não lida",
     "time_now": "agora",
     "time_minutes": "há {{minutes}} min",
     "time_hours": "há {{hours}} h",
