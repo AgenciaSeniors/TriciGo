@@ -5,18 +5,20 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
+import { rideService, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideFareBreakdown, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, requesterOwnPayment, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { mergeRideDetail } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { FareLines } from '@/components/FareLines';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
@@ -50,9 +52,14 @@ type BadgeTone = 'completed' | 'canceled' | 'disputed' | 'live';
 const STATUS_TONES: Record<string, BadgeTone> = { completed: 'completed', canceled: 'canceled', disputed: 'disputed' };
 
 export default function RideDetailPage() {
+  const rideId = useParams()?.id as string | undefined;
+  const session = useRidePageSession();
+  // Another ride, another account or none: nothing of the one before stays on the page.
+  return <RideDetail key={(rideId ?? '') + '/' + (session.userId ?? '')} rideId={rideId} {...session} />;
+}
+
+function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefined; userId: string | null; authLoading: boolean }) {
   const router = useRouter();
-  const params = useParams();
-  const rideId = params?.id as string | undefined;
   // Shared `rider` namespace — same keys the mobile ride detail uses for the
   // dispute / lost-item cards (PASS2 PR-J parity section below).
   const { t, i18n } = useTranslation('rider');
@@ -94,10 +101,6 @@ export default function RideDetailPage() {
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
-  // ── Auth state ──
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
   // ── Data state ──
   const [ride, setRide] = useState<RideWithDriver | null>(null);
   // Who travelled is a fact of the ride, whether or not a new one can be booked for someone else today.
@@ -131,13 +134,10 @@ export default function RideDetailPage() {
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
 
-  // ── Auth effect ──
+  // ── No session, or it ended in another tab ──
   useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
+    if (!authLoading && !userId) redirectToLogin(router);
+  }, [authLoading, userId, router]);
 
   // ── Load ride (extracted as a memoized fn so the TipFlow can call
   // it after a tip is submitted to refresh the receipt with the new
@@ -154,7 +154,7 @@ export default function RideDetailPage() {
       if (!data) {
         setError('not_found');
       } else {
-        setRide(data);
+        setRide((held) => mergeRideDetail(held, data));
       }
     } catch (err) {
       if (read !== lastRead.current) return;
@@ -175,7 +175,7 @@ export default function RideDetailPage() {
     if (!rideId) return;
     const read = ++lastRead.current;
     rideService.getRideWithDriver(rideId)
-      .then((data) => { if (data && read === lastRead.current) setRide(data); })
+      .then((data) => { if (data && read === lastRead.current) setRide((held) => mergeRideDetail(held, data)); })
       .catch(() => { /* the next read */ });
   }, [rideId]);
 
@@ -275,7 +275,6 @@ export default function RideDetailPage() {
 
   // ── Auth gate (after all hooks) ──
   if (authLoading || !userId) {
-    if (!authLoading) redirectToLogin(router);
     return (
       <main className="page-main track-state">
         <Wordmark />
@@ -738,6 +737,7 @@ export default function RideDetailPage() {
               {userId && ride.customer_id === userId && ride.driver_user_id &&
                 (ride.status === 'completed' || ride.status === 'disputed' || ride.status === 'canceled') && (
                 <DriverSafetyActions
+                  key={ride.driver_user_id}
                   rideId={ride.id}
                   reporterId={userId}
                   driverUserId={ride.driver_user_id}

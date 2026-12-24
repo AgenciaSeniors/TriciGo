@@ -25,7 +25,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 import { PlusIcon } from '../../../track/icons';
-import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp } from '../RideHelp';
+import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp, useRideHelpScope, type RideHelpScope } from '../RideHelp';
 
 // Each reason with its key in the shared `rider` namespace (es/en/pt) and
 // the Spanish default, which matches packages/i18n/src/locales/es/rider.json.
@@ -89,8 +89,13 @@ async function prepareEvidence(file: File): Promise<EvidencePhoto> {
 }
 
 export default function RideDisputePage() {
+  const { key, ...scope } = useRideHelpScope();
+  return <DisputeForm key={key} {...scope} />;
+}
+
+function DisputeForm(scope: RideHelpScope) {
   const { t } = useTranslation('rider');
-  const { rideId, userId, ride, existing, state, retry } = useRideHelp((id) => disputeService.getDisputeByRide(id));
+  const { rideId, userId, ride, existing, state, retry } = useRideHelp(scope, (id) => disputeService.getDisputeByRide(id));
   const helpUrl = useRideHelpUrl(rideId);
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
@@ -194,7 +199,9 @@ export default function RideDisputePage() {
       });
       setSubmitted(true);
     } catch (err: unknown) {
-      setFormError(getErrorMessage(err));
+      // The ride has a dispute: the one of a try whose answer was lost. Read again, the page shows it.
+      if ((err as { code?: string } | null)?.code === '23505') retry();
+      else setFormError(getErrorMessage(err, t));
     } finally {
       sending.current = false;
       setSubmitting(false);

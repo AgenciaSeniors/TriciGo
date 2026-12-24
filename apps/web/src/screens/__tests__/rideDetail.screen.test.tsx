@@ -83,6 +83,15 @@ describe('web /rides/[id]', () => {
     expect(screenText()).toContain('Portal azul');
   });
 
+  it('shows nothing of the first account to the one that signs in after it', async () => {
+    await open();
+    read = () => new Promise(() => undefined);
+    await act(async () => { await backend.signIn({ id: '99999999-1111-4111-8111-111111111111' }); });
+    await flush();
+    expect(screenText()).not.toContain('El Capitolio');
+    expect(screenText()).not.toContain('Carlos');
+  });
+
   it('says that the ride did not load and reads it again', async () => {
     read = async () => 'down' as const;
     await renderScreen(RideDetailPage);

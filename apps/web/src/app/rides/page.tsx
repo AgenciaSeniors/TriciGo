@@ -3,12 +3,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { formatTRC, formatCUP, formatScheduledAt, getRelativeDay, formatTime, havanaLocalToUtcIso, rideCharge, riderChargedTotalTrc, generateHistoryCSV, rideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
@@ -61,6 +62,12 @@ function cubaDayBound(day: string, time: '00:00' | '23:59'): string | null {
 
 /* ── Page Component ── */
 export default function RidesPage() {
+  const session = useRidePageSession();
+  // Another account in this browser, or none: nothing of the one before stays on the page.
+  return <RideHistory key={session.userId ?? ''} {...session} />;
+}
+
+function RideHistory({ userId, authLoading }: { userId: string | null; authLoading: boolean }) {
   const { t, i18n } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const router = useRouter();
@@ -109,10 +116,6 @@ export default function RidesPage() {
     return Array.from(groups.entries()).map(([label, groupRides]) => ({ label, rides: groupRides }));
   };
 
-  // Auth
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
   // Data
   const [rides, setRides] = useState<Ride[]>([]);
   // Upcoming scheduled rides (one-off future trips not yet dispatched). They
@@ -137,14 +140,6 @@ export default function RidesPage() {
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [showFilters, setShowFilters] = useState(false);
-
-  // Auth
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
 
   // Load rides. Filters (status/service/payment/date) are passed as opts so
   // the service applies them server-side (getRideHistoryFiltered ya soporta

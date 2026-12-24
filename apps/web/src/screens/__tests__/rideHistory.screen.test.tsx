@@ -99,6 +99,17 @@ describe('web /rides', () => {
     expect(statuses()).toHaveLength(0);
   });
 
+  it('shows nothing of the first account to the one that signs in after it', async () => {
+    history = [ride(1), ride(2)];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(shown()).toEqual([1, 2]));
+    // The first read of the second account is slow.
+    hold = () => new Promise(() => undefined);
+    await act(async () => { await backend.signIn({ id: '99999999-1111-4111-8111-111111111111' }); });
+    await flush();
+    expect(shown()).toEqual([]);
+  });
+
   it('does not repeat a ride when another one ended between two pages', async () => {
     history = Array.from({ length: 50 }, (_, n) => ride(n));
     await renderScreen(RidesPage);

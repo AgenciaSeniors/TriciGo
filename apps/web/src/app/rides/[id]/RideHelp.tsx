@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { getSupabaseClient, rideService } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { RideWithDriver } from '@tricigo/types';
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { BackIcon, CheckIcon } from '../../track/icons';
 import '../../track/[id]/track.css';
@@ -24,29 +25,30 @@ interface RideHelpState<T> {
   retry: () => void;
 }
 
+/** Who is asking and about which ride. `key` changes with any of them: a form half written for one never reaches another. */
+export interface RideHelpScope {
+  rideId: string | undefined;
+  userId: string | null;
+}
+
+export function useRideHelpScope(): RideHelpScope & { key: string } {
+  const router = useRouter();
+  const rideId = useParams()?.id as string | undefined;
+  const { userId, authLoading } = useRidePageSession();
+  useEffect(() => {
+    if (!authLoading && !userId) redirectToLogin(router);
+  }, [authLoading, userId, router]);
+  return { rideId, userId, key: `${rideId ?? ''}/${userId ?? ''}` };
+}
+
 /**
  * The ride and its report. The report is read with the ride: when that read failed, the form used to
  * open as if there were none, and the person wrote it all to be refused at the end.
  */
-export function useRideHelp<T>(readExisting: (rideId: string) => Promise<T | null>): RideHelpState<T> {
-  const router = useRouter();
-  const rideId = useParams()?.id as string | undefined;
-  const [userId, setUserId] = useState<string | null>(null);
+export function useRideHelp<T>({ rideId, userId }: RideHelpScope, readExisting: (rideId: string) => Promise<T | null>): RideHelpState<T> {
   const [read, setRead] = useState<{ state: 'loading' | 'failed' | 'ready'; ride: RideWithDriver | null; existing: T | null }>({ state: 'loading', ride: null, existing: null });
   const [attempt, setAttempt] = useState(0);
   const existingOf = useRef(readExisting);
-
-  useEffect(() => {
-    let left = false;
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      if (left) return;
-      if (session?.user) setUserId(session.user.id);
-      else redirectToLogin(router);
-    }).catch(() => { if (!left) setRead({ state: 'failed', ride: null, existing: null }); });
-    return () => { left = true; };
-  // The router of a test is a new object on each render: the session is read once.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
 
   useEffect(() => {
     if (!userId || !rideId) return;

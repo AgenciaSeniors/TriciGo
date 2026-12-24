@@ -181,6 +181,21 @@ describe('web /book, the fare summary', () => {
   });
 });
 
+describe('web /book, half from the wallet and a code', () => {
+  it('splits the price that is left after the discount', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 5000, held_balance: 0 }]));
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'QUINIENTOS' }, discount_amount: 500, discountAmount: 500 }));
+    window.history.replaceState({}, '', '/book?promo=QUINIENTOS');
+    await pricedPage();
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
+    await press(getButton(web('track.paid_mixed_label')));
+    // 1,500 CUP to pay: half and half of that, not of 2,000.
+    await waitFor(() => expect(screenText()).toContain(web('book.mixed_breakdown', { wallet: '750 CUP', cash: '750 CUP', total: '1,500 CUP' })));
+  });
+});
+
 describe('web /book, the promo code field', () => {
   it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
     await renderScreen(BookPage);
@@ -214,6 +229,9 @@ describe('web /book, a partner place at the destination', () => {
     await waitFor(() => getButton('Quitar'));
     expect(fareLinesOnScreen()).toEqual(lines);
     expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
+    // The code would be used up for nothing: its field says which discount counts, not «Descuento aplicado».
+    const said = document.getElementById('book-promo-result')!.textContent;
+    expect(said).toBe(web('book.promo_beaten', { place: 'Paladar La Prueba', amount: '300 CUP' }));
   });
 
   // A button with the price, that renews the quote at the same fare.

@@ -96,6 +96,36 @@ describe.each(FORMS)('web $name form', ({ name, Page, table, field, send, sent, 
   });
 });
 
+describe.each(FORMS)('web $name, sent twice because the first answer was lost', ({ name, Page, table, field, send, exists }) => {
+  it('shows the report the ride already has, instead of a refusal', async () => {
+    await renderScreen(Page);
+    await waitFor(() => getField(rider(field)));
+    await choose(name);
+    await typeInto(getField(rider(field)), 'Mochila azul');
+    const saved = [{ id: 'first', status: 'open' }];
+    backend.onPath(`/rest/v1/${table}`, (req) => {
+      if (req.method === 'GET') return restRowsResponse(req, saved);
+      return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+    });
+    await press(getButton(rider(send)));
+    await waitFor(() => expect(screenText()).toContain(rider(exists)));
+    expect(screenText()).not.toContain(tr('errors.duplicate_record'));
+    expect(queryAllButtons(rider(send))).toHaveLength(0);
+  });
+});
+
+describe('another account signs in with the form open', () => {
+  it.each(FORMS)('$name: what the first one wrote does not reach the second', async ({ name, Page, field }) => {
+    await renderScreen(Page);
+    await waitFor(() => getField(rider(field)));
+    await choose(name);
+    await typeInto(getField(rider(field)), 'Mochila azul');
+    await act(async () => { await backend.signIn({ id: '99999999-1111-4111-8111-111111111111' }); });
+    await waitFor(() => expect((document.querySelector('textarea') as HTMLTextAreaElement | null)?.value ?? '').toBe(''));
+    expect(document.querySelector('input:checked, button[aria-pressed="true"]')).toBeNull();
+  });
+});
+
 describe('photos of a dispute', () => {
   it('names each photo and takes out the one that was asked', async () => {
     vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('no canvas')));

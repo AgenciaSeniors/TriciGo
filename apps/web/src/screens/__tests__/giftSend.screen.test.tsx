@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -30,6 +30,7 @@ const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 beforeEach(async () => {
   account.user = RIDER;
+  sessionStorage.clear();
   send = () => json('99999999-9999-4999-8999-999999999999');
   backend = installFakeSupabase();
   myCode = () => json(MY_CODE);
@@ -88,6 +89,84 @@ describe('web gift', () => {
     const keys = sends().map((r) => (r.body as { p_idempotency_key: string }).p_idempotency_key);
     expect(keys.at(-1)).toBeTruthy();
     expect(new Set(keys).size).toBe(1);
+  });
+
+  describe('an answer that was lost', () => {
+    const label = () => web('gift.send_to', { amount: '500 TriciCoin', name: 'Luis A.' });
+    const keys = () => sends().map((r) => (r.body as { p_idempotency_key: string }).p_idempotency_key);
+    const write = async (code: string, amount: string) => {
+      await find(code);
+      await waitFor(() => expect(field('gift-amount')).not.toBeNull());
+      await typeInto(field('gift-amount'), amount);
+    };
+    const loseOne = async () => {
+      send = () => { throw new TypeError('Failed to fetch'); };
+      await renderScreen(GiftPage);
+      await write('LUIS1234', '500');
+      await press(getButton(label()));
+      await waitFor(() => expect(alertText()).toBe(web('gift.send_unknown')));
+      send = () => json('99999999-9999-4999-8999-999999999999');
+    };
+    const sentAgain = async () => {
+      await press(getButton(label()));
+      await waitFor(() => expect(screenText()).toContain(tr('gift.success_msg', { amount: '500 TriciCoin', name: 'Luis A.' })));
+    };
+
+    it('the same gift after «Cambiar» keeps its key: the server does not charge it twice', async () => {
+      await loseOne();
+      await press(getButton(tr('gift.change')));
+      await write('LUIS1234', '500');
+      await sentAgain();
+      expect(new Set(keys()).size).toBe(1);
+    });
+
+    it('and after reloading the page', async () => {
+      await loseOne();
+      await cleanupScreens();
+      await renderScreen(GiftPage);
+      await write('LUIS1234', '500');
+      await sentAgain();
+      expect(new Set(keys()).size).toBe(1);
+    });
+
+    it('another amount is another gift, and so is the same one once it went out', async () => {
+      await loseOne();
+      const lost = keys()[0];
+      await typeInto(field('gift-amount'), '600');
+      await press(getButton(web('gift.send_to', { amount: '600 TriciCoin', name: 'Luis A.' })));
+      await waitFor(() => expect(screenText()).toContain('600 TriciCoin'));
+      expect(keys().at(-1)).not.toBe(lost);
+      const second = keys().at(-1);
+      await write('LUIS1234', '600');
+      await press(getButton(web('gift.send_to', { amount: '600 TriciCoin', name: 'Luis A.' })));
+      await waitFor(() => expect(keys().at(-1)).not.toBe(second));
+    });
+  });
+
+  it.each([
+    ['Insufficient balance. Available: 10, Required: 500', undefined, () => web('gift.refused_balance')],
+    ['Your wallet is frozen', undefined, () => web('gift.refused_frozen')],
+    ['Recipient not found or inactive', undefined, () => web('gift.refused_recipient')],
+    ['Enviaste demasiados regalos hoy. Intenta de nuevo más tarde.', 'gift_rate_limited', () => web('gift.refused_limit')],
+    ['Forbidden: can only gift from your own wallet', undefined, () => web('gift.send_failed')],
+  ])('says in the language of the page why the server refused: %s', async (message, details, said) => {
+    send = () => json({ code: 'P0001', message, details: details ?? null, hint: null }, { status: 400 });
+    await renderScreen(GiftPage);
+    await find('LUIS1234');
+    await waitFor(() => expect(field('gift-amount')).not.toBeNull());
+    await typeInto(field('gift-amount'), '500');
+    await press(getButton(web('gift.send_to', { amount: '500 TriciCoin', name: 'Luis A.' })));
+    await waitFor(() => expect(alertText()).toBe(said()));
+  });
+
+  it('with more balance than the most a gift can be, says that limit and not the balance', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 250_000, held_balance: 0 }]));
+    await renderScreen(GiftPage);
+    await find('LUIS1234');
+    await waitFor(() => expect(field('gift-amount')).not.toBeNull());
+    await typeInto(field('gift-amount'), '150000');
+    expect(screenText()).toContain(web('gift.amount_over_max', { max: '100,000 TriciCoin' }));
+    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
   });
 
   it.each([

@@ -11,14 +11,16 @@
 import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { walletService, referralService } from '@tricigo/api';
-import { formatTRC, getErrorMessage, isValidContactPhone, newGiftIdempotencyKey } from '@tricigo/utils';
+import { GIFT_MAX_TRC, walletService, referralService } from '@tricigo/api';
+import { formatTRC, getErrorMessage, isValidContactPhone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../providers';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { copyText, shareOrCopy } from '@/lib/rideShare';
 import { useShareAction, wasShared } from '@/lib/useShareAction';
+import { forgetGift, giftKey } from '@/lib/giftAttempt';
+import { serverRefused } from '@/lib/serverVerdict';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { Button } from '@/components/ui/Button';
@@ -28,6 +30,16 @@ type LookupMode = 'code' | 'phone';
 type Recipient = { id: string; full_name: string };
 // A failed balance request is not a balance of 0 (TG-111).
 type BalanceState = 'loading' | 'ready' | 'error';
+
+/** What send_gift says when it refuses, in English or as a DETAIL, and what the person reads. */
+const SEND_REFUSALS: readonly (readonly [string, string])[] = [
+  ['Insufficient balance', 'web:gift.refused_balance'],
+  ['Your wallet is frozen', 'web:gift.refused_frozen'],
+  ['Recipient wallet is frozen', 'web:gift.refused_recipient'],
+  ['Recipient not found or inactive', 'web:gift.refused_recipient'],
+  ['Cannot gift to yourself', 'common:gift.cannot_self'],
+  ['gift_rate_limited', 'web:gift.refused_limit'],
+];
 
 /**
  * Another account starts from an empty page. The recipient, the amount and the key of the gift used to
@@ -138,7 +150,7 @@ function GiftForm() {
       else if (found.id === user?.id) setSearchError(t('gift.cannot_self', { defaultValue: 'No puedes regalarte a ti mismo' }));
       else setRecipient({ id: found.id, full_name: found.full_name });
     } catch (err) {
-      if (lookup === lookupRef.current) setSearchError(getErrorMessage(err));
+      if (lookup === lookupRef.current) setSearchError(getErrorMessage(err, t));
     } finally {
       if (lookup === lookupRef.current) setSearching(false);
     }
@@ -173,21 +185,20 @@ function GiftForm() {
   const noBalance = balanceState === 'ready' && balance <= 0;
 
   const numericAmount = parseInt(amount, 10);
-  const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
+  const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= Math.min(balance, GIFT_MAX_TRC);
   const amountError = !amount || amountValid ? null
-    : numericAmount > balance ? t('web:gift.amount_over', { balance: formatTRC(balance) })
+    : numericAmount > Math.min(balance, GIFT_MAX_TRC) ? (balance > GIFT_MAX_TRC
+      ? t('web:gift.amount_over_max', { max: formatTRC(GIFT_MAX_TRC) }) : t('web:gift.amount_over', { balance: formatTRC(balance) }))
     : t('web:gift.amount_min');
 
-  // One key per attempt (00518). It survives a retry — this send has no
-  // timeout, so an error can surface long after the RPC already committed,
-  // and replaying with the same key returns the original transfer instead of
-  // debiting twice. It is discarded whenever the recipient, amount or note
-  // changes, because replaying a key after an edit would resend the OLD gift
-  // and silently drop the correction.
-  const idempotencyKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    idempotencyKeyRef.current = null;
-  }, [recipient?.id, amount, note]);
+  /** Why the gift did not go out, or that nobody knows whether it did. */
+  const sendProblem = (err: unknown): string => {
+    // The same gift again keeps its key (lib/giftAttempt.ts), so it is not charged twice.
+    if (!serverRefused(err)) return t('web:gift.send_unknown');
+    const { message = '', details } = err as { message?: string; details?: unknown };
+    const known = SEND_REFUSALS.find(([said]) => said === details || message.startsWith(said));
+    return known ? t(known[1]) : t('web:gift.send_failed');
+  };
 
   const sendingRef = useRef(false);
   async function handleSend(e?: FormEvent) {
@@ -195,7 +206,7 @@ function GiftForm() {
     if (!user?.id || !recipient || !amountValid || sendingRef.current) return;
     sendingRef.current = true;
     setSendError(null);
-    if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newGiftIdempotencyKey();
+    const gift = { from: user.id, to: recipient.id, amount: numericAmount, note: note.trim() };
     setSubmitting(true);
     try {
       // Web "Regalar" is the passenger surface → gift from customer_cash.
@@ -205,8 +216,9 @@ function GiftForm() {
         numericAmount,
         note.trim() || undefined,
         'customer_cash',
-        idempotencyKeyRef.current,
+        giftKey(gift),
       );
+      forgetGift(gift);
       // The key exists since the round 8 fixes: its {{amount}} and {{name}} need the values
       // (a defaultValue with the text already built is no longer used).
       setSent(t('gift.success_msg', {
@@ -221,7 +233,7 @@ function GiftForm() {
       // Refresh balance. A failed refresh keeps the balance already shown.
       void loadBalance();
     } catch (err) {
-      setSendError(getErrorMessage(err));
+      setSendError(sendProblem(err));
     } finally {
       sendingRef.current = false;
       setSubmitting(false);

@@ -24,7 +24,7 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
-import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp } from '../RideHelp';
+import { RideHelpNotice, RideHelpPage, RideHelpSent, useRideHelp, useRideHelpScope, type RideHelpScope } from '../RideHelp';
 
 // Each category with its key in the shared `rider` namespace (es/en/pt) and
 // the Spanish default, which matches packages/i18n/src/locales/es/rider.json.
@@ -41,8 +41,13 @@ const CATEGORIES: { key: LostItemCategory; emoji: string; labelKey: string; defa
 ];
 
 export default function RideLostItemPage() {
+  const { key, ...scope } = useRideHelpScope();
+  return <LostItemForm key={key} {...scope} />;
+}
+
+function LostItemForm(scope: RideHelpScope) {
   const { t } = useTranslation('rider');
-  const { rideId, userId, ride, existing, state, retry } = useRideHelp((id) => lostItemService.getLostItemByRide(id));
+  const { rideId, userId, ride, existing, state, retry } = useRideHelp(scope, (id) => lostItemService.getLostItemByRide(id));
   const helpUrl = useRideHelpUrl(rideId);
 
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
@@ -72,13 +77,9 @@ export default function RideLostItemPage() {
       });
       setSubmitted(true);
     } catch (err: unknown) {
-      // Mirror the mobile duplicate handling (unique report per ride).
-      const errObj = err as Record<string, unknown> | null;
-      if (typeof errObj?.message === 'string' && (errObj.message.includes('duplicate') || errObj?.code === '23505')) {
-        setFormError(t('lost_found.already_reported', { defaultValue: 'Ya existe un reporte activo para este viaje' }));
-      } else {
-        setFormError(getErrorMessage(err));
-      }
+      // The ride has a report: the one of a try whose answer was lost. Read again, the page shows it.
+      if ((err as { code?: string } | null)?.code === '23505') retry();
+      else setFormError(getErrorMessage(err, t));
     } finally {
       sending.current = false;
       setSubmitting(false);

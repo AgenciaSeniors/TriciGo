@@ -131,7 +131,7 @@ describe('web /book, a city that is not active', () => {
     const request = await requestButton();
     await press(request);
 
-    await waitFor(() => expect(screenText()).toContain('Sin conexión'), WAIT_MS);
+    await waitFor(() => expect(screenText()).toContain('Error de conexión'), WAIT_MS);
     expect(screenText()).not.toContain('Todavía no hay viajes en esta ciudad.');
   });
 });

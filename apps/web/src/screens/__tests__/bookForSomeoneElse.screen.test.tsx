@@ -7,7 +7,7 @@
 // - the bar keeps its room in the page, and goes back into the page when it would cover it.
 // ============================================================
 
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { i18n } from '@tricigo/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -29,8 +29,10 @@ vi.mock('next/link', () => ({
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 const RIDER = { id: '7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b01', phone: '+5355550199' };
+const SECOND = { id: '8b8e2d54-3c1f-4a1c-8e6f-4a7a7a2b3c02', phone: '+5355550198' };
+const account = { user: RIDER };
 vi.mock('@/app/providers', () => ({
-  useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
+  useAuth: () => ({ user: account.user, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
 import BookPage from '@/app/book/page';
@@ -83,6 +85,7 @@ async function chooseGuest() {
 
 beforeEach(async () => {
   await i18n.changeLanguage('es');
+  account.user = RIDER;
   guestRides = true;
   position = null;
   localStorage.clear();
@@ -250,6 +253,74 @@ describe('somebody else travels', () => {
     await openWithPrice();
     await chooseGuest();
     expect(screenText()).not.toContain(guest('change_pickup'));
+  });
+});
+
+describe('«Cambiar a Moto» on a ride for somebody else', () => {
+  const fromTrack = (owner: string) => withDraft({ serviceType: 'moto_standard', guest: { owner, name: 'María Pérez' } });
+
+  it.each([[true], [false]])('is still for them, and asks only for the phone (switch on: %s)', async (on) => {
+    guestRides = on;
+    fromTrack(RIDER.id);
+    await openWithPrice();
+    await waitFor(() => expect(summary()[0]).toBe(guest('ride_for', { name: 'María Pérez' })), WAIT_MS);
+    await press(getRequestButton());
+    // Never a ride for whoever booked it: the phone is missing, and nothing goes out without it.
+    await waitFor(() => expect(getField(guest('phone')).getAttribute('aria-invalid')).toBe('true'));
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('left by another account of this browser is not opened', async () => {
+    fromTrack(SECOND.id);
+    await renderScreen(BookPage);
+    await waitFor(() => getButton(guest('guest')), WAIT_MS);
+    expect(document.body.innerHTML).not.toContain('María Pérez');
+    expect(document.body.innerHTML).not.toContain('Hotel Nacional');
+  });
+});
+
+describe('another account signs in with the page open', () => {
+  it('starts its own booking: neither the trip nor the passenger of the first one stay', async () => {
+    withDraft();
+    let draw!: (n: number) => void;
+    await renderScreen(function Host() { draw = useState(0)[1]; return <BookPage />; });
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+    await chooseGuest();
+    await typeInto(getField(guest('name')), 'María Pérez');
+    account.user = SECOND;
+    await backend.signIn(SECOND);
+    await act(async () => { draw(1); });
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(true));
+    expect(document.body.innerHTML).not.toContain('María Pérez');
+    expect(document.body.innerHTML).not.toContain('Hotel Nacional');
+  });
+});
+
+describe('a ride that is already under way', () => {
+  it.each([[true], [false]])('takes the person to it, instead of the words of the server (switch on: %s)', async (on) => {
+    guestRides = on;
+    withDraft();
+    await openWithPrice();
+    const saved = { id: RIDE_ID, customer_id: RIDER.id, status: 'searching', requester_rides_along: true, is_scheduled: false };
+    backend.onPath('/rest/v1/rides', (req) => (req.method === 'POST'
+      ? json({ code: 'P0001', message: 'customer_has_active_ride' }, { status: 400 }) : restRowsResponse(req, [saved])));
+    await press(getRequestButton());
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/track/${RIDE_ID}`));
+    expect(screenText()).not.toContain('customer_has_active_ride');
+  });
+});
+
+describe('what the server refuses in its own words', () => {
+  it.each([
+    ['ride_rate_limited', () => tr('ui.error_state.rate_limited')],
+    ['some_check of the "rides" table', () => tr('errors.generic')],
+  ])('%s is said in the language of the page', async (message, said) => {
+    withDraft();
+    await openWithPrice();
+    backend.onPath('/rest/v1/rides', (req) => (req.method === 'POST' ? json({ code: 'P0001', message }, { status: 400 }) : emptyRestResponse(req)));
+    await press(getRequestButton());
+    await waitFor(() => expect(screenText()).toContain(said()));
+    expect(screenText()).not.toContain(message);
   });
 });
 

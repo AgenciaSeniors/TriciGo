@@ -103,13 +103,35 @@ function routeKey(pickup: LocationPreset | null, dropoff: LocationPreset | null,
 
 export default function BookPage() {
   const router = useRouter();
+  const { t } = useTranslation('web');
+  const { user, isLoading } = useAuth();
+  useEffect(() => {
+    if (!isLoading && !user) router.replace(bookSignedOutTarget(window.location.search));
+  }, [isLoading, user, router]);
+
+  if (isLoading || !user) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
+          <h1 className="sr-only">{t('book.title')}</h1>
+          <Wordmark />
+        </div>
+      </div>
+    );
+  }
+  // Another account in this browser starts its own booking: the discount, the company, the preferences
+  // and the balance of the one before are not its own.
+  return <Booking key={user.id} user={user} />;
+}
+
+function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user']> }) {
+  const router = useRouter();
   const { t, i18n } = useTranslation('web');
   /** The name of a service in the page's language. */
   const serviceLabel = (slug: string): string => {
     const svc = SERVICE_TYPE_KEYS.find((s) => s.slug === slug);
     return svc ? t(svc.labelKey, { defaultValue: svc.defaultLabel }) : '';
   };
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
 
   /* ─── Saved locations & corporate accounts ─── */
@@ -296,7 +318,7 @@ export default function BookPage() {
   // ?promo= / pending-link prefill above, so a code from a link always wins.
   const [signupPromo, setSignupPromo] = useState<SignupPromotion | null>(null);
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user.id) return;
     let cancelled = false;
     void rideService.getMySignupPromotion().then((promo) => {
       if (cancelled) return;
@@ -306,7 +328,7 @@ export default function BookPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user.id]);
   const showsSignupPromo = !!signupPromo && isSignupPromoCode(promoCode, signupPromo.code);
   // The server discounts the fare without the stops (00633).
   const discountBase = discountBaseCup(selectedEstimate);
@@ -408,7 +430,7 @@ export default function BookPage() {
   }, [serviceType]);
   // TG-4: whether this account can send by bicycle. Null until it is known.
   const [bicycleAvailable, setBicycleAvailable] = useState<boolean | null>(null);
-  const bicycleUserId = user?.id;
+  const bicycleUserId = user.id;
   useEffect(() => {
     if (!bicycleUserId) { setBicycleAvailable(null); return; }
     let alive = true;
@@ -577,7 +599,7 @@ export default function BookPage() {
     loading: geoLoading,
     error: geoError,
     requestLocation,
-  } = useGeolocation({ enabled: !authLoading && isAuthenticated });  // TG-59: not before the session gate
+  } = useGeolocation({ enabled: true });  // TG-59: this part of the page only exists after the session gate
   const userLocation = userLat && userLng ? { latitude: userLat, longitude: userLng } : null;
   // B03: the search boxes look around the map's center while there is a map.
   // Without one, the pickup is searched around a usable GPS fix and the
@@ -597,7 +619,7 @@ export default function BookPage() {
   );
 
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
-  const { predictions: destinationPredictions } = useDestinationPredictions(user?.id);
+  const { predictions: destinationPredictions } = useDestinationPredictions(user.id);
 
   /* ─── Moto Deportiva (single-pilot exclusive service) ─── */
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
@@ -621,6 +643,9 @@ export default function BookPage() {
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
 
+  /** Who the ride of the draft was for, when it was not for whoever books it. */
+  const [draftGuest, setDraftGuest] = useState<{ name: string } | null>(null);
+
   // A supported campaign link takes priority over the previous trip's
   // motorcycle preference. Both can use the same saved endpoints.
   useEffect(() => {
@@ -631,7 +656,9 @@ export default function BookPage() {
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
       sessionStorage.removeItem('tricigo_book_draft');
-      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug };
+      const d = JSON.parse(raw) as { pickup?: LocationPreset; dropoff?: LocationPreset; serviceType?: ServiceTypeSlug; guest?: { owner?: string; name?: string } };
+      // The trip of another account of this browser.
+      if (d.guest && d.guest.owner !== user.id) return;
       const ok = (l?: LocationPreset): l is LocationPreset => !!l && Number.isFinite(l.latitude) && Number.isFinite(l.longitude);
       // TG-105: the texts of a ride are stored text; send what the server resolves.
       // TG-126: a draft's text is the ride's address, never a separate name.
@@ -644,6 +671,7 @@ export default function BookPage() {
       // Each setter reads the other end as it was before the draft: with both, nothing is left to choose.
       if (ok(d.pickup) && ok(d.dropoff)) setSelectionStep('done');
       if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
+      if (d.guest) setDraftGuest({ name: String(d.guest.name ?? '') });
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -686,7 +714,7 @@ export default function BookPage() {
 
   /* ─── Load wallet balance ─── */
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user.id) return;
     walletService.getBalance(user.id).then(({ available }) => {
       setWalletBalance(available);
       setWalletBalanceKnown(true);
@@ -694,7 +722,7 @@ export default function BookPage() {
       // Cached balance is only used for the mixed-payment slider clamp; the
       // authoritative check re-fetches fresh balance at confirm time.
     });
-  }, [user?.id]);
+  }, [user.id]);
 
   /** Format price based on current payment method */
   function formatPrice(cupAmount: number, trcAmount?: number): string {
@@ -1070,7 +1098,7 @@ export default function BookPage() {
     // The fare the server applies the promo to: without the stops (00633).
     const fareAmount = discountBase;
     try {
-      const result = await rideService.validatePromoCode({ code, userId: user?.id || '', fareAmount });
+      const result = await rideService.validatePromoCode({ code, userId: user.id || '', fareAmount });
       // The code or the fare changed while validating: drop this response. The
       // auto-validate effect re-validates the signup code; a typed code needs
       // another tap.
@@ -1132,7 +1160,10 @@ export default function BookPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promoIsOld, discountBase]);
 
-  const guestRidesEnabled = useGuestRidesEnabled();
+  const guestRidesSwitch = useGuestRidesEnabled();
+  // The draft of a ride that was for someone else keeps it that way, also while the switch is read: the
+  // server has the last word (GUEST_RIDES_DISABLED).
+  const guestRidesEnabled = guestRidesSwitch || !!draftGuest;
   const [guestDraft, setGuestDraft] = useState<{
     owner: string | undefined;
     contact: GuestRideContact;
@@ -1145,11 +1176,13 @@ export default function BookPage() {
     corporate: !!selectedCorporateId,
     paymentMethod,
   });
-  const currentGuest = showGuestRideForm && guestDraft?.owner === user?.id ? guestDraft : null;
+  const currentGuest = showGuestRideForm && guestDraft?.owner === user.id ? guestDraft : null;
   useEffect(() => {
     if (!showGuestRideForm) setGuestDraft(null);
   }, [showGuestRideForm]);
-  useEffect(() => setGuestDraft(null), [user?.id]);
+  useEffect(() => {
+    if (draftGuest) setGuestDraft({ owner: user.id, contact: { name: draftGuest.name, phone: '' }, issue: null });
+  }, [draftGuest, user.id]);
 
   /**
    * Everything the request says besides the route and the hour, which have their own counters: who
@@ -1177,7 +1210,7 @@ export default function BookPage() {
     let issue = currentGuest?.issue ?? null;
     if (issue === 'invalid_name' && normalizeGuestRideName(next.name)) issue = null;
     if (issue === 'invalid_phone' && isValidContactPhone(next.phone)) issue = null;
-    setGuestDraft({ owner: user?.id, contact: next, issue });
+    setGuestDraft({ owner: user.id, contact: next, issue });
   }
 
   async function handleRequest() {
@@ -1332,7 +1365,7 @@ export default function BookPage() {
       if (paymentMethod === 'tricicoin' || paymentMethod === 'mixed') {
         let available: number;
         try {
-          const bal = await walletService.getBalance(user!.id);
+          const bal = await walletService.getBalance(user.id);
           available = bal.available;
           if (!stillCurrent()) return;
         } catch {
@@ -1491,7 +1524,7 @@ export default function BookPage() {
         }),
       }, {
         recoverResponse: guestRidesEnabled,
-        expectedCustomerId: user?.id,
+        expectedCustomerId: user.id,
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: an edit made
         // meanwhile sends nothing and asks to confirm again (cross-review pr1434-tg90-v6, B1).
         stillConfirmed: stillCurrent,
@@ -1522,7 +1555,7 @@ export default function BookPage() {
         // schedule changed. The form stays as the rider left it.
       } else if (code === 'GUEST_RIDES_DISABLED') {
         setError(t('guest_ride.unavailable'));
-      } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
+      } else if (msg.includes('customer_has_active_ride')) {
         const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
         if (occupied) router.push('/track/' + occupied.id);
         else setError(t('guest_ride.slot_busy'));
@@ -1549,7 +1582,9 @@ export default function BookPage() {
       } else {
         // Friendly message (network/abort/PostgREST) instead of the raw English
         // err.message — getErrorMessage is the canonical helper used across web.
-        setError(getErrorMessage(err));
+        // What createRide could not name is the server's own wording, not a sentence for a person.
+        const reason = getErrorMessage(err, t);
+        setError(reason.startsWith('createRide failed') ? t('common:errors.generic') : reason);
       }
     } finally {
       pendingRequestIdRef.current = null;
@@ -1558,24 +1593,6 @@ export default function BookPage() {
         setIsRequesting(false);
       }
     }
-  }
-
-  /* ─── Auth gate (after all hooks) ─── */
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.replace(bookSignedOutTarget(window.location.search));
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (authLoading || !isAuthenticated) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
-          <h1 className="sr-only">{t('book.title')}</h1>
-          <Wordmark />
-        </div>
-      </div>
-    );
   }
 
   // By the request button (F32). What is wrong with a field is said next to that field instead.
@@ -1676,7 +1693,7 @@ export default function BookPage() {
 
         {/* Incoming fare-split invites (parity con SplitInviteCard del home
             móvil) — polls getMySplitInvites; accept/decline inline. */}
-        <SplitInviteBanner userId={user?.id ?? null} />
+        <SplitInviteBanner userId={user.id ?? null} />
 
         {/* On a desktop: the map on the left, the form on the right (V09). */}
         <MapThemeStyle />
@@ -2334,7 +2351,12 @@ export default function BookPage() {
             {promoResult && !promoResult.valid && <FieldError id="book-promo-result">{promoResult.error}</FieldError>}
             {appliedPromo && (
               <p id="book-promo-result" role="status" className="book-hint book-hint--ok">
-                {signupPromo && showsSignupPromo
+                {/* Only the larger one counts, as in the price above: the server takes the place's and uses the code up. */}
+                {partnerDiscountCup > 0 && partnerDiscountCup >= promoDiscountCup
+                  ? t(showsSignupPromo ? 'book.signup_promo_beaten' : 'book.promo_beaten', {
+                      place: partnerDiscount?.place_name ?? '', amount: formatPrice(partnerDiscountCup),
+                    })
+                  : signupPromo && showsSignupPromo
                   ? t('book.signup_promo_applied', {
                       code: signupPromo.signupCode,
                       amount: formatPrice(promoDiscountCup),
