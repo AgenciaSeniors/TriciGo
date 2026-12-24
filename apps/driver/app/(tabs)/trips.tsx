@@ -61,19 +61,18 @@ import * as FileSystem from 'expo-file-system/legacy';
 const EXPORT_TOUCH = { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const;
 
 const PAGE_SIZE = 20;
+// The API answers with this many rows at most (max_rows).
+const MAX_ROWS = 1000;
 const NO_TRIPS: Ride[] = [];
 
-/** The rows already on screen that go after a new first page: the older ones that it does not bring. */
-function olderThan(rows: Ride[], firstPage: Ride[]): Ride[] {
-  const last = firstPage.at(-1);
-  // A page that is not full is all there is.
-  if (!last || firstPage.length < PAGE_SIZE) return NO_TRIPS;
-  const here = new Set(firstPage.map((trip) => trip.id));
-  // None of the rows is in the page: there are trips between them that nobody read.
-  if (!rows.some((trip) => here.has(trip.id))) return NO_TRIPS;
-  return rows.filter((trip) => !here.has(trip.id) && trip.created_at <= last.created_at);
-}
 type PaidTrip = Ride & { commission_amount?: number | null; promo_subsidy_cup?: number | null };
+
+/** What TriciGo paid for a discount does not change: an amount already read stays when a new read could not get it. */
+function keepReadSubsidies(rows: PaidTrip[], before: PaidTrip[]): PaidTrip[] {
+  const read = new Map(before.map((trip) => [trip.id, trip.promo_subsidy_cup]));
+  return rows.map((trip) => (trip.promo_subsidy_cup === null && read.get(trip.id) != null
+    ? { ...trip, promo_subsidy_cup: read.get(trip.id) } : trip));
+}
 
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -190,13 +189,18 @@ function NativeTripsScreen() {
   const appendingRef = useRef(false);
   const firstPagePendingRef = useRef(false);
   const quietRef = useRef(false);
+  // The driver came back and the pages on screen were not read again yet. The list goes by when a trip was
+  // created: an older trip that ended meanwhile enters in the middle, where a next page never looks.
+  const staleRef = useRef(false);
   const acceptedRef = useRef(accepted);
   acceptedRef.current = accepted;
 
   /**
-   * `quiet` is the read of coming back to the tab: the trips stay on screen while it is on its way, also
-   * when it fails, and the first page goes on top of the older ones. As `replace` it drew the loading
-   * rows again and lost the place of a driver who had only opened one of the trips.
+   * `quiet` is the read of coming back to the tab: it asks again for every page on screen, in one request,
+   * and only the whole answer replaces them, together with the page that comes next. The trips stay on
+   * screen while it is on its way, also when it fails. As `replace` it drew the loading rows again and lost
+   * the place of a driver who had only opened one of the trips.
+   * A "Cargar más" that arrives before that read ended asks for those pages and the next one together.
    */
   const readTrips = useCallback(async (mode: 'replace' | 'refresh' | 'quiet' | 'append') => {
     if (!driverProfileId) return;
@@ -211,6 +215,7 @@ function NativeTripsScreen() {
       generationRef.current += 1;
       firstPagePendingRef.current = true;
       quietRef.current = mode === 'quiet';
+      if (mode === 'quiet') staleRef.current = true;
       appendingRef.current = false;
       setLoadingMore(false);
       if (mode !== 'quiet') {
@@ -228,26 +233,40 @@ function NativeTripsScreen() {
     const isCurrent = () => generationRef.current === generation;
     const key = selectionKey;
 
+    const read = (fromPage: number, pageSize: number) => driverService.getTripHistoryFiltered({
+      driverId: driverProfileId,
+      page: fromPage,
+      pageSize,
+      status: tripHistoryQueryStatuses(filters.status),
+      serviceType: filters.serviceType as any,
+      paymentMethod: filters.paymentMethod as any,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+    });
+
     try {
-      const data = await driverService.getTripHistoryFiltered({
-        driverId: driverProfileId,
-        page,
-        pageSize: PAGE_SIZE,
-        status: tripHistoryQueryStatuses(filters.status),
-        serviceType: filters.serviceType as any,
-        paymentMethod: filters.paymentMethod as any,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
-      if (!isCurrent()) return;
-      if (mode === 'quiet') {
-        const prev = acceptedRef.current;
-        const older = prev.key === key ? olderThan(prev.rows, data) : NO_TRIPS;
-        if (older.length > 0) {
-          setAccepted({ key, rows: [...data, ...older] });
-          return;
+      const pages = mode === 'append' ? page + 1 : nextPageRef.current;
+      if (mode === 'quiet' || (mode === 'append' && staleRef.current && pages * PAGE_SIZE <= MAX_ROWS)) {
+        let size = Math.min(pages * PAGE_SIZE, MAX_ROWS);
+        let rows = await read(0, size);
+        if (!isCurrent()) return;
+        // New trips on top push the last ones out: one page more, so none of those on screen leaves.
+        const last = acceptedRef.current.rows.at(-1);
+        if (last && rows.length === size && size < MAX_ROWS && !rows.some((trip) => trip.id === last.id)) {
+          size += PAGE_SIZE;
+          rows = await read(0, size);
+          if (!isCurrent()) return;
         }
+        setAccepted((prev) => ({ key, rows: keepReadSubsidies(rows, prev.key === key ? prev.rows : NO_TRIPS) }));
+        nextPageRef.current = size / PAGE_SIZE;
+        staleRef.current = false;
+        setHasMore(rows.length === size);
+        setError(null);
+        setMoreError(null);
+        return;
       }
+      const data = await read(page, PAGE_SIZE);
+      if (!isCurrent()) return;
       setAccepted((prev) => {
         // A first page (replace or refresh) replaces the list and binds it to
         // the selection it was read for.
@@ -260,6 +279,7 @@ function NativeTripsScreen() {
         return { key, rows: [...prev.rows, ...data.filter((trip) => !seen.has(trip.id))] };
       });
       nextPageRef.current = page + 1;
+      if (mode !== 'append') staleRef.current = false;
       setHasMore(data.length === PAGE_SIZE);
       setError(null);
       setMoreError(null);
@@ -328,8 +348,8 @@ function NativeTripsScreen() {
   // Nothing that answers after the screen is gone writes to it.
   useEffect(() => () => { generationRef.current += 1; }, []);
 
-  // Stale-on-mount: this is a tab (stays mounted). Reload page 0 with the current
-  // filters on focus / app foreground — a just-completed trip should appear
+  // Stale-on-mount: this is a tab (stays mounted). Read the pages on screen again with the
+  // current filters on focus / app foreground — a just-completed trip should appear
   // without a full restart. The first focus comes with the mount, which the
   // effect above already reads.
   const focusedOnceRef = useRef(false);

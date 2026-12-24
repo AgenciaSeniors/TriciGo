@@ -5,6 +5,7 @@ import { flush, getByText, getButton, press, queryAllButtons, renderScreen, scre
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { writeAsStringAsync } from 'expo-file-system/legacy';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
 
@@ -30,7 +31,7 @@ vi.mock('react-native', async importOriginal => {
     );
   } };
 });
-vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
+vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsync: async () => undefined }));
 
 const driverId = '00000000-0000-4000-8000-000000000067';
 const paid = 'in.(completed,disputed)';
@@ -60,13 +61,13 @@ beforeEach(() => {
   backend.onPath('/rest/v1/platform_config', emptyRestResponse);
 });
 
-function checkRead(status: string, offset = 0) {
+function checkRead(status: string, offset = 0, limit = 20) {
   expect(backend.requests.every(req => req.method === 'GET')).toBe(true);
   const query = history().at(-1)!;
   expect(query.get('driver_id')).toBe('eq.' + driverId);
   expect(query.get('status')).toBe(status);
   expect(query.get('order')?.split(',')[0]).toBe('created_at.desc');
-  expect(query.get('limit')).toBe('20');
+  expect(query.get('limit')).toBe(String(limit));
   expect(Number(query.get('offset'))).toBe(offset);
 }
 
@@ -453,54 +454,140 @@ describe('coming back to the tab', () => {
   }
   const rows = () => Array.from({ length: 80 }, (_, i) => trip(i + 1));
 
-  it('keeps the trips on screen, puts the new one on top and goes on from the same page', async () => {
+  /** The numbers of the trips on screen, in order. */
+  const shown = () => queryAllButtons(/Origen -?\d+\b/).map((card) => Number(/Origen (-?\d+)/.exec(card.getAttribute('aria-label')!)![1]));
+  const upTo = (last: number, first = 1) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  /** Asked for between trips 21 and 22, and it ended while the driver was away. */
+  const lateTrip = () => ({ ...trip(500), created_at: new Date(Date.UTC(2026, 11, 8, 12, -21, -30)).toISOString() });
+  const withLate = [...upTo(21), 500, ...upTo(60, 22)];
+
+  it('brings a trip that enters in the middle of the pages on screen, in the list and in the CSV', async () => {
+    const all = rows();
+    const refocus = await back(all);
+    all.splice(21, 0, lateTrip());
+    const release = servePagesHolding(all, [0]);
+    await refocus();
+    // Nothing moves until the whole answer is here.
+    expect(shown()).toEqual(upTo(40));
+    await release(0);
+    // Trip 40 is now the first of the next page: it was on screen, so that page comes too.
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(upTo(40));
+    await release(0);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
+    expect(shown()).toEqual([...withLate, ...upTo(79, 61)]);
+
+    vi.mocked(writeAsStringAsync).mockClear();
+    await press(getButton(label('export_csv')));
+    await waitFor(() => expect(writeAsStringAsync).toHaveBeenCalledTimes(1));
+    const csv = vi.mocked(writeAsStringAsync).mock.calls[0]!.at(1) as unknown as string;
+    expect([...csv.matchAll(/Origen (\d+)/g)].map((match) => Number(match[1]))).toEqual([...withLate, ...upTo(79, 61)]);
+  });
+
+  it('asks once for the pages on screen when nothing changed', async () => {
+    const refocus = await back(rows());
+    const before = history().length;
+    await refocus();
+    checkRead(paid, 0, 40);
+    expect(history()).toHaveLength(before + 1);
+    expect(shown()).toEqual(upTo(40));
+    await press(getButton(label('load_more')));
+    checkRead(paid, 40);
+    expect(shown()).toEqual(upTo(60));
+  });
+
+  it('offers the next page when a list that was complete got longer', async () => {
+    const all = Array.from({ length: 19 }, (_, i) => trip(i + 1));
+    servePages(all);
+    await renderScreen(TripsScreen);
+    await waitFor(() => getButton(/Origen 19\b/));
+    expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+    all.push(...Array.from({ length: 5 }, (_, i) => trip(i + 20)));
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => getButton(label('load_more')));
+    await press(getButton(label('load_more')));
+    expect(shown()).toEqual(upTo(24));
+  });
+
+  it('keeps the trips on screen, puts the new one on top and goes on from the page after them', async () => {
     const all = rows();
     const refocus = await back(all);
     all.unshift(trip(0));
     const release = servePagesHolding(all, [0]);
     await refocus();
-    expect(getButton(/Origen 1\b/)).toBeTruthy();
-    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    expect(shown()).toEqual(upTo(40));
     await release(0);
-    expect(getButton(/Origen 0\b/)).toBeTruthy();
-    for (const n of [19, 20, 40]) expect(queryAllButtons(new RegExp(`Origen ${n}\\b`))).toHaveLength(1);
+    // Trip 40 left the pages that were asked for, so one more is on its way.
+    expect(shown()).toEqual(upTo(40));
+    checkRead(paid, 0, 60);
+    await release(0);
+    expect(shown()).toEqual(upTo(59, 0));
     servePages(all);
     await press(getButton(label('load_more')));
-    checkRead(paid, 40);
-    expect(getButton(/Origen 59\b/)).toBeTruthy();
+    checkRead(paid, 60);
+    expect(shown()).toEqual(upTo(79, 0));
   });
 
-  it('keeps them when that read fails', async () => {
-    const refocus = await back(rows());
+  it('keeps them when that read fails, and "Cargar más" reads them again with the next page', async () => {
+    const all = rows();
+    const refocus = await back(all);
     backend.onPath(path, schemaCache);
     await refocus();
     await flush();
-    expect(getButton(/Origen 40\b/)).toBeTruthy();
+    expect(shown()).toEqual(upTo(40));
     expect(screenText()).not.toContain(label('error_title'));
     expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
+    all.splice(21, 0, lateTrip());
+    servePages(all);
+    await press(getButton(label('load_more')));
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    await press(getButton(label('load_more')));
+    checkRead(paid, 60);
   });
 
-  it('"Cargar más" answers while that read is on its way', async () => {
+  it('"Cargar más" answers while that read is on its way, also with a trip that entered in the middle', async () => {
     const all = rows();
     const refocus = await back(all);
-    const release = servePagesHolding(all, [0]);
+    all.splice(21, 0, lateTrip());
+    const release = holdNextRead();
     await refocus();
+    servePages(all);
     await press(getButton(label('load_more')));
-    checkRead(paid, 40);
-    expect(getButton(/Origen 60\b/)).toBeTruthy();
-    await release(0);
-    expect(getButton(/Origen 60\b/)).toBeTruthy();
+    checkRead(paid, 0, 60);
+    expect(shown()).toEqual(withLate.slice(0, 60));
+    await release(json(all.slice(0, 40)));
+    expect(shown()).toEqual(withLate.slice(0, 60));
   });
 
-  it('starts again when so many trips are new that some would be missing in between', async () => {
+  it('has no gap when more trips are new than one page holds', async () => {
     const all = rows();
     const refocus = await back(all);
     all.unshift(...Array.from({ length: 25 }, (_, i) => trip(i - 25)));
     await refocus();
     await waitFor(() => getButton(/Origen -25\b/));
-    expect(queryAllButtons(/Origen 1\b/)).toHaveLength(0);
+    expect(shown()).toEqual([...upTo(-1, -25), ...upTo(35)]);
     await press(getButton(label('load_more')));
-    checkRead(paid, 20);
-    expect(getButton(/Origen 1\b/)).toBeTruthy();
+    checkRead(paid, 60);
+    expect(shown()).toEqual([...upTo(-1, -25), ...upTo(55)]);
+  });
+
+  it('keeps the subsidy it already read when the new read cannot get it', async () => {
+    const discounted = { ...trip(1), discount_amount_cup: 120, shared_ride_discount_cup: 0 };
+    backend.onPath(path, () => json([discounted, trip(2)]));
+    backend.onPath('/rest/v1/ledger_transactions', () => json([
+      { idempotency_key: `promo_subsidy:${discounted.id}`, ledger_entries: [{ amount: 120 }] },
+    ]));
+    await renderScreen(TripsScreen);
+    const subsidy = tr('trip.promo_subsidy', { ns: 'driver' });
+    await waitFor(() => expect(screenText()).toMatch(new RegExp(`${subsidy}: \\+.*120`)));
+    backend.onPath('/rest/v1/ledger_transactions', unavailable);
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(screenText()).toMatch(new RegExp(`${subsidy}: \\+.*120`));
+    expect(screenText()).not.toContain(tr('earnings.amount_unread', { ns: 'driver' }));
   });
 });
