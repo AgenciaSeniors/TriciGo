@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { notificationService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -63,9 +63,12 @@ function Inbox() {
   const [markFailed, setMarkFailed] = useState(false);
   // Everything was marked as read: the list below is another one.
   const [marked, setMarked] = useState(0);
+  const shown = useRef<AppNotification[]>([]);
+  const known = useRef<ReadonlySet<string>>(new Set());
 
   async function markAll() {
     if (!userId) return;
+    known.current = new Set(shown.current.map((row) => row.id));
     setMarking(true);
     setMarkFailed(false);
     try {
@@ -110,20 +113,22 @@ function Inbox() {
         />
       </div>
       <div className={styles.after}>
-        <InboxList key={`${userId} ${filter}`} userId={userId} filter={filter} marking={marking} marked={marked} unread={unread ?? 0} />
+        <InboxList key={`${userId} ${filter}`} userId={userId} filter={filter} marked={marked} unread={unread ?? 0} shown={shown} known={known} />
       </div>
     </AccountPage>
   );
 }
 
-function InboxList({ userId, filter, marking, marked, unread }: {
+function InboxList({ userId, filter, marked, unread, shown, known }: {
   userId: string | null;
   filter: Filter;
-  /** "Marcar todas" is on its way to the server. */
-  marking: boolean;
-  /** How many times it was done. */
+  /** How many times "Marcar todas" was done. */
   marked: number;
   unread: number;
+  /** What this list has on the page. */
+  shown: RefObject<AppNotification[]>;
+  /** What was on the page when "Marcar todas" was pressed: those are the ones that the server marked for sure. */
+  known: RefObject<ReadonlySet<string>>;
 }) {
   const { t } = useTranslation('web');
   // A new read brings as many as the person already opened. "Ver más" is a read
@@ -138,13 +143,7 @@ function InboxList({ userId, filter, marking, marked, unread }: {
 
   useEffect(() => (userId ? onNotification(userId, () => { void reload(); }) : undefined), [userId, reload]);
 
-  // What was here when "Marcar todas" was pressed: those are the ones that the server marked for sure.
-  const known = useRef(new Set<string>());
-  const here = useRef<AppNotification[]>([]);
-  here.current = inbox.data?.rows ?? [];
-  useEffect(() => {
-    if (marking) known.current = new Set(here.current.map((row) => row.id));
-  }, [marking]);
+  shown.current = inbox.data?.rows ?? [];
 
   // Only what is marked from now on: this list was read after what was marked before it opened.
   const seen = useRef(marked);
@@ -157,7 +156,7 @@ function InboxList({ userId, filter, marking, marked, unread }: {
       return filter === 'unread' ? { rows: rows.filter((row) => !row.read), more: false, unsure: true } : { ...now, rows, unsure: true };
     });
     void reload();
-  }, [marked, filter, change, reload]);
+  }, [marked, filter, change, reload, known]);
 
   function showOlder(shown: number) {
     size.current = Math.max(PAGE, shown) * 2;

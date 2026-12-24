@@ -17,7 +17,8 @@
 
 import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getSupabaseClient } from '@tricigo/api';
 import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -238,6 +239,48 @@ describe('back from a recharge that was credited', () => {
     await act(async () => { await backend.signIn(ANA); });
     await waitFor(() => expect(screenText()).toContain(web('recharge_check.left')));
     expect(await canPay()).toBe(false);
+  });
+
+  it('is not forgotten because it was asked without the session, which could not be renewed', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    await open();
+    await waitFor(() => expect(alerts().join()).toContain(web('account.company_payment_unread')));
+    // The database shows it to the token of Ana; to the key of the site alone, no row and no error.
+    backend.onPath('/rest/v1/payment_intents', (req) =>
+      ((req.headers.authorization ?? '').split('.').length === 3 ? restRowsResponse(req, [{ id: INTENT, user_id: ANA.id, corporate_account_id: null }]) : emptyRestResponse(req)));
+    const session = vi.spyOn(getSupabaseClient().auth, 'getSession').mockResolvedValue({ data: { session: null }, error: null });
+    await press(getButton(tr('common:retry')));
+    await flush();
+    expect(alerts().join()).toContain(web('account.company_payment_unread'));
+    expect(await canPay()).toBe(false);
+    session.mockRestore();
+    await press(getButton(tr('common:retry')));
+    await waitFor(() => expect(screenText()).toContain(web('recharge_check.left')));
+    expect(await canPay()).toBe(false);
+  });
+
+  it('"Reintentar" after the twenty minutes of reads starts them again: a credit that comes later shows', async () => {
+    backend.onPath('/rest/v1/payment_intents', failed);
+    await open();
+    await waitFor(() => expect(alerts().join()).toContain(web('account.company_payment_unread')));
+    vi.useFakeTimers();
+    try {
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await advance(25 * 60_000);
+      const asked = requests('GET', '/rest/v1/payment_intents').length;
+      await advance(60_000);
+      expect(requests('GET', '/rest/v1/payment_intents')).toHaveLength(asked);
+
+      backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: ANA.id, corporate_account_id: null }]));
+      await press(getButton(tr('common:retry')));
+      await advance(100);
+      expect(screenText()).toContain(web('recharge_check.left'));
+      result = 'credited';
+      await advance(4_000);
+      expect(screenText()).toContain(web('corporate_recharge_success'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an address with the id of no payment does not stop the recharges', async () => {

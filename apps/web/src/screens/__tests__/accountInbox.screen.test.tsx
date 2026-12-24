@@ -369,6 +369,24 @@ describe('the inbox', () => {
     });
   });
 
+  it('those marked are read also in the filter opened while they were being marked', async () => {
+    rows[ANA.id] = [row(2, { read: false })];
+    let answer: (() => void) | undefined;
+    // The server answers the list before it marks them, and nothing after that.
+    backend.onPath('/rest/v1/notifications', (req) => (req.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { answer = () => resolve(inbox(req) as Response); })
+      : inbox(req)));
+    await open();
+    await press(await waitFor(() => getButton(web('notifications.mark_all_read'))));
+    await waitFor(() => expect(answer).toBeDefined());
+    await press(getButton(web('notifications.filter_unread')));
+    await waitFor(() => expect(titles()).toEqual(['Aviso 2']));
+    backend.onPath('/rest/v1/notifications', (req) => (req.method === 'GET' ? json({ code: 'XX000', message: 'read failed' }, { status: 400 }) : inbox(req)));
+    await act(async () => { answer!(); });
+    await waitFor(() => expect(counter()).toBe(web('account.inbox_none_unread')));
+    expect(titles()).toEqual([]);
+  });
+
   it('with none left to read, one that arrives and cannot be read is not "you have none"', async () => {
     rows[ANA.id] = [row(2)];
     await open();

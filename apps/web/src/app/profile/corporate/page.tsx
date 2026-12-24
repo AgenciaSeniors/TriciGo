@@ -166,9 +166,7 @@ export default function CorporatePage() {
   const searchParams = useSearchParams();
   const intentInAddress = searchParams?.get('intent') || '';
   const [notOurs, setNotOurs] = useState('');
-  // Asked with another session, a payment of this account would look like somebody else's.
   const returnIntentId = pageLive && intentInAddress !== notOurs ? intentInAddress : '';
-  useEffect(() => { if (!pageLive) setNotOurs(''); }, [pageLive]);
   const recharge = useRechargeResult(returnIntentId, userId ?? undefined);
   useEffect(() => {
     // Once it is out, `foreign` still speaks of it for one render: it must not come back.

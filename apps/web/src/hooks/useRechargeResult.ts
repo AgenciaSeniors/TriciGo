@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { paymentService, type RechargeCheck, type RechargeResult } from '@tricigo/api';
+import { stillSignedIn } from '@/lib/useSession';
 
 /** Every 3 s for two minutes: NETOPIA's notice usually takes seconds. */
 const FAST_MS = 3000;
@@ -28,18 +29,25 @@ export interface RechargeStatus {
   foreign: boolean;
   /**
    * With an `ownerId`: whether the server said that the payment is of that account. Until 'yes' it
-   * may be somebody else's: a page says nothing of it, not even that it is in process, and shows no
-   * reference, but it does not offer to pay again either. 'unread': it could not be asked.
+   * may be somebody else's: /profile/corporate says nothing of it, not even that it is in process,
+   * and shows no reference, but it does not offer to pay again either. 'unread': it could not be asked.
    */
   owned: 'yes' | 'asking' | 'unread';
   /** Ask now whose it is, without waiting for the next read. Over when that read is. */
   askOwner: () => Promise<void>;
 }
 
-/** Whose payment it is: null when this session cannot see one with that id, undefined when it could not be read. */
-async function ownerOf(intentId: string): Promise<string | null | undefined> {
+/**
+ * Whose payment it is: null when `ownerId` has none with that id, undefined when it could not be read.
+ * The database shows a payment only to its account. Asked without its session (another account, or one
+ * that could not be renewed), it answers "none" too, and that is no reason to forget the payment.
+ */
+async function ownerOf(intentId: string, ownerId: string): Promise<string | null | undefined> {
   try {
-    return (await paymentService.getPaymentIntent(intentId))?.user_id ?? null;
+    await stillSignedIn(ownerId);
+    const owner = (await paymentService.getPaymentIntent(intentId))?.user_id;
+    if (!owner) await stillSignedIn(ownerId);
+    return owner ?? null;
   } catch (err) {
     // 22P02: the address does not have the id of any payment, and asking again will not change it.
     return (err as { code?: string } | null)?.code === '22P02' ? null : undefined;
@@ -92,8 +100,8 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
       clearTimeout(timer);
       reads += 1;
       const mine = generation.current;
-      if (!owned.current) {
-        const owner = await ownerOf(intentId);
+      if (!owned.current && ownerId) {
+        const owner = await ownerOf(intentId, ownerId);
         if (stopped) return;
         if (owner !== undefined && owner !== ownerId) {
           stopped = true;
@@ -129,7 +137,11 @@ export function useRechargeResult(intentId: string, ownerId?: string): RechargeS
       timer = setTimeout(read, FAST_MS);
     };
 
-    readNow.current = read;
+    // The person is here: the reads that ran out start over.
+    readNow.current = () => {
+      reads = 0;
+      return read();
+    };
     void read();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
