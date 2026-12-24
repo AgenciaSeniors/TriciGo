@@ -530,6 +530,15 @@ Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{va
 - **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``) ni una clave sin punto guardada en una constante.
 - **El panel admin queda afuera:** es solo en español.
 
+### Un error en pantalla: nunca con las palabras del servidor, y nunca en lugar de la lista (TG-390, 2026-12-23)
+
+PostgREST y Postgres contestan en inglés técnico («Could not query the database for the schema cache»), y ese texto llegaba a la persona.
+
+- **Una lectura que falla** guarda la clave de `readErrorKey(err, 'app/qué-se-leía')` y la pantalla muestra `t(clave)`, así cambia con el idioma.
+- **Una acción que falla** muestra `getErrorMessage(err, t)`. El motivo que escribe nuestro servidor (un `RAISE` en español) pasa tal cual; lo de PostgREST y Postgres sale como «Error del servidor». Sin `t`, el texto es siempre español: unos 35 lugares de las apps todavía lo llaman así.
+- **Un log no usa `getErrorMessage`,** que ya no trae la causa técnica: en el conductor, `describeError(err)`.
+- **Si falla la página siguiente de una lista, la lista queda.** El motivo y «Reintentar» van debajo, y el botón pide esa misma página. Con `onEndReached`, el desplazamiento no la pide solo después de un fallo (`apps/driver/app/profile/reviews.tsx`).
+
 ### Eslint: warnings react-hooks/exhaustive-deps preexistentes
 
 `apps/driver/app/(tabs)/index.tsx` tiene 12 warnings preexistentes de `react-hooks/exhaustive-deps`. **Son intencionales** — agregar las deps faltantes en varios casos rompería la lógica (ej: `onlineSince` en el `setOnlineSince` effect crearía un loop). No son bug bait.
