@@ -530,6 +530,15 @@ Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{va
 - **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``) ni una clave sin punto guardada en una constante.
 - **El panel admin queda afuera:** es solo en español.
 
+### Un error en pantalla: nunca con las palabras del servidor, y nunca en lugar de la lista (TG-390, 2026-12-23)
+
+PostgREST y Postgres contestan en inglés técnico («Could not query the database for the schema cache»), y ese texto llegaba a la persona.
+
+- **Una lectura que falla** guarda la clave de `readErrorKey(err, 'app/qué-se-leía')` y la pantalla muestra `t(clave)`, así cambia con el idioma.
+- **Una acción que falla** muestra `getErrorMessage(err, t)`. El motivo que escribe nuestro servidor (un `RAISE` en español) pasa tal cual; lo de PostgREST y Postgres sale como «Error del servidor». Sin `t`, el texto es siempre español: unos 35 lugares de las apps todavía lo llaman así.
+- **Un log no usa `getErrorMessage`,** que ya no trae la causa técnica: en el conductor, `describeError(err)`.
+- **Si falla la página siguiente de una lista, la lista queda.** El motivo y «Reintentar» van debajo, y el botón pide esa misma página. Con `onEndReached`, el desplazamiento no la pide solo después de un fallo (`apps/driver/app/profile/reviews.tsx`).
+
 ### Eslint: warnings react-hooks/exhaustive-deps preexistentes
 
 `apps/driver/app/(tabs)/index.tsx` tiene 12 warnings preexistentes de `react-hooks/exhaustive-deps`. **Son intencionales** — agregar las deps faltantes en varios casos rompería la lógica (ej: `onlineSince` en el `setOnlineSince` effect crearía un loop). No son bug bait.
@@ -5768,7 +5777,7 @@ Decisión de Eduardo: un solo nombre visible, también para el saldo del conduct
 - **Una función que trabaja sobre un viaje que ya existe lee su fila de `service_type_configs` sin filtrar por `is_active`.** La fila está siempre: `rides.service_type` tiene una clave foránea con `ON DELETE RESTRICT`. Filtran solo las que eligen, cotizan o crean (`_ride_service_change_error`, `preview_stops_surcharge`, `tg_rides_validate_estimated_fare`).
 - **Cuerpos tras 00816** (md5, parche en sitio con verja; una migración que los redefina parte de estos y conserva sus líneas `-- 00816`): `complete_ride_and_pay` `736567ce…`, `accept_ride_v2` `fab412ed…`, `admin_assign_ride_to_driver` `76058720…`, `_waypoint_pricing` `eea411ce…`, `_write_ride_estimate_snapshot` `d5eb8d42…`. Ensayo: `supabase/tests/00816/run.sh`.
 - **Antes de prender `recurring_rides_enabled`:** `create_rides_for_recurring` saltea una regla que falla sin correr su próxima fecha. Con el servicio apagado, la regla queda en el pasado: al prenderlo pide enseguida un viaje de un día que ya pasó, o deja de pedir para siempre.
-- **Estado:** sin aplicar en prod.
+- **Estado:** aplicada en prod el 2026-12-24 por MCP (`20261224155600`), con el mismo md5 que el archivo. Probada después con QA Moto y QA Pasajero en un bloque revertido: aceptar, asignar desde soporte, agregar una parada y cobrar dan lo mismo con el servicio prendido y apagado.
 
 **Probar un cambio de tarifas sin dejar nada en prod:** un `DO` que aplica los `UPDATE`, llama a `recompute`, verifica y termina con `RAISE EXCEPTION '<valores>'` (la excepción deshace todo y devuelve los valores en el mensaje). Para el piso: insertar dentro de otro `DO` que termina en excepción un viaje **programado** (`scheduled_at` futuro, no se despacha a nadie) con la mínima nueva, y otro un peso por debajo, que debe rechazarse.
 
@@ -5881,6 +5890,7 @@ Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el
 - **La pantalla del viaje del conductor entera** (`DriverTripView`): `driverTripDistances.screen.test.tsx` reemplaza las acciones del viaje (`@/hooks/useDriverRide`, dejando `farPinPrompt` del store), la ubicación del pasajero (`@/hooks/useRiderLocation`, un canal de realtime), las rutas (`fetchNavigationRoute`, con un mock parcial de `@tricigo/utils`) y la suscripción a las paradas, con un `vi.spyOn` que devuelve un canal que nunca se une: así no se abre ningún socket. La ubicación del conductor se mueve con `useLocationStore.setState` dentro de `act`.
 - **Al agregar el paquete, pnpm movió el peer `react-native-webview` de `expo` de 13.16.1 a 13.16.0 en 51 líneas del lockfile.** Se dejó como estaba: el lockfile del PR solo suma el paquete, y `pnpm install --frozen-lockfile` lo acepta. Si otro cambio de dependencias vuelve a mover ese peer, revisarlo antes de commitearlo.
 - **Toda prueba empieza con el entorno vacío que tiene CI (TG-98, 2026-12-08).** El código lee su configuración de `process.env` (`EXPO_PUBLIC_*`, `NEXT_PUBLIC_*`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`). `pnpm test` pasa por turbo, que filtra las variables que una tarea no declara, pero `npx vitest` corrido directo en un paquete con el `.env` de una app cargado en la terminal hacía fallar 7 pruebas que en CI pasan (`geo.test.ts`, `ride.test.ts`, `shared-client.test.ts` y la de reservar un viaje). `tools/vitest/isolate-env.setup.ts` borra esas variables antes de cada archivo: lo corren `utils`, `api`, los proyectos `unit` del pasajero y del conductor, y las pruebas de pantalla, que después ponen el backend falso con los dos prefijos (`@tricigo/utils/geo` lee `NEXT_PUBLIC_` primero en unas funciones y `EXPO_PUBLIC_` primero en otras). **Una prueba que necesita un valor lo pone ella misma** (`vi.stubEnv` o `process.env` en un `beforeEach`). Un paquete nuevo con vitest suma ese archivo a `setupFiles`.
+- **Una prueba que mira una hora que la pantalla saca de la actual fija el reloj (2026-12-24).** «Programar viaje» de la web calculaba el día por su cuenta (ahora + 62 min) y fallaba en la CI entre las 22:55 y las 22:58 de Cuba, cuando la página ya ofrece las 00:00 del día siguiente. Se hace con `vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })` y `vi.setSystemTime(…)` en el `beforeEach`: `waitFor` y los timers de la pantalla siguen siendo reales. Se elige una hora delicada (el cambio de día) y se compara con el valor exacto escrito a mano.
 
 ### Recordatorio para Claude
 
