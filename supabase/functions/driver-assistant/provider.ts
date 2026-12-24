@@ -59,6 +59,9 @@ export interface CompletionRequest {
 }
 export type Complete = (request: CompletionRequest) => Promise<Completion>;
 
+/** What Scaleway answers to everybody with this key: 423 while the account had no card. */
+const REFUSALS: readonly number[] = [401, 402, 403, 423];
+
 export class ProviderError extends Error {
   readonly code: 'timeout' | 'network' | 'http' | 'invalid';
   readonly status: number;
@@ -67,9 +70,9 @@ export class ProviderError extends Error {
     this.code = code;
     this.status = status;
   }
-  /** The key is wrong, ran out or was taken away: no question will be answered until somebody looks at it. */
+  /** The key is wrong, or the account has no money, no card or is locked: no question will be answered until somebody looks at it. */
   get refusesKey(): boolean {
-    return this.code === 'http' && (this.status === 401 || this.status === 403);
+    return this.code === 'http' && REFUSALS.includes(this.status);
   }
   /** Worth one more try: nothing was generated and it may pass. */
   get retryable(): boolean {
@@ -140,8 +143,8 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
           name: call.function.name,
           arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments ?? {}),
         }));
-      // Without a count, the worst case: the spend is never understated.
-      const count = (value: unknown, fallback: number) => (typeof value === 'number' && value >= 0 ? Math.ceil(value) : fallback);
+      // Without a count, or with a zero, the worst case: the spend is never understated.
+      const count = (value: unknown, fallback: number) => (typeof value === 'number' && value > 0 ? Math.ceil(value) : fallback);
       return {
         content,
         toolCalls,
@@ -154,11 +157,15 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
   };
 }
 
+export type Readiness = 'ready' | 'no_key' | 'bad_key' | 'no_model' | 'refused';
 /**
  * Whether a question would be answered, without asking one: the key is there, it works and the model is
  * in their list. null when their server did not say: nothing changes until it does.
+ *
+ * The list also answers for an account that cannot ask anything. So after a question was `refused`, one
+ * word is asked for: it costs a millionth of a dollar, and only until it works again.
  */
-export async function readiness(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'no_key' | 'bad_key' | 'no_model' | null> {
+export async function readiness(key: string, modelId: string, timeoutMs: number, refused = false, fetchImpl: typeof fetch = fetch): Promise<Readiness | null> {
   if (!key) return 'no_key';
   if (!MODELS[modelId]) return 'no_model';
   try {
@@ -167,7 +174,14 @@ export async function readiness(key: string, modelId: string, timeoutMs: number,
     if (!response.ok) return null;
     const list: unknown = (await response.json())?.data;
     if (!Array.isArray(list)) return null;
-    return list.some((model: { id?: unknown }) => model?.id === modelId) ? 'ready' : 'no_model';
+    if (!list.some((model: { id?: unknown }) => model?.id === modelId)) return 'no_model';
+    if (!refused) return 'ready';
+    const word = await fetchImpl(API_URL, {
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ model: modelId, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1 }),
+    });
+    await word.body?.cancel().catch(() => {});
+    return word.ok ? 'ready' : REFUSALS.includes(word.status) ? 'refused' : null;
   } catch {
     return null;
   }

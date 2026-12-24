@@ -66,7 +66,7 @@ describe('when it fails', () => {
   const failure = (fetchImpl: unknown, changes: object = {}) => ask(fetchImpl as typeof fetch, changes).then(() => null, (error: ProviderError) => error);
   it.each([[429, true], [500, true], [503, true], [400, false], [401, false], [402, false]])('HTTP %i, worth another try: %s', async (status, retryable) => {
     const error = (await failure(async () => new Response(`{"error":"${KEY} Hola"}`, { status })))!;
-    expect(error).toMatchObject({ code: 'http', status, retryable, refusesKey: status === 401, message: `provider http ${status}` });
+    expect(error).toMatchObject({ code: 'http', status, retryable, refusesKey: [401, 402].includes(status), message: `provider http ${status}` });
     expect(JSON.stringify(error)).not.toContain(KEY);
   });
   it('a network that is down can pass; an answer that is not one cannot', async () => {
@@ -107,10 +107,37 @@ describe('the cost', () => {
   });
 });
 
+describe('an account that the provider turns away', () => {
+  it('is a wrong key, one that ran out, or an account without a card', () => {
+    // 423 is what Scaleway answered for the four models before there was a card.
+    expect([401, 402, 403, 423, 400, 404, 429, 500].filter((status) => new ProviderError('http', status).refusesKey)).toEqual([401, 402, 403, 423]);
+  });
+  it('a count of zero is not a count: the worst case', async () => {
+    const reply = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: 'Hola' } }], usage: { prompt_tokens: 0, completion_tokens: 0 } })));
+    const completion = await scaleway(KEY, 'mistral-small-3.2-24b-instruct-2506', reply as unknown as typeof fetch)({ messages: [{ role: 'user', content: 'Hola' }], tools: TOOLS, timeoutMs: 1_000 });
+    expect(completion.outputTokens).toBe(MAX_OUTPUT_TOKENS);
+    expect(completion.inputTokens).toBe(Math.ceil(weight(String(reply.mock.calls[0]![1]!.body)) / 3));
+  });
+  it('after a question was refused, the list of models is not enough: it asks for one word', async () => {
+    const server = (status: number) => vi.fn(async (url: unknown, _init?: RequestInit) => (url === MODELS_URL
+      ? new Response(JSON.stringify({ data: [{ id: 'mistral-small-3.2-24b-instruct-2506' }] })) : new Response('{}', { status })));
+    const check = (fetchImpl: unknown, refused?: boolean) => readiness(KEY, 'mistral-small-3.2-24b-instruct-2506', 1_000, refused, fetchImpl as typeof fetch);
+    const locked = server(423);
+    expect(await check(locked, true)).toBe('refused');
+    expect(JSON.parse(String(locked.mock.calls[1]![1]!.body))).toMatchObject({ model: 'mistral-small-3.2-24b-instruct-2506', max_tokens: 1 });
+    expect(String(locked.mock.calls[1]![1]!.body).length).toBeLessThan(200);
+    expect([await check(server(200), true), await check(server(500), true), await check(server(429), true)]).toEqual(['ready', null, null]);
+    // Without that, it costs nothing.
+    const free = server(423);
+    expect(await check(free)).toBe('ready');
+    expect(free).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('whether a question would be answered, without asking one', () => {
   const MODEL = 'mistral-small-3.2-24b-instruct-2506';
   const listed = (body: unknown, status = 200) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
-  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, fetchImpl as typeof fetch);
+  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, false, fetchImpl as typeof fetch);
 
   it('asks for their list of models, which costs nothing', async () => {
     const fetchImpl = listed({ object: 'list', data: [{ id: 'other' }, { id: MODEL }] });

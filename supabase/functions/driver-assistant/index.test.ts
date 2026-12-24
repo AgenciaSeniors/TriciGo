@@ -16,13 +16,17 @@ type Reply = { data?: unknown; error?: { code?: string; message?: string } | nul
 const db = vi.hoisted(() => ({
   user: null as { id: string } | null,
   authError: null as { status?: number } | null,
+  authFetch: null as typeof fetch | null,
   calls: [] as Array<{ as: string; name: string; args: Row }>,
   replies: {} as Record<string, unknown>,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
-  createClient: (_url: string, key: string, options: { global?: { headers?: Record<string, string> } }) => ({
-    auth: { getUser: async () => ({ data: { user: db.user }, error: db.authError }) },
+  createClient: (_url: string, key: string, options: { global?: { headers?: Record<string, string>; fetch?: typeof fetch } }) => ({
+    auth: { getUser: async () => {
+      db.authFetch = options.global?.fetch ?? null;
+      return { data: { user: db.user }, error: db.authError };
+    } },
     rpc: (name: string, args: Row) => ({
       abortSignal: async (signal: AbortSignal) => {
         expect(signal).toBeInstanceOf(AbortSignal);
@@ -45,7 +49,7 @@ const completion = (name: string, args: unknown) => new Response(JSON.stringify(
 }));
 const MODEL = 'mistral-small-3.2-24b-instruct-2506';
 const BEGUN = {
-  status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, model: MODEL, history: [],
+  status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, model: MODEL, history: [], approved: true,
   faqs: [{ topic: 'saldo', question: '¿Para qué es mi saldo?', answer: 'Paga la comisión.' }],
 };
 
@@ -88,7 +92,7 @@ describe('a question', () => {
     const { status, body: reply } = await ask();
     expect(status).toBe(200);
     expect(reply).toEqual({ status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, answer: {
-      text: 'Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas. Paga la comisión.', mood: 'serious',
+      text: 'Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una empresa. Paga la comisión.', mood: 'serious',
       facts: [{ id: 'saldo', label: 'Tu saldo', value: '8 TriciCoin' }, { id: 'comision_minima', label: 'Comisión del viaje más barato', value: '12 TriciCoin' }, { id: 'falta', label: 'Te falta', value: '4 TriciCoin' }],
       source: { id: 'faq/saldo', title: '¿Para qué es mi saldo?', text: 'Paga la comisión.' }, action: { type: 'navigate', screen: 'recharge' },
     } });
@@ -118,6 +122,15 @@ describe('who can ask', () => {
     Object.assign(db, { user: null, authError: { status: 503 } });
     expect(await ask()).toMatchObject({ status: 200, body: { status: 'unavailable' } });
   });
+  it('nor waits for ever for the one that checks it', async () => {
+    await ask();
+    model.mockReset().mockResolvedValue(new Response('{}'));
+    await db.authFetch!('https://project.example/auth/v1/user', { headers: { a: 'b' } });
+    expect(model.mock.calls[0]![1]).toMatchObject({ headers: { a: 'b' }, signal: expect.any(AbortSignal) });
+    const own = new AbortController().signal;
+    await db.authFetch!('https://project.example/rest/v1/rpc/x', { signal: own });
+    expect(model.mock.calls[1]![1].signal).toBe(own);
+  });
   it('a passenger gets a 403', async () => {
     db.replies.assistant_begin_turn = { data: { status: 'not_driver' } };
     expect(await ask()).toMatchObject({ status: 403, body: { error: 'not_driver' } });
@@ -134,6 +147,14 @@ describe('who can ask', () => {
     expect((await preflight('https://tricigo.com')).headers.get('Access-Control-Allow-Origin')).toBe('https://tricigo.com');
     expect((await preflight('https://evil.example')).headers.get('Access-Control-Allow-Origin')).toBe('');
     expect((await ask(undefined, { method: 'GET', body: undefined })).status).toBe(405);
+  });
+});
+
+describe('a driver who is registering, or suspended', () => {
+  it('is not sent to a screen they cannot open', async () => {
+    db.replies.assistant_begin_turn = { data: { ...BEGUN, approved: false } };
+    const { body: reply } = await ask();
+    expect(reply.answer).toMatchObject({ text: 'Tu saldo no alcanza para la comisión de ningún viaje. Paga la comisión.', action: null });
   });
 });
 
@@ -177,7 +198,7 @@ describe('when it does not answer', () => {
     expect(names()).toEqual(['assistant_set_provider']);
     expect(db.calls[0]).toMatchObject({ as: 'service', args: { p_problem: 'no_key' } });
   });
-  it.each([[401, ['bad_key']], [403, ['bad_key']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
+  it.each([[401, ['refused']], [403, ['refused']], [423, ['refused']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
     model.mockReset().mockImplementation(async () => new Response('{}', { status }));
     expect((await ask()).body).toEqual({ status: 'unavailable' });
     expect(db.calls.filter((call) => call.name === 'assistant_set_provider').map((call) => call.args.p_problem)).toEqual(reported);
@@ -247,6 +268,14 @@ describe('whether a question would be answered', () => {
     expect(await check()).toMatchObject({ status: 503, body: { provider: 'no_key' } });
     expect(report().map((call) => call[2])).toEqual(['bad_key', 'no_model', 'no_model', 'no_model', 'no_model', 'no_key']);
     expect(model).toHaveBeenCalledTimes(1);
+  });
+  it('after a question was refused, only a question that is answered opens the doors again', async () => {
+    const list = () => new Response(JSON.stringify({ data: [{ id: MODEL }] }));
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}', { status: 423 })));
+    expect(await check({ model: MODEL, problem: 'refused' })).toMatchObject({ status: 503, body: { provider: 'refused' } });
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}')));
+    expect(await check({ model: MODEL, problem: 'refused' })).toMatchObject({ status: 200, body: { provider: 'ready' } });
+    expect(report().map((call) => call[2])).toEqual(['refused', null]);
   });
   it('a server that does not say changes nothing, and is told too', async () => {
     listed(() => new Response('', { status: 502 }));

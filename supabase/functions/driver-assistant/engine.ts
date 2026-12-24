@@ -2,9 +2,10 @@
 // a guide) and answers with the ids of the sentences it chose, all of them ours (phrases.ts). What it
 // writes is never shown. Code joins the sentences, draws the figures and turns the action into a card.
 // It writes nothing anywhere: index.ts stores the result.
+import { soundsLikeDanger } from './danger.ts';
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
-import { GREETINGS, LIGHT, type Needs, numbered, OPENINGS, PHRASES } from './phrases.ts';
+import { GREETINGS, isCondition, LIGHT, type Needs, numbered, OPENINGS, PHRASES, shown } from './phrases.ts';
 import { published, systemPrompt, TOOLS } from './prompt.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
@@ -29,6 +30,8 @@ export interface TurnInput {
   locale: Locale;
   question: string;
   model: string;
+  /** false while registering and when suspended: only the screens of the registration open. */
+  approved: boolean;
   faqs: readonly PublishedQuestion[];
   history: readonly PastTurn[];
 }
@@ -59,6 +62,8 @@ interface Sentence extends Needs {
   text: string;
   source?: Source;
   facts?: string[];
+  /** "Si todavía no te aprobaron:", when what it says is only true then. */
+  condition?: string;
 }
 const FALLBACK = ['no_se', 'equipo'];
 const AGAIN = JSON.stringify({ nota: 'Ya lo leíste: está más arriba.' });
@@ -67,15 +72,6 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
 
-/** Only the unmistakable: in danger, those two always go first. The model can see the rest. */
-const DANGER = new RegExp(`(?<!\\p{L})(?:${[
-  'en peligro|auxilio|socorro|me (?:asaltaron|atacaron|golpearon|pegaron|dispararon|chocaron|choc[oó]|amenaz\\p{L}+|est[aá]n siguiendo)|asalto|accidente|choqu[eé]|secuestr\\p{L}+|armad[oa]s?|pistola|cuchillo|machete',
-  'in danger|attacked|threaten\\p{L}*|accident|kidnap\\p{L}*|gun|knife',
-  'em perigo|assalt\\p{L}+|acidente|amea[cç]\\p{L}+|sequestr\\p{L}+|me bateram',
-].join('|')})(?!\\p{L})`, 'iu');
-/** "Me robaron 450 de mi saldo" is a complaint about a charge. */
-const ROBBED = /(?<!\p{L})(?:me (?:robaron|est[aá]n robando|quieren robar)|robbed|robbing me|me roubaram|est[aã]o me roubando|fui roubad[oa])(?!\p{L})/iu;
-const A_CHARGE = /saldo|comisi|recarg|tricicoin|balance|commission|top.?up|comiss/iu;
 const SAFETY_GUIDE = GUIDES.find((guide) => guide.id === 'seguridad/ayuda')!;
 
 const parse = (json: string): Record<string, unknown> => {
@@ -98,13 +94,14 @@ function thatFit(faqs: readonly PublishedQuestion[]): PublishedQuestion[] {
 }
 
 export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
-  const { character, locale } = input;
+  const { character, locale, approved } = input;
   const faqs = thatFit(input.faqs);
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
   const guides = new Map<string, Guide>();
-  const danger = DANGER.test(input.question) || (ROBBED.test(input.question) && !A_CHARGE.test(input.question));
+  /** In danger, those two always go first. The model sees what this does not. */
+  const danger = soundsLikeDanger(input.question);
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const result = (answer: Answer | null, outcome: string, keyRefused = false): TurnResult => ({ answer, outcome, keyRefused, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
@@ -113,10 +110,13 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const sentences = new Map<string, Sentence>();
   const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
   for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
-  for (const [id, { text, ...needs }] of Object.entries(PHRASES)) offer({ id, text: text[locale], ...needs });
+  for (const [id, { text, outside, ...needs }] of Object.entries(PHRASES)) offer({ id, text: ((!approved && outside) || text)[locale], ...needs });
   for (const faq of faqs) {
     const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
-    for (const [id, text] of numbered(faq.topic, faq.answer)) offer({ id, text, source });
+    publish(numbered(faq.topic, faq.answer), source);
+  }
+  function publish(lines: ReturnType<typeof numbered>, source: Source): void {
+    for (const [id, text, heading] of lines) offer({ id, text, source, condition: heading && isCondition(heading) ? heading : undefined });
   }
   let said = 0;       // sentences about the account: C1, C2…
 
@@ -197,7 +197,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       readings.set(name, null);
       try {
         const value = await deps.readAccount(name);
-        const reading = readAccount(name, value, locale);
+        const reading = readAccount(name, value, locale, approved);
         if (!reading) return UNREADABLE;
         readings.set(name, reading);
         data[name] = value as Record<string, unknown>;
@@ -220,18 +220,18 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       guides.set(guide.id, guide);
       const source = { id: `guia/${guide.id}`, title: guide.title[locale], text: guide.text[locale] };
       const lines = numbered(`G${guides.size}`, source.text);
-      for (const [line, text] of lines) offer({ id: line, text, source });
-      return JSON.stringify({ titulo: source.title, frases: lines.map(([line, text]) => `${line} ${text}`) });
+      publish(lines, source);
+      return JSON.stringify({ titulo: source.title, frases: lines.map(shown) });
     }
     return JSON.stringify({ error: name === 'responder' ? 'Espera a leer los datos y vuelve a llamar a responder.' : 'Esa función no existe.' });
   }
 
   function action(name: unknown, trip: unknown): Action | null {
     switch (name) {
-      case 'recargar': return { type: 'navigate', screen: 'recharge' };
+      case 'recargar': return approved ? { type: 'navigate', screen: 'recharge' } : null;
       case 'documentos': return { type: 'navigate', screen: 'documents' };
       case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };
-      case 'conectarme': return { type: 'navigate', screen: 'connect' };
+      case 'conectarme': return approved ? { type: 'navigate', screen: 'connect' } : null;
       case 'ticket': return { type: 'ticket' };
       // Only what the server says can be requested, read in this turn.
       case 'revision': return readings.get('mi_aprobacion')?.canRequestReview ? { type: 'review' } : null;
@@ -250,6 +250,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const balance = data.mi_saldo;
     const reputation = data.mi_reputacion;
     const bad = ['rejected', 'suspended'].includes(String(approval?.status)) || Object.keys((approval?.rejected as object) ?? {}).length > 0
+      || (approval?.vehicle as { review?: unknown } | null | undefined)?.review === 'rejected'
       || balance?.sufficient === false || balance?.frozen === true || Number(reputation?.pauseMinutesLeft) > 0
       || offered?.type === 'ticket' || offered?.type === 'incident' || inDanger;
     if (bad) return 'serious';
@@ -273,10 +274,17 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const inDanger = named.some(isSafety);
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
+    const unread = [...readings.values()].includes(null);
     const opening = named.find(({ id }) => id in OPENINGS && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in OPENINGS) && (!sentence.button || offered) && (!sentence.data || read));
+    const rest = named.filter((sentence) => !(sentence.id in OPENINGS) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
+    // Two that follow each other under the same condition say it once.
+    let under: string | undefined;
     let room = MAX_TEXT;
-    const chosen = [...(opening ? [opening] : []), ...rest].slice(0, MAX_SENTENCES).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
+    const chosen = [...(opening ? [opening] : []), ...rest].slice(0, MAX_SENTENCES).map((sentence) => {
+      const text = sentence.condition && sentence.condition !== under ? `${sentence.condition} ${sentence.text}` : sentence.text;
+      under = sentence.condition;
+      return { ...sentence, text };
+    }).filter((sentence) => (room -= sentence.text.length + 1) >= 0);
     return rest.length || (opening && GREETINGS.includes(opening.id)) ? assemble(chosen, feeling, offered, list(args.datos)) : null;
   }
 

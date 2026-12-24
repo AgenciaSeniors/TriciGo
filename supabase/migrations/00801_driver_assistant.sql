@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS public.assistant_review_requests (
 CREATE TABLE IF NOT EXISTS public.assistant_provider (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   ready_at timestamptz,       -- the last time it was ready; NULL when it is not
-  problem  text               -- no_key, bad_key or no_model
+  problem  text               -- no_key, bad_key, no_model, or refused: the list answers and a question does not
 );
 
 ALTER TABLE public.assistant_conversations ENABLE ROW LEVEL SECURITY;
@@ -254,7 +254,8 @@ BEGIN
   SELECT v.type INTO v_type FROM public._assistant_vehicle(v_driver) v;
   SELECT * INTO v_wallet FROM public.wallet_accounts w WHERE w.user_id = p_user AND w.account_type = 'tricicoin';
   -- The cheapest trip this vehicle can get: with less than its commission no offer can be accepted.
-  SELECT round(min(s.min_fare_cup) * v_rate)::integer INTO v_commission FROM public.service_type_configs s
+  -- Rounded up, as accept_ride_v2 asks for it (driver_can_afford_commission).
+  SELECT ceil(min(s.min_fare_cup) * v_rate)::integer INTO v_commission FROM public.service_type_configs s
    WHERE s.is_active AND s.slug <> 'moto_deportiva' AND v_type = ANY (public._vehicle_types_for_service(s.slug));
   SELECT COALESCE(jsonb_agg(jsonb_build_object('type', m.type, 'amountTriciCoin', m.amount, 'at', m.created_at)
                             ORDER BY m.created_at DESC, m.id), '[]') INTO v_movements
@@ -271,11 +272,11 @@ BEGIN
 END
 $function$;
 
--- Minutes with signal: a gap of more than 3 minutes between two beats counts as 3.
+-- Minutes with signal: a gap of more than 3 minutes between two beats counts as 3. Zero is never online.
 CREATE OR REPLACE FUNCTION public._assistant_online_minutes(p_driver uuid, p_from timestamptz, p_to timestamptz)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  SELECT COALESCE(round(sum(LEAST(extract(epoch FROM b.next_at - b.beat_at), 180)) / 60), 0)::integer
+  SELECT COALESCE(ceil(sum(LEAST(extract(epoch FROM b.next_at - b.beat_at), 180)) / 60), 0)::integer
     FROM (SELECT h.beat_at, h.is_online, lead(h.beat_at, 1, LEAST(p_to, now())) OVER (ORDER BY h.beat_at) AS next_at
             FROM public.driver_heartbeat_log h
            WHERE h.driver_profile_id = p_driver AND h.beat_at >= p_from AND h.beat_at < LEAST(p_to, now())) b
@@ -291,7 +292,11 @@ DECLARE
   v_today     timestamptz := public._assistant_day_start(now());
   v_yesterday timestamptz := public._assistant_day_start(public._assistant_day_start(now()) - interval '12 hours');
   v_radius    numeric := public.get_platform_config_numeric('dispatch_max_radius_m', 50000);
+  v_silence   numeric := public.get_platform_config_numeric('dispatch_heartbeat_window_s', 0);
+  v_type      public.vehicle_type;
+  v_carries   boolean;
   v_blockers  text[] := '{}';
+  v_warnings  text[] := '{}';
   v_offers    record;
   v_requests  integer;
   v_last      record;
@@ -304,21 +309,29 @@ BEGIN
     RETURN NULL;
   END IF;
   SELECT * INTO v_vehicle FROM public._assistant_vehicle(v_dp.id);
+  -- The vehicle is written in the last step of the registration: until then, the type they said.
+  v_type := COALESCE(v_vehicle.type, v_dp.signup_vehicle_type);
+  v_carries := COALESCE(v_vehicle.accepts_cargo, v_type = 'bicicleta');
 
   SELECT count(*) FILTER (WHERE o.offered_at >= v_today) AS today,
          count(*) FILTER (WHERE o.offered_at >= v_yesterday AND o.offered_at < v_today) AS yesterday,
          count(*) AS week INTO v_offers
     FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days';
 
-  -- What people asked for this kind of vehicle in 24 hours, in the driver's own world: test
-  -- accounts and real ones never see each other. Only how many, and how far the last one was.
-  SELECT count(*) INTO v_requests FROM public.rides r JOIN public.users c ON c.id = r.customer_id
-   WHERE r.created_at >= now() - interval '24 hours' AND v_vehicle.type = ANY (public._vehicle_types_for_service(r.service_type))
-     AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user);
-  SELECT r.created_at, r.pickup_location INTO v_last FROM public.rides r JOIN public.users c ON c.id = r.customer_id
-   WHERE r.created_at >= now() - interval '24 hours' AND v_vehicle.type = ANY (public._vehicle_types_for_service(r.service_type))
-     AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user)
-   ORDER BY r.created_at DESC LIMIT 1;
+  -- What people asked for that find_best_drivers would match with this driver, in 24 hours and in the
+  -- driver's own world: test accounts and real ones never see each other. A delivery is only for who
+  -- carries, and a passenger is not for who chose "Solo mensajería" (00781). Only how many, and how
+  -- far the last one was.
+  WITH asked AS (
+    SELECT r.created_at, r.pickup_location FROM public.rides r JOIN public.users c ON c.id = r.customer_id
+     WHERE r.created_at >= now() - interval '24 hours' AND r.service_type <> 'moto_deportiva'
+       AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user)
+       AND CASE WHEN r.service_type = 'mensajeria' THEN v_type <> 'bicicleta' ELSE v_type = ANY (public._vehicle_types_for_service(r.service_type)) END
+       AND CASE WHEN r.ride_mode = 'cargo' OR r.service_type = 'mensajeria' THEN v_carries ELSE NOT v_dp.cargo_only END)
+  SELECT n.total, l.created_at, l.pickup_location INTO v_last
+    FROM (SELECT count(*) AS total FROM asked) n LEFT JOIN LATERAL (SELECT * FROM asked a ORDER BY a.created_at DESC LIMIT 1) l ON true;
+  -- Nobody knows yet for which vehicle: that is not zero.
+  v_requests := CASE WHEN v_type IS NOT NULL THEN v_last.total END;
   -- To a corner of a 0.05 degree grid (some 5 km), never to the pickup: a driver can move their
   -- own position, and with three exact distances anybody finds the point (the lesson of 00645).
   IF v_last.pickup_location IS NOT NULL AND v_dp.current_location IS NOT NULL THEN
@@ -331,7 +344,7 @@ BEGIN
     FROM (SELECT r.id, r.status, COALESCE(r.completed_at, r.canceled_at, r.accepted_at, r.created_at) AS at, r.payment_method, r.final_fare_cup,
                  (SELECT s.commission_amount FROM public.ride_pricing_snapshots s
                    WHERE s.ride_id = r.id AND s.snapshot_type = 'final' ORDER BY s.created_at DESC LIMIT 1) AS commission,
-                 CASE WHEN r.status <> 'canceled' THEN NULL WHEN r.canceled_by = p_user THEN 'driver'
+                 CASE WHEN r.status <> 'canceled' OR r.canceled_by IS NULL THEN NULL WHEN r.canceled_by = p_user THEN 'driver'
                       WHEN r.canceled_by = r.customer_id THEN 'passenger' ELSE 'team' END AS canceled_who
             FROM public.rides r WHERE r.driver_id = v_dp.id
            ORDER BY COALESCE(r.completed_at, r.canceled_at, r.accepted_at, r.created_at) DESC, r.id LIMIT 5) x;
@@ -340,20 +353,31 @@ BEGIN
     FROM (SELECT o.status, o.offered_at, o.distance_m FROM public.ride_offers o
            WHERE o.driver_profile_id = v_dp.id ORDER BY o.offered_at DESC LIMIT 5) x;
 
-  -- What stops an offer right now, in the order the driver has to fix it.
+  -- What stops an offer right now, in the order the driver has to fix it: the filters of
+  -- find_best_drivers that are about the driver. When that function gains one, it goes here too, or the
+  -- driver reads that nothing is in the way.
   IF v_dp.status <> 'approved' THEN v_blockers := v_blockers || 'not_approved'::text; END IF;
   IF v_vehicle.id IS NULL OR NOT v_vehicle.is_active OR v_vehicle.review_status <> 'approved' THEN v_blockers := v_blockers || 'vehicle'::text; END IF;
   IF NOT v_dp.is_online THEN v_blockers := v_blockers || 'offline'::text;
-  ELSIF v_dp.last_heartbeat_at IS NULL OR v_dp.last_heartbeat_at < now() - interval '3 minutes' THEN v_blockers := v_blockers || 'no_signal'::text;
+  ELSIF v_silence > 0 AND v_dp.last_heartbeat_at < now() - make_interval(secs => v_silence) THEN v_blockers := v_blockers || 'no_signal'::text;
+  ELSIF v_dp.last_heartbeat_at IS NULL OR v_dp.last_heartbeat_at < now() - interval '3 minutes' THEN v_warnings := v_warnings || 'no_signal'::text;
   END IF;
   IF v_dp.is_on_break THEN v_blockers := v_blockers || 'break'::text; END IF;
-  IF v_dp.current_location IS NULL THEN v_blockers := v_blockers || 'location'::text; END IF;
+  IF v_dp.current_location IS NULL THEN v_blockers := v_blockers || 'location'::text;
+  ELSIF NOT (ST_Y(v_dp.current_location::geometry) BETWEEN 19.3 AND 23.7 AND ST_X(v_dp.current_location::geometry) BETWEEN -85.2 AND -73.8) THEN
+    v_blockers := v_blockers || 'abroad'::text;      -- the same box as the dispatch (00526)
+  END IF;
   IF public._driver_offers_paused(v_dp.id) THEN v_blockers := v_blockers || 'paused'::text; END IF;
-  IF (public._assistant_balance(p_user) ->> 'sufficient')::boolean IS FALSE THEN v_blockers := v_blockers || 'balance'::text; END IF;
   IF EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = v_dp.id AND r.status IN
       ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')) THEN v_blockers := v_blockers || 'on_trip'::text; END IF;
+  IF v_dp.status = 'approved' AND (NOT v_dp.is_financially_eligible OR COALESCE(v_dp.match_score, 0) <= 10
+      OR EXISTS (SELECT 1 FROM public.cities c WHERE c.id = v_dp.city_id AND NOT c.is_active)) THEN v_blockers := v_blockers || 'team'::text; END IF;
+
+  -- The offers come, and this gets in the way. The dispatch does not look at the balance: accept_ride_v2
+  -- does, except in the rides that a company pays (00677).
+  IF (public._assistant_balance(p_user) ->> 'sufficient')::boolean IS FALSE THEN v_warnings := v_warnings || 'balance'::text; END IF;
   IF EXISTS (SELECT 1 FROM public.push_registration_status p WHERE p.user_id = p_user AND p.app = 'driver'
-      AND p.outcome IN ('denied', 'blocked', 'never_asked')) THEN v_blockers := v_blockers || 'alerts'::text; END IF;
+      AND p.outcome IN ('denied', 'blocked', 'never_asked')) THEN v_warnings := v_warnings || 'alerts'::text; END IF;
 
   RETURN jsonb_build_object(
     'online', v_dp.is_online,
@@ -365,7 +389,11 @@ BEGIN
     'lastRequest', CASE WHEN v_last_km IS NULL THEN NULL ELSE jsonb_build_object('distanceKm', v_last_km,
       'outsideRadius', v_radius > 0 AND v_last_km > v_radius / 1000, 'minutesAgo', floor(extract(epoch FROM now() - v_last.created_at) / 60)::integer) END,
     'lastRide', CASE WHEN v_rides = '[]' THEN NULL ELSE jsonb_build_object('own', true, 'status', v_rides -> 0 ->> 'status') END,
-    'rides', v_rides, 'offers', v_recent, 'blockers', to_jsonb(v_blockers));
+    'rides', v_rides, 'offers', v_recent, 'blockers', to_jsonb(v_blockers), 'warnings', to_jsonb(v_warnings),
+    -- What the driver chose not to get. A bicycle only carries: that is not a choice.
+    'limits', jsonb_build_object('cargoOnly', v_dp.cargo_only AND v_type IS DISTINCT FROM 'bicicleta',
+      'maxDistanceKm', substring(v_dp.preferences ->> 'max_distance_km' FROM '^[0-9]{1,4}$')::integer,
+      'noLongTrips', COALESCE(v_dp.preferences ->> 'accepts_long_trips', '') = 'false'));
 END
 $function$;
 
@@ -627,6 +655,8 @@ BEGIN
   RETURN jsonb_build_object(
     'status', 'ok', 'turnId', v_turn.id, 'conversationId', v_conversation, 'remaining', GREATEST(v_limit - v_used - 1, 0),
     'model', public.get_platform_config_text('driver_assistant_model'),
+    -- Who is not approved, or is suspended, only has the screens of the registration.
+    'approved', (SELECT dp.status = 'approved' FROM public.driver_profiles dp WHERE dp.user_id = p_user_id),
     -- What was said, without the figures that were shown: only which facts they were.
     'history', (SELECT COALESCE(jsonb_agg(jsonb_build_object('question', h.question, 'text', h.answer ->> 'text',
                          'facts', h.fact_ids, 'sameConversation', h.same) ORDER BY h.started_at, h.id), '[]')
@@ -685,8 +715,9 @@ AS $function$
 $function$;
 
 -- Every ten minutes while it is on. It asks nothing of a model and costs nothing: the function looks at
--- its key and at the provider's list, and answers through assistant_set_provider. A bad answer is an
--- HTTP error, so check_cron_http_failures tells the team.
+-- its key and at the provider's list, and answers through assistant_set_provider. Only after a question
+-- was refused it asks for one word, because the list can answer when the questions do not (an account
+-- without a card). A bad answer is an HTTP error, so check_cron_http_failures tells the team.
 CREATE OR REPLACE FUNCTION public.check_assistant_provider()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
@@ -703,7 +734,8 @@ BEGIN
   PERFORM public.cron_http_post('assistant-provider',
     url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/driver-assistant',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
-    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model')));
+    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model'),
+                                  'problem', (SELECT p.problem FROM public.assistant_provider p)));
 END
 $function$;
 SELECT cron.schedule('check-assistant-provider', '4-59/10 * * * *', 'SELECT public.check_assistant_provider()');

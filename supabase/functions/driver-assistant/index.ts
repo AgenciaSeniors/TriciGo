@@ -63,6 +63,7 @@ interface Begun {
   model?: string;
   answer?: unknown;
   history?: PastTurn[];
+  approved?: boolean;
   faqs?: PublishedQuestion[];
 }
 
@@ -115,8 +116,8 @@ Deno.serve(async (req: Request) => {
   const report = (problem: string | null) => rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem });
 
   if (isServiceKeyToken(token)) {
-    const asked: { model?: unknown } | null = await req.json().catch(() => null);
-    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS);
+    const asked: { model?: unknown; problem?: unknown } | null = await req.json().catch(() => null);
+    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS, asked?.problem === 'refused');
     if (state === null) return json({ provider: 'unknown' }, 503);
     const stored = await report(state === 'ready' ? null : state);
     if (state !== 'ready') console.error(`[driver-assistant] the provider would not answer: ${state}`);
@@ -124,7 +125,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
-    auth: session, global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: session,
+    global: {
+      headers: { Authorization: `Bearer ${token}` },
+      // getUser takes no signal of its own: without this one, GoTrue could keep the driver waiting.
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(DATABASE_MS) }),
+    },
   });
   const { data: auth, error: authError } = await caller.auth.getUser(token);
   if (!auth?.user) {
@@ -161,13 +167,16 @@ Deno.serve(async (req: Request) => {
   if (MODELS[model]) {
     try {
       result = await runTurn(
-        { character: question.character, locale: question.locale, question: question.text, model, faqs: begun.faqs ?? [], history: begun.history ?? [] },
+        {
+          character: question.character, locale: question.locale, question: question.text, model,
+          approved: begun.approved === true, faqs: begun.faqs ?? [], history: begun.history ?? [],
+        },
         { complete: scaleway(key, model), readAccount: (tool) => rpc(caller, ACCOUNT_FUNCTIONS[tool]), timeLeft },
       );
     } catch (error) {
       console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
     }
-    if (result?.keyRefused) await report('bad_key');
+    if (result?.keyRefused) await report('refused');
   } else {
     console.error('[driver-assistant] driver_assistant_model is not in the list of models');
     await report('no_model');

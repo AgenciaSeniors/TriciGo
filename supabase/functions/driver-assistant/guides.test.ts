@@ -6,7 +6,7 @@ import { LOCALES } from './types.ts';
 
 describe('what the assistant knows about the app', () => {
   it('is today\'s driver guides: run `node scripts/assistant/guides.mjs` after changing one', () => {
-    expect(readFileSync(OUTPUT, 'utf8')).toBe(buildGuides());
+    expect(readFileSync(OUTPUT, 'utf8').replace(/\r\n/g, '\n')).toBe(buildGuides());
   });
   it('is in the three languages, with ids that do not repeat', () => {
     expect(GUIDES.length).toBeGreaterThan(30);

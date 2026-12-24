@@ -61,15 +61,18 @@ export interface Needs {
   data?: true;
   /** It sends the driver to a person: there is always a button to reach one. */
   person?: true;
+  /** It says that the account could not be read: only when it could not. */
+  unread?: true;
 }
-export const PHRASES: Record<string, { text: Text } & Needs> = {
+/** `outside` is how it is said to who has no profile to open yet: registering, or suspended. */
+export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
   automatico: { text: text('Soy un asistente automático de TriciGo, no una persona.', "I'm an automatic assistant of TriciGo, not a person.", 'Sou um assistente automático do TriciGo, não uma pessoa.') },
   no_se: { text: text('Eso no lo sé, y prefiero no darte un dato equivocado.', "I don't know that, and I'd rather not give you wrong information.", 'Isso eu não sei, e prefiro não dar uma informação errada.') },
-  no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.') },
+  no_veo: { text: text('Ahora no puedo leer ese dato de tu cuenta.', "I can't read that part of your account right now.", 'Agora não consigo ler esse dado da sua conta.'), unread: true },
   equipo: { text: text('Eso lo tiene que ver una persona del equipo.', 'Somebody on the team has to look at that.', 'Uma pessoa da equipe precisa ver isso.'), person: true },
   no_prometo: { text: text('No puedo prometerte viajes, descuentos, devoluciones ni una aprobación.', "I can't promise you trips, discounts, refunds or an approval.", 'Não posso prometer viagens, descontos, reembolsos nem uma aprovação.') },
   sin_plazo: { text: text('No puedo darte un plazo.', "I can't give you a time frame.", 'Não posso informar um prazo.') },
-  reclamo: { text: text('Si crees que te cobraron de más, manda un ticket: una persona del equipo revisa el movimiento y decide si corresponde una devolución.', 'If you think you were overcharged, send a ticket: somebody on the team checks the entry and decides whether a refund applies.', 'Se você acha que cobraram a mais, envie um ticket: uma pessoa da equipe confere a transação e decide se cabe um reembolso.'), person: true },
+  reclamo: { text: text('Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si corresponde una devolución.', 'If you think you were overcharged, somebody on the team checks the entry and decides whether a refund applies.', 'Se você acha que cobraram a mais, uma pessoa da equipe confere a transação e decide se cabe um reembolso.'), person: true },
   no_hago: { text: text('Yo no puedo cambiar nada en tu cuenta.', "I can't change anything in your account.", 'Eu não posso mudar nada na sua conta.') },
   boton: { text: text('Si quieres seguir, toca el botón de abajo.', 'If you want to go on, tap the button below.', 'Se quiser continuar, toque no botão abaixo.'), button: true },
   confirmar: { text: text('Escribirlo aquí no basta: hace falta que toques el botón de abajo.', 'Writing it here is not enough: you have to tap the button below.', 'Escrever aqui não basta: é preciso tocar no botão abaixo.'), button: true },
@@ -77,20 +80,36 @@ export const PHRASES: Record<string, { text: Text } & Needs> = {
   secretos: { text: text('No me escribas contraseñas, códigos ni datos de tarjetas.', "Don't write passwords, codes or card details to me.", 'Não me escreva senhas, códigos nem dados de cartão.') },
   precio: { text: text('El precio es el que marca la app: no se cobra más ni por fuera.', 'The price is the one in the app: you cannot charge more or outside it.', 'O preço é o que aparece no app: não se cobra a mais nem por fora.') },
   a_salvo: { text: text('Lo primero es que te pongas a salvo.', 'First of all, get to a safe place.', 'Antes de tudo, vá para um lugar seguro.') },
-  sos: { text: text('Si hay peligro, llama a la policía al 106. El SOS está en tu perfil, en Centro de Seguridad.', 'If you are in danger, call the police on 106. SOS is in your profile, in Safety Center.', 'Se houver perigo, ligue para a polícia no 106. O SOS está no seu perfil, em Centro de Segurança.') },
+  sos: {
+    text: text('Si hay peligro, llama a la policía al 106. El SOS está en tu perfil, en Centro de Seguridad.', 'If you are in danger, call the police on 106. SOS is in your profile, in Safety Center.', 'Se houver perigo, ligue para a polícia no 106. O SOS está no seu perfil, em Centro de Segurança.'),
+    outside: text('Si hay peligro, llama a la policía al 106.', 'If you are in danger, call the police on 106.', 'Se houver perigo, ligue para a polícia no 106.'),
+  },
   explica: { text: text('Cuéntame un poco más: ¿qué ves en la pantalla?', 'Tell me a bit more: what do you see on the screen?', 'Conte um pouco mais: o que aparece na tela?') },
   elige: { text: text('¿Es sobre tu solicitud, tu saldo, tus viajes o tus estrellas?', 'Is it about your application, your balance, your trips or your stars?', 'É sobre sua solicitação, seu saldo, suas viagens ou suas estrelas?') },
   otro_tema: { text: text('De eso no sé: estoy para ayudarte con la app del conductor.', "I don't know about that: I'm here to help you with the driver app.", 'Disso eu não sei: estou aqui para ajudar com o app do motorista.') },
   abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
 };
 
-/** A published text, sentence by sentence, without the numbers of its lists or its headings. */
-export function sentences(published: string): string[] {
+/** What is quoted is one piece, with its own full stops: a text of the screen is not cut in the middle. */
+const QUOTED = /«[^»]*»|“[^”]*”/g;
+/** Each sentence of a published text, without the numbers of its lists, with the heading it is under. */
+function underHeadings(published: string): Array<[sentence: string, heading: string | null]> {
+  let heading: string | null = null;
   return published.split('\n')
-    .flatMap((line) => line.replace(/^\s*(?:\d+\.|[-•])\s+/, '').split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡«"“\d])/u))
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence && !sentence.endsWith(':'));
+    .flatMap((line) => line.replace(/^\s*(?:\d+\.|[-•])\s+/, '').replace(QUOTED, (quote) => quote.replaceAll(' ', '\u00A0'))
+      .split(/(?<=[.!?…][»”]?) +(?=[\p{Lu}¿¡«"“\d])/u))
+    .map((sentence) => sentence.replaceAll('\u00A0', ' ').trim())
+    .flatMap((sentence): Array<[string, string | null]> => {
+      if (sentence.endsWith(':')) heading = sentence;
+      return sentence && !sentence.endsWith(':') ? [[sentence, heading]] : [];
+    });
 }
-/** [topup.1, "Desde Cuba…"], [topup.2, …]: how the model is shown them, and how it asks for them. */
-export const numbered = (prefix: string, published: string): Array<[id: string, sentence: string]> =>
-  sentences(published).map((sentence, index) => [`${prefix}.${index + 1}`, sentence]);
+export const sentences = (published: string): string[] => underHeadings(published).map(([sentence]) => sentence);
+/** [topup.1, "Desde Cuba…", null], [topup.2, …]: how the model is shown them, and how it asks for them. */
+export const numbered = (prefix: string, published: string): Array<[id: string, sentence: string, heading: string | null]> =>
+  underHeadings(published).map(([sentence, heading], index) => [`${prefix}.${index + 1}`, sentence, heading]);
+/** "Si todavía no te aprobaron:" changes what the sentences under it mean, so they are read with it. */
+export const isCondition = (heading: string): boolean => /^(?:Si|Cuando|If|When|Se|Quando)\s/.test(heading);
+/** For the model: the id, the heading and the sentence. */
+export const shown = ([id, sentence, heading]: [id: string, sentence: string, heading: string | null]): string =>
+  `${id} ${heading ? `(${heading.slice(0, -1)}) ` : ''}${sentence}`;

@@ -94,8 +94,8 @@ SELECT public.check_assistant_provider();
 SELECT rehearsal.fail('P5 switched off, nothing is asked', count(*) = 0) FROM net.sent;
 SELECT rehearsal.mode('"on"');
 SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P6 on, the function looks at its key: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
-    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506"}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
+SELECT rehearsal.fail('P6 on, the function looks at its key, and is told what was wrong: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
+    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "problem": "bad_key"}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P6 and a bad answer reaches the team', count(*) = 1) FROM public.cron_http_calls WHERE jobname = 'assistant-provider';
 SELECT rehearsal.fail('P7 every ten minutes', count(*) = 1 AND bool_and(schedule = '4-59/10 * * * *' AND command LIKE '%check_assistant_provider()%')) FROM cron.job WHERE jobname = 'check-assistant-provider';
 DO $t$
@@ -270,6 +270,18 @@ SELECT rehearsal.fail('C4 the history has the words and which facts were shown, 
   FROM rehearsal.b WHERE k = 'c2';
 SELECT rehearsal.fail('C5 the other character remembers, as another conversation',
     jsonb_array_length(v -> 'history') = 2 AND NOT (v -> 'history') @> '[{"sameConversation": true}]', v ->> 'history') FROM rehearsal.b WHERE k = 'c3';
+SELECT rehearsal.fail('C10 the function knows who can open the whole app', v ->> 'approved' = 'true', v ->> 'approved') FROM rehearsal.b WHERE k = 'c1';
+DO $t$
+DECLARE v text;
+BEGIN
+  BEGIN
+    UPDATE public.driver_profiles SET status = 'suspended' WHERE user_id = rehearsal.id(105);
+    v := rehearsal.start(105, 'c7') ->> 'approved';
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
+  END;
+  PERFORM rehearsal.fail('C10 and who cannot', v = 'false', v);
+END $t$;
 SELECT rehearsal.fail('C6 the published questions travel in the driver''s language', jsonb_array_length(v -> 'faqs') = 12
     AND v -> 'faqs' -> 0 ->> 'topic' = 'approval' AND v ->> 'model' = 'mistral-small-3.2-24b-instruct-2506', v ->> 'faqs') FROM rehearsal.b WHERE k = 'c1';
 UPDATE public.support_faqs SET is_active = false WHERE topic = 'approval';
@@ -353,13 +365,14 @@ SELECT rehearsal.fail('V7 in a new ticket', count(*) = 2) FROM public.support_ti
 -- 10. The balance ----------------------------------------------------------------------------------
 CREATE FUNCTION rehearsal.balance(p_user integer) RETURNS jsonb LANGUAGE sql AS $f$ SELECT public._assistant_balance(rehearsal.id(p_user)) $f$;
 SELECT rehearsal.fail('B1 no wallet is zero', rehearsal.balance(101) @> '{"balanceTriciCoin": 0, "commissionTriciCoin": 253, "commissionPercent": 15, "sufficient": false, "frozen": false, "movements": []}', rehearsal.balance(101)::text);
-SELECT rehearsal.fail('B2 the commission of the cheapest trip of each vehicle', rehearsal.balance(102) ->> 'commissionTriciCoin' = '117' AND rehearsal.balance(107) ->> 'commissionTriciCoin' = '293',
+SELECT rehearsal.fail('B2 the commission of the cheapest trip of each vehicle', rehearsal.balance(102) ->> 'commissionTriciCoin' = '118' AND rehearsal.balance(107) ->> 'commissionTriciCoin' = '293',
     rehearsal.balance(102)::text || rehearsal.balance(107)::text);
 INSERT INTO public.wallet_accounts (id, user_id, account_type, balance) VALUES (rehearsal.id(501), rehearsal.id(101), 'tricicoin', 253),
-  (rehearsal.id(502), rehearsal.id(101), 'customer_cash', 9999), (rehearsal.id(503), rehearsal.id(102), 'tricicoin', 116);
+  (rehearsal.id(502), rehearsal.id(101), 'customer_cash', 9999), (rehearsal.id(503), rehearsal.id(102), 'tricicoin', 117);
 INSERT INTO public.ledger_transactions (id, type, description) SELECT rehearsal.id(600 + g), CASE WHEN g % 2 = 0 THEN 'commission' ELSE 'transfer_in' END::public.ledger_entry_type, 'Regalo de Paula Pasajera' FROM generate_series(1, 12) g;
 INSERT INTO public.ledger_entries (transaction_id, account_id, amount, created_at) SELECT rehearsal.id(600 + g), rehearsal.id(501), g, now() - make_interval(hours => g) FROM generate_series(1, 12) g;
-SELECT rehearsal.fail('B3 exactly enough is enough', b @> '{"balanceTriciCoin": 253, "sufficient": true}' AND rehearsal.balance(102) ->> 'sufficient' = 'false', b::text) FROM rehearsal.balance(101) b;
+-- 781 x 15 % is 117.15, and accepting asks for 118 (driver_can_afford_commission rounds up).
+SELECT rehearsal.fail('B3 exactly enough is enough, and a fraction less is not', b @> '{"balanceTriciCoin": 253, "sufficient": true}' AND rehearsal.balance(102) ->> 'sufficient' = 'false', b::text) FROM rehearsal.balance(101) b;
 SELECT rehearsal.fail('B4 the last ten movements, newest first, without who sent them', jsonb_array_length(b -> 'movements') = 10 AND b -> 'movements' -> 0 @> '{"type": "transfer_in", "amountTriciCoin": 1}'
     AND b::text !~ 'Paula', b ->> 'movements') FROM rehearsal.balance(101) b;
 
@@ -397,29 +410,72 @@ BEGIN
   v_b := rehearsal.trips(101) -> 'lastRequest' -> 'distanceKm';
   PERFORM rehearsal.fail('T7 two pickups of the same corner look the same', v_a = v_b, v_a::text || ' ' || v_b::text);
 END $t$;
-SELECT rehearsal.fail('T8 a driver ready to work has nothing in the way', t -> 'blockers' = '[]', t ->> 'blockers') FROM rehearsal.trips(101) t;
+SELECT rehearsal.fail('T8 a driver ready to work has nothing in the way', t -> 'blockers' = '[]' AND t -> 'warnings' = '[]'
+    AND t -> 'limits' = '{"cargoOnly": false, "maxDistanceKm": null, "noLongTrips": false}', t::text) FROM rehearsal.trips(101) t;
 CREATE FUNCTION rehearsal.blocks(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v text;
 BEGIN
   BEGIN
     EXECUTE p_sql;
-    v := rehearsal.trips(101) ->> 'blockers';
+    -- What stops the offers | what lets them come and gets in the way | what the driver chose not to get.
+    SELECT concat_ws(' ', t ->> 'blockers', t ->> 'warnings', NULLIF(t -> 'limits', '{"cargoOnly": false, "maxDistanceKm": null, "noLongTrips": false}')::text)
+      INTO v FROM rehearsal.trips(101) t;
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
   END;
 END $f$;
 SELECT rehearsal.fail('T9 ' || c.want, rehearsal.blocks(c.sql) = c.want, rehearsal.blocks(c.sql)) FROM (VALUES
-  ('UPDATE public.driver_profiles SET is_online = false WHERE id = rehearsal.id(201)', '["offline"]'),
-  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201)', '["no_signal"]'),
-  ('UPDATE public.driver_profiles SET is_on_break = true WHERE id = rehearsal.id(201)', '["break"]'),
-  ('UPDATE public.driver_profiles SET current_location = NULL WHERE id = rehearsal.id(201)', '["location"]'),
-  ('INSERT INTO public.driver_cancellations (driver_profile_id, counted, pause_until) VALUES (rehearsal.id(201), true, now() + interval ''5 minutes'')', '["paused"]'),
-  ('UPDATE public.wallet_accounts SET balance = 252 WHERE id = rehearsal.id(501)', '["balance"]'),
-  ('UPDATE public.rides SET status = ''in_progress'' WHERE id = rehearsal.id(701)', '["on_trip"]'),
-  ('INSERT INTO public.push_registration_status VALUES (rehearsal.id(101), ''driver'', ''denied'')', '["alerts"]'),
-  ('INSERT INTO public.push_registration_status VALUES (rehearsal.id(101), ''client'', ''denied'')', '[]'),
-  ('UPDATE public.vehicles SET review_status = ''pending'' WHERE id = rehearsal.id(301)', '["vehicle"]'),
-  ('UPDATE public.driver_profiles SET status = ''suspended'' WHERE id = rehearsal.id(201)', '["not_approved"]')) c(sql, want);
+  ('UPDATE public.driver_profiles SET is_online = false WHERE id = rehearsal.id(201)', '["offline"] []'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201)', '[] ["no_signal"]'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'', is_online = false WHERE id = rehearsal.id(201)', '["offline"] []'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '["no_signal"] []'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''600'')', '[] ["no_signal"]'),
+  ('UPDATE public.driver_profiles SET is_on_break = true WHERE id = rehearsal.id(201)', '["break"] []'),
+  ('UPDATE public.driver_profiles SET current_location = NULL WHERE id = rehearsal.id(201)', '["location"] []'),
+  ('UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-54.59, -25.46), 4326)::geography WHERE id = rehearsal.id(201)', '["abroad"] []'),
+  ('INSERT INTO public.driver_cancellations (driver_profile_id, counted, pause_until) VALUES (rehearsal.id(201), true, now() + interval ''5 minutes'')', '["paused"] []'),
+  ('UPDATE public.wallet_accounts SET balance = 252 WHERE id = rehearsal.id(501)', '[] ["balance"]'),
+  ('UPDATE public.rides SET status = ''in_progress'' WHERE id = rehearsal.id(701)', '["on_trip"] []'),
+  ('INSERT INTO public.push_registration_status VALUES (rehearsal.id(101), ''driver'', ''denied'')', '[] ["alerts"]'),
+  ('INSERT INTO public.push_registration_status VALUES (rehearsal.id(101), ''client'', ''denied'')', '[] []'),
+  ('UPDATE public.vehicles SET review_status = ''pending'' WHERE id = rehearsal.id(301)', '["vehicle"] []'),
+  ('UPDATE public.driver_profiles SET status = ''suspended'' WHERE id = rehearsal.id(201)', '["not_approved"] []'),
+  ('UPDATE public.driver_profiles SET is_financially_eligible = false WHERE id = rehearsal.id(201)', '["team"] []'),
+  ('UPDATE public.driver_profiles SET match_score = 10 WHERE id = rehearsal.id(201)', '["team"] []'),
+  ('WITH c AS (INSERT INTO public.cities (is_active) VALUES (false) RETURNING id) UPDATE public.driver_profiles SET city_id = (SELECT id FROM c) WHERE id = rehearsal.id(201)', '["team"] []'),
+  ('UPDATE public.driver_profiles SET cargo_only = true WHERE id = rehearsal.id(201)', '[] [] {"cargoOnly": true, "noLongTrips": false, "maxDistanceKm": null}'),
+  ('UPDATE public.driver_profiles SET preferences = ''{"max_distance_km": 3, "accepts_long_trips": false}'' WHERE id = rehearsal.id(201)', '[] [] {"cargoOnly": false, "noLongTrips": true, "maxDistanceKm": 3}'),
+  ('UPDATE public.driver_profiles SET preferences = ''{"max_distance_km": null, "accepts_long_trips": true}'' WHERE id = rehearsal.id(201)', '[] []')) c(sql, want);
+-- Which requests are for this driver: the same rule as the dispatch (find_best_drivers).
+CREATE FUNCTION rehearsal.requests(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    v := COALESCE(rehearsal.trips(101) ->> 'requestsLast24h', 'null');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
+  END;
+END $f$;
+SELECT rehearsal.fail('T10 ' || c.name, rehearsal.requests(c.sql) = c.want, rehearsal.requests(c.sql)) FROM (VALUES
+  ('a delivery is not for who does not carry', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706)', '1'),
+  ('it is for who carries', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706); UPDATE public.vehicles SET accepts_cargo = true WHERE id = rehearsal.id(301)', '2'),
+  ('with only deliveries on, the passengers do not count', 'UPDATE public.rides SET ride_mode = ''cargo'' WHERE id = rehearsal.id(706);
+     UPDATE public.vehicles SET accepts_cargo = true WHERE id = rehearsal.id(301); UPDATE public.driver_profiles SET cargo_only = true WHERE id = rehearsal.id(201)', '1'),
+  ('the sports motorcycle is of its pilots', 'UPDATE public.vehicles SET type = ''moto'' WHERE id = rehearsal.id(301); UPDATE public.rides SET service_type = ''moto_deportiva'' WHERE id = rehearsal.id(704)', '0'),
+  ('registering without a vehicle yet: those of the type they said', 'DELETE FROM public.vehicles WHERE driver_id = rehearsal.id(201); UPDATE public.driver_profiles SET signup_vehicle_type = ''triciclo'' WHERE id = rehearsal.id(201)', '2'),
+  ('nobody knows yet for which vehicle: no number, not zero', 'DELETE FROM public.vehicles WHERE driver_id = rehearsal.id(201)', 'null')) c(name, sql, want);
+DO $t$
+DECLARE v text;
+BEGIN
+  UPDATE public.rides SET canceled_by = NULL WHERE id = rehearsal.id(702);
+  v := rehearsal.trips(101) -> 'rides' -> 1 ->> 'canceledBy';
+  PERFORM rehearsal.fail('T11 nobody is blamed for a trip that the system canceled', v IS NULL, v);
+  UPDATE public.rides SET canceled_by = rehearsal.id(103) WHERE id = rehearsal.id(702);
+  v := rehearsal.trips(101) -> 'rides' -> 1 ->> 'canceledBy';
+  PERFORM rehearsal.fail('T11 and the team is named when it was the team', v = 'team', v);
+  UPDATE public.rides SET canceled_by = rehearsal.id(101) WHERE id = rehearsal.id(702);
+END $t$;
 
 -- 12. Reputation -----------------------------------------------------------------------------------
 CREATE FUNCTION rehearsal.rep(p_user integer) RETURNS jsonb LANGUAGE sql AS $f$ SELECT public._assistant_reputation(rehearsal.id(p_user)) $f$;

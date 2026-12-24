@@ -12,23 +12,29 @@ const SOURCE = join(ROOT, 'docs', 'help', 'conductor');
 export const OUTPUT = join(ROOT, 'supabase', 'functions', 'driver-assistant', 'guides.ts');
 const LOCALES = ['es', 'en', 'pt'];
 
-/** The guide as plain text: the app draws it without markup and the model reads it the same way. */
-export function plainText(markdown) {
+const QUOTES = { es: ['«', '»'], en: ['“', '”'], pt: ['“', '”'] };
+/**
+ * The guide as plain text: the app draws it without markup and the model reads it the same way. A text
+ * of the screen with a full stop or a question mark in it stays between quotes: without the bold,
+ * nothing else says where it ends.
+ */
+export function plainText(markdown, locale = 'es') {
+  const [open, close] = QUOTES[locale];
   return markdown
     .replace(/\[([^\]]+)\]\(https?:\/\/([^)\s]+)\)/g, (_, text, url) => (text.includes(url) ? text : `${text} (${url.replace(/\/$/, '')})`))
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+(.+)$/gm, '$1:')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, (_, bold) => (/[.!?…]/.test(bold) ? `${open}${bold}${close}` : bold))
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-function read(file) {
+function read(file, locale) {
   const [, header, body] = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
   if (!header) throw new Error(`${relative(ROOT, file)}: no front matter`);
   const { title } = JSON.parse(header);
-  const text = plainText(body);
+  const text = plainText(body, locale);
   if (!title || !text) throw new Error(`${relative(ROOT, file)}: no title or no text`);
   if (text.length > 4000) throw new Error(`${relative(ROOT, file)}: ${text.length} characters, more than a turn can carry`);
   return { title, text };
@@ -41,7 +47,7 @@ export function buildGuides() {
     .map((name) => name.slice(0, -'.es.md'.length))
     .sort();
   const guides = ids.map((id) => {
-    const byLocale = LOCALES.map((locale) => [locale, read(join(SOURCE, `${id}.${locale}.md`))]);
+    const byLocale = LOCALES.map((locale) => [locale, read(join(SOURCE, `${id}.${locale}.md`), locale)]);
     return {
       id,
       title: Object.fromEntries(byLocale.map(([locale, guide]) => [locale, guide.title])),

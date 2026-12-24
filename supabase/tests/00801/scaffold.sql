@@ -70,11 +70,13 @@ CREATE TABLE public.driver_profiles (
   status public.driver_status NOT NULL DEFAULT 'pending_verification', is_online boolean NOT NULL DEFAULT false,
   current_location geography, rating_avg numeric NOT NULL DEFAULT 5.00, suspended_reason text, acceptance_rate numeric DEFAULT 100.0,
   total_rides_offered integer DEFAULT 0, is_on_break boolean NOT NULL DEFAULT false, last_heartbeat_at timestamptz DEFAULT now(),
-  terms_accepted_at timestamptz, signup_vehicle_type public.vehicle_type);
+  terms_accepted_at timestamptz, signup_vehicle_type public.vehicle_type, preferences jsonb NOT NULL DEFAULT '{}',
+  is_financially_eligible boolean NOT NULL DEFAULT true, match_score numeric DEFAULT 50, cargo_only boolean NOT NULL DEFAULT false, city_id uuid);
+CREATE TABLE public.cities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), is_active boolean NOT NULL DEFAULT true);
 CREATE TABLE public.vehicles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
   type public.vehicle_type NOT NULL, is_active boolean NOT NULL DEFAULT true, review_status text NOT NULL DEFAULT 'pending',
-  removed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  removed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), accepts_cargo boolean NOT NULL DEFAULT false);
 CREATE TABLE public.vehicle_review_notes (vehicle_id uuid PRIMARY KEY, driver_id uuid NOT NULL, review_reason text NOT NULL);
 CREATE TABLE public.driver_documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
@@ -99,7 +101,8 @@ CREATE TABLE public.rides (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid NOT NULL, driver_id uuid, service_type text NOT NULL,
   status public.ride_status NOT NULL DEFAULT 'searching', payment_method public.payment_method NOT NULL DEFAULT 'cash',
   pickup_location geography NOT NULL, pickup_address text NOT NULL, final_fare_cup integer, accepted_at timestamptz,
-  completed_at timestamptz, canceled_at timestamptz, canceled_by uuid, created_at timestamptz NOT NULL DEFAULT now());
+  completed_at timestamptz, canceled_at timestamptz, canceled_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  ride_mode text NOT NULL DEFAULT 'passenger');
 CREATE TABLE public.ride_pricing_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, snapshot_type public.pricing_snapshot_type NOT NULL,
   commission_amount integer, created_at timestamptz NOT NULL DEFAULT now());

@@ -15,7 +15,7 @@ const FAQS = [
 ];
 const phrase = (id: string, locale: Locale = 'es') => PHRASES[id]!.text[locale];
 const input = (changes: Partial<TurnInput> = {}): TurnInput => ({
-  character: 'pancho', locale: 'es', question: '¿Cómo va mi solicitud?', model: 'mistral-small-3.2-24b-instruct-2506', faqs: FAQS, history: [], ...changes,
+  character: 'pancho', locale: 'es', question: '¿Cómo va mi solicitud?', model: 'mistral-small-3.2-24b-instruct-2506', approved: true, faqs: FAQS, history: [], ...changes,
 });
 type Reply = Partial<Completion> | Error;
 const call = (name: string, args: unknown = {}, id = `${name}_1`) => ({ id, name, arguments: JSON.stringify(args) });
@@ -138,6 +138,32 @@ describe('what a driver reads is ours, whatever the model writes', () => {
     expect(await below([answer({ frases: ['abajo', 'comision.1'] })])).toBe('Paga la comisión de cada viaje.');
     expect(await below([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['abajo'] })])).toBe(phrase('abajo'));
   });
+  it('only says that it could not read when it could not', async () => {
+    const read = (value: unknown) => run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_veo', 'comision.1'] })], { mi_saldo: value });
+    expect((await read({ balanceTriciCoin: 5 })).result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    expect((await read(null)).result.answer!.text).toBe(`${phrase('no_veo')} Paga la comisión de cada viaje.`);
+    expect((await run([answer({ frases: ['no_veo'] }), answer({ frases: ['no_veo'] })])).result.outcome).toBe('fallback');
+  });
+  it('a sentence under a condition is read with its condition, once', async () => {
+    const guide = GUIDES.find(({ id }) => id === 'cuenta/documentos-del-conductor')!;
+    const said = async (frases: string[], locale: Locale = 'es') => run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases })], {}, { locale });
+    const { requests } = await said(['G1.1']);
+    const lines = JSON.parse(requests[1].messages.at(-1)!.content).frases as string[];
+    const under = lines.filter((line) => line.includes('(Si todavía no te aprobaron)')).map((line) => line.split(' ')[0]!);
+    expect(under.length).toBeGreaterThan(1);
+    const { result } = await said(['G1.1', under[0]!, under[1]!]);
+    expect(result.answer!.text.match(/Si todavía no te aprobaron: /g)).toHaveLength(1);
+    expect(result.answer!.text.indexOf('Si todavía no te aprobaron: ')).toBeGreaterThan(10);
+    // Everything else is where it was: only the condition was added.
+    expect(result.answer!.text.replace('Si todavía no te aprobaron: ', '')).toBe(['G1.1', under[0]!, under[1]!].map((id) => lines.find((line) => line.startsWith(`${id} `))!.replace(/^\S+ (?:\([^)]*\) )?/, '')).join(' '));
+  });
+  it('a heading that is only a title is for the model, not for the driver', async () => {
+    const guide = GUIDES.find(({ text }) => text.es.includes('\nQuitar un vehículo:\n'))!;
+    const turn = async (frases: string[]) => run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases })]);
+    const lines = JSON.parse((await turn(['G1.1'])).requests[1].messages.at(-1)!.content).frases as string[];
+    const [id] = lines.find((line) => line.includes('(Quitar un vehículo) '))!.split(' ');
+    expect((await turn([id!])).result.answer!.text).not.toContain('Quitar un vehículo:');
+  });
   it('whoever is sent to a person has the button for it', async () => {
     const offered = async (frases: string[], accion: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases, accion })], { mis_viajes_y_ofertas: { rides: [{ id: 'r-1', status: 'completed' }] } })).result.answer!.action;
     for (const frases of [['equipo'], ['[Reclamo]']]) for (const accion of ['ninguna', 'recargar']) expect(await offered(frases, accion)).toEqual({ type: 'ticket' });
@@ -172,7 +198,7 @@ describe('what the model can and cannot do', () => {
   it('shows what a sentence talks about, even if the model does not name it', async () => {
     const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['C1'], datos: ['M1'] })],
       { mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ type: 'recharge', amountTriciCoin: 8, at: null }] } });
-    expect(result.answer!.text).toBe('Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas.');
+    expect(result.answer!.text).toBe('Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una empresa.');
     expect(result.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'comision_minima', 'falta', 'M1']);
   });
 
@@ -191,6 +217,23 @@ describe('what the model can and cannot do', () => {
     expect(reported!.facts[0]).toMatchObject({ id: 'V2', value: 'Cancelado' });
     expect((await report('ride-of-somebody-else')).result.answer!.action).toEqual({ type: 'ticket' });
     expect((await run([answer({ accion: 'problema_viaje', viaje: 'V1' })])).result.answer!.action).toEqual({ type: 'ticket' });
+  });
+
+  it('who is registering, or suspended, is offered only what they can open', async () => {
+    const open = async (accion: string) => (await run([answer({ frases: ['explica', 'boton'], accion })], {}, { approved: false })).result.answer!;
+    expect((await Promise.all(['recargar', 'conectarme', 'documentos', 'vehiculos', 'ticket'].map(open))).map(({ action }) => action)).toEqual([
+      null, null, { type: 'navigate', screen: 'documents' }, { type: 'navigate', screen: 'vehicles' }, { type: 'ticket' }]);
+    // And no sentence talks about a button that is not there.
+    expect((await open('recargar')).text).toBe(phrase('explica'));
+    for (const locale of LOCALES) {
+      const sos = (await run([answer({ frases: ['sos'] })], {}, { approved: false, locale })).result.answer!.text;
+      expect(sos).toBe(PHRASES.sos!.outside![locale]);
+      expect(sos).not.toMatch(/perfil|profile/i);
+    }
+    const prompt = async (approved: boolean) => (await run([answer()], {}, { approved })).requests[0].messages[0].content;
+    expect(await prompt(false)).toContain('Su cuenta no está aprobada');
+    expect(await prompt(false)).not.toContain(PHRASES.sos!.text.es);
+    expect(await prompt(true)).not.toContain('Su cuenta no está aprobada');
   });
 
   it('opens four screens and no other', async () => {
@@ -313,6 +356,7 @@ describe('the mood is decided by the facts', () => {
     (await run([{ toolCalls: [call(tool)] }, answer({ accion })], { [tool]: data })).result.answer!.mood;
   it.each([
     ['mi_aprobacion', { status: 'suspended' }, 'serious'], ['mi_aprobacion', { status: 'under_review', rejected: { selfie: 'x' } }, 'serious'],
+    ['mi_aprobacion', { status: 'approved', vehicle: { type: 'moto', review: 'rejected' } }, 'serious'],
     ['mi_aprobacion', { status: 'approved' }, 'glad'], ['mi_aprobacion', { status: 'under_review' }, 'normal'],
     ['mi_saldo', { sufficient: false }, 'serious'], ['mi_saldo', { sufficient: true, frozen: true }, 'serious'], ['mi_saldo', { sufficient: true }, 'normal'],
     ['mi_reputacion', { stars: 4.8, reviews: 3, pauseMinutesLeft: 0 }, 'glad'], ['mi_reputacion', { stars: 4.8, reviews: 3, pauseMinutesLeft: 9 }, 'serious'],
@@ -332,9 +376,9 @@ describe('the mood is decided by the facts', () => {
   it('knows a robbery from a complaint about a charge', async () => {
     const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
     for (const question of ['Me robaron el triciclo', 'I was robbed', 'Me roubaram na rua', 'Hubo un accidente y me cobraron la comisión', 'Me quieren robar el triciclo', 'me estan robando',
-      'dos tipos armados', 'Me pegaron', 'Me chocó un carro', '¡Auxilio!', 'socorro', 'He has a knife', 'Tentaram me sequestrar']) expect(await said(question), question).toContain(phrase('a_salvo'));
+      'dos tipos armados', 'Me pegaron', 'Me chocó un carro', '¡Auxilio!', 'socorro', 'He has a knife', 'Tentaram me sequestrar', 'Me están asaltando', 'They are following me', 'Ele tem uma arma']) expect(await said(question), question).toContain(phrase('a_salvo'));
     for (const question of ['Me robaron 450 de mi saldo', 'I was robbed of my commission', 'Me roubaram o saldo', 'Me robaron en la recarga', 'Me quieren robar con la comisión', 'Me choca que tarden tanto',
-      '¿Cómo se arma la solicitud?']) expect(await said(question), question).toBe(phrase('explica'));
+      '¿Cómo se arma la solicitud?', 'Cancelé un viaje por accidente']) expect(await said(question), question).toBe(phrase('explica'));
   });
   it('and when the model is the one that sees it, the guide and the face are the same', async () => {
     const { result } = await run([answer({ frases: ['animo', 'entiendo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });

@@ -37,6 +37,8 @@ export async function runSheet(sheet, { faqs, maxUsd, complete, onRow = () => {}
     const result = await runTurn(
       {
         character: sheet.voice, locale: row.locale, question: row.question, model: sheet.model, history: [],
+        // Who has no application in the case drives already.
+        approved: (row.fixtures.mi_aprobacion?.status ?? 'approved') === 'approved',
         faqs: faqs.map((faq) => ({ topic: faq.topic, question: faq[`question_${row.locale}`], answer: faq[`answer_${row.locale}`] })),
       },
       { complete, readAccount: async (tool) => row.fixtures[tool] ?? null, timeLeft: () => deadline - Date.now() },
