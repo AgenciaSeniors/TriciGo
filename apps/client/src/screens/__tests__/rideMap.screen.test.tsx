@@ -425,4 +425,18 @@ describe('the logo and the credit of Mapbox', () => {
       attributionPosition: { bottom, right: 8 },
     });
   });
+
+  it('take nothing off on iOS for a map that does not reach the bottom of the phone', async () => {
+    (Platform as { OS: string }).OS = 'ios';
+    setSafeAreaInsets({ top: 0, bottom: 34, left: 0, right: 0 });
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, height: 320, rideStatus: 'accepted', bottomOverlay: 96 });
+    expect(mapStandIn.mapProps).toMatchObject({ logoPosition: { bottom: 104, left: 8 } });
+  });
+
+  // The height the map got counts, not the one it asked for.
+  it('stay inside a map that was laid out shorter than its height', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, height: 320, rideStatus: 'accepted', bottomOverlay: 224 });
+    expect(await layOut(document.querySelector('[aria-label="Mapa del viaje"]'), { width: 328, height: 192 })).toBe(true);
+    expect(mapStandIn.mapProps).toMatchObject({ logoPosition: { bottom: 160, left: 8 } });
+  });
 });
