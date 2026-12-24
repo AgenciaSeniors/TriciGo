@@ -210,6 +210,46 @@ describe('what is offered under the answer', () => {
   });
 });
 
+describe('a quote', () => {
+  const quote = async (args: Record<string, unknown>, question: string, history: TurnInput['history'] = []) =>
+    (await run([answer({ frases: ['cotizo'], accion: 'cotizar', ...args })], {}, { question, history })).result.answer!;
+  it('fills in only what the passenger wrote', async () => {
+    const shown = await quote({ desde: 'mi casa', hasta: 'Parque Central', cuando: '2026-12-29T05:00' }, '¿Cuánto cuesta ir de mi casa al parque central el martes a las 5 de la mañana?');
+    expect(shown).toMatchObject({ text: RIDER_PHRASES.cotizo!.text.es, action: { type: 'quote', from: 'mi casa', to: 'Parque Central', when: '2026-12-29T05:00' } });
+  });
+  it.each([
+    [{ desde: 'Capitolio', hasta: 'Hotel Nacional' }, '¿Cuánto cuesta un viaje al hotel nacional?', { from: null, to: 'Hotel Nacional', when: null }],
+    [{ desde: 'el Vedado', hasta: 'La Habana Vieja' }, 'precio del vedado a habana vieja', { from: 'Vedado', to: 'Habana Vieja', when: null }],
+    [{ desde: 7, hasta: { a: 1 } }, '¿Cuánto cuesta?', { from: null, to: null, when: null }],
+    [{ hasta: 'x'.repeat(200) }, 'x'.repeat(200), { from: null, to: null, when: null }],
+    [{ hasta: 'Santa Clara' }, 'quiero ir a santa y a clara', { from: null, to: null, when: null }],
+    [{ desde: 'work', hasta: 'the airport' }, 'how much from work to the airport?', { from: 'work', to: 'airport', when: null }],
+  ])('%j', async (args, question, expected) => { expect((await quote(args, question)).action).toEqual({ type: 'quote', ...expected }); });
+  it('what was said before in this conversation counts, and what was said another day does not', async () => {
+    const said = (sameConversation: boolean) => [{ question: 'Voy a Guanabo', text: 'Sí.', facts: [], sameConversation }];
+    expect((await quote({ hasta: 'Guanabo' }, '¿Cuánto cuesta?', said(true))).action).toMatchObject({ to: 'Guanabo' });
+    expect((await quote({ hasta: 'Guanabo' }, '¿Cuánto cuesta?', said(false))).action).toMatchObject({ to: null });
+  });
+  it.each([
+    ['2026-12-29T05:00', 'el martes a las 5', '2026-12-29T05:00'], ['2026-12-29T05:00', '¿cuánto cuesta ir a Guanabo?', null], ['2026-02-30T05:00', 'el 30 a las 5', null],
+    ['2026-12-29', 'el martes', null], ['mañana', 'mañana', null], ['2026-12-25T08:30', 'tomorrow morning', '2026-12-25T08:30'], ['2026-12-25T08:30', 'amanhã cedo', '2026-12-25T08:30'], [1, 'a la 1', null],
+  ])('the hour %s of "%s"', async (cuando, question, expected) => { expect((await quote({ cuando }, question)).action).toMatchObject({ when: expected }); });
+  it('the model is told what time it is in Cuba', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T00:40:00Z'), toFake: ['Date'] });
+    try {
+      const { requests } = await run([answer({ frases: ['no_se'] })]);
+      expect(requests[0]!.messages[0]!.content).toContain('jueves, 24 de diciembre de 2026, 20:40');
+    } finally { vi.useRealTimers(); }
+  });
+  it('the sentence that announces the price is not said without it', async () => {
+    const { result } = await run([answer({ frases: ['cotizo', 'efectivo'], accion: 'ticket' })]);
+    expect(result.answer!.text).toBe(RIDER_PHRASES.efectivo!.text.es);
+  });
+  it('nobody in danger is quoted a trip', async () => {
+    expect((await quote({ hasta: 'Guanabo' }, 'el conductor no me deja bajar en Guanabo')).action).toEqual({ type: 'ticket' });
+  });
+});
+
 describe('danger', () => {
   it.each([['es', 'el conductor no me deja bajar'], ['en', "the driver won't let me out"], ['pt', 'o motorista não me deixa descer']] as const)('%s: the 106 first, whatever the model chooses', async (locale, question) => {
     const { result } = await run([answer({ frases: ['hola', 'promo.1'], accion: 'pedir_viaje' })], {}, { locale, question });

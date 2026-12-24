@@ -5,6 +5,7 @@ import { readRiderAccount } from './facts.ts';
 import { RIDER_GUIDES } from './guides.ts';
 import { RIDER_OPENINGS, RIDER_PHRASES } from './phrases.ts';
 import { RIDER_TOOLS, riderPrompt } from './prompt.ts';
+import { quoteAction } from './quote.ts';
 
 export const RIDER: Pack = {
   openings: RIDER_OPENINGS,
@@ -15,7 +16,7 @@ export const RIDER: Pack = {
   tools: RIDER_TOOLS,
   prompt: riderPrompt,
   read: readRiderAccount,
-  action({ accion, viaje }, readings) {
+  action({ accion, viaje, ...args }, readings, _approved, said) {
     // Only a trip that was read in this turn: the model knows it by its letter, and never by its id.
     const rideId = typeof viaje === 'string' ? readings.get('mis_viajes')?.rides[viaje.trim().toUpperCase()] : undefined;
     switch (accion) {
@@ -24,6 +25,7 @@ export const RIDER: Pack = {
       case 'mis_viajes': return { type: 'navigate', screen: 'trips' };
       case 'pedir_viaje': return { type: 'navigate', screen: 'book' };
       case 'abrir_viaje': return rideId ? { type: 'ride', rideId } : { type: 'navigate', screen: 'trips' };
+      case 'cotizar': return quoteAction(args, said);
       case 'ticket': return rideId ? { type: 'ticket', rideId } : { type: 'ticket' };
       default: return null;
     }

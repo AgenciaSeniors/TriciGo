@@ -57,6 +57,8 @@ export const LIGHT: readonly string[] = ['hola', 'mira', 'animo'];
 export interface Needs {
   /** It talks about the button under the answer: it goes only with an action. */
   button?: true;
+  /** It announces the card with a price: it goes only with one. */
+  quote?: true;
   /** It talks about the data under the answer: only when the account was read. */
   data?: true;
   /** It sends the driver to a person: there is always a button to reach one. */

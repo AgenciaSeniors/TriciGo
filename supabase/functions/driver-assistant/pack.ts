@@ -25,8 +25,8 @@ export interface Pack {
   tools: readonly object[];
   prompt: (input: PromptInput) => string;
   read: (tool: AccountTool, data: unknown, locale: Locale, approved: boolean) => Reading | null;
-  /** What goes under the answer. Only what the readings of this turn allow. */
-  action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean) => Action | null;
+  /** What goes under the answer. Only what the readings of this turn allow, and what the person `said` in this conversation. */
+  action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean, said: readonly string[]) => Action | null;
   /** From the data and not from the model: nobody jokes about a suspension. */
   feeling: (data: Partial<Record<AccountTool, Record<string, unknown>>>) => 'bad' | 'good' | null;
 }

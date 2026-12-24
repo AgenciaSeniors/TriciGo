@@ -268,16 +268,16 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
   /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
   function compose(args: Record<string, unknown>): Answer | null {
     const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
-    const asked = pack.action(args, readings, approved);
+    const asked = pack.action(args, readings, approved, [...input.history.filter((turn) => turn.sameConversation).map((turn) => turn.question), input.question]);
     const inDanger = named.some(isSafety);
     // Nobody in danger is sent to look at a receipt: the ticket is about that trip.
     const offered: Action | null = inDanger && asked?.type === 'ride' ? { type: 'ticket', rideId: asked.rideId }
-      : (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
+      : (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate' || asked.type === 'quote') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
     const opening = named.find(({ id }) => id in pack.openings && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
+    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;

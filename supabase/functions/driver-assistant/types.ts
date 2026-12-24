@@ -40,6 +40,8 @@ export type Action =
   | { type: 'ticket'; rideId?: string }
   /** Opens one of their trips. Only in the passenger app. */
   | { type: 'ride'; rideId: string }
+  /** The price of a trip, that the app works out. Places in the passenger's own words, and an hour of Cuba. */
+  | { type: 'quote'; from: string | null; to: string | null; when: string | null }
   | { type: 'review' }
   | { type: 'incident'; rideId: string };
 
