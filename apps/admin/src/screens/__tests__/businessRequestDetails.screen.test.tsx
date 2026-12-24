@@ -1,18 +1,25 @@
 import { act, useState } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import Business from '@/app/businesses/[id]/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 const actor = vi.hoisted(() => ({ role: 'admin', id: 'qa', status: 'pending', fleet: false, linked: false }));
 const details = vi.hoisted(() => vi.fn());
 const account = vi.hoisted(() => ({ contact_phone: '+5351234567', contact_email: 'qa@example.invalid' }));
-const decide = vi.hoisted(() => ({ approve: vi.fn(), reject: vi.fn() }));
+const decide = vi.hoisted(() => ({ approve: vi.fn(), reject: vi.fn(), reactivate: vi.fn() }));
+const readAccount = vi.hoisted(() => vi.fn());
 const Refusal = vi.hoisted(() => class AppError extends Error {
   constructor(message: string, readonly code: string) { super(message); }
 });
-const result = { contact_name: 'QA Contact', sector: 'tourism', employees_count_range: '1-10',
+const company = () => ({
+  id: actor.id, name: 'QA Company', status: actor.status, is_fleet_owner: actor.fleet, ...account, created_at: '2026-01-01T12:00:00Z',
+  allowed_service_types: [], allowed_hours_start: '08:00', allowed_hours_end: '18:00',
+});
+// What 00796 answers. 00812 adds that deciding erases it.
+const before00812 = { contact_name: 'QA Contact', sector: 'tourism', employees_count_range: '1-10',
   estimated_rides_per_month: 0, preferred_payment: 'cash', requires_invoice: false, comments: 'QA Note' };
+const result = { ...before00812, erased_on_decision: true };
 vi.mock('@/components/FleetReview', () => ({ FleetReview: () => null }));
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: actor.id }), useRouter: () => ({}) }));
@@ -21,11 +28,8 @@ vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'qa-review
 vi.mock('@tricigo/api', () => ({
   AppError: Refusal,
   corporateService: {
-    getRequestDetails: details, approveAccount: decide.approve, rejectAccount: decide.reject,
-    getAccount: async () => ({
-      id: actor.id, name: 'QA Company', status: actor.status, is_fleet_owner: actor.fleet, ...account, created_at: '2026-01-01T12:00:00Z',
-      allowed_service_types: [], allowed_hours_start: '08:00', allowed_hours_end: '18:00',
-    }),
+    getRequestDetails: details, approveAccount: decide.approve, rejectAccount: decide.reject, reactivateAccount: decide.reactivate,
+    getAccount: readAccount,
     getEmployees: async () => [], getCorporateRides: async () => [],
   },
   fleetService: { getAccountIdsWithFleet: async () => new Set(actor.linked ? [actor.id] : []) },
@@ -36,8 +40,10 @@ beforeEach(() => {
   Object.assign(actor, { role: 'admin', id: 'qa', status: 'pending', fleet: false, linked: false });
   Object.assign(account, { contact_phone: '+5351234567', contact_email: 'qa@example.invalid' });
   details.mockReset().mockResolvedValue(result);
+  readAccount.mockReset().mockImplementation(async () => company());
   decide.approve.mockReset().mockResolvedValue(undefined);
   decide.reject.mockReset().mockResolvedValue(undefined);
+  decide.reactivate.mockReset().mockResolvedValue(undefined);
 });
 
 it.each(['admin', 'super_admin', 'operator', 'marketing'])('TG251 review display for %s', async (role) => {
@@ -183,4 +189,146 @@ it('00812 loads the page again when somebody else decided first', async () => {
   await waitFor(() => expect(screenText()).toContain('La cuenta cambió mientras la revisabas.'));
   await waitFor(() => expect(screenText()).toContain('Rechazada el'));
   expect(screenText()).not.toContain('QA Contact');
+});
+
+const CONTACT = ['+5351234567', 'qa@example.invalid', 'QA Contact', 'QA Note'];
+const expectNoContactNorDecision = () => {
+  for (const text of CONTACT) expect(screenText()).not.toContain(text);
+  for (const name of ['Aprobar', 'Rechazar']) expect(queryAllButtons(name)).toHaveLength(0);
+};
+/** Somebody else rejects the request, and the server erases its contact. */
+const rejectedElsewhere = () => {
+  actor.status = 'rejected';
+  Object.assign(account, { contact_phone: '', contact_email: null });
+};
+
+describe('00812 a request decided between the read of the account and the one of its details', () => {
+  it('takes away the contact and the buttons, and reads the account again on its own', async () => {
+    details.mockImplementation(async () => { rejectedElsewhere(); return decision({ resolution: 'rejected', contact_erased: true }); });
+    await page();
+    await waitFor(() => expect(screenText()).toContain('Se borró al resolver la solicitud.'));
+    expectNoContactNorDecision();
+    expect(screenText()).toContain('Rechazada el');
+    expect(screenText()).toContain('Rechazada');
+    expect(screenText()).not.toContain('Pendiente');
+    expect(readAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it('also when the account cannot be read again: it says so, and "Reintentar" does it', async () => {
+    details.mockImplementation(async () => { rejectedElsewhere(); return decision({ resolution: 'rejected', contact_erased: true }); });
+    readAccount.mockResolvedValueOnce(company()).mockRejectedValueOnce(new Error('internal'));
+    await page();
+    const retry = await waitFor(() => getButton('Reintentar'));
+    expectNoContactNorDecision();
+    expect(screenText()).toContain('Esta cuenta cambió y no pudimos volver a leerla.');
+    expect(screenText()).toContain('Rechazada el');
+    expect(screenText()).not.toContain('Pendiente');
+    expect(screenText()).not.toContain('internal');
+    // It waits for the person: one read on its own, not one after another.
+    await flush();
+    expect(readAccount).toHaveBeenCalledTimes(2);
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain('Se borró al resolver la solicitud.'));
+    expect(screenText()).not.toContain('Esta cuenta cambió');
+    expectNoContactNorDecision();
+    expect(readAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('closes the window to reject that was open', async () => {
+    let answer!: (value: object) => void;
+    details.mockReturnValueOnce(new Promise(resolve => { answer = resolve; })).mockResolvedValue(decision());
+    await page();
+    await press(await waitFor(() => getButton('Rechazar')));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    actor.status = 'approved';
+    await act(async () => { answer(decision()); });
+    await waitFor(() => expect(getButton('Suspender')).toBeDefined());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // An approved company keeps its contact: it is back once the account is read again.
+    expect(screenText()).toContain('+5351234567');
+  });
+
+  it('does not read for ever when the server keeps saying two things', async () => {
+    details.mockResolvedValue(decision({ resolution: 'rejected', contact_erased: true }));
+    await page();
+    await waitFor(() => expect(screenText()).toContain('Esta cuenta cambió'));
+    await flush();
+    expectNoContactNorDecision();
+    expect(readAccount.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('00812 an account that could not be read after its decision', () => {
+  it.each([
+    ['its own', async () => {}],
+    ['the one of somebody else', async () => { throw new Refusal('changed', 'account_changed'); }],
+  ])('does not bring back the contact nor the buttons: %s', async (_whose, reject) => {
+    await page();
+    await waitFor(() => expect(screenText()).toContain('QA Contact'));
+    await press(getButton('Rechazar'));
+    await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, 'Faltan papeles');
+    decide.reject.mockImplementation(async () => { rejectedElsewhere(); await reject(); });
+    readAccount.mockRejectedValue(new Error('internal'));
+    details.mockRejectedValue(new Error('internal'));
+    await press(Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button')).at(-1)!);
+    await waitFor(() => expect(screenText()).toContain('Esta cuenta cambió y no pudimos volver a leerla.'));
+    expectNoContactNorDecision();
+  });
+});
+
+describe('00812 the panel does not promise what the server does not do yet', () => {
+  const openReject = async () => {
+    await press(await waitFor(() => getButton('Rechazar')));
+    return document.querySelector('[role="dialog"]')!.textContent!;
+  };
+
+  it.each([['with a form', before00812], ['without one', null]])('says nothing of erasing while 00812 is not applied: %s', async (_name, answer) => {
+    details.mockResolvedValue(answer);
+    await page();
+    await waitFor(() => expect(screenText()).toContain(answer ? 'QA Note' : 'Esta solicitud no tiene datos adicionales.'));
+    expect(await openReject()).not.toMatch(/borr/i);
+    expect(screenText()).not.toMatch(/borr/i);
+  });
+
+  it('with 00812, an old request without a form says it too', async () => {
+    details.mockResolvedValue({ erased_on_decision: true });
+    await page();
+    await waitFor(() => expect(screenText()).toContain('Esta solicitud no tiene datos adicionales.'));
+    expect(screenText()).not.toContain('Sin especificar');
+    expect(await openReject()).toContain('Al rechazar se borran los datos del formulario, el teléfono y el correo de la empresa. No se puede deshacer.');
+  });
+
+  it('when it does not know, warns that it can happen', async () => {
+    details.mockRejectedValue(new Error('internal'));
+    await page();
+    await waitFor(() => getButton('Reintentar'));
+    expect(await openReject()).toContain('Al rechazar se pueden borrar los datos del formulario, el teléfono y el correo de la empresa, sin forma de recuperarlos.');
+  });
+});
+
+it('00812 the refusal of the database has its text in the panel, and the page loads again', async () => {
+  actor.status = 'suspended';
+  details.mockResolvedValue(decision());
+  await page();
+  decide.reactivate.mockImplementation(async () => {
+    rejectedElsewhere();
+    details.mockResolvedValue(decision({ resolution: 'rejected', contact_erased: true }));
+    throw new Refusal('raw text of the server', 'CORPORATE_REQUEST_DECIDED');
+  });
+  await press(await waitFor(() => getButton('Reactivar')));
+  await waitFor(() => expect(screenText()).toContain('Esta solicitud ya se resolvió.'));
+  expect(screenText()).not.toContain('raw text of the server');
+  await waitFor(() => expect(screenText()).toContain('Rechazada el'));
+  expect(queryAllButtons('Reactivar')).toHaveLength(0);
+});
+
+it.each([
+  ['approved', false, false], ['suspended', false, false], ['pending', false, false], ['rejected', true, false], ['rejected', false, true],
+])('00812 a blank contact alone is not an erased one: %s, fleet %s, linked %s', async (status, fleet, linked) => {
+  Object.assign(actor, { status, fleet, linked });
+  Object.assign(account, { contact_phone: '', contact_email: null });
+  details.mockResolvedValue(status === 'pending' ? result : decision());
+  await page();
+  await waitFor(() => expect(screenText()).toContain('Sin teléfono ni correo.'));
+  expect(screenText()).not.toContain('Se borró al resolver la solicitud.');
 });

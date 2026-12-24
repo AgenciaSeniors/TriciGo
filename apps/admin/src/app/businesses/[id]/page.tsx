@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { corporateService, fleetService, onboardingService, walletService } from '@tricigo/api';
 import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
@@ -12,6 +12,7 @@ import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
+import { contactWasErased } from '@/lib/companyContact';
 import { formatAdminDate } from '@/lib/formatDate';
 import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
@@ -54,6 +55,18 @@ export default function BusinessDetailPage() {
   const [commissionInput, setCommissionInput] = useState<string>('');
   const [savingCommission, setSavingCommission] = useState(false);
 
+  const isFleet = Boolean(account?.is_fleet_owner || hasFleet);
+  const request = useRequestDetails(
+    ready && can('corporate.clients') && account?.id === id && !isFleet ? account : null, adminUserId);
+  const decision = request.details && request.details !== 'failed' && 'resolution' in request.details ? request.details : null;
+
+  // The account on the page is older than what the server already knows: somebody decided between its
+  // read and the one of its request, or a decision was just made or refused. Its contact and its
+  // buttons do not hold any more, also if it cannot be read again.
+  const [changed, setChanged] = useState<CorporateAccount | null>(null);
+  const decidedMeanwhile = account?.status === 'pending' && decision !== null;
+  const outdated = decidedMeanwhile || (account !== null && account === changed);
+
   const closeReject = () => { setShowRejectModal(false); setRejectReason(''); };
   const closeSuspend = () => { setShowSuspendModal(false); setSuspendReason(''); };
 
@@ -87,6 +100,30 @@ export default function BusinessDetailPage() {
 
   useEffect(() => { fetchData(); }, [id]);
 
+  // Once on its own for each company: if that read fails, or the server keeps saying two things, the
+  // person asks for the next one. Before the paint, so the failure is not announced ahead of time.
+  const rereadFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!decidedMeanwhile || rereadFor.current === id) return;
+    rereadFor.current = id;
+    closeReject();
+    void fetchData();
+  }, [decidedMeanwhile, id]);
+
+  async function reload() {
+    setChanged(account);
+    await fetchData();
+  }
+
+  async function refused(err: unknown) {
+    showToast('error', opsErrorMessage(err, t));
+    if (isOpsStaleError(err)) {
+      setShowRejectModal(false);
+      setShowSuspendModal(false);
+      await reload();
+    }
+  }
+
   async function handleApprove() {
     if (!id || !adminUserId || !account) return;
     setActionLoading(true);
@@ -95,14 +132,10 @@ export default function BusinessDetailPage() {
       // a corporate client stays with corporateService (admins).
       if (hasFleet) await onboardingService.reviewFleetAccount(id, 'approved', account.status);
       else await corporateService.approveAccount(id, adminUserId);
-      await fetchData();
+      await reload();
       showToast('success', t('businesses.approved_success', { defaultValue: 'Empresa aprobada' }));
     } catch (err) {
-      showToast('error', opsErrorMessage(err, t));
-      if (isOpsStaleError(err)) {
-        setShowRejectModal(false);
-        await fetchData();
-      }
+      await refused(err);
     } finally { setActionLoading(false); }
   }
 
@@ -113,14 +146,10 @@ export default function BusinessDetailPage() {
       if (hasFleet) await onboardingService.reviewFleetAccount(id, 'rejected', account.status, rejectReason.trim());
       else await corporateService.rejectAccount(id, adminUserId, rejectReason.trim());
       closeReject();
-      await fetchData();
+      await reload();
       showToast('success', t('businesses.rejected_success', { defaultValue: 'Empresa rechazada' }));
     } catch (err) {
-      showToast('error', opsErrorMessage(err, t));
-      if (isOpsStaleError(err)) {
-        setShowRejectModal(false);
-        await fetchData();
-      }
+      await refused(err);
     } finally { setActionLoading(false); }
   }
 
@@ -133,7 +162,7 @@ export default function BusinessDetailPage() {
       await fetchData();
       showToast('success', t('businesses.suspended_success', { defaultValue: 'Empresa suspendida' }));
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      await refused(err);
     } finally { setActionLoading(false); }
   }
 
@@ -147,7 +176,7 @@ export default function BusinessDetailPage() {
       await fetchData();
       showToast('success', t('businesses.reactivated_success', { defaultValue: 'Empresa reactivada' }));
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      await refused(err);
     } finally { setActionLoading(false); }
   }
 
@@ -194,15 +223,17 @@ export default function BusinessDetailPage() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-3">
             {account.name}
-            <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusClasses[account.status]}`}>
-              {getStatusLabel('corporate', account.status, t)}
-            </span>
+            {!outdated && (
+              <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusClasses[account.status]}`}>
+                {getStatusLabel('corporate', account.status, t)}
+              </span>
+            )}
           </h1>
         </div>
 
         {/* Actions */}
-        <div className="flex gap-2">
-          {canReviewAccount(Boolean(account.is_fleet_owner || hasFleet)) && account.status === 'pending' && (
+        {!outdated && <div className="flex gap-2">
+          {canReviewAccount(isFleet) && account.status === 'pending' && (
             <>
               <button
                 className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-50"
@@ -238,23 +269,32 @@ export default function BusinessDetailPage() {
               {t('businesses.reactivate')}
             </button>
           )}
-        </div>
+        </div>}
       </div>
 
-      {ready && adminUserId && can('corporate.clients') && account.id === id &&
-        !account.is_fleet_owner && !hasFleet && (
-          <BusinessRequestDetails key={`${adminUserId}:${id}:${account.status}`} accountId={id} pending={account.status === 'pending'} />
-        )}
+      {outdated && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-elevated p-5 text-sm">
+          <p>{t('businesses.outdated')}</p>
+          <button type="button" className="rounded-lg border border-line px-3 py-1.5 font-medium" onClick={() => { void fetchData(); }}>{t('common.retry')}</button>
+        </div>
+      )}
+
+      {request.readable && (!outdated || decision) && (
+        <BusinessRequestDetails details={request.details} pending={account.status === 'pending'} onRetry={request.retry} />
+      )}
 
       {/* Info cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Contact */}
         <div className="bg-surface-elevated border-line rounded-xl p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
-          {account.contact_phone || account.contact_email
-            ? <p className="font-medium">{account.contact_phone}</p>
-            : <p className="text-sm text-ink-muted">{t('businesses.contact_erased')}</p>}
-          {account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
+          {!outdated && account.contact_phone && <p className="font-medium">{account.contact_phone}</p>}
+          {!outdated && account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
+          {(outdated || (!account.contact_phone && !account.contact_email)) && (
+            <p className="text-sm text-ink-muted">
+              {decision?.contact_erased ?? contactWasErased(account, isFleet) ? t('businesses.contact_erased') : outdated ? '—' : t('businesses.contact_none')}
+            </p>
+          )}
           {account.tax_id && <p className="text-sm text-ink-muted mt-1">{t('businesses.tax_id', { id: account.tax_id, defaultValue: 'NIT: {{id}}' })}</p>}
           <p className="text-xs text-ink-subtle mt-2">{t('common.created_at', { defaultValue: 'Creado' })}: {formatAdminDate(account.created_at)}</p>
         </div>
@@ -425,7 +465,7 @@ export default function BusinessDetailPage() {
 
       {/* Reject modal */}
       <AdminDialog
-        open={showRejectModal}
+        open={showRejectModal && !outdated}
         title={t('businesses.reject')}
         onClose={closeReject}
         busy={actionLoading}
@@ -445,8 +485,11 @@ export default function BusinessDetailPage() {
           onChange={(e) => setRejectReason(e.target.value)}
           disabled={actionLoading}
         />
-        {!account.is_fleet_owner && !hasFleet && (
-          <p className="mt-4 text-sm text-ink-muted">{t('businesses.reject_erases')}</p>
+        {/* Only what the server says it does (00812). If it did not answer, that it can happen. */}
+        {request.readable && (request.details === undefined || request.details === 'failed' || (request.details && 'erased_on_decision' in request.details)) && (
+          <p className="mt-4 text-sm text-ink-muted">
+            {t(request.details && request.details !== 'failed' ? 'businesses.reject_erases' : 'businesses.reject_may_erase')}
+          </p>
         )}
       </AdminDialog>
 
@@ -479,20 +522,31 @@ export default function BusinessDetailPage() {
 
 type RequestDetails = Awaited<ReturnType<typeof corporateService.getRequestDetails>>;
 
-function BusinessRequestDetails({ accountId, pending }: { accountId: string; pending: boolean }) {
-  const { t } = useTranslation('admin');
-  const [details, setDetails] = useState<RequestDetails | 'failed'>();
+/**
+ * What the server says of the request of a company, for the account as it was read and for this
+ * person: with another one of either, the answer of before is gone at once.
+ */
+function useRequestDetails(account: CorporateAccount | null, reviewerId: string | null | undefined) {
+  const [answer, setAnswer] = useState<{ of: object; details: RequestDetails | 'failed' }>();
   const [attempt, setAttempt] = useState(0);
-
+  const key = useMemo(() => (account && reviewerId ? { account, reviewerId, attempt } : null), [account, reviewerId, attempt]);
   useEffect(() => {
-    let active = true;
-    corporateService.getRequestDetails(accountId).then(
-      value => { if (active) setDetails(value); },
-      () => { if (active) setDetails('failed'); },
-    );
-    return () => { active = false; };
-  }, [accountId, attempt]);
+    if (!key) return;
+    let current = true;
+    const answered = (details: RequestDetails | 'failed') => { if (current) setAnswer({ of: key, details }); };
+    corporateService.getRequestDetails(key.account.id).then(answered, () => answered('failed'));
+    return () => { current = false; };
+  }, [key]);
+  return {
+    /** The person may read it. `details` is undefined until the server answers. */
+    readable: key !== null,
+    details: key && answer?.of === key ? answer.details : undefined,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
 
+function BusinessRequestDetails({ details, pending, onRetry }: { details: RequestDetails | 'failed' | undefined; pending: boolean; onRetry: () => void }) {
+  const { t } = useTranslation('admin');
   const unknown = t('businesses.request.unknown');
   if (details && details !== 'failed' && 'resolution' in details) {
     const date = formatAdminDate(details.resolved_at);
@@ -512,6 +566,7 @@ function BusinessRequestDetails({ accountId, pending }: { accountId: string; pen
   }
   // A company decided before 00812 is applied has nothing to show here.
   if (!pending && !details) return null;
+  const form = details && details !== 'failed' && 'contact_name' in details ? details : null;
   return (
     <section className="bg-surface-elevated border-line rounded-xl p-5">
       <h3 className="font-medium mb-3">{t('businesses.request.title')}</h3>
@@ -520,25 +575,21 @@ function BusinessRequestDetails({ accountId, pending }: { accountId: string; pen
       ) : details === 'failed' ? (
         <div role="alert">
           {t('businesses.request.failed')}{' '}
-          <button type="button" className="underline" onClick={() => {
-            setDetails(undefined);
-            setAttempt(n => n + 1);
-          }}>{t('businesses.request.retry')}</button>
+          <button type="button" className="underline" onClick={onRetry}>{t('businesses.request.retry')}</button>
         </div>
-      ) : details === null ? (
+      ) : form === null ? (
         <p>{t('businesses.request.empty')}</p>
       ) : (
-        <>
         <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
           {([
-            ['contact', details.contact_name],
-            ['sector', details.sector && t(`businesses.request.${details.sector}`)],
-            ['size', details.employees_count_range],
-            ['rides', details.estimated_rides_per_month],
-            ['payment', details.preferred_payment && t(`businesses.request.${details.preferred_payment}`)],
-            ['invoice', details.requires_invoice == null ? null
-              : t(details.requires_invoice ? 'businesses.request.yes' : 'businesses.request.no')],
-            ['comments', details.comments],
+            ['contact', form.contact_name],
+            ['sector', form.sector && t(`businesses.request.${form.sector}`)],
+            ['size', form.employees_count_range],
+            ['rides', form.estimated_rides_per_month],
+            ['payment', form.preferred_payment && t(`businesses.request.${form.preferred_payment}`)],
+            ['invoice', form.requires_invoice == null ? null
+              : t(form.requires_invoice ? 'businesses.request.yes' : 'businesses.request.no')],
+            ['comments', form.comments],
           ] as const).map(([label, value]) => (
             <div key={label} className={label === 'comments' ? 'col-span-full min-w-0' : 'min-w-0'}>
               <dt className="text-ink-muted">{t(`businesses.request.${label}`)}</dt>
@@ -546,8 +597,9 @@ function BusinessRequestDetails({ accountId, pending }: { accountId: string; pen
             </div>
           ))}
         </dl>
+      )}
+      {details && details !== 'failed' && details.erased_on_decision && (
         <p className="mt-4 border-t border-line pt-3 text-xs text-ink-muted">{t('businesses.request.erase_hint')}</p>
-        </>
       )}
     </section>
   );

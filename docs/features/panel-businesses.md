@@ -31,14 +31,27 @@ The trigger corporate_accounts_close_request (00812) erases the row of
 corporate_request_details in the transaction that approves or rejects the
 account, and leaves the decision, its time and its author. An approved
 company keeps the phone and the email of corporate_accounts, because the
-invoice and the company screens use them. A rejected one loses both. Only
-the first decision counts, so a later suspension erases nothing. Fleets
-keep their contact. To erase the contact of approved companies too, change
+invoice and the company screens use them. A rejected one loses both, and
+contact_erased says so in the row. Fleets keep their contact.
+A request is decided once, whoever writes. The same trigger refuses, with
+DETAIL corporate_request_decided, any other status for a rejected account,
+and anything but suspended and approved for an approved one. That covers a
+tab of the panel from before 00812, which writes by id alone, and two people
+deciding at the same time. Suspending, reactivating and deleting the account
+of the applicant work as before. To erase the contact of approved companies too, change
 the constant c_erase_contact_on of _close_corporate_request.
 approveAccount and rejectAccount only act on a pending account. Otherwise
 they throw account_changed and the page loads the account again.
 get_corporate_request_details answers the form of a pending request or the
-decision of a resolved one, to admins only.
+decision of a resolved one, to admins only. A pending answer carries
+erased_on_decision from 00812 on. Without it the page does not say that
+anything is erased.
+If the details say that the request was decided and the account on the page
+is still pending, the page hides the contact and the buttons at once and
+reads the account again, once on its own. If that read fails, they stay
+hidden next to a retry button.
+In the directory, Borrado appears only for a rejected company without a
+fleet that has neither phone nor email. Any other blank contact is a dash.
 
 Migration 00672 defines ops_review_fleet_account and ops_review_fleet_member.
 The former checks the linked fleet, expected pending status and reviewer
