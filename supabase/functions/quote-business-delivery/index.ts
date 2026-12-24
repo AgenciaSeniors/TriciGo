@@ -12,7 +12,8 @@
 //   403 not_business_member
 //   409 business_not_in_pilot | corporate_not_approved | corporate_service_type_not_allowed | service_not_available
 //   429 asked too often
-//   503 quote_unavailable  the database does not have 00846
+//   503 route_unavailable  no router answered: no price
+//   503 quote_unavailable  the database does not have 00846, or the session could not be checked
 //
 // verify_jwt = true, and the person is read from the session, never from the body.
 // ============================================================
@@ -26,6 +27,9 @@ const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((
 const UUID = /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 /** Enough to try addresses and vehicles, not to use the router through us. */
 const QUOTES_PER_HOUR = 60;
+/** What business_quotes takes (00846). */
+const MAX_ROAD_M = 200_000;
+const MAX_ROAD_S = 86_400;
 
 /** The refusals of business_quote_check() and issue_business_quote(), with a text for the person in `message`. */
 const REFUSALS: Record<string, number> = {
@@ -50,7 +54,9 @@ Deno.serve(async (req) => {
   try {
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
     const db = createClient(Deno.env.get('SUPABASE_URL') ?? '', getServiceKey(), { auth: { persistSession: false } });
-    const { data: { user } } = token ? await db.auth.getUser(token) : { data: { user: null } };
+    const { data: { user }, error: authError } = token ? await db.auth.getUser(token) : { data: { user: null }, error: null };
+    // The auth server did not answer: a 401 would tell the person that the session is over.
+    if (authError?.name === 'AuthRetryableFetchError') return json(503, { error: 'quote_unavailable' });
     if (!user) return json(401, { error: 'unauthorized' });
 
     const limit = await rateLimit(`business-quote:${user.id}`, QUOTES_PER_HOUR, 60 * 60 * 1000);
@@ -64,9 +70,8 @@ Deno.serve(async (req) => {
     if (!isPointInCuba(pickup) || !isPointInCuba(dropoff)) {
       return json(400, { error: 'outside_cuba', message: 'Elige una recogida y un destino dentro de Cuba.' });
     }
-    if (straightLineM(pickup, dropoff) > MAX_STRAIGHT_LINE_M) {
-      return json(400, { error: 'too_far', message: 'El destino está demasiado lejos: hacemos envíos de hasta 50 km.' });
-    }
+    const tooFar = () => json(400, { error: 'too_far', message: 'El destino está demasiado lejos: hacemos envíos de hasta 50 km.' });
+    if (straightLineM(pickup, dropoff) > MAX_STRAIGHT_LINE_M) return tooFar();
 
     const refuse = (error: { code?: string; message: string; details?: string | null }) => {
       const status = REFUSALS[error.details ?? ''];
@@ -78,6 +83,10 @@ Deno.serve(async (req) => {
     if (check.error) return refuse(check.error);
 
     const route = await measureRoute(pickup, dropoff, Deno.env.get('MAPBOX_ACCESS_TOKEN') ?? '');
+    if (!route) {
+      return json(503, { error: 'route_unavailable', message: 'No pudimos medir la ruta en este momento. Inténtalo de nuevo en unos minutos.' });
+    }
+    if (route.distance_m > MAX_ROAD_M || route.duration_s > MAX_ROAD_S) return tooFar();
     const { data, error } = await db.rpc('issue_business_quote', {
       p_user_id: user.id, p_account_id: account, p_service_type: service,
       p_pickup_lat: pickup.lat, p_pickup_lng: pickup.lng, p_dropoff_lat: dropoff.lat, p_dropoff_lng: dropoff.lng,

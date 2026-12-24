@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  CUBA_SEARCH_BBOX, estimateDuration, estimateRoadDistance, haversineDistance, plausibleRoute,
+  CUBA_SEARCH_BBOX, haversineDistance, plausibleRoute,
 } from '../../../packages/utils/src/geo';
 import { RIDE_CONFIG } from '../../../packages/utils/src/ride-config';
 import { isPointInCuba, MAX_STRAIGHT_LINE_M, measureRoute, plausible, straightLineM } from './server-route';
@@ -11,19 +11,24 @@ const geo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: 
 const LINE = haversineDistance(geo(CAPITOLIO), geo(NACIONAL));
 
 let urls: string[] = [];
-/** One answer per router: a route, a status, or 'down'. */
+/** One answer per router: a route, a status, 'down', or 'silent' (it never answers). */
 function routers(answers: { mapbox?: unknown; osrm?: unknown }) {
   urls = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     urls.push(url);
     const answer = url.includes('mapbox') ? answers.mapbox : answers.osrm;
+    if (answer === 'silent') {
+      return new Promise<Response>((_, reject) => { init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)); });
+    }
     if (answer === undefined || answer === 'down') throw new TypeError('Network request failed');
     if (typeof answer === 'number') return new Response('{}', { status: answer });
     return new Response(JSON.stringify(answer), { status: 200 });
   }));
 }
 const road = (distance: unknown, duration: unknown) => ({ routes: [{ distance, duration }] });
-afterEach(() => { vi.unstubAllGlobals(); });
+let log: string[] = [];
+beforeEach(() => { log = []; vi.spyOn(console, 'warn').mockImplementation((...a) => { log.push(a.join(' ')); }); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the route the server measures', () => {
   it('asks Mapbox first and does not ask anybody else', async () => {
@@ -31,6 +36,8 @@ describe('the route the server measures', () => {
     expect(await measureRoute(CAPITOLIO, NACIONAL, 'tok')).toEqual({ distance_m: 3121, duration_s: 402, source: 'mapbox' });
     expect(urls).toHaveLength(1);
     expect(urls[0]).toContain('/-82.3597,23.1352;-82.3809,23.1426?');
+    expect(urls[0]).toContain('access_token=tok');
+    expect(log).toEqual([]);
   });
 
   it.each([['is down', 'down'], ['answers an error', 500], ['finds no route', { routes: [] }], ['answers without numbers', road('3 km', null)]])(
@@ -41,21 +48,37 @@ describe('the route the server measures', () => {
 
   it('starts at OSRM without a token', async () => {
     routers({ osrm: road(3300, 410) });
-    expect((await measureRoute(CAPITOLIO, NACIONAL, '')).source).toBe('osrm');
+    expect((await measureRoute(CAPITOLIO, NACIONAL, ''))?.source).toBe('osrm');
     expect(urls).toHaveLength(1);
   });
 
-  it('with no router, estimates it the way the apps do', async () => {
-    routers({});
-    const roadM = estimateRoadDistance(LINE);
-    expect(await measureRoute(CAPITOLIO, NACIONAL, 'tok')).toEqual({
-      distance_m: Math.round(roadM), duration_s: estimateDuration(roadM, 'auto_standard'), source: 'estimate',
-    });
+  // The straight line across the bay is a third of the road: a price made from it is charged as if
+  // it were right.
+  it('with no router there is no route, never a guess, and the log says who failed without the token', async () => {
+    routers({ mapbox: 401, osrm: 429 });
+    expect(await measureRoute(CAPITOLIO, NACIONAL, 'secret-tok')).toBeNull();
+    expect(log).toEqual(['[server-route] mapbox gave no route: HTTP 401', '[server-route] osrm gave no route: HTTP 429']);
+    routers({ mapbox: { routes: [] }, osrm: 'down' });
+    log = [];
+    expect(await measureRoute(CAPITOLIO, NACIONAL, 'secret-tok')).toBeNull();
+    expect(log).toEqual(['[server-route] mapbox gave no route: no route in the answer', '[server-route] osrm gave no route: TypeError']);
   });
 
-  it('a road of zero metres between two far points is lifted to the straight line', async () => {
-    routers({ osrm: road(0, 0) });
-    expect((await measureRoute(CAPITOLIO, NACIONAL, '')).distance_m).toBe(Math.round(LINE));
+  it('does not wait for a router that never answers', async () => {
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('x', 'TimeoutError')), 5);
+      return c.signal;
+    });
+    routers({ mapbox: 'silent', osrm: 'silent' });
+    expect(await measureRoute(CAPITOLIO, NACIONAL, 'tok')).toBeNull();
+    expect(limit.mock.calls).toEqual([[6000], [6000]]);
+    expect(log).toEqual(['[server-route] mapbox gave no route: TimeoutError', '[server-route] osrm gave no route: TimeoutError']);
+  });
+
+  it.each(['mapbox', 'osrm'])('a road of zero metres of %s between two far points is lifted to the straight line', async (who) => {
+    routers({ [who]: road(0, 0) });
+    expect(await measureRoute(CAPITOLIO, NACIONAL, who === 'mapbox' ? 'tok' : '')).toMatchObject({ distance_m: Math.round(LINE), source: who });
   });
 
   it('two points on the same corner are a trip of one metre, not of none', async () => {

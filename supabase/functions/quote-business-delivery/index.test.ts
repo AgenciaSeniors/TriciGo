@@ -9,12 +9,16 @@ const world = vi.hoisted(() => ({
   check: null as null | { code: string; message: string; details?: string },
   answer: { data: null as unknown, error: null as null | { code: string; message: string; details?: string } },
   full: false,
-  buckets: [] as string[],
-  routed: 0,
+  buckets: [] as unknown[][],
+  routed: [] as string[],
+  road: { distance: 6400.4, duration: 700 } as null | { distance: number; duration: number },
+  authDown: false,
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
-    auth: { getUser: async (t: string) => ({ data: { user: t === 'good' ? world.user : null }, error: null }) },
+    auth: { getUser: async (t: string) => (world.authDown
+      ? { data: { user: null }, error: { name: 'AuthRetryableFetchError', status: 0 } }
+      : { data: { user: t === 'good' ? world.user : null }, error: t === 'good' ? null : { name: 'AuthApiError', status: 403 } }) },
     rpc: async (fn: string, args: Record<string, unknown>) => { 
       if (fn === 'business_quote_check') { world.checks.push(args); return { data: null, error: world.check }; }
       world.calls.push({ fn, args }); return world.answer;
@@ -22,19 +26,19 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   }),
 }));
 vi.mock('../_shared/rate-limiter.ts', () => ({
-  rateLimit: async (key: string) => { world.buckets.push(key); return { allowed: !world.full, remaining: 1, retryAfterMs: 9, source: 'db' }; },
+  rateLimit: async (...bucket: unknown[]) => { world.buckets.push(bucket); return { allowed: !world.full, remaining: 1, retryAfterMs: 9, source: 'db' }; },
   rateLimitResponse: () => new Response('{}', { status: 429 }),
 }));
 
 let handler: (req: Request) => Promise<Response>;
 beforeAll(async () => {
   vi.stubGlobal('Deno', {
-    env: { get: (k: string) => ({ SUPABASE_URL: 'https://fake.invalid', SUPABASE_SERVICE_ROLE_KEY: 'k', ALLOWED_ORIGINS: 'https://tricigo.com' } as Record<string, string>)[k] },
+    env: { get: (k: string) => ({ SUPABASE_URL: 'https://fake.invalid', SUPABASE_SERVICE_ROLE_KEY: 'k', MAPBOX_ACCESS_TOKEN: 'secret-tok', ALLOWED_ORIGINS: 'https://tricigo.com' } as Record<string, string>)[k] },
     serve: (h: typeof handler) => { handler = h; },
   });
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    world.routed += 1;
-    return new Response(JSON.stringify({ routes: [{ distance: 6400.4, duration: 700 }] }), { status: 200 });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    world.routed.push(url);
+    return new Response(JSON.stringify({ routes: world.road ? [world.road] : [] }), { status: 200 });
   }));
   await import('./index');
 });
@@ -47,7 +51,7 @@ const ASK = {
 };
 const QUOTE = { quote_id: 'q', fare_cup: 1896, enough_funds: true };
 beforeEach(() => {
-  Object.assign(world, { user: { id: USER }, checks: [], check: null, calls: [], answer: { data: QUOTE, error: null }, full: false, buckets: [], routed: 0 });
+  Object.assign(world, { user: { id: USER }, checks: [], check: null, calls: [], answer: { data: QUOTE, error: null }, full: false, buckets: [], routed: [], road: { distance: 6400.4, duration: 700 }, authDown: false });
 });
 async function ask(body: unknown = ASK, init: { token?: string; method?: string; origin?: string } = {}) {
   const method = init.method ?? 'POST';
@@ -66,31 +70,54 @@ describe('quote-business-delivery', () => {
     expect(world.calls).toEqual([{ fn: 'issue_business_quote', args: {
       p_user_id: USER, p_account_id: ACCOUNT, p_service_type: 'triciclo_basico',
       p_pickup_lat: 23.1352, p_pickup_lng: -82.3597, p_dropoff_lat: 23.1426, p_dropoff_lng: -82.3809,
-      p_distance_m: 6400, p_duration_s: 700, p_route_source: 'osrm',
+      p_distance_m: 6400, p_duration_s: 700, p_route_source: 'mapbox',
     } }]);
+    expect(world.routed).toEqual([expect.stringContaining('access_token=secret-tok')]);
+    expect(world.buckets).toEqual([[`business-quote:${USER}`, 60, 3_600_000]]);
   });
 
   it('ignores a price, a distance, a weather, a person and a source sent by the caller', async () => {
-    await ask({ ...ASK, fare_cup: 1, distance_m: 1, duration_s: 1, surge_multiplier: 3, user_id: 'other', p_user_id: 'other', route_source: 'mapbox' });
-    expect(world.calls[0]!.args).toMatchObject({ p_user_id: USER, p_distance_m: 6400, p_duration_s: 700, p_route_source: 'osrm' });
+    await ask({ ...ASK, fare_cup: 1, distance_m: 1, duration_s: 1, surge_multiplier: 3, user_id: 'other', p_user_id: 'other', route_source: 'osrm' });
+    expect(world.calls[0]!.args).toMatchObject({ p_user_id: USER, p_distance_m: 6400, p_duration_s: 700, p_route_source: 'mapbox' });
     expect(Object.keys(world.calls[0]!.args)).toHaveLength(10);
   });
 
   it('a person of another business does not reach the router', async () => {
     world.check = { code: 'P0001', message: 'No perteneces a este negocio.', details: 'not_business_member' };
     expect(await ask()).toMatchObject({ status: 403, body: { error: 'not_business_member', message: 'No perteneces a este negocio.' } });
-    expect([world.checks, world.routed, world.calls.length]).toEqual([[{ p_user_id: USER, p_account_id: ACCOUNT }], 0, 0]);
+    expect([world.checks, world.routed.length, world.calls.length]).toEqual([[{ p_user_id: USER, p_account_id: ACCOUNT }], 0, 0]);
   });
 
   it.each([['no session', ''], ['a bad session', 'expired']])('with %s it stops before anything else', async (_, token) => {
     expect((await ask(ASK, { token })).status).toBe(401);
-    expect([world.calls.length, world.routed, world.buckets.length]).toEqual([0, 0, 0]);
+    expect([world.calls.length, world.routed.length, world.buckets.length]).toEqual([0, 0, 0]);
+  });
+
+  it('when the session cannot be checked, it does not say that the session is over', async () => {
+    world.authDown = true;
+    expect(await ask()).toMatchObject({ status: 503, body: { error: 'quote_unavailable' } });
+    expect(world.routed).toEqual([]);
+  });
+
+  it('without a route there is no price', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    world.road = null;
+    expect(await ask()).toMatchObject({ status: 503, body: { error: 'route_unavailable', message: expect.stringContaining('ruta') } });
+    expect([world.routed.length, world.calls.length]).toEqual([2, 0]);
+    expect(String(log.mock.calls)).not.toContain('secret-tok');
+    log.mockRestore();
+  });
+
+  it.each([['road', { distance: 200_001, duration: 700 }], ['time', { distance: 6400, duration: 86_401 }]])('a %s the table does not take is too far, not a failure', async (_, road) => {
+    world.road = road;
+    expect(await ask()).toMatchObject({ status: 400, body: { error: 'too_far' } });
+    expect(world.calls).toEqual([]);
   });
 
   it('a person who asks too often does not reach the router', async () => {
     world.full = true;
     expect((await ask()).status).toBe(429);
-    expect([world.buckets, world.calls.length, world.routed]).toEqual([[`business-quote:${USER}`], 0, 0]);
+    expect([world.buckets.length, world.calls.length, world.routed.length]).toEqual([1, 0, 0]);
   });
 
   it.each([
@@ -102,7 +129,7 @@ describe('quote-business-delivery', () => {
     ['another province', { ...ASK, dropoff: { lat: 20.02, lng: -75.82 } }, 'too_far'],
   ])('%s is refused before the router', async (_, body, error) => {
     expect(await ask(body)).toMatchObject({ status: 400, body: { error } });
-    expect([world.calls.length, world.routed]).toEqual([0, 0]);
+    expect([world.calls.length, world.routed.length]).toEqual([0, 0]);
   });
 
   it.each([['not_business_member', 403], ['business_not_in_pilot', 409], ['corporate_not_approved', 409],

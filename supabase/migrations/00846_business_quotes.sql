@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS public.business_quotes (
   dropoff_lng          double precision NOT NULL,
   distance_m           integer NOT NULL CHECK (distance_m BETWEEN 1 AND 200000),
   duration_s           integer NOT NULL CHECK (duration_s BETWEEN 1 AND 86400),
-  route_source         text NOT NULL CHECK (route_source IN ('mapbox', 'osrm', 'estimate')),
+  route_source         text NOT NULL CHECK (route_source IN ('mapbox', 'osrm')),
   surge_multiplier     numeric NOT NULL CHECK (surge_multiplier BETWEEN 1 AND 3),
   fare_cup             integer NOT NULL CHECK (fare_cup > 0),
   created_at           timestamptz NOT NULL DEFAULT now(),

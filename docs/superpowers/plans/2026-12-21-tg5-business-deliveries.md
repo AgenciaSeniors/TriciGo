@@ -351,7 +351,17 @@ What the reviews of S4, S5 and S6 left for later:
   S13 nothing lists it.
 - **Routes around the bay** (S7). If the apps start to price a motorcycle or a tricycle
   around the bay (#2076), `_shared/server-route.ts` has to do the same, or the two
-  prices differ.
+  prices differ. The same if somebody turns `routing_google_enabled` on: the apps
+  ask Google first and the server does not.
+- **What a booked quote keeps** (S7). `anonymize_old_rides` unlinks a ride from its
+  person after two years. The quote it was booked with still has `requested_by` and the
+  two points: that job has to clear them too.
+- **Several vehicles for one address** (S10). Each vehicle is its own call today, with
+  its own route and one of the 60 an hour. The page needs one call with a list of
+  vehicles over one measured route, and the vehicles checked before the router.
+- **Review areas.** `00846`, `00847`, `quote-business-delivery` and `server-route.ts`
+  set and hold money, and `docs/review/areas.json` does not list them under money. The
+  gate reads that file from `master`, so it goes in its own PR.
 
 ## Rollout and verification
 

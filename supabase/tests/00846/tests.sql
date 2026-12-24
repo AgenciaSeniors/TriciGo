@@ -56,6 +56,8 @@ BEGIN
     'INSERT INTO public.platform_config (key, value) VALUES (''bicicleta_public'', ''true'') RETURNING 1' || s || format(q, cora, a, 'bicicleta_envio') || s || 'SELECT fare_cup::text FROM public.business_quotes', '1896');
   PERFORM rehearsal.t('V6 a route nobody can drive is refused', NULL, 'service_role',
     format('SELECT public.issue_business_quote(%L, %L, ''triciclo_basico'', 23.13, -82.38, 23.14, -82.36, 0, 700, ''osrm'')', cora, a), '23514:business_quotes_distance_m_check');
+  PERFORM rehearsal.t('V7 and so is a distance no router measured', NULL, 'service_role',
+    format('SELECT public.issue_business_quote(%L, %L, ''triciclo_basico'', 23.13, -82.38, 23.14, -82.36, 6400, 700, ''estimate'')', cora, a), '23514:business_quotes_route_source_check');
 
   -- ── Nobody but the server ──
   PERFORM rehearsal.t('A1 an employee cannot name their own distance', cora, 'authenticated', tri, '42501:permission denied for function issue_business_quote');
