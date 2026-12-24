@@ -498,8 +498,11 @@ name, logo and permissions. The refusal says that funds or budget are not
 enough, with no figure.
 
 The yes-or-no answer about funds still reveals the balance to anyone who asks
-enough quotes with different prices. With a quote issued by the server (P1-1)
-that needs many routes. A limit of quotes per hour is enough.
+enough quotes with different prices. *(Corrected on 24 December.)* This point first
+said that a limit of quotes per hour is enough. It is not: about sixteen quotes at
+different distances find a balance of 5,000 CUP to the peso. If an employee must not
+be able to work it out, the quote has to say nothing about funds and the refusal
+arrives when they confirm. Eduardo decides.
 
 ### P2-10 · "One active shipment" has two gaps
 

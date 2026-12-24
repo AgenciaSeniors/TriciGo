@@ -213,8 +213,9 @@ $crlf$;
 DO $patch$
 DECLARE
   c_live CONSTANT text := '48e76f032b380bf3fbe8d1814b4adb5c';  -- the body 00722 leaves
-  c_new  CONSTANT text := '5f42342821dabddbb083fbb01a37a97c';
-  c_at   CONSTANT text := $a$  IF v_status IS DISTINCT FROM 'approved' THEN
+  c_new  CONSTANT text := '93ad95e3313fd4eb17afcb2accd919f5';
+  -- After the check of who belongs: a stranger gets the same answer about any company.
+  c_at   CONSTANT text := $a$  -- 00722 (TG-9 point 11): the kinds of ride the company pays. A delivery
 $a$;
   c_add  CONSTANT text := $b$  -- 00840 (TG-444): nobody charges or attaches a ride to a business of the deliveries pilot
   -- from outside its own page. Only when the company comes into the ride: one it was already

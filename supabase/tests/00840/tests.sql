@@ -92,7 +92,7 @@ BEGIN
   PERFORM rehearsal.t('R5 nor the server by mistake', NULL, 'service_role', format(ride, cora, a, 'corporate', 'cargo'), 'P0001:corporate_pilot_only');
   PERFORM rehearsal.t('R6 nor by moving a personal ride to the business', cora, 'authenticated',
     format('UPDATE public.rides SET corporate_account_id = %L, payment_method = ''corporate'' WHERE id = ''99999999-0000-4000-8000-000000000002'' RETURNING ''ok''', a), 'P0001:corporate_pilot_only');
-  PERFORM rehearsal.t('R7 a stranger learns nothing new: the same answer as before for a company that is not theirs', gil, 'authenticated', format(ride, gil, b, 'corporate', 'cargo'), 'P0001:corporate_not_employee');
+  PERFORM rehearsal.t('R7 a stranger gets the answer of any other company, so it does not say who is in the pilot', gil, 'authenticated', format(ride, gil, a, 'corporate', 'cargo'), 'P0001:corporate_not_employee');
   PERFORM rehearsal.t('R8 the ride it was already paying goes on: its estimate changes', NULL, NULL,
     'UPDATE public.rides SET estimated_fare_cup = 1200, estimated_fare_trc = 1200 WHERE id = ''99999999-0000-4000-8000-000000000001'' RETURNING ''ok''', 'ok');
   PERFORM rehearsal.t('R9 and it ends', NULL, NULL,
