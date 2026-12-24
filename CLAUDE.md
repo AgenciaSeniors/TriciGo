@@ -1385,7 +1385,7 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
   - **Después de `map.remove()`, Mapbox lanza un error si se le pide una fuente o una capa**, y las limpiezas de React corren en el orden en que se declararon los efectos: una limpieza que toca el mapa pregunta antes `isChanging()`.
   - **Las pruebas** usan el mapa de mentira `src/screens/__tests__/support/fakeMapbox.ts`.
   - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
-  - **La web no le pregunta a Overpass la calle de un punto** (`setOverpassAllowed(false)`, en `providers.tsx`): el CSP lo bloquea, y abrirlo mandaría la posición exacta de la persona a servidores que no están entre los proveedores de la política de privacidad. Las apps y el panel sí le preguntan. Un servicio nuevo de esa búsqueda va en `connect-src`: lo exige `addressLookupCsp.test.ts`.
+  - **La web no le pregunta a Overpass la calle de un punto** (`setOverpassAllowed(false)`, en `providers.tsx`): el CSP lo bloquea, y abrirlo mandaría la posición exacta de la persona a dos servidores más que la política de privacidad no nombra (Nominatim, al que la web le pregunta si Mapbox no contesta, tampoco está). Las apps y el panel sí le preguntan. Un servicio nuevo de esa búsqueda (`reverseGeocodeStructured`) va en `connect-src`: lo exige `addressLookupCsp.test.ts`.
 
 ### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
 

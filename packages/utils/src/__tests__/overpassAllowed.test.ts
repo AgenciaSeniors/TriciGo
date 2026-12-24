@@ -11,11 +11,14 @@ const NEAREST = /get_nearest_main_street/;
 
 let asked: string[];
 let mapboxRoad: string;
+/** What get_nearest_cross_streets answers, in order; after them, an empty list. */
+let corners: Response[];
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 beforeEach(() => {
   asked = [];
+  corners = [];
   mapboxRoad = 'Carretera Central';
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.supabase.co');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
@@ -41,6 +44,7 @@ beforeEach(() => {
       });
     }
     if (NEAREST.test(url)) return json([{ main_street: 'Calle Agramonte', municipality: 'Florida', province: 'Camagüey' }]);
+    if (CORNERS.test(url) && corners.length) return corners.shift()!;
     return json([]);
   }));
 });
@@ -75,10 +79,15 @@ describe('setOverpassAllowed', () => {
     expect(address).toMatchObject({ source: 'nearest_street', street: 'Calle Agramonte' });
   });
 
-  it('turned off, asks our own corners once: the second time was only the way into Overpass', async () => {
+  it('turned off, still asks our own corners again when the first request failed', async () => {
+    corners = [
+      new Response('upstream timeout', { status: 504 }),
+      json([{ main_street: 'Calle Real', cross_streets: ['Calle Martí', 'Calle Maceo'], municipality: 'Florida', province: 'Camagüey' }]),
+    ];
     setOverpassAllowed(false);
-    await reverseGeocodeStructured(21.53, -78.05);
-    expect(askedOf(CORNERS)).toHaveLength(1);
+    const address = await reverseGeocodeStructured(21.53, -78.05);
+    expect(address?.street).toBe('Calle Real e/ Calle Martí y Calle Maceo');
+    expect(askedOf(OVERPASS)).toEqual([]);
   });
 
   it('turned off, the other two searches ask no Overpass server either', async () => {

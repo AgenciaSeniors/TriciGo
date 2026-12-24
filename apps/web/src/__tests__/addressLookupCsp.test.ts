@@ -9,14 +9,15 @@ import nextConfig from '../../next.config';
 import '@/app/providers';
 
 let asked: URL[];
+/** What every service answers. */
+let status: number;
 
 beforeEach(() => {
   asked = [];
   vi.stubEnv('NEXT_PUBLIC_MAPBOX_TOKEN', 'pk.test');
-  // Nobody knows the point, so the lookup goes through every service it has.
   vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
     asked.push(new URL(input instanceof Request ? input.url : String(input)));
-    return new Response('[]', { status: 200 });
+    return new Response('[]', { status });
   }));
 });
 
@@ -34,19 +35,24 @@ async function connectSources(): Promise<string[]> {
 
 const allows = (source: string, url: URL): boolean => {
   const host = source.replace('https://', '');
-  return host.startsWith('*.') ? url.hostname.endsWith(host.slice(1)) : url.hostname === host;
+  return host.startsWith('*.') ? url.host.endsWith(host.slice(1)) : url.host === host;
 };
 
-it('asks only services the policy of the site lets the browser reach', async () => {
+// Each case has its own point: the answers are cached. Together they go through
+// every service the lookup has, the ones it asks only after another one failed too.
+it.each([
+  ['nobody knows the point', 200, 21.5],
+  ['every service fails', 503, 21.6],
+])('asks only services the policy of the site lets the browser reach: %s', async (_case, answer, latitude) => {
+  status = answer;
   const sources = await connectSources();
-  // A point in the country, where our own data has no street.
-  await reverseGeocodeStructured(21.5, -78.05);
+  await reverseGeocodeStructured(latitude, -78.05);
 
   // The lookup did go out: our corners, Mapbox, and Nominatim after Mapbox had nothing.
   expect(asked.some((url) => url.pathname.endsWith('/get_nearest_cross_streets'))).toBe(true);
-  expect(asked.map((url) => url.hostname)).toContain('api.mapbox.com');
-  expect(asked.map((url) => url.hostname)).toContain('nominatim.openstreetmap.org');
+  expect(asked.map((url) => url.host)).toContain('api.mapbox.com');
+  expect(asked.map((url) => url.host)).toContain('nominatim.openstreetmap.org');
 
-  const blocked = asked.filter((url) => !sources.some((source) => allows(source, url))).map((url) => url.hostname);
+  const blocked = asked.filter((url) => !sources.some((source) => allows(source, url))).map((url) => url.host);
   expect(blocked).toEqual([]);
 });

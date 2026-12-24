@@ -1810,9 +1810,10 @@ let overpassAllowed = true;
  * Whether this app may ask the public Overpass servers for a street our own
  * data does not have. The website turns it off (apps/web/src/app/providers.tsx):
  * its Content-Security-Policy blocks them, and letting them through would send
- * the exact point a person marks to servers that are not providers of ours.
- * Off, `reverseGeocodeStructured` goes on with the road of Mapbox or Nominatim
- * and our nearest street, and no function here sends anything to Overpass.
+ * the exact point a person marks to two more servers that are not providers of
+ * ours. Off, no function here sends anything to Overpass, and
+ * `reverseGeocodeStructured` goes on with our own streets and the road of
+ * Mapbox or Nominatim.
  */
 export function setOverpassAllowed(allowed: boolean): void {
   overpassAllowed = allowed;
@@ -2897,16 +2898,16 @@ export async function reverseGeocodeStructured(
     }
 
     // Overpass fallback (raced 6s) for streets absent from the pre-computed table.
+    // It asks our own table again first, which is the second try after a request
+    // that failed: that is why it also runs where Overpass is not allowed.
     let overpass: { mainStreet: string; crossStreets: string[] } | null = null;
-    if (overpassAllowed) {
-      try {
-        let overpassTimer: ReturnType<typeof setTimeout>;
-        overpass = await Promise.race([
-          findNearestStreetAndCross(lat, lng).then(r => { clearTimeout(overpassTimer); return r; }),
-          new Promise<null>(resolve => { overpassTimer = setTimeout(() => resolve(null), 6000); }),
-        ]);
-      } catch { overpass = null; }
-    }
+    try {
+      let overpassTimer: ReturnType<typeof setTimeout>;
+      overpass = await Promise.race([
+        findNearestStreetAndCross(lat, lng).then(r => { clearTimeout(overpassTimer); return r; }),
+        new Promise<null>(resolve => { overpassTimer = setTimeout(() => resolve(null), 6000); }),
+      ]);
+    } catch { overpass = null; }
     if (overpass && overpass.mainStreet) {
       return cacheAndReturn(composeStructuredAddress({ cross: null, overpass, metadata, nearestStreet: null, poi }));
     }
