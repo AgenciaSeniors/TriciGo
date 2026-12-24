@@ -650,10 +650,10 @@ function SheetContent({
                 minHeight: 60,
               }}
             >
-              <Ionicons name="power" size={22} color="#FFFFFF" />
+              <Ionicons name="power" size={22} color={colors.brand.black} />
               <RNText
                 style={{
-                  color: '#FFFFFF',
+                  color: colors.brand.black,
                   fontFamily: 'Inter_800ExtraBold',
                   fontSize: 17,
                   marginLeft: 10,
@@ -840,10 +840,10 @@ function SheetContent({
                   minHeight: 56,
                 }}
               >
-                <Ionicons name="play" size={18} color="#FFFFFF" />
+                <Ionicons name="play" size={18} color={colors.brand.black} />
                 <RNText
                   style={{
-                    color: '#FFFFFF',
+                    color: colors.brand.black,
                     fontFamily: 'Inter_800ExtraBold',
                     fontSize: 16,
                     marginLeft: 8,
