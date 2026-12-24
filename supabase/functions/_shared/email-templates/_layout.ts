@@ -87,7 +87,7 @@ export function totalRow(label: string, value: string): string {
       <td style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 16px; font-weight: 600; color: ${COLORS.ink};">
         ${escapeHtml(label)}
       </td>
-      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums;">
+      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums; white-space: nowrap;">
         ${escapeHtml(value)}
       </td>
     </tr>`;

@@ -130,7 +130,7 @@ export default function CancellationReviewDetailPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('cancellations.page_eyebrow', { defaultValue: 'Operación · anti-colusión' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('cancellations.detail_title', { defaultValue: 'Detalle del caso' })} <span className="font-mono text-base text-ink-subtle">#{review.id.slice(0, 8)}</span>
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">

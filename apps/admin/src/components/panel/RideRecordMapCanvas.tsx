@@ -1,9 +1,10 @@
 'use client';
 
-import { MapContainer, TileLayer, CircleMarker, Popup, Polyline } from 'react-leaflet';
+import { MapContainer, CircleMarker, Popup, Polyline } from 'react-leaflet';
 import { useTranslation } from '@tricigo/i18n';
 import type { PostgisPoint } from '@tricigo/api';
 import MapFitBounds from '@/components/maps/MapFitBounds';
+import PanelTiles from '@/components/maps/PanelTiles';
 
 export const LEAFLET_CSS_URL = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
 
@@ -18,7 +19,7 @@ export default function RideRecordMapCanvas({ endpoints, segments }: { endpoints
   return <>
     <link rel="stylesheet" href={LEAFLET_CSS_URL} />
     <MapContainer center={[21.5, -79.5]} zoom={7} className="h-80 w-full" scrollWheelZoom={false}>
-    <TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+    <PanelTiles />
     <MapFitBounds points={points} fitKey={JSON.stringify(points)} />
     {endpoints.pickup && <CircleMarker center={[endpoints.pickup.latitude, endpoints.pickup.longitude]} pathOptions={{ color: '#16a34a' }}><Popup>{t('panel_view.ride_pickup')}</Popup></CircleMarker>}
     {endpoints.dropoff && <CircleMarker center={[endpoints.dropoff.latitude, endpoints.dropoff.longitude]} pathOptions={{ color: '#dc2626' }}><Popup>{t('panel_view.ride_dropoff')}</Popup></CircleMarker>}

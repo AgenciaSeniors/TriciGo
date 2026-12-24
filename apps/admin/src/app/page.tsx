@@ -336,7 +336,7 @@ function EmptyState({
         <Icon className="h-5 w-5" strokeWidth={1.8} />
       </span>
       <div>
-        <p className="font-display text-[14px] font-semibold text-ink">{title}</p>
+        <p className="font-display text-title-sm font-semibold text-ink">{title}</p>
         <p className="mt-1 max-w-[28ch] text-[12px] text-ink-muted">{body}</p>
       </div>
     </div>
