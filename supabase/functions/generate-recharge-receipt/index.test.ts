@@ -5,14 +5,17 @@ import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supa
 // are replaced. This checks delivery and idempotency, not PDF layout/rendering.
 vi.mock('https://esm.sh/pdf-lib@1.17.1?target=deno', () => ({
   PDFDocument: { create: async () => ({
-    addPage: () => ({ drawText(t: string) { db.drawn.push(t); }, drawRectangle() {}, drawLine() {}, drawImage() {} }),
-    embedFont: async () => ({ widthOfTextAtSize: (text: string, size: number) => text.length * size / 2 }),
+    addPage: () => ({ drawText(t: string, o: { x: number; size: number }) { db.drawn.push(t); db.placed.push({ text: t, x: o.x, size: o.size }); }, drawRectangle() {}, drawLine() {}, drawImage() {} }),
+    // Like pdf-lib's standard fonts: the measure subtracts the kerning of each pair, the drawing does not.
+    embedFont: async () => ({ widthOfTextAtSize: (text: string, size: number) => glyphs(text, size) - (text.length - 1) * size * 0.02 }),
     save: async () => new Uint8Array([37, 80, 68, 70]),
   }) },
   rgb: (r: number, g: number, b: number) => ({ r, g, b }),
   StandardFonts: { Helvetica: 'Helvetica', HelveticaBold: 'HelveticaBold' },
 }));
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], rpc: vi.fn(), getUser: vi.fn(), upload: vi.fn(), drawn: [] as string[] }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], rpc: vi.fn(), getUser: vi.fn(), upload: vi.fn(), drawn: [] as string[], placed: [] as { text: string; x: number; size: number }[] }));
+/** The width a text takes on the page: every letter whole. */
+const glyphs = vi.hoisted(() => (text: string, size: number) => text.length * size / 2);
 const limiter = vi.hoisted(() => ({ rateLimit: vi.fn(), rateLimitResponse: () => Response.json({ error: 'Too many requests. Try again later.' }, { status: 429 }) }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({ createClient: () => fakeClient(db) }));
 vi.mock('../_shared/rate-limiter.ts', () => limiter);
@@ -40,6 +43,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   db.queries = [];
   db.drawn = [];
+  db.placed = [];
   db.tables = {
     payment_intents: [{ id: 'intent-1', user_id: 'user-1', amount_usd: 25, fee_usd: 0.75, amount_cup: 10000, exchange_rate: 400,
       status: 'completed', payment_provider: 'netopia', stripe_payment_intent_id: 'ntp-test-1', paid_at: NOW.toISOString(), created_at: NOW.toISOString(), card_brand: 'visa', card_last4: '1234', metadata: null }],
@@ -129,6 +133,15 @@ describe('generate-recharge-receipt handler', () => {
     await call();
     expect(db.drawn.filter((text) => /\bTRC\b|\bTC\b/.test(text))).toEqual([]);
     expect(db.drawn.some((text) => /\d TriciCoin$/.test(text))).toBe(true);
+  });
+  // TG-120: pdf-lib measured "24.500 TriciCoin" narrower than it draws it, so the total passed the margin.
+  it('every value of the PDF ends at the right margin, not past it', async () => {
+    await call();
+    const end = (text: string) => { const at = db.placed.find(p => p.text === text)!; return at.x + glyphs(at.text, at.size); };
+    const total = db.placed.filter(p => /\d TriciCoin$/.test(p.text)).at(-1)!.text;
+    const values = ['$25.00 USD', '$0.75 USD', '$25.75 USD', 'Ana Test', total];
+    const margin = 545;
+    for (const text of values) expect(end(text), text).toBeCloseTo(margin, 5);
   });
   /** The text of an e-mail: no tags, numeric entities decoded (wrapHtml writes accents as &#NNN;). */
   const plain = (html: string) =>

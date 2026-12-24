@@ -174,16 +174,16 @@ export default function AdminReceiptsPage() {
         <table className="w-full text-sm min-w-[900px]">
           <thead className="bg-surface-sunken">
             <tr>
-              <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_no', { defaultValue: 'Nº' })}</th>
-              <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_user', { defaultValue: 'Usuario' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_charged', { defaultValue: 'Cobrado' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_fee', { defaultValue: 'Fee' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TriciCoin' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_cup_eq', { defaultValue: 'CUP eq.' })}</th>
-              <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_card', { defaultValue: 'Tarjeta' })}</th>
-              <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_date', { defaultValue: 'Fecha' })}</th>
-              <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_status', { defaultValue: 'PDF' })}</th>
-              <th className={`${STICKY_ACTION_CELL} px-3 py-2 text-right text-[12px] font-medium text-ink-muted`}>{t('common.actions', { defaultValue: 'Acciones' })}</th>
+              <th className="text-left px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_no', { defaultValue: 'Nº' })}</th>
+              <th className="text-left px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_user', { defaultValue: 'Usuario' })}</th>
+              <th className="text-right px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_charged', { defaultValue: 'Cobrado' })}</th>
+              <th className="text-right px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_fee', { defaultValue: 'Fee' })}</th>
+              <th className="text-right px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TriciCoin' })}</th>
+              <th className="text-right px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_cup_eq', { defaultValue: 'CUP eq.' })}</th>
+              <th className="text-left px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_card', { defaultValue: 'Tarjeta' })}</th>
+              <th className="text-left px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_date', { defaultValue: 'Fecha' })}</th>
+              <th className="text-left px-2 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_status', { defaultValue: 'PDF' })}</th>
+              <th className={`${STICKY_ACTION_CELL} px-2 py-2 text-right text-[12px] font-medium text-ink-muted`}>{t('common.actions', { defaultValue: 'Acciones' })}</th>
             </tr>
           </thead>
           <tbody>
@@ -204,8 +204,8 @@ export default function AdminReceiptsPage() {
                 const isPending = !r.pdf_storage_path;
                 return (
                   <tr key={r.id} className="border-b border-line/60 hover:bg-surface-sunken">
-                    <td className="px-3 py-2 font-mono text-[12px] font-semibold text-ink">{r.receipt_no}</td>
-                    <td className="px-3 py-2 text-ink">
+                    <td className="px-2 py-2 font-mono text-[12px] font-semibold text-ink">{r.receipt_no}</td>
+                    <td className="px-2 py-2 text-ink">
                       <Link href={`/users/${r.user_id}`} title={r.user?.full_name ?? undefined} className="block max-w-48 truncate hover:underline">
                         {r.user?.full_name ?? '—'}
                       </Link>
@@ -214,24 +214,24 @@ export default function AdminReceiptsPage() {
                         <p title={r.user.email} className="max-w-48 truncate text-[11px] text-ink-muted">{r.user.email}</p>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right text-ink font-mono text-[12px]">{formatUsd(r.usd_charged)}</td>
-                    <td className="px-3 py-2 text-right text-ink-muted font-mono text-[12px]">-{formatUsd(r.fee_usd)}</td>
-                    <td className="px-3 py-2 text-right text-primary-700 dark:text-primary-600 font-mono text-[12px] font-semibold">{formatTc(r.tc_credited)}</td>
-                    <td className="px-3 py-2 text-right text-ink-muted font-mono text-[12px]">{formatCup(r.cup_equivalent)}</td>
-                    <td className="px-3 py-2 text-ink text-[12px]">
+                    <td className="px-2 py-2 text-right text-ink font-mono text-[12px]">{formatUsd(r.usd_charged)}</td>
+                    <td className="px-2 py-2 text-right text-ink-muted font-mono text-[12px]">-{formatUsd(r.fee_usd)}</td>
+                    <td className="px-2 py-2 whitespace-nowrap text-right text-primary-700 dark:text-primary-600 font-mono text-[12px] font-semibold">{formatTc(r.tc_credited)}</td>
+                    <td className="px-2 py-2 whitespace-nowrap text-right text-ink-muted font-mono text-[12px]">{formatCup(r.cup_equivalent)}</td>
+                    <td className="px-2 py-2 text-ink text-[12px]">
                       {r.card_brand && r.card_last4
                         ? <>{capitalize(r.card_brand)} <span className="font-mono text-ink-muted">•••• {r.card_last4}</span></>
                         : <span className="text-ink-subtle">—</span>}
                     </td>
-                    <td className="px-3 py-2 text-ink-muted text-[12px]">{formatAdminDate(r.created_at)}</td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-2 text-ink-muted text-[12px]">{formatAdminDate(r.created_at)}</td>
+                    <td className="px-2 py-2">
                       {isPending ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-800">{t('receipts.status_pending', { defaultValue: 'Pendiente' })}</span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-800">{t('receipts.status_ready', { defaultValue: 'Listo' })}</span>
                       )}
                     </td>
-                    <td className={`${STICKY_ACTION_CELL} px-3 py-2 text-right`}>
+                    <td className={`${STICKY_ACTION_CELL} px-2 py-2 text-right`}>
                       <button
                         type="button"
                         onClick={() => handleDownload(r)}

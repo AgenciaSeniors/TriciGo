@@ -202,6 +202,9 @@ it('shows whole TriciCoin amounts the way the rest of the panel does', async () 
   const cards = document.querySelectorAll('p.font-editorial');
   expect(cards[2]?.textContent).toBe(formatTriciCoin(13600));
   expect(rows()[0]?.textContent).toContain(formatTriciCoin(13600));
+  // The longer unit split the amount in two lines on a laptop: it stays whole.
+  const amount = [...rows()[0]!.querySelectorAll('td')].find(td => td.textContent === formatTriciCoin(13600));
+  expect(amount?.className).toContain('whitespace-nowrap');
   expect(screenText()).not.toContain('13600.00');
   expect(screenText()).not.toMatch(/\bTC\b/);
 });

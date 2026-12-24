@@ -96,6 +96,24 @@ describe('person record histories and summaries', () => {
     expect(screenText()).not.toContain('Ajustar saldo');
     expect(backend.requests.some(req => req.method !== 'GET' && req.method !== 'HEAD' && !req.path.includes('/rpc/'))).toBe(false);
   });
+  // TG-120: the balance card of the same page says TriciCoin; the passenger's list said CUP. The amount
+  // stays beside its movement at any width, never split from its unit: it used to drop under the
+  // description, on the left, between 1024 and 1200 px.
+  it.each(['customer_cash', 'tricicoin'] as const)('writes the movements of %s in TriciCoin, each amount beside its movement', async accountType => {
+    rows('wallet_accounts', { id: 'wallet', account_type: accountType });
+    rows('ledger_entries', { id: 'debit', amount: -369, balance_after: 4631, created_at: '2026-12-02', transaction: { id: 'commission', description: 'Test commission' } }, { id: 'credit', amount: 5000, balance_after: 5000, created_at: '2026-12-01', transaction: null });
+    await renderScreen(() => <RecordWalletEntries userId="u" driver driverRecord={accountType === 'tricicoin'} />);
+    await waitFor(() => expect(screenText()).toContain('Test commission'));
+    const items = [...document.querySelectorAll('li')];
+    expect(items).toHaveLength(2);
+    for (const [i, amount, after] of [[0, '-369 TriciCoin', '4,631 TriciCoin'], [1, '+5,000 TriciCoin', '5,000 TriciCoin']] as const) {
+      expect(items[i]!.textContent).toContain(`${amount}Saldo después del movimiento: ${after}`);
+      expect(items[i]!.textContent).not.toContain('CUP');
+      expect(items[i]!.className).not.toContain('flex-wrap');
+      const whole = [...items[i]!.querySelectorAll('.whitespace-nowrap')].map(el => el.textContent);
+      expect(whole).toEqual([amount, after]);
+    }
+  });
   it.each(['panel_driver_documents', 'driver_score_events', 'panel_driver_churn_risk'])('isolates %s failure in marketing detail', async table => {
     panel.role = 'marketing'; backend.onPath('/rest/v1/' + table, fail); await show(Driver);
     await waitFor(() => expect(document.querySelector('a[href="/rides/ride-0"]')).not.toBeNull());

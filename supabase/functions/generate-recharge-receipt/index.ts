@@ -572,7 +572,7 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   });
   // Web origin right-aligned on the same baseline.
   const webText = WEB_ORIGIN.replace(/^https?:\/\//, '');
-  const webW = helv.widthOfTextAtSize(webText, 8);
+  const webW = drawnWidth(helv, webText, 8);
   page.drawText(webText, {
     x: right - webW, y: footerY - 4, size: 8, font: helv, color: muted,
   });
@@ -605,6 +605,15 @@ function drawSectionHeader(
   return y - 22;
 }
 
+/**
+ * The width a text takes on the page. With its standard fonts, pdf-lib subtracts the kerning of each
+ * pair of letters when it measures but not when it draws, so a right-aligned value ("24.500 TriciCoin")
+ * ended past the margin. Letter by letter there is no pair to subtract (TG-120).
+ */
+function drawnWidth(font: PDFFont, text: string, size: number): number {
+  return [...text].reduce((width, letter) => width + font.widthOfTextAtSize(letter, size), 0);
+}
+
 function drawRow(
   page: PDFPage,
   font: PDFFont,
@@ -620,7 +629,7 @@ function drawRow(
 ): number {
   page.drawText(label, { x: left, y, size: 10, font, color: muted });
   const vFont = emphasize ? fontBold : font;
-  const w = vFont.widthOfTextAtSize(value, 10);
+  const w = drawnWidth(vFont, value, 10);
   page.drawText(value, { x: right - w, y, size: 10, font: vFont, color: textColor });
   return y - ROW_HEIGHT;
 }
@@ -637,7 +646,7 @@ function drawTotalRow(
   ink: ReturnType<typeof rgb>,
 ): number {
   page.drawText(label, { x: left, y, size: 11, font: fontBold, color: ink });
-  const w = fontBold.widthOfTextAtSize(value, 14);
+  const w = drawnWidth(fontBold, value, 14);
   page.drawText(value, { x: right - w, y: y - 1, size: 14, font: fontBold, color: primary });
   return y - 20;
 }
@@ -665,7 +674,7 @@ function drawChip(
   primaryLight: ReturnType<typeof rgb>,
 ): void {
   const padX = 10;
-  const w = fontBold.widthOfTextAtSize(label, 10) + padX * 2;
+  const w = drawnWidth(fontBold, label, 10) + padX * 2;
   const h = 22;
   const x = rightX - w;
   page.drawRectangle({ x, y, width: w, height: h, color: primaryLight });
