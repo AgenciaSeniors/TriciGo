@@ -554,6 +554,7 @@
     "reject_reason_title": "Motivo de rechazo",
     "suspend_reason_title": "Motivo de suspensión",
     "explain_reason_placeholder": "Explica el motivo...",
+    "reason_read_by_driver": "El conductor lee este motivo en la app y en su correo.",
     "driver_not_found": "Conductor no encontrado",
     "doc_uploaded_at": "Subido:",
     "actions_section": "Acciones",
