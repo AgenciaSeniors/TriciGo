@@ -62,6 +62,13 @@ second=$(race "rehearsal.start(102, 'r3')" "rehearsal.start(102, 'r4')")
 [ "$second" = busy ] || bad "K2 two questions of one driver at once: the second got $second"
 second=$(race "rehearsal.start(102, 'r5')" "rehearsal.start(102, 'r5')")
 [ "$second" = busy ] || bad "K3 the same question twice at once: the second got $second"
+# The same words from two cards at once are one ticket, and one report.
+db -c "INSERT INTO public.rides (id, customer_id, driver_id, service_type, status, pickup_location, pickup_address)
+       VALUES (rehearsal.id(711), rehearsal.id(111), rehearsal.id(202), 'moto_standard', 'completed', ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, 'x')" >/dev/null
+race "jsonb_build_object('status', rehearsal.ticket(102, 'k1', 'dos veces'))" "jsonb_build_object('status', rehearsal.ticket(102, 'k2', 'dos veces'))" > "$TMP/ticket"
+race "jsonb_build_object('status', rehearsal.report(102, 'k3', 711))" "jsonb_build_object('status', rehearsal.report(102, 'k4', 711))" > "$TMP/report"
+once=$(db -c "SELECT (SELECT count(*) || ' ' || bool_and(id = md5('k1')::uuid) FROM public.support_tickets) || ', ' || (SELECT count(*) || ' ' || bool_and(id = md5('k3')::uuid) FROM public.incident_reports)")
+[ "$once" = "1 true, 1 true" ] || bad "K4 the same words twice at once: $once"
 
 # Without each lock ------------------------------------------------------------------------------
 # The cap read first and spent after, instead of one conditional UPDATE: the race has to catch it.
@@ -83,5 +90,10 @@ refuses() { # name, sed script
 refuses "Q2 tables open to the API" '/^REVOKE ALL ON public.assistant_conversations/,/;$/d'
 refuses "Q3 functions open to the API" '/REVOKE ALL ON FUNCTION %s FROM PUBLIC/d'
 refuses "Q4 an account that is not of the session" "s/SELECT public._assistant_balance(auth.uid())/SELECT public._assistant_balance(NULL)/"
+# It says what it reads and is not there yet, instead of being applied and failing later on every phone.
+fresh
+db -c "DROP FUNCTION public._wallet_movement_kind(text, text, text); ALTER TABLE public.ride_offers DROP COLUMN withdrawn_at" >/dev/null
+apply "$MIG" 2> "$TMP/needs" && bad "Q5 it was applied without 00778 and 00781"
+grep -q '00801 needs 00778, 00781$' "$TMP/needs" || bad "Q5 it does not say what is missing: $(head -1 "$TMP/needs")"
 [ "$fails" -eq 0 ] && echo PASS
 exit "$fails"

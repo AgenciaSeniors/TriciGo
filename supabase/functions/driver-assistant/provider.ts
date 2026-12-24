@@ -182,12 +182,16 @@ export async function readiness(key: string, modelId: string, timeoutMs: number,
   }
 }
 
-const oneWordBody = (modelId: string): string => JSON.stringify({ model: modelId, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1 });
+/** Room for the word, and for a model that says a little more. */
+const ONE_WORD_TOKENS = 20;
+const oneWordBody = (modelId: string): string => JSON.stringify({
+  model: modelId, messages: [{ role: 'user', content: 'Responde solo: ok' }], max_tokens: ONE_WORD_TOKENS, ...MODELS[modelId]?.extra,
+});
 /** What asking for it could cost at most, with any of the models. It is set aside before it is asked. */
-export const ONE_WORD_MICRO_USD = Math.max(...Object.entries(MODELS).map(([id, model]) => costMicroUsd(model, weight(oneWordBody(id)), 1)));
+export const ONE_WORD_MICRO_USD = Math.max(...Object.entries(MODELS).map(([id, model]) => costMicroUsd(model, weight(oneWordBody(id)), ONE_WORD_TOKENS)));
 /**
  * The list also answers for an account that cannot ask anything. After a question was `refused`, only an
- * answer says that it works again: one word. null when their server did not say.
+ * answer says that it works again: one word. null when their server did not say, or answered with nothing.
  */
 export async function oneWord(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'refused' | null> {
   try {
@@ -195,9 +199,10 @@ export async function oneWord(key: string, modelId: string, timeoutMs: number, f
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs), body: oneWordBody(modelId),
     });
     if (REFUSALS.includes(word.status)) return 'refused';
-    // Being polite is not answering: there has to be a message in it.
-    const message: unknown = word.ok ? (await word.json())?.choices?.[0]?.message : null;
-    return message && typeof message === 'object' ? 'ready' : null;
+    if (!word.ok) return null;
+    // Being polite is not answering: what was asked for has to be there, a word. What it thought is not one.
+    const said: unknown = (await word.json())?.choices?.[0]?.message?.content;
+    return typeof said === 'string' && /[\p{L}\p{N}]/u.test(said.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '')) ? 'ready' : null;
   } catch {
     return null;
   }

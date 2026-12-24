@@ -93,6 +93,7 @@ get to it through functions.
 | `assistant_my_balance()` | balance, commission rate, the smallest commission of a trip for their vehicle, last 10 movements |
 | `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests that the dispatch would match with them in 24 hours, last 5 trips and offers, what stops the offers now (`blockers`), what gets in the way (`warnings`) and what they chose not to get (`limits`) |
 | `assistant_my_reputation()` | rating and number of reviews, acceptance, cancellations that count, active pause |
+| `send_assistant_ticket(id, category, subject, text)`, `send_assistant_report(id, ride, type, text)` | the id of what the driver confirmed: the new one, or the one that is already there with that id or, within ten minutes, with those words. SECURITY INVOKER: the policies and guards of the two tables apply |
 | `request_driver_review()` | opens a ticket for the team: only under review, nothing missing or rejected, once in 24 hours |
 | `rate_assistant_turn(id, helped, proposal_outcome)` | "Me sirvió", and whether a proposal was confirmed or cancelled |
 
@@ -239,12 +240,13 @@ switch is on or in test, whether a question would be answered: the key works and
 provider's list, which is free. `get_my_assistant()` says `provider` until it answers yes, and also
 half an hour after the last yes. A question that the provider refuses (401, 402, 403 or 423) closes every
 door at once, as `refused`. The list of models also answers for an account that cannot ask anything (423
-without a card), so from there the check asks for one word until it is answered. Each refusal has a
+without a card), so from there the check asks for one word until one comes (an empty answer is not one). Each refusal has a
 number (`refusals`), and a check that began before the last one writes nothing. A no is an HTTP 503, so
 `check_cron_http_failures` tells the team.
 
 What will say the same to everybody (switched off, no money left, a provider that does not answer) is
-the status `off`, and the app closes the assistant without taking away what is being read. What can be
+the status `off`, and the app closes the assistant without taking away what is being read. An answer after
+which the next question would be turned away says it too (`closed`, from `_assistant_open()`). What can be
 tried again is `unavailable`.
 
 Any failure closes the turn as `failed` and answers `unavailable`: the app says so in one sentence
@@ -273,7 +275,7 @@ model.
 - An answer shows the sentence, the facts, at most one card with an action and the official text it
   used (closed, one tap to read it). "It didn't help" changes the card for a ticket, unless the driver
   already sent something to the team. A card that is left while it is being sent tells how it ended in a
-  notice, and the same words within ten minutes are one ticket: their id comes from them (`sentMessages.ts`).
+  notice, and the same words within ten minutes are one ticket: the server knows it (`send_assistant_ticket`).
 - Entry points, only when the assistant is available and never during a trip: Help, home (a button
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
@@ -501,7 +503,33 @@ And the first questions to the real model (10, 0.0104 USD): seven good, one wron
 those three nobody had written the answer. `evaluation.test.ts` now checks that each of the 60 questions
 about rules has a sentence of ours to answer it with, and seventeen were missing.
 
+**The third review (`tg38-piquera-v3`, 2026-12-24, on `685ad24a3`): BLOQUEADO**, eight blockers, all of them true,
+and a reservation. Six are about sentences that said more than what is known:
+
+| What it found | Now |
+| --- | --- |
+| F01 a gift received was "Regalo enviado", and a tip or a penalty "Ajuste": the ledger's type is not what the movement is | what the history of the wallet says (`_wallet_movement_kind`, 00778), its net and which way it went |
+| F02 the last question that the month could pay left the field open for one that would be turned away | `closed` in that answer, worked out after giving back what it did not spend |
+| F03 `{}`, `[]` or an empty text counted as the word that opens the doors after a refusal | a letter or a number that is not a thought; it is asked like a question and with room to answer |
+| F04 after thirty tickets with the same words, a lost answer wrote the next one twice | the server decides what is the same, under a lock of the driver |
+| F05 with the clock of the phone wrong, the same words within ten minutes were two, or two days were one | the server's clock |
+| F06 "La tomó otro conductor" when the passenger had canceled (00753) | "Ya no estaba disponible" |
+| F07 an offer that was taken back when they turned on «Solo mensajería» counted as received | it does not (00781), as in the acceptance rate |
+| F08 "demasiado lejos para que te llegara": worked out from where the driver is now, not from where they were | how far it is from where they are now, and no cause |
+| F09 (reservation) "ayer no estuviste en línea" on a day with offers | only without offers, and as what it is: there is no record |
+
+Found while fixing them: an offer whose time was over was still "Esperando tu respuesta" until the cron wrote it down; a
+zero of minutes online next to an offer of the same day is not shown; and 00801 refuses to be applied before 00726, 00745,
+00778, 00781 or 00800, which it reads.
+
 **New or changed sentences, for Eduardo to approve** (Spanish; the other two languages are next to them):
+
+- `facts.ts`, after the third review:
+  - The last request: "A unos 62 km de donde estás ahora" and "El último pedido quedaba lejos de donde estás ahora."
+  - "No hay registro de que ayer estuvieras en línea." and, as its figure, "Ayer, en línea: Sin registro".
+  - An offer that ended without them: "Ya no estaba disponible".
+  - The names of the movements, those of the history of the wallet: "Regalo revertido", "Propina recibida", "Propina
+    enviada", "Transferencia recibida", "Transferencia enviada", "Penalización por cancelación", "Pago de viaje".
 
 - `phrases.ts`, of the second pass:
   - "Esa parte de la app se abre cuando tu cuenta esté aprobada."

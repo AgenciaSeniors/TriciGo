@@ -11,10 +11,12 @@ import type {
   AssistantLocale,
   AssistantProposalOutcome,
   AssistantReply,
+  IncidentType,
   MyAssistant,
   PanelAssistantConversation,
   PanelAssistantStats,
   PanelAssistantTurn,
+  TicketCategory,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError, isPostgrestTransportError, NetworkError } from '../errors';
@@ -36,6 +38,12 @@ async function read<T>(name: string, args: Record<string, unknown> = {}): Promis
     throw error;
   }
   return data as T;
+}
+
+/** Nobody tells a driver that the team has something without knowing which one it is. */
+function sent(id: string | null): string {
+  if (!id) throw new AppError('the card was not stored', ASSISTANT_UNAVAILABLE, 503);
+  return id;
 }
 
 export const assistantService = {
@@ -93,6 +101,18 @@ export const assistantService = {
     } catch {
       return false;
     }
+  },
+
+  /**
+   * What the driver confirmed in a card. The server writes it once: sent again with the same id, or with the
+   * same words within ten minutes, it gives the id of the one that is already there.
+   */
+  async sendTicket(ticket: { id: string; category: TicketCategory; subject: string; text: string }): Promise<string> {
+    return sent(await read<string | null>('send_assistant_ticket', { p_id: ticket.id, p_category: ticket.category, p_subject: ticket.subject, p_text: ticket.text }));
+  },
+  /** The same, about a trip of the driver. */
+  async sendReport(report: { id: string; rideId: string; type: IncidentType; text: string }): Promise<string> {
+    return sent(await read<string | null>('send_assistant_report', { p_id: report.id, p_ride_id: report.rideId, p_type: report.type, p_text: report.text }));
   },
 
   /** Asks the team to look at the application: a ticket, once a day, only with nothing missing. */

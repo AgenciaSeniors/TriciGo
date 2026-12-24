@@ -184,7 +184,7 @@ BEGIN
 END $t$;
 BEGIN;
 SELECT rehearsal.act('service_role');
-SELECT rehearsal.fail('G3 the Edge Function can', rehearsal.done(rehearsal.start(101, 'g3')) = '{"status": "ok"}');
+SELECT rehearsal.fail('G3 the Edge Function can', rehearsal.done(rehearsal.start(101, 'g3')) = '{"status": "ok", "closed": false}');
 COMMIT;
 SELECT rehearsal.clean();
 
@@ -205,9 +205,9 @@ INSERT INTO public.assistant_provider SELECT * FROM rehearsal.provider;
 SELECT rehearsal.fail('O5 closing it twice changes nothing',
     rehearsal.done(v, 'Pisar', 900) = '{"status": "late"}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b;
 SELECT rehearsal.fail('O5 nor its words', answer ->> 'text' = 'Mira tu saldo') FROM public.assistant_turns WHERE user_id = rehearsal.id(101);
-SELECT rehearsal.fail('O5 the same answer again was stored: the first reply was lost', rehearsal.done(v, 'Mira tu saldo') = '{"status": "ok"}') FROM rehearsal.b;
+SELECT rehearsal.fail('O5 the same answer again was stored: the first reply was lost', rehearsal.done(v, 'Mira tu saldo') = '{"status": "ok", "closed": false}') FROM rehearsal.b;
 SELECT rehearsal.fail('O5 and is not paid twice', rehearsal.spent() = 1200, rehearsal.spent()::text);
-SELECT rehearsal.fail('O6 a failed one stays closed', public.assistant_finish_turn((r ->> 'turnId')::uuid, 'provider_down', NULL, NULL, NULL, NULL, NULL, NULL) = '{"status": "ok"}')
+SELECT rehearsal.fail('O6 a failed one stays closed', public.assistant_finish_turn((r ->> 'turnId')::uuid, 'provider_down', NULL, NULL, NULL, NULL, NULL, NULL) = '{"status": "ok", "closed": false}')
   FROM rehearsal.start(101, 'falla') r;
 SELECT rehearsal.fail('O7 and is not asked again', rehearsal.start(101, 'falla') = '{"status": "closed"}' AND rehearsal.start(101, 'falla') = '{"status": "closed"}');
 SELECT rehearsal.clean();
@@ -226,7 +226,7 @@ INSERT INTO rehearsal.b SELECT 'next', rehearsal.start(101, 'next');
 SELECT rehearsal.fail('L4 a new question is admitted', v ->> 'status' = 'ok', v::text) FROM rehearsal.b WHERE k = 'next';
 SELECT rehearsal.fail('L5 the late finish changes nothing', rehearsal.done(v, 'tarde') = '{"status": "late"}' AND rehearsal.spent() = 2000, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'dead';
 SELECT rehearsal.fail('L5 nor writes', count(*) = 0) FROM public.assistant_turns WHERE answer ->> 'text' = 'tarde';
-SELECT rehearsal.fail('L6 and the new one still ends well', rehearsal.done(v) = '{"status": "ok"}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'next';
+SELECT rehearsal.fail('L6 and the new one still ends well', rehearsal.done(v) = '{"status": "ok", "closed": false}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'next';
 SELECT rehearsal.clean();
 
 -- 5. The day, in Havana --------------------------------------------------------------------------
@@ -321,7 +321,14 @@ BEGIN;
 SELECT rehearsal.act('authenticated', rehearsal.id(105));
 SELECT rehearsal.fail('M4 the app hides it', public.get_my_assistant() = '{"available": false, "reason": "month_cap"}', public.get_my_assistant()::text);
 COMMIT;
-SELECT rehearsal.done(v, 'ok', 100) FROM rehearsal.b;
+-- The answer after which no other question fits says so, and the field goes away with it (also when the answer is asked for again).
+SELECT rehearsal.fail('M7 the last one that fits is the last one', rehearsal.done(v, 'ok', 1000) = '{"status": "ok", "closed": true}') FROM rehearsal.b WHERE k = 'm1';
+SELECT rehearsal.fail('M7 also said twice', rehearsal.done(v, 'ok', 1000) = '{"status": "ok", "closed": true}') FROM rehearsal.b WHERE k = 'm1';
+SELECT rehearsal.fail('M7 also read again', rehearsal.start(101, 'm1') @> '{"status": "replay", "closed": true}', rehearsal.start(101, 'm1')::text);
+UPDATE public.assistant_turns SET state = 'open', closed_at = NULL, answer = NULL WHERE client_message_id = md5('m1')::uuid;
+SELECT rehearsal.done(v, 'ok', 100) FROM rehearsal.b WHERE k = 'm1';
+SELECT rehearsal.fail('M8 what comes back opens it for the next one', rehearsal.done(v, 'ok', 100) = '{"status": "ok", "closed": false}') FROM rehearsal.b WHERE k = 'm2';
+SELECT rehearsal.fail('M8 also read again', rehearsal.start(101, 'm1') @> '{"status": "replay", "closed": false}', rehearsal.start(101, 'm1')::text);
 BEGIN;
 SELECT rehearsal.act('authenticated', rehearsal.id(105));
 SELECT rehearsal.fail('M5 and shows it when there is room again', public.get_my_assistant() ->> 'available' = 'true', public.get_my_assistant()::text);
@@ -456,6 +463,86 @@ UPDATE public.support_tickets SET status = 'closed';
 SELECT rehearsal.fail('V7 with that one closed, it can', rehearsal.review(103) ->> 'success' = 'true');
 SELECT rehearsal.fail('V7 in a new ticket', count(*) = 2) FROM public.support_tickets;
 
+-- 9b. What the driver sends from a card -------------------------------------------------------------
+-- The phone does not remember what it sent, and its clock is not asked: the server knows whether it is the same one.
+DELETE FROM public.support_tickets;
+CREATE FUNCTION rehearsal.ticket(p_user integer, p_id text, p_text text, p_category text DEFAULT 'payment_issue') RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v uuid;
+BEGIN
+  PERFORM rehearsal.act('authenticated', rehearsal.id(p_user));
+  v := public.send_assistant_ticket(md5(p_id)::uuid, p_category, 'Un cobro o mi saldo', p_text);
+  PERFORM set_config('role', 'none', true), set_config('request.jwt.claim.sub', '', true);
+  RETURN v;
+END $f$;
+CREATE FUNCTION rehearsal.report(p_user integer, p_id text, p_ride integer, p_text text DEFAULT 'Se fue sin pagar', p_type text DEFAULT 'payment_dispute') RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v uuid;
+BEGIN
+  PERFORM rehearsal.act('authenticated', rehearsal.id(p_user));
+  v := public.send_assistant_report(md5(p_id)::uuid, rehearsal.id(p_ride), p_type, p_text);
+  PERFORM set_config('role', 'none', true), set_config('request.jwt.claim.sub', '', true);
+  RETURN v;
+END $f$;
+CREATE FUNCTION rehearsal.older(p_age interval) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.support_tickets SET created_at = created_at - p_age; UPDATE public.incident_reports SET created_at = created_at - p_age $f$;
+SELECT rehearsal.fail('S1 a ticket goes as it was written, with the id of the card', rehearsal.ticket(101, 's1', '  Me quitaron 450  ') = md5('s1')::uuid);
+SELECT rehearsal.fail('S1 of theirs, open, with nothing else', count(*) = 1 AND bool_and(user_id = rehearsal.id(101) AND category = 'payment_issue' AND subject = 'Un cobro o mi saldo'
+    AND description = 'Me quitaron 450' AND status = 'open' AND priority = 'normal' AND ride_id IS NULL), max(t::text)) FROM public.support_tickets t;
+SELECT rehearsal.older('9 minutes 50 seconds');
+SELECT rehearsal.fail('S2 the same words from another card are the same ticket', rehearsal.ticket(101, 's2', 'Me quitaron 450', 'other') = md5('s1')::uuid);
+SELECT rehearsal.older('3 hours');
+SELECT rehearsal.fail('S3 a card that stayed open for hours still knows its own', rehearsal.ticket(101, 's1', 'Me quitaron 450') = md5('s1')::uuid);
+SELECT rehearsal.fail('S3 nothing was written twice', count(*) = 1, count(*)::text) FROM public.support_tickets;
+SELECT rehearsal.fail('S4 later, or with other words, or of another driver, it is another one', rehearsal.ticket(101, 's4', 'Me quitaron 450') = md5('s4')::uuid
+    AND rehearsal.ticket(101, 's5', 'Me quitaron 450.') = md5('s5')::uuid AND rehearsal.ticket(102, 's6', 'Me quitaron 450') = md5('s6')::uuid);
+SELECT rehearsal.fail('S4 four', count(*) = 4, count(*)::text) FROM public.support_tickets;
+-- However many times they have written it: one that arrived is never written again.
+DO $t$
+BEGIN
+  FOR n IN 1..45 LOOP
+    PERFORM rehearsal.older('11 minutes');
+    PERFORM rehearsal.fail('S5 the same words, time ' || n, rehearsal.ticket(101, 'n' || n, 'Me quitaron 450') = md5('n' || n)::uuid AND rehearsal.ticket(101, 'again' || n, 'Me quitaron 450') = md5('n' || n)::uuid);
+  END LOOP;
+END $t$;
+SELECT rehearsal.fail('S5 one each time', count(*) = 49, count(*)::text) FROM public.support_tickets;
+INSERT INTO public.rides (id, customer_id, driver_id, service_type, status, pickup_location, pickup_address, created_at) VALUES
+  (rehearsal.id(711), rehearsal.id(111), rehearsal.id(202), 'moto_standard', 'completed', ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, 'x', now() - interval '60 days'),
+  (rehearsal.id(712), rehearsal.id(111), rehearsal.id(202), 'moto_standard', 'completed', ST_SetSRID(ST_MakePoint(-82.36, 23.13), 4326)::geography, 'x', now() - interval '60 days');
+SELECT rehearsal.fail('S6 a report too', rehearsal.report(102, 'i1', 711) = md5('i1')::uuid AND rehearsal.report(102, 'i2', 711) = md5('i1')::uuid);
+SELECT rehearsal.fail('S6 as the app writes it', count(*) = 1 AND bool_and(reported_by = rehearsal.id(102) AND ride_id = rehearsal.id(711) AND type = 'payment_dispute' AND severity = 'medium'
+    AND status = 'open' AND description = 'Se fue sin pagar' AND against_user_id IS NULL), max(i::text)) FROM public.incident_reports i;
+SELECT rehearsal.fail('S7 the same words about another trip or another matter are another report', rehearsal.report(102, 'i3', 712) = md5('i3')::uuid
+    AND rehearsal.report(102, 'i4', 711, 'Se fue sin pagar', 'safety_concern') = md5('i4')::uuid);
+SELECT rehearsal.older('3 hours');
+SELECT rehearsal.fail('S7 and the card that stayed open knows its own', rehearsal.report(102, 'i1', 711) = md5('i1')::uuid);
+SELECT rehearsal.fail('S7 three', count(*) = 3, count(*)::text) FROM public.incident_reports;
+CREATE FUNCTION rehearsal.no(p_role text, p_user integer, p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text; v_detail text;
+BEGIN
+  BEGIN
+    PERFORM rehearsal.act(p_role, rehearsal.id(p_user));
+    EXECUTE 'SELECT public.' || p_sql;
+    RAISE EXCEPTION 'allowed' USING ERRCODE = 'P0099';
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v = RETURNED_SQLSTATE, v_detail = PG_EXCEPTION_DETAIL;
+  END;
+  RETURN concat_ws(' ', v, NULLIF(v_detail, ''));
+END $f$;
+SELECT rehearsal.fail('S8 not ' || c.name, rehearsal.no(c.role, c.who, c.sql) = c.want, rehearsal.no(c.role, c.who, c.sql)) FROM (VALUES
+  ('without a session', 'anon', NULL, format('send_assistant_ticket(%L, ''other'', ''x'', ''hola'')', gen_random_uuid()), '42501'),
+  ('a report without a session', 'anon', NULL, format('send_assistant_report(%L, %L, ''payment_dispute'', ''hola'')', gen_random_uuid(), rehearsal.id(711)), '42501'),
+  ('without who it is', 'authenticated', NULL, format('send_assistant_ticket(%L, ''other'', ''x'', ''hola'')', gen_random_uuid()), '42501'),
+  ('without an id', 'authenticated', 101, 'send_assistant_ticket(NULL, ''other'', ''x'', ''hola'')', '22023'),
+  ('without words', 'authenticated', 101, format('send_assistant_ticket(%L, ''other'', ''x'', '' '')', gen_random_uuid()), '22023'),
+  ('with too many', 'authenticated', 101, format('send_assistant_ticket(%L, ''other'', ''x'', repeat(''a'', 2001))', gen_random_uuid()), '22023'),
+  ('with a subject of nobody', 'authenticated', 101, format('send_assistant_ticket(%L, ''raro'', ''x'', ''hola'')', gen_random_uuid()), '22023'),
+  ('a report without words', 'authenticated', 102, format('send_assistant_report(%L, %L, ''payment_dispute'', NULL)', gen_random_uuid(), rehearsal.id(711)), '22023'),
+  ('a report without a trip', 'authenticated', 102, format('send_assistant_report(%L, NULL, ''payment_dispute'', ''hola'')', gen_random_uuid()), '22023'),
+  -- An SOS texts the contacts of whoever sends it: it is not a card.
+  ('an SOS', 'authenticated', 102, format('send_assistant_report(%L, %L, ''sos'', ''hola'')', gen_random_uuid(), rehearsal.id(711)), '22023'),
+  -- The functions run as who calls them, so the guards of the tables still look at the driver.
+  ('the trip of somebody else', 'authenticated', 101, format('send_assistant_report(%L, %L, ''payment_dispute'', ''hola'')', gen_random_uuid(), rehearsal.id(711)), 'P0001 incident_not_your_ride')) c(name, role, who, sql, want);
+DELETE FROM public.incident_reports; DELETE FROM public.support_tickets;
+DELETE FROM public.rides WHERE id IN (rehearsal.id(711), rehearsal.id(712));
+
 -- 10. The balance ----------------------------------------------------------------------------------
 CREATE FUNCTION rehearsal.balance(p_user integer) RETURNS jsonb LANGUAGE sql AS $f$ SELECT public._assistant_balance(rehearsal.id(p_user)) $f$;
 SELECT rehearsal.fail('B1 no wallet is zero', rehearsal.balance(101) @> '{"balanceTriciCoin": 0, "commissionTriciCoin": 253, "commissionPercent": 15, "sufficient": false, "frozen": false, "movements": []}', rehearsal.balance(101)::text);
@@ -463,12 +550,26 @@ SELECT rehearsal.fail('B2 the commission of the cheapest trip of each vehicle', 
     rehearsal.balance(102)::text || rehearsal.balance(107)::text);
 INSERT INTO public.wallet_accounts (id, user_id, account_type, balance) VALUES (rehearsal.id(501), rehearsal.id(101), 'tricicoin', 253),
   (rehearsal.id(502), rehearsal.id(101), 'customer_cash', 9999), (rehearsal.id(503), rehearsal.id(102), 'tricicoin', 117);
-INSERT INTO public.ledger_transactions (id, type, description) SELECT rehearsal.id(600 + g), CASE WHEN g % 2 = 0 THEN 'commission' ELSE 'transfer_in' END::public.ledger_entry_type, 'Regalo de Paula Pasajera' FROM generate_series(1, 12) g;
-INSERT INTO public.ledger_entries (transaction_id, account_id, amount, created_at) SELECT rehearsal.id(600 + g), rehearsal.id(501), g, now() - make_interval(hours => g) FROM generate_series(1, 12) g;
+INSERT INTO public.ledger_transactions (id, type, description, reference_type, metadata, created_at)
+  SELECT rehearsal.id(600 + g), CASE WHEN g % 2 = 0 THEN 'commission' ELSE 'transfer_out' END::public.ledger_entry_type, 'Regalo de Paula Pasajera', CASE WHEN g % 2 = 1 THEN 'wallet_transfer' END,
+         CASE WHEN g % 2 = 1 THEN '{"kind": "gift", "note": "de Paula"}'::jsonb ELSE '{}' END, now() - make_interval(hours => g) FROM generate_series(1, 12) g;
+INSERT INTO public.ledger_entries (transaction_id, account_id, amount) SELECT rehearsal.id(600 + g), rehearsal.id(501), g FROM generate_series(1, 12) g;
 -- 781 x 15 % is 117.15, and accepting asks for 118 (driver_can_afford_commission rounds up).
 SELECT rehearsal.fail('B3 exactly enough is enough, and a fraction less is not', b @> '{"balanceTriciCoin": 253, "sufficient": true}' AND rehearsal.balance(102) ->> 'sufficient' = 'false', b::text) FROM rehearsal.balance(101) b;
-SELECT rehearsal.fail('B4 the last ten movements, newest first, without who sent them', jsonb_array_length(b -> 'movements') = 10 AND b -> 'movements' -> 0 @> '{"type": "transfer_in", "amountTriciCoin": 1}'
-    AND b::text !~ 'Paula', b ->> 'movements') FROM rehearsal.balance(101) b;
+SELECT rehearsal.fail('B4 the last ten movements, newest first, without who sent them', jsonb_array_length(b -> 'movements') = 10 AND b -> 'movements' -> 0 @> '{"kind": "gift", "amountTriciCoin": 1}'
+    AND b -> 'movements' -> 1 ->> 'kind' = 'commission' AND (b -> 'movements' -> 0 ->> 'at')::timestamptz > (b -> 'movements' -> 9 ->> 'at')::timestamptz AND b::text !~ 'Paula', b ->> 'movements') FROM rehearsal.balance(101) b;
+-- A gift that arrives is a transfer_out in the ledger, and a tip or a penalty is an adjustment: what they are is said as in the
+-- history of the wallet (00778), and one that adds up to nothing is not a movement.
+INSERT INTO public.ledger_transactions (id, type, reference_type, metadata, created_at) VALUES
+  (rehearsal.id(620), 'transfer_out', 'wallet_transfer', '{"kind": "gift"}', now()), (rehearsal.id(621), 'adjustment', 'tip', '{}', now() - interval '1 second'),
+  (rehearsal.id(622), 'adjustment', 'wallet_transfer', '{"kind": "gift_reversal"}', now() - interval '2 seconds'), (rehearsal.id(623), 'adjustment', 'cancellation_penalty', '{}', now() - interval '3 seconds'),
+  (rehearsal.id(624), 'ride_payment', 'ride', '{}', now() - interval '4 seconds'), (rehearsal.id(625), 'ride_hold', 'ride', '{}', now() - interval '5 seconds');
+INSERT INTO public.ledger_entries (transaction_id, account_id, amount) VALUES (rehearsal.id(620), rehearsal.id(599), -200), (rehearsal.id(620), rehearsal.id(501), 200),
+  (rehearsal.id(621), rehearsal.id(501), 150), (rehearsal.id(622), rehearsal.id(501), -200), (rehearsal.id(623), rehearsal.id(501), -90),
+  (rehearsal.id(624), rehearsal.id(501), 1000), (rehearsal.id(624), rehearsal.id(501), -150), (rehearsal.id(625), rehearsal.id(501), 70), (rehearsal.id(625), rehearsal.id(501), -70);
+SELECT rehearsal.fail('B5 what each one is, and its net', string_agg((m ->> 'kind') || ' ' || (m ->> 'amountTriciCoin'), ', ' ORDER BY n) = 'gift 200, tip 150, gift_reversal -200, penalty -90, ride 850, gift 1', string_agg(m::text, ', ' ORDER BY n))
+  FROM jsonb_array_elements(rehearsal.balance(101) -> 'movements') WITH ORDINALITY x(m, n) WHERE n <= 6;
+DELETE FROM public.ledger_entries WHERE transaction_id IN (SELECT t.id FROM public.ledger_transactions t WHERE t.id BETWEEN rehearsal.id(620) AND rehearsal.id(625));
 
 -- 11. Trips and offers -----------------------------------------------------------------------------
 INSERT INTO public.rides (id, customer_id, driver_id, service_type, status, payment_method, pickup_location, pickup_address, final_fare_cup, completed_at, canceled_at, canceled_by, created_at) VALUES
@@ -482,6 +583,8 @@ INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, commission_am
 INSERT INTO public.ride_offers (ride_id, driver_profile_id, status, distance_m, offered_at) VALUES
   (rehearsal.id(701), rehearsal.id(201), 'accepted', 789, public._assistant_day_start(now())), (rehearsal.id(702), rehearsal.id(201), 'expired', 4300, public._assistant_day_start(now()) - interval '1 second'),
   (rehearsal.id(703), rehearsal.id(201), 'expired', NULL, now() - interval '6 days'), (rehearsal.id(704), rehearsal.id(201), 'expired', 1, now() - interval '8 days'), (rehearsal.id(701), rehearsal.id(202), 'expired', 1, now());
+-- Turning on "Solo mensajería" takes back the offer of a passenger that was there (00781): it is not one they had.
+INSERT INTO public.ride_offers (ride_id, driver_profile_id, status, distance_m, offered_at, withdrawn_at) VALUES (rehearsal.id(705), rehearsal.id(201), 'expired', 50, now(), now());
 -- Yesterday: one hour with a beat a minute, a hole of 40 minutes, another beat; and one while offline.
 INSERT INTO public.driver_heartbeat_log SELECT rehearsal.id(201), public._assistant_day_start(now()) - interval '10 hours' + make_interval(mins => g), true FROM generate_series(0, 60) g;
 INSERT INTO public.driver_heartbeat_log VALUES (rehearsal.id(201), public._assistant_day_start(now()) - interval '8 hours 20 minutes', true), (rehearsal.id(201), public._assistant_day_start(now()) - interval '5 hours', false),
@@ -499,6 +602,18 @@ BEGIN
 END $f$;
 SELECT rehearsal.fail('T1 minutes with signal: a hole counts as three', t -> 'yesterday' = '{"offers": 1, "onlineMinutes": 66}', t ->> 'yesterday') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T2 offers of today, and of seven days', t -> 'today' ->> 'offers' = '1' AND t ->> 'offersLastSevenDays' = '3', t::text) FROM rehearsal.trips(101) t;
+SELECT rehearsal.fail('T2 nor is one that was taken back in the list', t -> 'offers' -> 0 ->> 'status' = 'accepted' AND jsonb_array_length(t -> 'offers') = 4, t ->> 'offers') FROM rehearsal.trips(101) t;
+CREATE FUNCTION rehearsal.waiting(p_left interval) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    UPDATE public.ride_offers SET status = 'pending', expires_at = now() + p_left WHERE ride_id = rehearsal.id(701) AND driver_profile_id = rehearsal.id(201);
+    v := rehearsal.trips(101) -> 'offers' -> 0 ->> 'status';
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
+  END;
+END $f$;
+SELECT rehearsal.fail('T2 one whose time is over is not waiting, before the cron says so', rehearsal.waiting('30 seconds') = 'pending' AND rehearsal.waiting('0') = 'expired', rehearsal.waiting('0'));
 SELECT rehearsal.fail('T3 requests for this vehicle and of real people', t ->> 'requestsLast24h' = '2', t ->> 'requestsLast24h') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T4 how far the last one was', (t -> 'lastRequest' ->> 'distanceKm')::integer BETWEEN 78 AND 86 AND t -> 'lastRequest' ->> 'outsideRadius' = 'true' AND t -> 'lastRequest' ->> 'minutesAgo' = '30', t ->> 'lastRequest') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T5 the last trips, and who canceled', t -> 'rides' -> 0 @> '{"status": "completed", "fareTriciCoin": 2463, "commissionTriciCoin": 369, "netTriciCoin": 2094, "payment": "cash", "canceledBy": null}'

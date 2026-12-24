@@ -22,7 +22,6 @@ import { tr as text } from '@tricigo/screen-test/i18n';
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
-import { sendOnce } from '@/components/assistant/sentMessages';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -48,10 +47,29 @@ const reply = (answer: Partial<AssistantAnswer> = {}, turnId = 't-1') =>
 let backend: FakeSupabase;
 let facts: object;
 const rpc = (name: string) => backend.requests.filter((request) => request.path.startsWith(`/rest/v1/rpc/${name}`)).map((request) => request.body);
-const written = () => backend.requests.filter((request) => request.method === 'POST' && /^\/rest\/v1\/(support_tickets|incident_reports|rpc\/request_driver_review)/.test(request.path));
+const written = () => backend.requests.filter((request) => request.method === 'POST' && /^\/rest\/v1\/(support_tickets|incident_reports|rpc\/(?:send_assistant_ticket|send_assistant_report|request_driver_review))/.test(request.path));
 const questions = () => backend.calls('driver-assistant').map((request) => request.body as Record<string, string>);
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
+
+type Sent = { p_id: string; p_text: string; p_category?: string; p_subject?: string; p_ride_id?: string; p_type?: string };
+const CARDS = { ticket: '/rest/v1/rpc/send_assistant_ticket', report: '/rest/v1/rpc/send_assistant_report' } as const;
+/** The side of the team, as 00801 keeps it: the same id, or the same words within ten minutes, is the one that
+ *  is already there, and its id comes back. `before` can hold an answer, or lose it after it was written. */
+function team(before: (row: Sent, nth: number) => void | Promise<void> = () => {}) {
+  const rows: Array<Sent & { at: number }> = [];
+  const clock = { now: 0 };
+  let calls = 0;
+  for (const path of Object.values(CARDS)) backend.onPath(path, async (request) => {
+    const sent = request.body as Sent;
+    const same = (row: Sent & { at: number }) => row.p_text === sent.p_text && row.p_ride_id === sent.p_ride_id && row.p_type === sent.p_type && clock.now - row.at < 10;
+    let row = rows.find((one) => one.p_id === sent.p_id) ?? rows.find(same);
+    if (!row) rows.push(row = { ...sent, at: clock.now });
+    await before(sent, ++calls);
+    return json(row.p_id);
+  });
+  return { rows, clock };
+}
 
 /** With somebody already chosen on this phone, which is how it opens every day. */
 async function open({ character = 'pancho', registering = false }: { character?: AssistantCharacter | null; registering?: boolean } = {}) {
@@ -76,8 +94,7 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/rpc/get_my_assistant', () => json(facts));
   backend.onPath('/rest/v1/rpc/rate_assistant_turn', () => json(true));
-  backend.onPath('/rest/v1/support_tickets', (request) => json({ id: 'k-1', ...(request.body as object) }));
-  backend.onPath('/rest/v1/incident_reports', (request) => json({ id: 'i-1', ...(request.body as object) }));
+  team();
   backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ success: true, ticketId: 'k-2' }));
   backend.onFunction('driver-assistant', () => reply());
   useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
@@ -585,44 +602,26 @@ describe('the cards', () => {
     expect(written()).toHaveLength(2);
   });
   describe('an answer that did not help, with a card the driver had already confirmed', () => {
-    /** The table as the server keeps it. The answer to the first write waits, or is lost on the way back. */
+    /** The answer to the first one waits, or is lost on the way back. */
     const slowTickets = () => {
-      const stored = new Map<string, { description: string }>();
       let arrive!: () => void;
-      backend.onPath('/rest/v1/support_tickets', async (request) => {
-        const { id, ...row } = request.body as { id: string; description: string };
-        stored.set(id, row);
-        if (stored.size === 1) await new Promise<void>((resolve) => { arrive = resolve; });
-        return json({ id, ...row });
-      });
-      return { stored, arrive: () => act(async () => { arrive(); }) };
+      const { rows } = team((_row, nth) => (nth === 1 ? new Promise<void>((resolve) => { arrive = resolve; }) : undefined));
+      return { stored: rows, arrive: () => act(async () => { arrive(); }) };
     };
-    const lostTickets = () => {
-      const stored = new Map<string, { description: string }>();
-      let lost = false;
-      backend.onPath('/rest/v1/support_tickets', (request) => {
-        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row, created_at: new Date().toISOString() })));
-        const { id, ...row } = request.body as { id: string; description: string };
-        if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
-        stored.set(id, row);
-        if (!lost) { lost = true; throw new TypeError('Network request failed'); }
-        return json({ id, ...row });
-      });
-      return stored;
-    };
+    const lostTickets = () => team((_row, nth) => { if (nth === 1) throw new TypeError('Network request failed'); }).rows;
 
     it('one that is on its way is not offered again', async () => {
       const { stored, arrive } = slowTickets();
       await answered({ type: 'ticket' });
       await press(byId('assistant-card-confirm')!);
-      await waitFor(() => expect(stored.size).toBe(1));
+      await waitFor(() => expect(stored.length).toBe(1));
       await press(byId('assistant-not-helped')!);
       expect(isDisabled(byId('assistant-card-confirm')!)).toBe(true);
       expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
       await arrive();
       await see('assistant-card-sent');
       expect(byId('assistant-card')).toBeNull();
-      expect(stored.size).toBe(1);
+      expect(stored.length).toBe(1);
     });
     it('one that failed stays there, and trying again does not open another', async () => {
       const stored = lostTickets();
@@ -633,7 +632,7 @@ describe('the cards', () => {
       expect(screenText()).toContain(tr('assistant.card_failed'));
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
-      expect(stored.size).toBe(1);
+      expect(stored.length).toBe(1);
     });
     it('after cancelling one that failed a person is offered, and the same words are not a second ticket', async () => {
       const stored = lostTickets();
@@ -645,7 +644,7 @@ describe('the cards', () => {
       expect(screenText()).toContain(tr('assistant.not_helped_person'));
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
-      expect(stored.size).toBe(1);
+      expect(stored.length).toBe(1);
     });
     it('a review that was on its way and is refused says why, and then offers a person', async () => {
       let refuse!: (response: Response) => void;
@@ -662,18 +661,12 @@ describe('the cards', () => {
   });
   describe('one that was confirmed and is still on its way when the driver goes somewhere else', () => {
     const leaving = async () => {
-      const stored = new Map<string, { description: string }>();
       let settle!: { arrive: () => void; lose: () => void };
-      backend.onPath('/rest/v1/support_tickets', async (request) => {
-        const { id, ...row } = request.body as { id: string; description: string };
-        stored.set(id, row);
-        if (stored.size === 1 && !settle) await new Promise<void>((resolve, reject) => { settle = { arrive: resolve, lose: () => reject(new TypeError('Network request failed')) }; });
-        return json({ id, ...row });
-      });
+      const { rows } = team((_row, nth) => (nth === 1 ? new Promise<void>((resolve, reject) => { settle = { arrive: resolve, lose: () => reject(new TypeError('Network request failed')) }; }) : undefined));
       const screen = await answered({ type: 'ticket' });
       await press(byId('assistant-card-confirm')!);
-      await waitFor(() => expect(stored.size).toBe(1));
-      return { screen, stored, arrive: () => act(async () => { settle.arrive(); }), lose: () => act(async () => { settle.lose(); }) };
+      await waitFor(() => expect(rows).toHaveLength(1));
+      return { screen, stored: rows, arrive: () => act(async () => { settle.arrive(); }), lose: () => act(async () => { settle.lose(); }) };
     };
     it('tells them that it arrived', async () => {
       const { arrive } = await leaving();
@@ -706,7 +699,7 @@ describe('the cards', () => {
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
       await arrive();
-      expect(stored.size).toBe(1);
+      expect(stored).toHaveLength(1);
     });
     it('on the screen, the card says it and nothing pops up', async () => {
       const { arrive } = await leaving();
@@ -715,111 +708,75 @@ describe('the cards', () => {
       expect(Toast.show).not.toHaveBeenCalled();
     });
   });
-  it('the same words about another trip are another report', async () => {
-    backend.onPath('/rest/v1/incident_reports', (request) => json({ id: (request.body as { id: string }).id }));
-    for (const rideId of [RIDE, 'aaaaaaaa-0000-4000-8000-000000000002']) {
-      const screen = await answered({ type: 'incident', rideId });
-      await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
-      await press(byId('assistant-card-confirm')!);
-      await see('assistant-card-sent');
-      await screen.unmount();
-    }
-    const sent = written().map((request) => request.body as { id: string; description: string });
-    expect(sent.map((one) => one.description)).toEqual(Array(2).fill('Me quitaron 450 y no sé por qué'));
-    expect(sent[0]!.id).not.toBe(sent[1]!.id);
-  });
-  describe('nobody knows whether one that failed arrived', () => {
-    const MINUTE = 60_000;
-    /** The table: an id is written once, and who sends it again gets the one that was there. */
-    const table = () => {
-      const rows = new Map<string, { id: string; created_at: string; repeated?: true }>();
-      let now = Date.now();
-      const write = async (id: string) => {
-        const there = rows.get(id);
-        if (there) return { ...there, repeated: true as const };
-        rows.set(id, { id, created_at: new Date(now).toISOString() });
-        return rows.get(id)!;
-      };
-      return { rows, write, pass: (ms: number) => { now += ms; }, since: () => now - 10 * MINUTE };
+  const pickProblem = async (key = 'assistant.problem_payment') => press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr(key))!);
+  describe.each([
+    ['ticket', { type: 'ticket' } as AssistantAction], ['report', { type: 'incident', rideId: RIDE } as AssistantAction],
+  ] as const)('a %s that nobody knows whether it arrived', (_name, action) => {
+    const ids = () => written().map((request) => (request.body as Sent).p_id);
+    const lose = async (lost: number) => {
+      const server = team((_row, nth) => { if (nth <= lost) throw new TypeError('Network request failed'); });
+      await card();
+      return server;
     };
-    const parts = [USER, 'ticket', null, null, 'Me quitaron 450'];
+    const card = async () => {
+      const screen = await answered(action);
+      if (action.type === 'incident') await pickProblem();
+      await press(byId('assistant-card-confirm')!);
+      return screen;
+    };
+    const failed = () => waitFor(() => { expect(screenText()).toContain(tr('assistant.card_failed')); expect(isDisabled(byId('assistant-card-confirm')!)).toBe(false); });
 
-    it('the same words within ten minutes are the same one, and later they are another', async () => {
-      const { rows, write, pass, since } = table();
-      const first = await sendOnce(parts, since(), write);
-      pass(9 * MINUTE);
-      expect((await sendOnce(parts, since(), write)).id).toBe(first.id);
-      pass(2 * MINUTE);
-      const second = await sendOnce(parts, since(), write);
-      expect(second.id).not.toBe(first.id);
-      pass(MINUTE);
-      expect((await sendOnce(parts, since(), write)).id).toBe(second.id);
-      expect(rows.size).toBe(2);
-      // However many times they have written it: one that was sent is never sent again.
-      for (let month = 0; month < 40; month++) { pass(30 * 24 * 60 * MINUTE); await sendOnce(parts, since(), write); }
-      expect(rows.size).toBe(42);
-    });
-    it('other words, another trip, another matter or another driver are another one', async () => {
-      const { rows, write, since } = table();
-      const others = [parts, [USER, 'ticket', null, null, 'Me quitaron 450.'], [USER, 'incident', null, null, 'Me quitaron 450'], [USER, 'ticket', RIDE, null, 'Me quitaron 450'],
-        [USER, 'ticket', null, 'payment_dispute', 'Me quitaron 450'], [RIDE, 'ticket', null, null, 'Me quitaron 450']];
-      for (const one of others) await sendOnce(one, since(), write);
-      expect(rows.size).toBe(others.length);
-      for (const id of rows.keys()) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    });
-    it.each([['ticket', '/rest/v1/support_tickets', { type: 'ticket' }], ['report', '/rest/v1/incident_reports', { type: 'incident', rideId: RIDE }]] as const)(
-      'the app is closed, the disk of the phone is broken, and the same words are the same %s', async (_what, path, action) => {
-        const rows = new Map<string, object>();
-        backend.onPath(path, (request) => {
-          if (request.method === 'GET') return restRowsResponse(request, [...rows].filter(([id]) => request.path.includes(id)).map(([, row]) => row));
-          const row = { ...(request.body as { id: string }), created_at: new Date().toISOString() };
-          if (rows.has(row.id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
-          rows.set(row.id, row);
-          throw new TypeError('Network request failed');
-        });
-        const confirm = async () => {
-          const screen = await answered(action as AssistantAction);
-          if (action.type === 'incident') await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
-          await press(byId('assistant-card-confirm')!);
-          return screen;
-        };
-        const screen = await confirm();
-        await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-        await screen.unmount();
-        // Nothing of it is on the phone, so nothing that the phone does can lose it.
-        expect((await AsyncStorage.getAllKeys()).filter((key) => !key.startsWith('@tricigo/assistant_character'))).toEqual([]);
-        await confirm();
-        await see('assistant-card-sent');
-        expect(rows.size).toBe(1);
-      });
-    it('whose it is goes in the id: two drivers who write the same do not find each other', async () => {
-      backend.onPath('/rest/v1/support_tickets', (request) => json({ ...(request.body as object), created_at: new Date().toISOString() }));
-      await answered({ type: 'ticket' });
-      await press(byId('assistant-card-confirm')!);
-      await see('assistant-card-sent');
-      const { id, description } = written()[0]!.body as { id: string; description: string };
-      const idFor = (user: string) => sendOnce([user, 'ticket', null, null, description], 0, async (one) => ({ id: one, created_at: '' }));
-      expect((await idFor(USER)).id).toBe(id);
-      expect((await idFor(RIDE)).id).not.toBe(id);
-    });
-    it('a card that stayed open for hours still knows that it is the same one', async () => {
-      const rows = new Map<string, { created_at: string }>();
-      backend.onPath('/rest/v1/support_tickets', (request) => {
-        if (request.method === 'GET') return restRowsResponse(request, [...rows].filter(([id]) => request.path.includes(id)).map(([, row]) => row));
-        const row = { ...(request.body as { id: string }), created_at: new Date().toISOString() };
-        if (rows.has(row.id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
-        rows.set(row.id, row);
-        throw new TypeError('Network request failed');
-      });
-      await answered({ type: 'ticket' });
-      await press(byId('assistant-card-confirm')!);
-      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-      const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60 * MINUTE);
+    it('is the same one when they try again, however long the card stayed open', async () => {
+      const { rows, clock } = await lose(1);
+      await failed();
+      clock.now += 180;                                    // three hours for the server; the phone's clock says anything
+      const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 5 * 60 * 60_000);
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
       later.mockRestore();
-      expect(rows.size).toBe(1);
+      expect(rows).toHaveLength(1);
+      expect(new Set(ids()).size).toBe(1);
     });
+    it('with other words it is another one, and going back to the first ones is the first one', async () => {
+      const { rows, clock } = await lose(2);
+      const field = () => getField(tr('assistant.card_message'));
+      await failed();
+      await typeInto(field(), 'Fueron 450 el martes');
+      await press(byId('assistant-card-confirm')!);
+      await failed();
+      clock.now += 60;
+      await typeInto(field(), 'Me quitaron 450 y no sé por qué ');
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect(rows.map((row) => row.p_text)).toEqual(['Me quitaron 450 y no sé por qué', 'Fueron 450 el martes']);
+      expect(ids()[2]).toBe(ids()[0]);
+      expect(ids()[1]).not.toBe(ids()[0]);
+    });
+    it('from another card, after closing the app, the server is the one that knows', async () => {
+      const server = team((_row, nth) => { if (nth === 1) throw new TypeError('Network request failed'); });
+      const screen = await card();
+      await failed();
+      await screen.unmount();
+      // Nothing of it is on the phone, so nothing that the phone does can lose it.
+      expect((await AsyncStorage.getAllKeys()).filter((key) => !key.startsWith('@tricigo/assistant_character'))).toEqual([]);
+      await card();
+      await see('assistant-card-sent');
+      expect(server.rows).toHaveLength(1);
+      expect(ids()[1]).not.toBe(ids()[0]);
+    });
+  });
+  it('the ticket that opens is the one that the server has, not the one of this card', async () => {
+    const { rows } = team((_row, nth) => { if (nth === 1) throw new TypeError('Network request failed'); });
+    const screen = await answered({ type: 'ticket' });
+    await press(byId('assistant-card-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    await screen.unmount();
+    await answered({ type: 'ticket' });
+    await press(byId('assistant-card-confirm')!);
+    await see('assistant-card-sent');
+    await press(byId('assistant-see-ticket')!);
+    expect(rows).toHaveLength(1);
+    expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${rows[0]!.p_id}`);
   });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
@@ -828,10 +785,10 @@ describe('the cards', () => {
     // Two taps before the screen can draw the first one.
     await act(async () => { byId('assistant-card-confirm')!.click(); byId('assistant-card-confirm')!.click(); });
     await see('assistant-card-sent');
-    expect(written().map((request) => request.body)).toEqual([{ id: expect.any(String), user_id: USER, ride_id: null, category: 'payment_issue', subject: 'Un cobro o mi saldo', description: 'Me quitaron 450 ayer' }]);
+    expect(written().map((request) => [request.path, request.body])).toEqual([[CARDS.ticket, { p_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/), p_category: 'payment_issue', p_subject: 'Un cobro o mi saldo', p_text: 'Me quitaron 450 ayer' }]]);
     expect(rpc('rate_assistant_turn')).toContainEqual({ p_turn_id: 't-1', p_helped: null, p_proposal_outcome: 'confirmed' });
     await press(byId('assistant-see-ticket')!);
-    expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${(written()[0]!.body as { id: string }).id}`);
+    expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${(written()[0]!.body as Sent).p_id}`);
   });
   it('Cancel writes nothing, takes the card away and is noted for the panel', async () => {
     await answered({ type: 'ticket' });
@@ -848,47 +805,13 @@ describe('the cards', () => {
   });
   it('one that did not go stays there to try again', async () => {
     let fail = true;
-    backend.onPath('/rest/v1/support_tickets', () => { if (fail) throw new TypeError('Network request failed'); return json({ id: 'k-1' }); });
+    backend.onPath(CARDS.ticket, () => { if (fail) throw new TypeError('Network request failed'); return json('k-1'); });
     await answered({ type: 'ticket' });
     await press(byId('assistant-card-confirm')!);
     await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
     fail = false;
     await press(byId('assistant-card-confirm')!);
     await see('assistant-card-sent');
-  });
-  describe.each([
-    ['ticket', '/rest/v1/support_tickets', { type: 'ticket' } as AssistantAction],
-    ['report', '/rest/v1/incident_reports', { type: 'incident', rideId: RIDE } as AssistantAction],
-  ] as const)('a %s that arrived although its answer did not', (_name, table, action) => {
-    const stored = new Map<string, { description: string }>();
-    const lost = async () => {
-      stored.clear();
-      backend.onPath(table, (request) => {
-        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row, created_at: new Date().toISOString() })));
-        const { id, ...row } = request.body as { id: string; description: string };
-        if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
-        stored.set(id, row);
-        if (stored.size === 1) throw new TypeError('Network request failed');
-        return json({ id, ...row });
-      });
-      await answered(action);
-      if (action.type === 'incident') await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')][0]!);
-      await press(byId('assistant-card-confirm')!);
-      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-    };
-    it('is not sent twice by trying again', async () => {
-      await lost();
-      await press(byId('assistant-card-confirm')!);
-      await see('assistant-card-sent');
-      expect([...stored.values()].map((row) => row.description)).toEqual(['Me quitaron 450 y no sé por qué']);
-    });
-    it('goes again when the driver writes something else', async () => {
-      await lost();
-      await typeInto(getField(tr('assistant.card_message')), 'Fueron 450 el martes');
-      await press(byId('assistant-card-confirm')!);
-      await see('assistant-card-sent');
-      expect([...stored.values()].at(-1)!.description).toBe('Fueron 450 el martes');
-    });
   });
   it('a report names the trip and needs to know what happened', async () => {
     await answered({ type: 'incident', rideId: RIDE }, { facts: [{ id: 'V1', label: 'Viaje · 22 dic, 16:10', value: 'Terminado · 3,000 CUP' }] });
@@ -898,7 +821,7 @@ describe('the cards', () => {
     await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
     await press(byId('assistant-card-confirm')!);
     await see('assistant-card-sent');
-    expect(written().map((request) => request.body)).toEqual([expect.objectContaining({ ride_id: RIDE, reported_by: USER, type: 'payment_dispute', description: 'Me quitaron 450 y no sé por qué' })]);
+    expect(written().map((request) => request.body)).toEqual([{ p_id: expect.any(String), p_ride_id: RIDE, p_type: 'payment_dispute', p_text: 'Me quitaron 450 y no sé por qué' }]);
   });
   it('a review that was already asked for says when', async () => {
     backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ error: 'too_soon' }));
@@ -938,7 +861,7 @@ describe('the cards', () => {
       await see('assistant-card-sent');
     }
     for (const [path] of [...vi.mocked(router.push).mock.calls, ...vi.mocked(router.replace).mock.calls, ...vi.mocked(router.dismissTo).mock.calls]) events.push(`open:${String(path)}`);
-    for (const request of written()) events.push(`write:${request.path.includes('support_tickets') ? 'ticket' : request.path.includes('incident_reports') ? 'incident' : 'review'}`);
+    for (const request of written()) events.push(`write:${request.path === CARDS.ticket ? 'ticket' : request.path === CARDS.report ? 'incident' : request.path.endsWith('request_driver_review') ? 'review' : 'nobody knows'}`);
     row.events = events;
   });
   it('and the script of the evaluation passes the 68', () => {

@@ -36,7 +36,7 @@ like the first twelve. Any after that are only in Help, so the ones that matter 
 
 Nothing it offers is done by itself: a ticket, a review request or a report is written by the app
 with the driver's session, after they tap Confirm. Trying again after a lost connection does not write
-it twice: the same words within ten minutes are the same message, also after closing the app. Whoever asks for a review is not approved yet and cannot open that ticket in the app: decide
+it twice: the server knows that the same words within ten minutes are the same message, also after closing the app. Whoever asks for a review is not approved yet and cannot open that ticket in the app: decide
 in their page, or write to them on WhatsApp.
 
 ## Trying the real model

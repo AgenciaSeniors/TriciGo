@@ -136,21 +136,32 @@ describe('an account that the provider turns away', () => {
   });
   it('after a question was refused, only an answer says that it works: one word, and what it costs', async () => {
     const model = 'mistral-small-3.2-24b-instruct-2506';
-    const word = JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'O' } }] });
-    const server = (status: number, body: string | null = word) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(body, { status }));
-    const check = (fetchImpl: unknown) => oneWord(KEY, model, 1_000, fetchImpl as typeof fetch);
+    const said = (content: unknown) => JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] });
+    const server = (status: number, body: string | null = said('ok')) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(body, { status }));
+    const check = (fetchImpl: unknown, id = model) => oneWord(KEY, id, 1_000, fetchImpl as typeof fetch);
     const locked = server(423);
     expect(await check(locked)).toBe('refused');
     expect(locked.mock.calls[0]![0]).toBe(API_URL);
-    const sent = String(locked.mock.calls[0]![1]!.body);
-    expect(JSON.parse(sent)).toMatchObject({ model, max_tokens: 1 });
-    for (const [id, prices] of Object.entries(MODELS)) expect(ONE_WORD_MICRO_USD).toBeGreaterThanOrEqual(costMicroUsd(prices, sent.length - model.length + id.length, 1));
+    for (const [id, prices] of Object.entries(MODELS)) {
+      // It asks for a word as the questions are asked (one that thinks would spend it all on thinking), and has room to say it.
+      const asked = server(200);
+      expect(await check(asked, id)).toBe('ready');
+      const sent = String(asked.mock.calls[0]![1]!.body);
+      const { max_tokens: room, messages, ...rest } = JSON.parse(sent);
+      expect(rest).toEqual({ model: id, ...prices.extra });
+      expect(messages).toEqual([{ role: 'user', content: expect.stringMatching(/ok/) }]);
+      expect(room).toBeGreaterThanOrEqual(10);
+      expect(ONE_WORD_MICRO_USD).toBeGreaterThanOrEqual(costMicroUsd(prices, weight(sent), room));
+    }
     expect(ONE_WORD_MICRO_USD).toBeLessThan(1_000);
     expect([await check(server(200)), await check(server(500)), await check(server(429)), await check(async () => { throw new TypeError('down'); })]).toEqual(['ready', null, null, null]);
-    // An answer with nothing in it is not one.
-    for (const [status, body] of [[204, null], [200, ''], [200, '{}'], [200, '{"choices":[]}'], [200, '{"choices":[{}]}'], [200, '{"choices":[{"message":null}]}'], [200, 'null'], [200, '<html>']] as const) {
+    // An answer with nothing in it is not one, whatever shape it has.
+    for (const [status, body] of [[204, null], [200, ''], [200, '{}'], [200, '{"choices":[]}'], [200, '{"choices":[{}]}'], [200, '{"choices":[{"message":null}]}'], [200, 'null'], [200, '<html>'],
+      [200, '{"choices":[{"message":{}}]}'], [200, '{"choices":[{"message":[]}]}'], [200, '{"choices":[{"message":"ok"}]}'],
+      ...[undefined, null, '', ' \n', 7, {}, ['ok'], '<think>', '<think>veamos', '<think>ok</think> '].map((content) => [200, said(content)] as const)] as const) {
       expect(await check(server(status, body)), `${status} ${body}`).toBeNull();
     }
+    expect([await check(server(200, said('<think>a ver</think>\nOk.'))), await check(server(200, said('Sí')))]).toEqual(['ready', 'ready']);
   });
 });
 

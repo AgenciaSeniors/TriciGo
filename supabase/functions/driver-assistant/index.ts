@@ -198,7 +198,7 @@ Deno.serve(async (req: Request) => {
     await report('no_model');
   }
 
-  const finish = () => rpc<{ status: string }>(service, 'assistant_finish_turn', {
+  const finish = () => rpc<{ status: string; closed?: boolean }>(service, 'assistant_finish_turn', {
     p_turn_id: begun.turnId, p_outcome: result?.outcome ?? (MODELS[model] ? 'internal' : 'unknown_model'), p_answer: result?.answer ?? null,
     p_used_tools: result?.usedTools ?? [], p_model: model, p_input_tokens: result?.inputTokens ?? 0,
     p_output_tokens: result?.outputTokens ?? 0,
@@ -208,8 +208,8 @@ Deno.serve(async (req: Request) => {
   const finished = (await finish()) ?? (await finish());
   if (!result?.answer || finished?.status !== 'ok') {
     console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
-    return json({ status: result?.keyRefused || !MODELS[model] ? 'off' : 'unavailable' });
+    return json({ status: result?.keyRefused || !MODELS[model] || finished?.closed ? 'off' : 'unavailable' });
   }
-  // Somebody in danger is answered also when the key was turned away.
-  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused) });
+  // The last one: there is no money left for another, or the key was turned away (somebody in danger is answered all the same).
+  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused || finished.closed) });
 });

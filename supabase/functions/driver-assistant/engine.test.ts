@@ -179,7 +179,7 @@ describe('what the model can and cannot do', () => {
   it('shows the facts it names, with the figures written by code', async () => {
     const { result } = await run(
       [{ toolCalls: [call('mi_saldo')] }, answer({ datos: ['m1', 'inventado', 'saldo', 'saldo'] })],
-      { mi_saldo: { balanceTriciCoin: 900, commissionTriciCoin: 117, sufficient: true, movements: [{ type: 'commission', amountTriciCoin: -450, at: null }] } },
+      { mi_saldo: { balanceTriciCoin: 900, commissionTriciCoin: 117, sufficient: true, movements: [{ kind: 'commission', amountTriciCoin: -450, at: null }] } },
     );
     expect(result.answer!.facts).toEqual([
       { id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }, { id: 'saldo', label: 'Tu saldo', value: '900 TriciCoin' },
@@ -187,7 +187,7 @@ describe('what the model can and cannot do', () => {
   });
 
   it('shows four facts at most, however many it names', async () => {
-    const movements = Array.from({ length: 6 }, () => ({ type: 'commission', amountTriciCoin: -100, at: null }));
+    const movements = Array.from({ length: 6 }, () => ({ kind: 'commission', amountTriciCoin: -100, at: null }));
     const { result } = await run(
       [{ toolCalls: [call('mi_saldo')] }, answer({ datos: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'] })],
       { mi_saldo: { balanceTriciCoin: 900, commissionTriciCoin: 117, sufficient: true, movements } },
@@ -197,7 +197,7 @@ describe('what the model can and cannot do', () => {
 
   it('shows what a sentence talks about, even if the model does not name it', async () => {
     const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['C1'], datos: ['M1'] })],
-      { mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ type: 'recharge', amountTriciCoin: 8, at: null }] } });
+      { mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ kind: 'recharge', amountTriciCoin: 8, at: null }] } });
     expect(result.answer!.text).toBe('Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una empresa.');
     expect(result.answer!.facts.map((fact) => fact.id)).toEqual(['saldo', 'comision_minima', 'falta', 'M1']);
   });
@@ -380,7 +380,7 @@ describe('what the model can and cannot do', () => {
   it('what a sentence says is below is always below, however many there are', async () => {
     const at = '2026-12-22T22:10:00Z';
     const account = {
-      mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ type: 'commission', amountTriciCoin: -217, at }] },
+      mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [{ kind: 'commission', amountTriciCoin: -217, at }] },
       mis_viajes_y_ofertas: { online: true, requestsLast24h: 40, blockers: [], rides: [{ id: 'r1', status: 'completed', at }, { id: 'r2', status: 'canceled', at }] },
       mi_reputacion: { stars: 4.7, reviews: 9 }, mi_aprobacion: { status: 'pending_verification', missing: ['selfie'] },
     };
@@ -555,7 +555,7 @@ describe('limits', () => {
   const account: Record<AccountTool, unknown> = {
     mi_aprobacion: { status: 'under_review', reason: long(300), submittedAt: at, missing: documents, inReview: documents, rejected: Object.fromEntries(documents.map((key) => [key, long(300)])),
       vehicle: { type: 'triciclo', review: 'rejected', reason: long(300) }, lastRequestHoursAgo: 2 },
-    mi_saldo: { balanceTriciCoin: 1_234_567, commissionPercent: 15, commissionTriciCoin: 12_345, sufficient: false, frozen: true, movements: Array(10).fill({ type: 'ride_payment', amountTriciCoin: -123_456, at }) },
+    mi_saldo: { balanceTriciCoin: 1_234_567, commissionPercent: 15, commissionTriciCoin: 12_345, sufficient: false, frozen: true, movements: Array(10).fill({ kind: 'penalty', amountTriciCoin: -123_456, at }) },
     mis_viajes_y_ofertas: { online: true, lastSignalMinutesAgo: 99, today: { onlineMinutes: 999, offers: 99 }, yesterday: { onlineMinutes: 0, offers: 0 }, offersLastSevenDays: 999, requestsLast24h: 1,
       lastRequest: { distanceKm: 999, outsideRadius: true }, blockers: ['not_approved', 'vehicle', 'no_signal', 'break', 'location', 'paused', 'balance', 'on_trip', 'alerts'],
       rides: Array(5).fill({ id: 'r', status: 'canceled', canceledBy: 'passenger', fareTriciCoin: 123_456, commissionTriciCoin: 12_345, at }), offers: Array(5).fill({ status: 'superseded', at, pickupKm: 12.3 }) },

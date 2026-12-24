@@ -91,7 +91,8 @@ CREATE TABLE public.wallet_accounts (
   balance integer NOT NULL DEFAULT 0, is_frozen boolean NOT NULL DEFAULT false, UNIQUE (user_id, account_type));
 CREATE TABLE public.ledger_transactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), type public.ledger_entry_type NOT NULL, description text NOT NULL DEFAULT '',
-  status public.ledger_transaction_status NOT NULL DEFAULT 'posted', idempotency_key text NOT NULL UNIQUE DEFAULT gen_random_uuid()::text);
+  status public.ledger_transaction_status NOT NULL DEFAULT 'posted', idempotency_key text NOT NULL UNIQUE DEFAULT gen_random_uuid()::text,
+  reference_type text, metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.ledger_entries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), transaction_id uuid NOT NULL, account_id uuid NOT NULL, amount integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now());
@@ -110,7 +111,8 @@ CREATE TABLE public.ride_pricing_snapshots (
   commission_amount integer, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.ride_offers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, driver_profile_id uuid NOT NULL, status text NOT NULL DEFAULT 'pending',
-  distance_m double precision, offered_at timestamptz NOT NULL DEFAULT now());
+  distance_m double precision, offered_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL DEFAULT now() + interval '1 minute',
+  withdrawn_at timestamptz);
 CREATE TABLE public.driver_heartbeat_log (driver_profile_id uuid NOT NULL, beat_at timestamptz NOT NULL, is_online boolean);
 CREATE TABLE public.driver_cancellations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_profile_id uuid NOT NULL, counted boolean NOT NULL DEFAULT false,
@@ -119,8 +121,17 @@ CREATE TABLE public.reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reviewee_id uuid NOT NULL, rating smallint NOT NULL, is_visible boolean NOT NULL DEFAULT true);
 CREATE TABLE public.push_registration_status (user_id uuid, app text, outcome text, PRIMARY KEY (user_id, app));
 CREATE TABLE public.support_tickets (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, category text NOT NULL, subject text NOT NULL, description text,
-  status text DEFAULT 'open', priority text DEFAULT 'normal', created_at timestamptz NOT NULL DEFAULT now());
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, ride_id uuid, category text NOT NULL, subject text NOT NULL, description text,
+  status text NOT NULL DEFAULT 'open', priority text DEFAULT 'normal', assigned_to uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz, resolved_at timestamptz);
+CREATE TYPE public.incident_type AS ENUM ('sos', 'safety_concern', 'payment_dispute', 'vehicle_issue', 'driver_behavior', 'passenger_behavior', 'review_abuse');
+CREATE TYPE public.incident_severity AS ENUM ('low', 'medium', 'high', 'critical');
+CREATE TYPE public.incident_status AS ENUM ('open', 'investigating', 'resolved', 'dismissed');
+CREATE TABLE public.incident_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid REFERENCES public.rides (id), reported_by uuid NOT NULL, against_user_id uuid, type public.incident_type NOT NULL,
+  severity public.incident_severity NOT NULL DEFAULT 'medium', description text NOT NULL, evidence_urls text[] NOT NULL DEFAULT '{}',
+  status public.incident_status NOT NULL DEFAULT 'open', resolved_by uuid, resolved_at timestamptz, resolution_notes text, review_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.ticket_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ticket_id uuid NOT NULL, sender_id uuid NOT NULL, message text NOT NULL,
   is_admin boolean DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
@@ -343,6 +354,139 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._wallet_movement_kind(p_type text, p_reference_type text, p_meta_kind text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT CASE
+    WHEN p_meta_kind = 'gift_reversal' THEN 'gift_reversal'
+    WHEN p_meta_kind = 'gift' THEN 'gift'
+    WHEN p_reference_type = 'tip' THEN 'tip'
+    WHEN p_reference_type = 'cancellation_penalty' THEN 'penalty'
+    WHEN p_type IN ('recharge', 'quota_recharge') THEN 'recharge'
+    WHEN p_type IN ('ride_payment', 'ride_hold', 'ride_hold_release', 'redemption') THEN 'ride'
+    WHEN p_type = 'commission' THEN 'commission'
+    WHEN p_type = 'promo_credit' OR p_reference_type = 'referral' THEN 'bonus'
+    WHEN p_type = 'insurance_premium' THEN 'insurance'
+    WHEN p_type = 'refund' THEN 'refund'
+    WHEN p_type = 'fx_revaluation' THEN 'fx'
+    WHEN p_type IN ('adjustment', 'quota_purchase', 'quota_deduction') THEN 'adjustment'
+    WHEN p_type IN ('transfer_in', 'transfer_out') THEN 'transfer'
+    ELSE 'other'
+  END
+$function$;
+
+-- What stands between the app and the two tables of the cards: their policies and guards (00001, 00014, 00653).
+CREATE OR REPLACE FUNCTION public._ride_context_for_caller(p_ride_id uuid)
+RETURNS TABLE (caller_role text, ride_status public.ride_status, other_user_id uuid)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+  SELECT CASE WHEN r.customer_id = auth.uid() THEN 'customer' ELSE 'driver' END,
+         r.status,
+         CASE WHEN r.customer_id = auth.uid() THEN dp.user_id ELSE r.customer_id END
+  FROM public.rides r
+  LEFT JOIN public.driver_profiles dp ON dp.id = r.driver_id
+  WHERE r.id = p_ride_id
+    AND auth.uid() IS NOT NULL
+    AND (r.customer_id = auth.uid() OR dp.user_id = auth.uid());
+$$;
+
+CREATE OR REPLACE FUNCTION public.tg_support_tickets_client_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.ride_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public._ride_context_for_caller(NEW.ride_id)) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Ese viaje no es tuyo.',
+      DETAIL = 'ticket_ride_not_yours';
+  END IF;
+
+  NEW.status := 'open';
+  NEW.priority := 'normal';
+  NEW.assigned_to := NULL;
+  NEW.resolved_at := NULL;
+  NEW.created_at := now();
+  NEW.updated_at := NULL;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_support_tickets_client_guard
+  BEFORE INSERT ON public.support_tickets
+  FOR EACH ROW EXECUTE FUNCTION public.tg_support_tickets_client_guard();
+
+CREATE OR REPLACE FUNCTION public.tg_incident_reports_client_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_other uuid;
+  v_sos boolean := NEW.type::text = 'sos';
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.ride_id IS NOT NULL THEN
+    SELECT c.other_user_id INTO v_other FROM public._ride_context_for_caller(NEW.ride_id) c;
+    IF NOT FOUND THEN
+      IF NOT v_sos THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0001',
+          MESSAGE = 'Solo puedes reportar viajes en los que participaste.',
+          DETAIL = 'incident_not_your_ride';
+      END IF;
+      -- An SOS always goes through, without someone else's ride: its share
+      -- link would be texted to the reporter's own contacts.
+      NEW.ride_id := NULL;
+    END IF;
+  END IF;
+
+  IF NEW.against_user_id IS NOT NULL
+     AND (NEW.ride_id IS NULL OR NEW.against_user_id IS DISTINCT FROM v_other) THEN
+    IF NOT v_sos THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Solo puedes reportar a la otra persona del viaje.',
+        DETAIL = 'incident_wrong_party';
+    END IF;
+    NEW.against_user_id := NULL;
+  END IF;
+
+  NEW.status := 'open';
+  NEW.severity := CASE WHEN v_sos THEN 'critical' ELSE 'medium' END;
+  NEW.resolved_by := NULL;
+  NEW.resolved_at := NULL;
+  NEW.resolution_notes := NULL;
+  NEW.review_id := NULL;
+  NEW.created_at := now();
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_incident_reports_client_guard
+  BEFORE INSERT ON public.incident_reports
+  FOR EACH ROW EXECUTE FUNCTION public.tg_incident_reports_client_guard();
+
+REVOKE ALL ON FUNCTION public._ride_context_for_caller(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._ride_context_for_caller(uuid) TO authenticated, service_role;
+ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users read own tickets" ON public.support_tickets FOR SELECT USING (user_id = auth.uid() OR public.is_admin());
+CREATE POLICY "Users create own tickets" ON public.support_tickets FOR INSERT WITH CHECK (user_id = auth.uid());
+ALTER TABLE public.incident_reports ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ir_select ON public.incident_reports FOR SELECT USING (reported_by = auth.uid() OR against_user_id = auth.uid() OR public.is_admin());
+CREATE POLICY ir_insert ON public.incident_reports FOR INSERT WITH CHECK (reported_by = auth.uid());
+
 DO $md5$
 DECLARE v_bad text;
 BEGIN
@@ -354,7 +498,10 @@ BEGIN
       ('13d2587037eca74854cf2394ba42a90c', 'get_platform_config_numeric'), ('407a7b835c527164a4aa8b3aa8525ba5', 'get_platform_config_text'),
       ('a0b1b63fcf1499ffb407a5718826b02c', 'get_service_role_key'), ('22cb75e91980d512498034cd33e1eda2', 'is_admin'),
       ('1903156b6a1218a543888ae2ebfb3656', 'is_marketing'), ('d6774e4677be1072e66b247492e9cb9a', 'is_ops_staff'),
-      ('0a902c34a1148dac5686403a7c941bc0', 'log_rpc_attempt')) AS e(md5, name)
+      ('0a902c34a1148dac5686403a7c941bc0', 'log_rpc_attempt'),
+      -- As 00653 and 00778 left them.
+      ('826331ee1be732c71ef99af7a5c1208e', '_ride_context_for_caller'), ('99cf335e6aa61ba42baf90194f69552f', 'tg_support_tickets_client_guard'),
+      ('cc462cb6328ac48cc1bbc0012038bce3', 'tg_incident_reports_client_guard'), ('fde67ea42fda08b51276f085a39e3f65', '_wallet_movement_kind')) AS e(md5, name)
     LEFT JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = e.name
    WHERE md5(p.prosrc) IS DISTINCT FROM e.md5;
   IF v_bad IS NOT NULL THEN

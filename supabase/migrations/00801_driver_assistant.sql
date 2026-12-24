@@ -10,16 +10,35 @@
 -- The five are closed: RLS without policies and no grant to the API roles.
 --
 --   The driver (auth.uid(), never a user as a parameter): get_my_assistant, assistant_my_approval,
---   assistant_my_balance, assistant_my_trips, assistant_my_reputation, request_driver_review,
---   rate_assistant_turn. None returns a passenger's name, phone, address or location.
+--   assistant_my_balance, assistant_my_trips, assistant_my_reputation, send_assistant_ticket,
+--   send_assistant_report, request_driver_review, rate_assistant_turn. None returns a passenger's name, phone, address or location.
 --   The Edge Function (service_role): assistant_begin_turn, assistant_finish_turn, assistant_set_provider.
 --   The panel (admin, operator, marketing): admin_assistant_conversations, _turns, _stats.
 --
 -- A turn is one row with its question and its answer, so it cannot be half written. It opens with
 -- begin and closes once: answered, failed or abandoned. An abandoned one (the function died) has a
 -- lease of 60 seconds and is closed by the next question; a late finish changes nothing.
+--
+-- It reads what 00726, 00745, 00778, 00781 and 00800 left: without one of them it is not applied.
 
 SET LOCAL lock_timeout = '2s';   -- the foreign keys lock users and driver_profiles for an instant
+
+-- The bodies are not read until somebody asks something: what they lean on is looked at here.
+DO $needs$
+DECLARE
+  v_missing text;
+BEGIN
+  SELECT string_agg(n.migration, ', ' ORDER BY n.migration) INTO v_missing FROM (VALUES
+    ('00726', to_regprocedure('public._driver_offers_paused(uuid)') IS NOT NULL),
+    ('00745', to_regclass('public.vehicle_review_notes') IS NOT NULL),
+    ('00778', to_regprocedure('public._wallet_movement_kind(text,text,text)') IS NOT NULL),
+    ('00781', EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.ride_offers'::regclass AND a.attname = 'withdrawn_at' AND NOT a.attisdropped)),
+    ('00800', to_regclass('public.support_faqs') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '00801 needs %', v_missing;
+  END IF;
+END
+$needs$;
 
 -- Tables --------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.assistant_conversations (
@@ -155,6 +174,13 @@ AS $function$
          + p_micro_usd <= public._assistant_cap_micro_usd()
 $function$;
 
+-- Whether the next question would be taken: somebody answers it, and there is money for it.
+CREATE OR REPLACE FUNCTION public._assistant_open()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT public._assistant_provider_ready() AND public._assistant_fits((SELECT p.reserve_micro_usd FROM public.assistant_provider p))
+$function$;
+
 -- After this long an open question is one whose function died.
 CREATE OR REPLACE FUNCTION public._assistant_lease()
 RETURNS interval LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_catalog'
@@ -282,11 +308,15 @@ BEGIN
   -- Rounded up, as accept_ride_v2 asks for it (driver_can_afford_commission).
   SELECT ceil(min(s.min_fare_cup) * v_rate)::integer INTO v_commission FROM public.service_type_configs s
    WHERE s.is_active AND s.slug <> 'moto_deportiva' AND v_type = ANY (public._vehicle_types_for_service(s.slug));
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('type', m.type, 'amountTriciCoin', m.amount, 'at', m.created_at)
-                            ORDER BY m.created_at DESC, m.id), '[]') INTO v_movements
-    FROM (SELECT e.id, e.amount, e.created_at, t.type FROM public.ledger_entries e
-            JOIN public.ledger_transactions t ON t.id = e.transaction_id
-           WHERE e.account_id = v_wallet.id ORDER BY e.created_at DESC, e.id LIMIT 10) m;
+  -- What each one is and its net, as in the history of the wallet (get_my_wallet_movements, 00778): in
+  -- the ledger a gift that arrives is a transfer_out, and a tip or a penalty is an adjustment.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', m.kind, 'amountTriciCoin', m.net, 'at', m.created_at)
+                            ORDER BY m.created_at DESC, m.id DESC), '[]') INTO v_movements
+    FROM (SELECT t.id, t.created_at, x.net, public._wallet_movement_kind(t.type::text, t.reference_type, t.metadata ->> 'kind') AS kind
+            FROM (SELECT e.transaction_id, sum(e.amount) AS net FROM public.ledger_entries e
+                   WHERE e.account_id = v_wallet.id GROUP BY e.transaction_id HAVING sum(e.amount) <> 0) x
+            JOIN public.ledger_transactions t ON t.id = x.transaction_id
+           ORDER BY t.created_at DESC, t.id DESC LIMIT 10) m;
   RETURN jsonb_build_object(
     'balanceTriciCoin', COALESCE(v_wallet.balance, 0),
     'commissionPercent', round(v_rate * 100, 1)::float8,
@@ -341,7 +371,8 @@ BEGIN
   SELECT count(*) FILTER (WHERE o.offered_at >= v_today) AS today,
          count(*) FILTER (WHERE o.offered_at >= v_yesterday AND o.offered_at < v_today) AS yesterday,
          count(*) AS week INTO v_offers
-    FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days';
+    FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days'
+     AND o.withdrawn_at IS NULL;      -- one that was taken back does not count, as in the acceptance rate (00781)
 
   -- What people asked for that find_best_drivers would match with this driver, in 24 hours and in the
   -- driver's own world: test accounts and real ones never see each other. A delivery is only for who
@@ -381,8 +412,9 @@ BEGIN
            ORDER BY COALESCE(r.completed_at, r.canceled_at, r.accepted_at, r.created_at) DESC, r.id LIMIT 5) x;
   SELECT COALESCE(jsonb_agg(jsonb_build_object('status', x.status, 'at', x.offered_at,
            'pickupKm', round((x.distance_m / 1000)::numeric, 1)) ORDER BY x.offered_at DESC), '[]') INTO v_recent
-    FROM (SELECT o.status, o.offered_at, o.distance_m FROM public.ride_offers o
-           WHERE o.driver_profile_id = v_dp.id ORDER BY o.offered_at DESC LIMIT 5) x;
+    -- Its time is over before the cron writes it down (00120).
+    FROM (SELECT CASE WHEN o.status = 'pending' AND o.expires_at <= now() THEN 'expired' ELSE o.status END AS status, o.offered_at, o.distance_m
+            FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.withdrawn_at IS NULL ORDER BY o.offered_at DESC LIMIT 5) x;
 
   -- What stops an offer right now, in the order the driver has to fix it: the filters of
   -- find_best_drivers that are about the driver. When that function gains one, it goes here too, or the
@@ -547,6 +579,67 @@ BEGIN
 END
 $function$;
 
+-- What the driver confirmed in a card, once. When the answer to one is lost nobody knows whether it
+-- arrived, and they can open another card with the same words, or close the app and open it again. So the
+-- server is the one that knows: the same id, or the same words within ten minutes, is the one that is
+-- already there, and its id comes back. They run as who calls them (SECURITY INVOKER), so the policies and
+-- the guards of the two tables (00653) look at the driver as when the app writes them itself.
+CREATE OR REPLACE FUNCTION public.send_assistant_ticket(p_id uuid, p_category text, p_subject text, p_text text)
+RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_uid  uuid := auth.uid();
+  v_text text := btrim(p_text);
+  v_id   uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'send_assistant_ticket: no session' USING ERRCODE = '42501';
+  END IF;
+  IF (p_id IS NOT NULL AND char_length(v_text) BETWEEN 1 AND 2000 AND char_length(btrim(p_subject)) BETWEEN 1 AND 120
+      AND p_category IN ('account_issue', 'payment_issue', 'ride_issue', 'other')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'send_assistant_ticket: invalid arguments' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT t.id INTO v_id FROM public.support_tickets t
+   WHERE t.user_id = v_uid AND (t.id = p_id OR (t.description = v_text AND t.created_at > now() - interval '10 minutes'))
+   ORDER BY t.id = p_id DESC, t.created_at DESC LIMIT 1;
+  IF v_id IS NULL THEN
+    INSERT INTO public.support_tickets (id, user_id, category, subject, description) VALUES (p_id, v_uid, p_category, btrim(p_subject), v_text)
+    RETURNING id INTO v_id;
+  END IF;
+  RETURN v_id;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.send_assistant_report(p_id uuid, p_ride_id uuid, p_type text, p_text text)
+RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_uid  uuid := auth.uid();
+  v_text text := btrim(p_text);
+  v_id   uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'send_assistant_report: no session' USING ERRCODE = '42501';
+  END IF;
+  -- The four matters of the card. An SOS is another thing: it texts the driver's contacts.
+  IF (p_id IS NOT NULL AND p_ride_id IS NOT NULL AND char_length(v_text) BETWEEN 1 AND 2000
+      AND p_type IN ('passenger_behavior', 'payment_dispute', 'vehicle_issue', 'safety_concern')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'send_assistant_report: invalid arguments' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT i.id INTO v_id FROM public.incident_reports i
+   WHERE i.reported_by = v_uid AND (i.id = p_id OR (i.ride_id = p_ride_id AND i.type = p_type::public.incident_type AND i.description = v_text
+     AND i.created_at > now() - interval '10 minutes'))
+   ORDER BY i.id = p_id DESC, i.created_at DESC LIMIT 1;
+  IF v_id IS NULL THEN
+    INSERT INTO public.incident_reports (id, ride_id, reported_by, type, description) VALUES (p_id, p_ride_id, v_uid, p_type::public.incident_type, v_text)
+    RETURNING id INTO v_id;
+  END IF;
+  RETURN v_id;
+END
+$function$;
+
 -- A message to the team, never a decision: one ticket, and later messages in it while it is open.
 CREATE OR REPLACE FUNCTION public.request_driver_review()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
@@ -656,7 +749,7 @@ BEGIN
   IF FOUND THEN
     RETURN CASE v_turn.state
       WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer,
-                                                  'closed', NOT public._assistant_provider_ready())
+                                                  'closed', NOT public._assistant_open())
       WHEN 'open' THEN jsonb_build_object('status', 'busy')
       ELSE jsonb_build_object('status', 'closed') END;
   END IF;
@@ -715,7 +808,8 @@ END
 $function$;
 
 -- Closes a turn once. status: ok (also the same answer again: the first reply was lost) | late
--- (somebody closed it before: nothing changes)
+-- (somebody closed it before: nothing changes). closed: this was the last one, the next question of
+-- this driver would be turned away; the app says it at once instead of when they have written it.
 CREATE OR REPLACE FUNCTION public.assistant_finish_turn(
   p_turn_id uuid, p_outcome text, p_answer jsonb, p_used_tools text[], p_model text,
   p_input_tokens integer, p_output_tokens integer, p_cost_micro_usd bigint)
@@ -736,13 +830,16 @@ BEGIN
          input_tokens = p_input_tokens, output_tokens = p_output_tokens, cost_micro_usd = v_cost
    WHERE id = p_turn_id AND state = 'open';
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('status', CASE WHEN EXISTS (SELECT 1 FROM public.assistant_turns t
-      WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN 'ok' ELSE 'late' END);
+    IF NOT EXISTS (SELECT 1 FROM public.assistant_turns t WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN
+      RETURN jsonb_build_object('status', 'late');
+    END IF;
+    RETURN jsonb_build_object('status', 'ok', 'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
   END IF;
   UPDATE public.assistant_spend SET micro_usd = GREATEST(micro_usd - v_turn.reserved_micro_usd + v_cost, 0)
    WHERE month = public._assistant_month(v_turn.started_at);
   UPDATE public.assistant_conversations SET last_turn_at = now() WHERE id = v_turn.conversation_id;
-  RETURN jsonb_build_object('status', 'ok');
+  -- After giving back what it did not spend: what this one had set aside may be what the next one needs.
+  RETURN jsonb_build_object('status', 'ok', 'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
 END
 $function$;
 
@@ -912,16 +1009,16 @@ DECLARE
 BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('get_my_assistant', 'assistant_my_approval', 'assistant_my_balance', 'assistant_my_trips', 'assistant_my_reputation',
-        'request_driver_review', 'rate_assistant_turn', 'admin_assistant_conversations', 'admin_assistant_turns', 'admin_assistant_stats',
+        'send_assistant_ticket', 'send_assistant_report', 'request_driver_review', 'rate_assistant_turn', 'admin_assistant_conversations', 'admin_assistant_turns', 'admin_assistant_stats',
         'assistant_reserve', 'assistant_begin_turn', 'assistant_finish_turn', 'assistant_set_provider', 'check_assistant_provider', 'prune_assistant_conversations',
-        '_assistant_day_start', '_assistant_month', '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_mode', '_assistant_provider_ready', '_assistant_fits', '_assistant_lease', '_assistant_left', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
+        '_assistant_day_start', '_assistant_month', '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_mode', '_assistant_provider_ready', '_assistant_fits', '_assistant_open', '_assistant_lease', '_assistant_left', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
         '_assistant_balance', '_assistant_online_minutes', '_assistant_trips', '_assistant_reputation', '_assistant_cap_mail',
         '_assistant_require_panel') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
     IF f.proname NOT LIKE '\_%' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f.sig);
     END IF;
-    IF f.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn|admin_assistant_)' THEN
+    IF f.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn|admin_assistant_)' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.sig);
     END IF;
   END LOOP;
@@ -945,16 +1042,16 @@ BEGIN
     END IF;
   END LOOP;
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|send_assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
-             <> (p.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn|admin_assistant_)'));
+             <> (p.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn|admin_assistant_)'));
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00801: wrong EXECUTE on %', v_bad;
   END IF;
   -- Every function a client can call takes the account from the session.
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn)'
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn)'
      AND (p.prosrc !~ 'auth\.uid\(\)' OR pg_get_function_identity_arguments(p.oid) ~* 'user');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00801: % does not take the account from the session', v_bad;

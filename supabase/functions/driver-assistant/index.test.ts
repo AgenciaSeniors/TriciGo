@@ -57,7 +57,7 @@ const BEGUN = {
 beforeEach(async () => {
   vi.resetModules();
   Object.assign(db, { user: { id: DRIVER }, authError: null, calls: [], replies: {
-    assistant_begin_turn: { data: BEGUN }, assistant_finish_turn: { data: { status: 'ok' } },
+    assistant_begin_turn: { data: BEGUN }, assistant_finish_turn: { data: { status: 'ok', closed: false } },
     assistant_my_balance: { data: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [] } },
     assistant_set_provider: { data: true },
   } });
@@ -233,6 +233,18 @@ describe('when it does not answer', () => {
     // One that failed and can be tried again does not close anything.
     model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
     expect((await ask(body({ text: 'Me van a disparar' }))).body).not.toHaveProperty('closed');
+  });
+  it('the last question that the money of the month pays for is answered, and closes it', async () => {
+    db.replies.assistant_finish_turn = { data: { status: 'ok', closed: true } };
+    expect((await ask()).body).toMatchObject({ status: 'ok', closed: true, answer: { facts: expect.any(Array) } });
+    // Also when the first word of the database about it was lost.
+    db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'ok', closed: true } }];
+    model.mockImplementation(async () => completion('responder', { frases: ['no_se'], accion: 'ninguna' }));
+    expect((await ask()).body).toMatchObject({ status: 'ok', closed: true });
+    // And one that failed offers no other try: there is nothing left to pay it with.
+    db.replies.assistant_finish_turn = { data: { status: 'ok', closed: true } };
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask()).body).toEqual({ status: 'off' });
   });
   it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
     vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));

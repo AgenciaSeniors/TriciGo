@@ -4,11 +4,11 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { assistantService, incidentService, supportService, type ReviewRequestRefusal } from '@tricigo/api';
-import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType, TicketCategory } from '@tricigo/types';
+import { assistantService, type ReviewRequestRefusal } from '@tricigo/api';
+import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType } from '@tricigo/types';
+import { newUuid } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
 import { Choice, Line, SoftBox, usePalette } from './parts';
-import { sameSince, sendOnce } from './sentMessages';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
 
@@ -71,9 +71,9 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const sending = useRef(false);
-  // Nobody knows whether one that failed arrived. The same words go again as the same message, however
-  // long this card stays open, and the server does not write them twice; other words are another one.
-  const last = useRef<{ sent: string; since: number } | null>(null);
+  // Nobody knows whether one that failed arrived. The same words go again with the same id, however long this
+  // card stays open, and other words are another message. From another card, the server knows them (00801).
+  const ids = useRef(new Map<string, string>());
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -91,18 +91,15 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
     sending.current = true;
     setState('sending');
     onProgress?.('out');
-    const parts = [userId, action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
-    const sent = JSON.stringify(parts);
-    if (last.current?.sent !== sent) last.current = { sent, since: sameSince() };
-    const { since } = last.current;
+    const text = message.trim();
+    const words = JSON.stringify([problem, text]);
+    const id = ids.current.get(words) ?? newUuid();
+    ids.current.set(words, id);
     try {
       if (action.type === 'ticket') {
-        const ticket = await sendOnce(parts, since, (id) =>
-          supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() }));
-        setTicketId(ticket.id);
+        setTicketId(await assistantService.sendTicket({ id, category, subject: t(TOPICS[category]), text }));
       } else if (action.type === 'incident') {
-        await sendOnce(parts, since, (id) =>
-          incidentService.createSafetyReport({ id, ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() }));
+        await assistantService.sendReport({ id, rideId: action.rideId, type: problem!, text });
       } else {
         const result = await assistantService.requestReview();
         if ('refused' in result) {

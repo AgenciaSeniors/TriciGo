@@ -16,8 +16,8 @@ const APPROVAL = {
 const BALANCE = {
   balanceTriciCoin: 12430, commissionPercent: 15, commissionTriciCoin: 117, sufficient: true, frozen: false,
   movements: [
-    { type: 'commission', amountTriciCoin: -450, at: '2026-12-22T21:10:00Z' },
-    { type: 'recharge', amountTriciCoin: 9800, at: '2026-12-21T14:00:00Z' },
+    { kind: 'commission', amountTriciCoin: -450, at: '2026-12-22T21:10:00Z' },
+    { kind: 'recharge', amountTriciCoin: 9800, at: '2026-12-21T14:00:00Z' },
   ],
 };
 const TRIPS = {
@@ -118,6 +118,19 @@ describe('balance', () => {
     expect(facts.M2).toMatch(/^Recarga · 21 dic.*: \+9,800 TriciCoin$/);
     expect(facts.falta).toBeUndefined();
   });
+  it('names each movement by what it is and by which way it went, as the history of the wallet', () => {
+    const name = (kind: string, amount: number, locale: Locale = 'es') => read('mi_saldo', { movements: [{ kind, amountTriciCoin: amount, at: null }] }, locale).facts.map((fact) => `${fact.label}: ${fact.value}`).join();
+    // A gift that arrives is a transfer_out in the ledger, and a tip or a penalty is an adjustment (00778).
+    expect([name('gift', 200), name('gift', -200), name('gift_reversal', -200), name('tip', 150), name('penalty', -90), name('ride', 850), name('transfer', 5), name('transfer', -5), name('adjustment', -5), name('something_new', 5)]).toEqual([
+      'Regalo recibido: +200 TriciCoin', 'Regalo enviado: −200 TriciCoin', 'Regalo revertido: −200 TriciCoin', 'Propina recibida: +150 TriciCoin', 'Penalización por cancelación: −90 TriciCoin',
+      'Viaje pagado con TriciCoin: +850 TriciCoin', 'Transferencia recibida: +5 TriciCoin', 'Transferencia enviada: −5 TriciCoin', 'Ajuste: −5 TriciCoin', 'Movimiento: +5 TriciCoin']);
+    // Every kind there is, also one that is added later, has its name in the three languages.
+    const kinds = new Set(readFileSync(new URL('../../tests/00778/kinds.psv', import.meta.url), 'utf8').split(/\r?\n/).filter((row) => row && !row.startsWith('#')).map((row) => row.split('|')[3]!));
+    expect(kinds.size).toBeGreaterThan(12);
+    for (const locale of LOCALES) for (const kind of kinds) for (const amount of [3, -3]) {
+      if (kind !== 'other') expect(name(kind, amount, locale), `${kind} ${locale}`).not.toMatch(/^(?:Movimiento|Movement|Movimento|undefined)/);
+    }
+  });
   it('works out the shortfall, so nobody else does', () => {
     const reading = read('mi_saldo', { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false });
     expect(reading.facts.find((fact) => fact.id === 'falta')?.value).toBe('4 TriciCoin');
@@ -148,9 +161,9 @@ describe('trips and offers', () => {
     const facts = values('mis_viajes_y_ofertas', TRIPS);
     expect(facts.V1).toMatch(/^Viaje · 22 dic.*: Terminado · 3,000 CUP · comisión 450 TriciCoin$/);
     expect(facts.V2).toMatch(/: Cancelado por el pasajero$/);
-    expect(facts.O1).toMatch(/: La tomó otro conductor · recogida a 2.4 km$/);
+    expect(facts.O1).toMatch(/: Ya no estaba disponible · recogida a 2.4 km$/);
     expect(facts.hoy_en_linea).toBe('Hoy, en línea: 1 h 35 min');
-    expect(facts.ultimo_pedido).toBe('El último pedido: A unos 6 km de ti');
+    expect(facts.ultimo_pedido).toBe('El último pedido: A unos 6 km de donde estás ahora');
   });
   it('turns what stops the offers into one sentence', () => {
     const blocked = (blockers: string[], locale: Locale = 'es') => says('mis_viajes_y_ofertas', { ...TRIPS, blockers }, locale)[0];
@@ -201,11 +214,29 @@ describe('trips and offers', () => {
     expect(first).toMatch(/^Nada de tu cuenta te impide/);
     expect(second).toBe('Las notificaciones están apagadas en tu teléfono: puede llegar una oferta sin que te enteres.');
   });
-  it('says that a request was out of reach', () => {
+  it('an offer that ended without the driver says nothing of why: it may have been taken, or canceled', () => {
+    // Both leave it superseded (accept_ride_v2, and 00753 when the ride is canceled).
+    const offer = (locale: Locale) => read('mis_viajes_y_ofertas', { ...TRIPS, offers: [{ ...TRIPS.offers[0], pickupKm: null }] }, locale).facts.find((fact) => fact.id === 'O1')!.value;
+    expect(LOCALES.map(offer)).toEqual(['Ya no estaba disponible', 'No longer available', 'Não estava mais disponível']);
+  });
+  it('says how far the last request is from where they are now, and not that this is why it did not come', () => {
     const data = { online: true, lastRequest: { distanceKm: 62, outsideRadius: true } };
-    expect(values('mis_viajes_y_ofertas', data).ultimo_pedido).toBe('El último pedido: A unos 62 km de ti, fuera de tu alcance');
-    expect(says('mis_viajes_y_ofertas', data)).toEqual(['El último pedido quedaba demasiado lejos para que te llegara.']);
-    expect(says('mis_viajes_y_ofertas', TRIPS).slice(1)).toEqual(['Hubo pocos pedidos para tu vehículo en el último día.', 'Ayer no estuviste en línea en ningún momento.', 'Abajo está tu último viaje.']);
+    expect(values('mis_viajes_y_ofertas', data).ultimo_pedido).toBe('El último pedido: A unos 62 km de donde estás ahora');
+    expect(says('mis_viajes_y_ofertas', data)).toEqual(['El último pedido quedaba lejos de donde estás ahora.']);
+    // Where they were when it was made, nobody knows.
+    for (const locale of LOCALES) expect(`${says('mis_viajes_y_ofertas', data, locale)} ${values('mis_viajes_y_ofertas', data, locale).ultimo_pedido}`).toMatch(/ahora|now|agora/);
+    expect(says('mis_viajes_y_ofertas', TRIPS).slice(1)).toEqual(['Hubo pocos pedidos para tu vehículo en el último día.', 'No hay registro de que ayer estuvieras en línea.', 'Abajo está tu último viaje.']);
+  });
+  it('does not say that they were not online on a day with offers: the record can have a hole', () => {
+    for (const locale of LOCALES) {
+      const data = { ...TRIPS, today: { onlineMinutes: 0, offers: 1 }, yesterday: { onlineMinutes: 0, offers: 2 } };
+      expect(says('mis_viajes_y_ofertas', data, locale).join(' ')).not.toMatch(/ayer|yesterday|ontem/i);
+      expect(Object.keys(values('mis_viajes_y_ofertas', data, locale)).filter((id) => /^(?:hoy|ayer)_/.test(id))).toEqual(['hoy_ofertas', 'ayer_ofertas']);
+      expect(says('mis_viajes_y_ofertas', { ...TRIPS, yesterday: { onlineMinutes: 0 } }, locale).join(' ')).not.toMatch(/ayer|yesterday|ontem/i);
+    }
+    expect(LOCALES.map((locale) => values('mis_viajes_y_ofertas', TRIPS, locale).ayer_en_linea)).toEqual(['Ayer, en línea: Sin registro', 'Yesterday, online: No record', 'Ontem, online: Sem registro']);
+    // Today, who has just gone online has no minute yet.
+    expect(values('mis_viajes_y_ofertas', { ...TRIPS, today: { onlineMinutes: 0, offers: 0 } }).hoy_en_linea).toBe('Hoy, en línea: 0 min');
   });
   it('shows a phone that lost the signal as what it is', () => {
     expect(values('mis_viajes_y_ofertas', { ...TRIPS, lastSignalMinutesAgo: 12 }).conectado).toBe('Ahora: En línea, sin señal hace 12 min');
@@ -235,7 +266,7 @@ describe('the three languages', () => {
     ['mis_viajes_y_ofertas', { ...TRIPS, warnings: ['balance', 'no_signal', 'alerts'], limits: { cargoOnly: true, maxDistanceKm: 3, noLongTrips: true } }],
     ['mi_aprobacion', { ...APPROVAL, status: 'rejected', reason: 'x', missing: ['selfie'], rejected: { national_id: null }, canRequestReview: false }],
     ['mi_aprobacion', { ...APPROVAL, lastRequestHoursAgo: 3, canRequestReview: false }],
-    ['mi_saldo', { ...BALANCE, sufficient: false, balanceTriciCoin: 20, frozen: true, movements: [...BALANCE.movements, { type: 'new_kind', amountTriciCoin: 1, at: null }] }],
+    ['mi_saldo', { ...BALANCE, sufficient: false, balanceTriciCoin: 20, frozen: true, movements: [...BALANCE.movements, { kind: 'new_kind', amountTriciCoin: 1, at: null }] }],
     ['mis_viajes_y_ofertas', { ...TRIPS, lastRequest: { distanceKm: 70, outsideRadius: true }, lastSignalMinutesAgo: 30 }],
     ['mi_reputacion', { ...REPUTATION, pauseMinutesLeft: 5 }],
   ];

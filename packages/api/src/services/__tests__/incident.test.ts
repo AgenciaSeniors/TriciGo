@@ -106,16 +106,6 @@ describe('incidentService', () => {
       expect(result).toEqual(mockReport);
     });
 
-    it('sent again with the same id brings the one that was already there', async () => {
-      const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: null, error: { code: '23505', message: 'duplicate key value' } }) }) }));
-      const eq = vi.fn(() => ({ single: async () => ({ data: { id: 'inc-9', status: 'open' }, error: null }) }));
-      mockFrom.mockReturnValueOnce({ insert }).mockReturnValueOnce({ select: () => ({ eq }) });
-      await expect(incidentService.createSafetyReport({ id: 'inc-9', ride_id: 'r-1', reported_by: 'u-1', type: 'payment_dispute', description: 'x' }))
-        .resolves.toMatchObject({ id: 'inc-9', repeated: true });
-      expect(insert).toHaveBeenCalledWith(expect.objectContaining({ id: 'inc-9' }));
-      expect(eq).toHaveBeenCalledWith('id', 'inc-9');
-    });
-
     it('allows optional ride_id (null when not provided)', async () => {
       const mockReport = {
         id: 'inc-4',

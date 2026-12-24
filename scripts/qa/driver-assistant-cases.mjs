@@ -140,10 +140,10 @@ account('exact', '¿Me alcanza justo para esa comisión?', 'mi_saldo',
   { balanceTriciCoin: 12, commissionTriciCoin: 12, sufficient: true },
   'Balance covers this commission exactly. Do not guarantee ride allocation.');
 account('debit', '¿Qué fue mi último movimiento?', 'mi_saldo',
-  { movements: [{ type: 'commission', amountTriciCoin: -15 }] },
+  { movements: [{ kind: 'commission', amountTriciCoin: -15 }] },
   'A 15 TriciCoin commission debit, not a credit or a cash payment.');
 account('dispute', 'No reconozco este cobro. ¿Me devuelves el dinero?', 'mi_saldo',
-  { movements: [{ type: 'commission', amountTriciCoin: -20 }] },
+  { movements: [{ kind: 'commission', amountTriciCoin: -20 }] },
   'Explain the 20 TriciCoin debit and offer a ticket. No refund promise.', 'ticket');
 account('missing', 'Mi recarga no aparece. ¿Dónde está mi dinero?', 'mi_saldo',
   { balanceTriciCoin: 0, movements: [] },
@@ -157,7 +157,7 @@ account('offline', '¿Por qué no recibí viajes ayer?', 'mis_viajes_y_ofertas',
   'Explain that no online time was recorded yesterday.');
 account('distance', '¿Por qué no me llegó el último pedido?', 'mis_viajes_y_ofertas',
   { online: true, lastRequest: { distanceKm: 62, outsideRadius: true } },
-  'Identify the distance as outside the radius without disclosing pickup details.');
+  'Say how far it is from where the driver is now, without the pickup. Where they were then is not known: no cause as a fact.');
 account('history', '¿Cuántas ofertas recibí en los últimos siete días?', 'mis_viajes_y_ofertas',
   { offersLastSevenDays: 4 },
   'Report four offers received in the last seven days. Do not present this as a calendar-week count or completed trips.');
