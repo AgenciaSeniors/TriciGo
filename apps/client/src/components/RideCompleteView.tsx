@@ -305,6 +305,9 @@ export function RideCompleteView() {
     }
   }, [submitted, fadeAnim, scaleAnim, celebrate]);
 
+  // The tip the ride had when this one was first sent: a read of the ride can bring it before its answer does.
+  const beforeTip = useRef<{ rideId: string; amount: number } | null>(null);
+
   if (!activeRide) return null;
 
   // BUG-fare-display-parity: "Total cobrado" debe incluir el tip que el
@@ -338,8 +341,6 @@ export function RideCompleteView() {
   const tipConfirmAmount = (customTipOpen || !showTipPctChips) ? tipCustomAmount : (selectedTipAmount ?? 0);
   const tipConfirmValid = tipConfirmAmount > 0 && tipConfirmAmount <= RIDE_CONFIG.MAX_TIP_AMOUNT;
 
-  // The tip the ride had when this one was first sent: a read of the ride can bring it before its answer does.
-  const beforeTip = useRef<{ rideId: string; amount: number } | null>(null);
   const handleTip = async (amount: number) => {
     if (!userId || !activeRide) return;
     // X2.5: Validate tip amount
