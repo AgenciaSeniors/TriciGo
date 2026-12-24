@@ -135,14 +135,14 @@ describe('service types', () => {
     await pressRow('Editar Moto');
     await typeInto(getField(a('service_types.col_min')), '600');
     await press(getButton(a('common.save')));
-    await waitFor(() => expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe(a('common.nothing_written')));
+    await waitFor(() => expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe(a('ops_errors.NOTHING_WRITTEN')));
     expect(screenText()).not.toContain(a('common.changes_saved'));
     await press(getButton(a('common.cancel')));
 
     await pressRow('Desactivar Moto');
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(writes).toHaveLength(2));
-    await waitFor(() => expect(screenText()).toContain(a('common.nothing_written')));
+    await waitFor(() => expect(screenText()).toContain(a('ops_errors.NOTHING_WRITTEN')));
     expect(queryAllButtons('Activar Moto')).toEqual([]);
   });
 
@@ -236,7 +236,7 @@ describe('zones', () => {
     await open(ZonesPage);
     await pressRow('Desactivar Aeropuerto');
     await press(inDialog(a('common.deactivate')));
-    await waitFor(() => expect(screenText()).toContain(a('common.nothing_written')));
+    await waitFor(() => expect(screenText()).toContain(a('ops_errors.NOTHING_WRITTEN')));
     expect(queryAllButtons('Activar Aeropuerto')).toEqual([]);
   });
 

@@ -660,7 +660,7 @@ export interface RecordWalletEntry {
 /**
  * RLS answers an update of somebody without permission with no row and no error: a role that changed
  * with the page open, or a session closed in another tab. Without this, the panel says it was saved.
- * The panel has the words for the code (`common.nothing_written`).
+ * The panel has the words for the code (`ops_errors.NOTHING_WRITTEN`).
  */
 function requireWrittenRow(rows: unknown[] | null): void {
   if (rows?.length) return;

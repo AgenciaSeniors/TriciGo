@@ -138,8 +138,7 @@
     "more_actions": "More actions",
     "activate": "Activate",
     "deactivate": "Deactivate",
-    "changes_saved": "Changes saved",
-    "nothing_written": "It was not saved: your account can no longer change it, or the row no longer exists. Reload the page."
+    "changes_saved": "Changes saved"
   },
   "header": {
     "panel_label": "Admin header",
@@ -4058,7 +4057,8 @@
     "driver_license_missing": "The driver's newest driver's license is missing or not verified.",
     "plate_in_use_elsewhere": "Another account is online with that plate right now. Confirm it once they go offline.",
     "invalid_decision": "That decision doesn't exist.",
-    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team."
+    "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team.",
+    "NOTHING_WRITTEN": "It was not saved: your account can no longer change it, or the row no longer exists. Reload the page."
   },
   "labels": {
     "other": "Other",

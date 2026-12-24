@@ -138,8 +138,7 @@
     "more_actions": "Mais ações",
     "activate": "Ativar",
     "deactivate": "Desativar",
-    "changes_saved": "Alterações salvas",
-    "nothing_written": "Não foi salvo: sua conta não pode mais alterar isto ou a linha não existe mais. Recarregue a página."
+    "changes_saved": "Alterações salvas"
   },
   "header": {
     "panel_label": "Cabeçalho do painel",
@@ -4058,7 +4057,8 @@
     "driver_license_missing": "A carteira de motorista mais recente do condutor está faltando ou não foi verificada.",
     "plate_in_use_elsewhere": "Outra conta está conectada agora com essa placa. Confirme-a quando ela se desconectar.",
     "invalid_decision": "Essa decisão não existe.",
-    "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica."
+    "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica.",
+    "NOTHING_WRITTEN": "Não foi salvo: sua conta não pode mais alterar isto ou a linha não existe mais. Recarregue a página."
   },
   "labels": {
     "other": "Outro",

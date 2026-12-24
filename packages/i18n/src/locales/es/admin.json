@@ -138,8 +138,7 @@
     "more_actions": "Más acciones",
     "activate": "Activar",
     "deactivate": "Desactivar",
-    "changes_saved": "Cambios guardados",
-    "nothing_written": "No se guardó: tu cuenta ya no puede cambiarlo o la fila ya no existe. Recarga la página."
+    "changes_saved": "Cambios guardados"
   },
   "header": {
     "panel_label": "Encabezado del panel",
@@ -4058,7 +4057,8 @@
     "driver_license_missing": "La licencia de conducción más reciente del conductor falta o no está verificada.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
-    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."
+    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico.",
+    "NOTHING_WRITTEN": "No se guardó: tu cuenta ya no puede cambiarlo o la fila ya no existe. Recarga la página."
   },
   "labels": {
     "other": "Otro",

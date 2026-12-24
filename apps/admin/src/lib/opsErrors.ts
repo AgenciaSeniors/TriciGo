@@ -71,6 +71,8 @@ const CODES = new Set([
   // 00726
   'not_found',
   'DRIVER_CANCELLATIONS_UNAVAILABLE',
+  // adminService: the server answered an update without the row (RLS, or the row is gone).
+  'NOTHING_WRITTEN',
 ]);
 
 /** Refusals that mean the row moved while it was on screen: the page should load it again. */

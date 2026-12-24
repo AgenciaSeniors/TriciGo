@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Car } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
+import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { ServiceTypeConfig } from '@tricigo/types';
@@ -15,7 +16,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DialogField } from '@/components/ui/DialogField';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
-import { notSavedText } from '@/lib/notSaved';
+import { opsErrorMessage } from '@/lib/opsErrors';
 
 /** The server writes the bicycle's prices from the moto's (00780). */
 const followsMoto = (config: ServiceTypeConfig) => config.slug === 'bicicleta_envio';
@@ -135,7 +136,8 @@ export default function ServiceTypesPage() {
       showToast('success', t('common.changes_saved'));
       void fetchConfigs();
     } catch (err) {
-      setSaveError(notSavedText(err, t));
+      setSaveError(err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : opsErrorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -148,7 +150,7 @@ export default function ServiceTypesPage() {
       setPendingToggle(null);
     } catch (err) {
       // The question stays open: the same button tries again.
-      showToast('error', notSavedText(err, t));
+      showToast('error', opsErrorMessage(err, t));
     }
   }
 

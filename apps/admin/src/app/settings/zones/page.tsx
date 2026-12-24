@@ -14,7 +14,7 @@ import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
 import { DialogField } from '@/components/ui/DialogField';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
-import { notSavedText } from '@/lib/notSaved';
+import { opsErrorMessage } from '@/lib/opsErrors';
 
 // No 'surge' label: zone surge was dropped in 00376 and 00790 moved the last such zone to
 // 'operational' (TG-138). An unknown type shows its raw value.
@@ -83,7 +83,7 @@ export default function ZonesPage() {
       showToast('success', t('common.changes_saved'));
       void fetchZones();
     } catch (err) {
-      setSaveError(notSavedText(err, t));
+      setSaveError(opsErrorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -96,7 +96,7 @@ export default function ZonesPage() {
       setPendingToggle(null);
     } catch (err) {
       // The question stays open: the same button tries again.
-      showToast('error', notSavedText(err, t));
+      showToast('error', opsErrorMessage(err, t));
     }
   }
 
