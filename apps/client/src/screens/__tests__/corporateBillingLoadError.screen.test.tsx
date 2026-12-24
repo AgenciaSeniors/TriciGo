@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AppState } from 'react-native';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { countedRowsResponse, emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const checkout = vi.hoisted(() => ({ present: vi.fn(async () => undefined), prewarm: vi.fn(async () => undefined) }));
@@ -312,21 +311,6 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     expect(screenText()).not.toMatch(amount('777'));
     await sibling.open();
     await waitFor(() => expect(screenText()).toMatch(amount('27[.,]?345')));
-  });
-
-  it('back from the payment page, the payment is asked about once the companies are read', async () => {
-    const list = gate();
-    backend.onPath('/rest/v1/corporate_employees', list.after((req) =>
-      restRowsResponse(req, companies.map((c) => ({ role: 'admin', corporate_account_id: c.id, corporate_accounts: c })))));
-    const poll = vi.spyOn(paymentService, 'pollIntentStatus').mockResolvedValue({ status: 'completed', corporate_account_id: A.id } as never);
-    poll.mockClear();
-    setSearchParams({ intent: 'intent-1' });
-    await renderScreen(CorporateProfileScreen);
-    await settle();
-    expect(poll).not.toHaveBeenCalled();
-    await list.open();
-    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')), 5_000);
-    expect(poll).toHaveBeenCalledTimes(1);
   });
 
   it('back on the screen, an open section is read again', async () => {

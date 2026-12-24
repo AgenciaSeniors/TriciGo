@@ -14,6 +14,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCompanyBilling } from '@/hooks/useCompanyBilling';
+import { useRechargeReturn, type RechargeReturnStatus } from '@/hooks/useRechargeReturn';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
@@ -37,6 +38,20 @@ const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }>
   auto_standard: { labelKey: 'service_type.auto_standard', defaultLabel: 'Auto' },
   auto_confort: { labelKey: 'service_type.auto_confort', defaultLabel: 'Confort' },
   mensajeria: { labelKey: 'service_type.mensajeria', defaultLabel: 'Mensajería' },
+};
+
+/** What the page says of the payment it was opened with (?intent=). A decline is not a result yet (TG-133). */
+const RETURN_TEXT: Record<RechargeReturnStatus, string> = {
+  checking: 'common:wallet.processing_recharge',
+  unread: 'corporate.return_unread',
+  processing: 'corporate.return_processing',
+  confirming: 'corporate.return_confirming',
+  unconfirmed: 'corporate.return_unconfirmed',
+  credited: 'corporate.recharge_success',
+  canceled: 'corporate.return_canceled',
+  declined: 'corporate.return_declined',
+  closed: 'corporate.return_closed',
+  refunded: 'corporate.return_refunded',
 };
 
 /** Put a word in bold inside a translated sentence: `{{name}}` is replaced by this mark, then split on it. */
@@ -275,10 +290,10 @@ export default function CorporateProfileScreen() {
   };
 
   /** The companies of one creator share a wallet: a payment to one changes the balance of all. */
-  const readCreditedWallet = (accountId: string) => {
+  const readCreditedWallet = useCallback((accountId: string) => {
     const owner = accountsRef.current.find((a) => a.id === accountId)?.created_by;
     return readCredited(accountId, accountsRef.current.filter((a) => owner && a.created_by === owner).map((a) => a.id));
-  };
+  }, [readCredited]);
 
   const retryBilling = async (accountId: string) => {
     setRetryingBilling(accountId);
@@ -436,49 +451,18 @@ export default function CorporateProfileScreen() {
     }
   };
 
-  // Handle return-URL from NETOPIA universal link: if `?intent=<id>` is
-  // present on mount, poll status and refresh balance. The bridge route
-  // (apps/client/app/app/client/profile/corporate.tsx) forwards us here.
+  // Back from NETOPIA with ?intent=<id> (forwarded by the bridge route,
+  // apps/client/app/app/client/profile/corporate.tsx). The check waits for the
+  // companies. A credited payment opens its company and reads its balance again.
   const { intent: returnIntent } = useLocalSearchParams<{ intent?: string }>();
-  const hasAccounts = accounts.length > 0;
-  const handledIntent = useRef<string | null>(null);
+  const { status: returnStatus, companyId: returnCompanyId } = useRechargeReturn(returnIntent, userId, accounts.length > 0);
+  const creditedCompanyId = returnStatus === 'credited' ? returnCompanyId : null;
   useEffect(() => {
-    // The list can arrive after the screen: the payment waits for it, and is asked about once.
-    if (!returnIntent || !hasAccounts || handledIntent.current === returnIntent) return;
-    handledIntent.current = returnIntent;
-    let cancelled = false;
-    let answered = false;
-    (async () => {
-      Toast.show({
-        type: 'info',
-        text1: t('common:wallet.processing_recharge', { defaultValue: 'Verificando tu pago…' }),
-      });
-      try {
-        const final = await paymentService.pollIntentStatus(returnIntent, 20, 2000);
-        if (cancelled) return;
-        answered = true;
-        if (final.status === 'completed') {
-          Toast.show({
-            type: 'success',
-            text1: t('corporate.recharge_success', { defaultValue: 'Recarga exitosa' }),
-          });
-          // Refresh first account's billing if expanded
-          const intentCorpId = final.corporate_account_id;
-          if (intentCorpId) {
-            setBillingExpanded(intentCorpId);
-            await Promise.all([readBilling(intentCorpId), readCreditedWallet(intentCorpId)]);
-          }
-        }
-      } catch {
-        // silent on return-url poll failure
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (!answered) handledIntent.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntent, hasAccounts]);
+    if (!creditedCompanyId) return;
+    setBillingExpanded(creditedCompanyId);
+    void readBilling(creditedCompanyId);
+    void readCreditedWallet(creditedCompanyId);
+  }, [creditedCompanyId, readBilling, readCreditedWallet]);
 
   const handleToggleReports = useCallback(async (accountId: string) => {
     if (reportsExpanded === accountId) {
@@ -561,6 +545,8 @@ export default function CorporateProfileScreen() {
         title={t('corporate.title', { defaultValue: 'Cuenta Corporativa' })}
         onBack={() => router.back()}
       />
+
+      {returnStatus && returnIntent && <RechargeReturnNotice status={returnStatus} intentId={returnIntent} />}
 
       {/* A fleet of drivers is separate from a company for rides, so this stays
           whatever the state of the request or the accounts below. */}
@@ -1327,6 +1313,33 @@ export default function CorporateProfileScreen() {
         </View>
       </BottomSheet>
     </Screen>
+  );
+}
+
+/** The payment that the person came back from, until they leave the screen. */
+function RechargeReturnNotice({ status, intentId }: { status: RechargeReturnStatus; intentId: string }) {
+  const { t } = useTranslation('rider');
+  const credited = status === 'credited';
+  // It can still be charged, or it was and we do not know: support finds it by its reference.
+  const open = status === 'processing' || status === 'confirming' || status === 'unconfirmed';
+  return (
+    <Card variant="outlined" padding="md" className="mt-4">
+      <View className="flex-row items-start gap-3">
+        <Ionicons
+          name={credited ? 'checkmark-circle-outline' : 'card-outline'}
+          size={22}
+          color={credited ? colors.success.DEFAULT : colors.primary[500]}
+        />
+        <View className="flex-1">
+          <Text variant="body" accessibilityLiveRegion="polite">{t(RETURN_TEXT[status])}</Text>
+          {open && (
+            <Text variant="caption" color="secondary" className="mt-2">
+              {t('corporate.return_reference', { reference: intentId.slice(0, 8).toUpperCase() })}
+            </Text>
+          )}
+        </View>
+      </View>
+    </Card>
   );
 }
 
