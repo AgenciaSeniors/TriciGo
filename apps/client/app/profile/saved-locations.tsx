@@ -419,7 +419,8 @@ export default function SavedLocationsScreen() {
         {selectedAddress && (
           <View className="flex-row items-center mt-3 p-3 rounded-lg bg-green-50">
             <Ionicons name="checkmark-circle" size={18} color="#16a34a" />
-            <Text variant="bodySmall" className="ml-2 flex-1 text-green-700" numberOfLines={2}>
+            {/* The box stays pale green in both themes, so its ink does not follow them. */}
+            <Text variant="bodySmall" className="ml-2 flex-1" style={{ color: colors.success.dark }} numberOfLines={2}>
               {shownAddress(selectedAddress.address)}
             </Text>
           </View>

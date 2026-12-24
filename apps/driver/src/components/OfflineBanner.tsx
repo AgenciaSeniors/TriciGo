@@ -141,7 +141,7 @@ export function OfflineBanner() {
                 {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
-                <Text variant="caption" className="text-red-800 font-medium">
+                <Text variant="caption" className="font-bold" style={{ color: '#1a1a1a' }}>
                   {m.retries}/3
                 </Text>
               )}

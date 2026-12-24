@@ -6,28 +6,32 @@
 // (see screens/__tests__/support/nativewindColors.ts). So `color="accent"` with
 // `text-green-600` paints orange. This compiles both, as the phone does, for the
 // two apps and the shared package.
+//
+// The surface behind each text comes from the elements around it in its own file
+// (their bg-* classes and their inline backgroundColor), never from the ink that
+// won: a box that stays light in the dark theme is measured as it is.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
+import * as theme from '@tricigo/theme';
 import { colors, cubanDark } from '@tricigo/theme';
-import { compileNativewind, contrast, hex, parseColor, type NativewindResolver, type Scheme } from '../screens/__tests__/support/nativewindColors';
+import { compileNativewind, contrast, hex, over, parseColor, type NativewindResolver, type Rgba, type Scheme } from '../screens/__tests__/support/nativewindColors';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'];
-const STATUS = /^(dark:)?text-(red|green|amber|orange|yellow)-\d+$/;
+const STATUS = /^(dark:)?text-(red|green|amber|orange|yellow|blue|sky)-\d+$/;
 
-/** What is behind the text: a white card in light, the navy card in dark, unless the text says otherwise here. */
-const PAGE: Record<Scheme, string> = { light: '#FFFFFF', dark: cubanDark.bg.elev1 };
-const OWN_SURFACE: Record<string, Partial<Record<Scheme, string>>> = {
-  // Tinted boxes that stay light in both themes.
-  'packages/ui/src/FareBreakdownCard.tsx text-orange-700': { light: '#FFF7ED', dark: '#FFF7ED' },
-};
+/** What is behind a text with no painted box around it: a white card in light, the navy card in dark. */
+const PAGE: Record<Scheme, Rgba> = { light: parseColor('#FFFFFF')!, dark: parseColor(cubanDark.bg.elev1)! };
 /** No screen draws these three. */
 const UNUSED = ['MultiCurrencyPrice.tsx', 'QuotaCard.tsx', 'StatCard.tsx'].map((f) => `packages/ui/src/${f}`);
 
-interface Ink { file: string; line: number; color: string; classes: string[]; fixed: boolean }
+/** An element around the text: its class lists, one per way it can be drawn, and its inline background. */
+interface Box { classes: string[][]; inline: Record<Scheme, Rgba[]> | 'unknown' | null }
+/** `inline`: the colour its own style gives it, when this can read it. */
+interface Ink { file: string; line: number; color: string; classes: string[]; status: boolean; inline: Record<Scheme, Rgba[]> | null; fixed: boolean; around: Box[] }
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -50,6 +54,55 @@ function classLists(node: ts.Node): string[] {
   return [];
 }
 
+/** The colours an inline value can take in each theme: a literal, a token of the theme, or a choice of two. */
+function inlineColors(node: ts.Expression): Record<Scheme, Rgba[]> | null {
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return inlineColors(node.expression);
+  if (ts.isConditionalExpression(node)) {
+    const [yes, no] = [inlineColors(node.whenTrue), inlineColors(node.whenFalse)];
+    if (!yes || !no) return null;
+    if (node.condition.getText() === 'isDark') return { light: no.light, dark: yes.dark };
+    return { light: [...yes.light, ...no.light], dark: [...yes.dark, ...no.dark] };
+  }
+  let value: unknown = ts.isStringLiteralLike(node) ? node.text : undefined;
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+    const path = node.getText().replace(/\[['"]?([\w-]+)['"]?\]/g, '.$1').split('.');
+    value = path.reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), theme);
+  }
+  const color = typeof value === 'string' ? parseColor(value) : null;
+  return color && { light: [color], dark: [color] };
+}
+
+/** The value of `color` in a style attribute. */
+function styleColor(attr: ts.JsxAttribute): ts.Expression | undefined {
+  let found: ts.Expression | undefined;
+  const look = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && node.name.getText() === 'color') found ??= node.initializer;
+    else ts.forEachChild(node, look);
+  };
+  look(attr);
+  return found;
+}
+
+/** The elements around a node, the nearest first. */
+function boxesAround(node: ts.Node): Box[] {
+  const out: Box[] = [];
+  for (let at = node.parent; at; at = at.parent) {
+    if (!ts.isJsxElement(at) || at.openingElement === node) continue;
+    const attr = (name: string) => at.openingElement.attributes.properties
+      .find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === name)?.initializer;
+    const className = attr('className');
+    let inline: Box['inline'] = null;
+    const look = (child: ts.Node): void => {
+      if (ts.isPropertyAssignment(child) && child.name.getText() === 'backgroundColor') inline = inlineColors(child.initializer) ?? 'unknown';
+      else ts.forEachChild(child, look);
+    };
+    const style = attr('style');
+    if (style) look(style);
+    out.push({ classes: (className ? classLists(className) : ['']).map((list) => list.split(/\s+/).filter(Boolean)), inline });
+  }
+  return out;
+}
+
 function inksOf(path: string): Ink[] {
   const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: Ink[] = [];
@@ -58,16 +111,19 @@ function inksOf(path: string): Ink[] {
       const attr = (name: string) => node.attributes.properties.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === name);
       const className = attr('className')?.initializer;
       const colors = attr('color')?.initializer;
-      for (const list of className ? classLists(className) : []) {
+      const inkNode = /\bcolor:/.test(attr('style')?.initializer?.getText() ?? '') ? styleColor(attr('style')!) : undefined;
+      for (const list of className ? classLists(className) : ['']) {
         const classes = list.split(/\s+/).filter(Boolean);
-        if (!classes.some((c) => STATUS.test(c))) continue;
         for (const color of colors ? classLists(colors) : ['primary']) {
           found.push({
             file: relative(ROOT, path).replace(/\\/g, '/'),
             line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
             color,
             classes,
-            fixed: classes.some((c) => c.startsWith('bg-')) || /^\{?\{[^?]*\bcolor:/.test(attr('style')?.initializer?.getText() ?? ''),
+            status: classes.some((c) => STATUS.test(c)),
+            inline: inkNode ? inlineColors(inkNode) : null,
+            fixed: inkNode !== undefined,
+            around: [{ classes: [classes], inline: null }, ...boxesAround(node.parent && ts.isJsxElement(node.parent) ? node.parent : node)],
           });
         }
       }
@@ -84,7 +140,10 @@ function inksOf(path: string): Ink[] {
           line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
           color: color && ts.isStringLiteralLike(color) ? color.text : 'primary',
           classes,
+          status: true,
+          inline: null,
           fixed: false,
+          around: [],
         });
       }
     }
@@ -101,13 +160,33 @@ const TEXT_COLORS = (() => {
   return Object.fromEntries([...block.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1]!, m[2]!.split(/\s+/)]));
 })();
 
-const inks = DIRS.flatMap((d) => files(join(ROOT, d))).flatMap(inksOf).filter((i) => !i.fixed && !UNUSED.includes(i.file));
+const texts = DIRS.flatMap((d) => files(join(ROOT, d))).flatMap(inksOf).filter((i) => !UNUSED.includes(i.file));
+const inks = texts.filter((i) => i.status && !i.fixed);
 
 describe('status inks in className (TG-100)', () => {
   let nw: NativewindResolver;
   beforeAll(async () => {
-    nw = await compileNativewind([...Object.values(TEXT_COLORS).flat(), ...inks.flatMap((i) => i.classes)]);
+    nw = await compileNativewind([
+      ...Object.values(TEXT_COLORS).flat(),
+      ...texts.flatMap((i) => [...i.classes, ...i.around.flatMap((box) => box.classes.flat())]),
+    ]);
   });
+
+  /** Every colour that can be behind a text. Null when a box is painted with a value this cannot read. */
+  function behind(around: Box[], scheme: Scheme): Rgba[] | null {
+    const [box, ...rest] = around;
+    if (!box) return [PAGE[scheme]];
+    if (box.inline === 'unknown') return null;
+    const own = box.inline ? box.inline[scheme] : box.classes.map((classes) => nw.resolve(classes, 'backgroundColor', scheme)?.color ?? null);
+    const found: Rgba[] = [];
+    for (const paint of own) {
+      if (paint && paint.a === 1) { found.push(paint); continue; }
+      const under = behind(rest, scheme);
+      if (!under) return null;
+      found.push(...under.map((base) => (paint ? over(paint, base) : base)));
+    }
+    return found;
+  }
 
   it('finds them in the two apps and in the shared package', () => {
     for (const dir of ['apps/client/', 'packages/ui/']) expect(inks.some((i) => i.file.startsWith(dir)), dir).toBe(true);
@@ -117,18 +196,45 @@ describe('status inks in className (TG-100)', () => {
     const home = readFileSync(join(ROOT, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
     expect(home).toContain("color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'onDark' : 'dark']");
     for (const tone of [colors.success, { dark: colors.error.dark, light: colors.error.onDark }]) {
-      expect(contrast(parseColor(tone.dark)!, parseColor(PAGE.light)!)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(parseColor(tone.light)!, parseColor(PAGE.dark)!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(parseColor(tone.dark)!, PAGE.light)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(parseColor(tone.light)!, PAGE.dark)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // Boxes that stay the same colour in both themes: a class would let the white ink of the dark theme win
+  // («Tarifa dinámica» was 1.01:1), so their texts carry the ink inline, and this measures it there.
+  it.each([
+    ['packages/ui/src/FareBreakdownCard.tsx', ['#92400E', '#1E40AF'], ['#FFF7ED', '#EFF6FF']],
+    ['apps/client/app/profile/saved-locations.tsx', ['#065F46'], ['#F0FDF4']],
+    ['apps/driver/src/components/OfflineBanner.tsx', ['#1A1A1A'], ['#CA8A04']],
+  ])('the fixed inks of %s read on their box', (file, expected, boxes) => {
+    const fixed = texts.filter((ink) => ink.file === file && ink.inline).flatMap((ink) =>
+      behind(ink.around, 'dark')!.map((surface) => ({ surface, inks: ink.inline!.dark })));
+    for (const box of boxes) {
+      const found = fixed.filter(({ surface }) => hex(surface) === box);
+      expect(found.flatMap(({ inks: paints }) => paints.map(hex)), box).toEqual(expect.arrayContaining(expected));
+      for (const { surface, inks: paints } of found) for (const paint of paints) expect(contrast(paint, surface), `${hex(paint)} on ${box}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // «Eliminar», «Cerrar sesión» and «Salir de la flota» while they are touched.
+  it.each(['light', 'dark'] as const)('the red of a destructive action reads while it is touched in %s', (scheme) => {
+    const red = nw.resolve(TEXT_COLORS.error!, 'color', scheme)!.color;
+    expect(contrast(over({ ...red, a: theme.stateOpacity.pressedText }, PAGE[scheme]), PAGE[scheme])).toBeGreaterThanOrEqual(4.5);
+    for (const file of ['MenuRow.tsx', 'fleet/FleetMembersList.tsx', 'fleet/FleetDashboard.tsx']) {
+      expect(readFileSync(join(ROOT, 'packages/ui/src', file), 'utf8'), file).toMatch(/pressed \? stateOpacity\.pressedText/);
     }
   });
 
   it.each(['light', 'dark'] as const)('each one paints at 4.5:1 or more in %s', (scheme) => {
     const low = inks.flatMap((ink) => {
       const painted = nw.resolve([...TEXT_COLORS[ink.color]!, ...ink.classes], 'color', scheme)!;
-      const name = painted.from.replace('dark:', '');
-      const surface = OWN_SURFACE[`${ink.file} ${name}`]?.[scheme] ?? PAGE[scheme];
-      const ratio = contrast(painted.color, parseColor(surface)!);
-      return ratio >= 4.5 ? [] : [`${ink.file}:${ink.line} paints ${painted.from} ${hex(painted.color)} on ${surface}: ${ratio.toFixed(2)}`];
+      const surfaces = behind(ink.around, scheme);
+      if (!surfaces) return [`${ink.file}:${ink.line}: the colour behind it cannot be read`];
+      return [...new Set(surfaces.map(hex))].flatMap((surface) => {
+        const ratio = contrast(over(painted.color, parseColor(surface)!), parseColor(surface)!);
+        return ratio >= 4.5 ? [] : [`${ink.file}:${ink.line} paints ${painted.from} ${hex(painted.color)} on ${surface}: ${ratio.toFixed(2)}`];
+      });
     });
     expect(low).toEqual([]);
   });

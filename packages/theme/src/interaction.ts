@@ -49,4 +49,6 @@ export const stateOpacity = {
   hint: 0.4,
   /** Pressed overlay */
   pressed: 0.08,
+  /** A text while it is touched. The red of «Eliminar» and «Cerrar sesión» still reads at 4.5:1 (TG-100). */
+  pressedText: 0.8,
 } as const;
