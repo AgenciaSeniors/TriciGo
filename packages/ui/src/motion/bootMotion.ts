@@ -1,4 +1,5 @@
 import { configureMotion, startMotion } from './motionStore';
+import { readFirstOpening } from './firstOpening';
 import { openingStarts } from './openingCover';
 import { SLOW_OPENINGS_TO_LOWER, type MotionDevice } from './level';
 
@@ -23,6 +24,7 @@ export function bootMotion(options: { device: MotionDevice; version: string; sto
   openingStarts();
   configureMotion({ device });
   startMotion();
+  readFirstOpening(storage);
   const previous = storage.getItem(KEY)
     .then((raw) => {
       const saved = raw ? (JSON.parse(raw) as { version?: string; count?: number }) : null;

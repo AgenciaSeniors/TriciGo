@@ -11,7 +11,7 @@ import { playTimings } from '@tricigo/screen-test/animated';
 import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { Text } from '@tricigo/ui/Text';
 import { bootMotion, configureMotion, getMotionLevel, OPENING_CAP_MS, OPENING_EXIT, openingCovers, OpeningSplash, resetMotionForTests, startMotion, OPENING_DRAW_CAP_MS, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
-import { openingLayout, openingTracks, OPENING_MS, OPENING_SETTLE_MS, OPENING_STILL_MS, track, type Box } from '@tricigo/ui/motion/openingTimeline';
+import { openingLayout, openingTracks, OPENING_MS, OPENING_SETTLE_MS, OPENING_STILL_MS, track, type Box, type Curve } from '@tricigo/ui/motion/openingTimeline';
 
 const GB = 1024 ** 3;
 const phone = (gb: number) => ({ os: 'android', totalMemory: gb * GB, apiLevel: 34, yearClass: null });
@@ -271,8 +271,8 @@ describe('what each phone sees', () => {
   });
 
   it('a track follows its curve: slow at both ends, or faster and faster', () => {
-    const middle = (curve: Parameters<typeof track>[3]) => {
-      const { inputRange, outputRange } = track(100, 0, 100, curve);
+    const middle = (curve: Curve) => {
+      const { inputRange, outputRange } = track(100, [[0, 0], [100, 1, curve]]);
       const at = (t: number) => outputRange[inputRange.findIndex((v) => Math.abs(v - t) < 1e-9)]!;
       return [at(0.25), at(0.5), at(0.75)];
     };

@@ -53,6 +53,7 @@
     "./motion": "./src/motion/index.ts",
     "./motion/level": "./src/motion/level.ts",
     "./motion/openingTimeline": "./src/motion/openingTimeline.ts",
+    "./motion/hopsTimeline": "./src/motion/hopsTimeline.ts",
     "./motion/openingCover": "./src/motion/openingCover.ts",
     "./hooks/useResponsive": "./src/hooks/useResponsive.ts",
     "./hooks/useSampledAnimatedValues": "./src/hooks/useSampledAnimatedValues.ts",

@@ -3,7 +3,8 @@ import type { MotionLevel } from '@tricigo/theme';
 // ============================================================
 // The opening of the app (TG-457), «El rayo abre la pantalla»: the pin of the
 // native splash steps aside and "TriciGo" comes out from behind it, the bolt of
-// the logo strikes between them, and the screen opens in two onto the app.
+// the logo strikes between them, and the screen opens in two onto the app. The
+// first one on a phone is another (hopsTimeline.ts).
 //
 // One clock (0 to 1) drives the pin, the name and the strike, so there is a
 // single animation on the interface thread. An interpolation with the native
@@ -56,27 +57,43 @@ export interface Track {
 
 const PIECES = 12;
 const CURVES = {
+  /** Slow at both ends: a long way. */
   inOut: (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2),
+  /** The same, gentler. */
+  soft: (t: number) => (t < 0.5 ? 2 * t ** 2 : 1 - (2 - 2 * t) ** 2 / 2),
+  /** Faster and faster: a fall. */
   in: (t: number) => t * t,
+  /** Slower and slower: a throw. */
+  out: (t: number) => 1 - (1 - t) ** 2,
 } as const;
+export type Curve = keyof typeof CURVES;
 
-/** From 0 to 1 between two moments of a clock of `totalMs`, along a curve. */
-export function track(totalMs: number, fromMs: number, toMs: number, curve: keyof typeof CURVES): Track {
-  const steps = Array.from({ length: PIECES + 1 }, (_, i) => i / PIECES);
-  return {
-    inputRange: steps.map((t) => (fromMs + (toMs - fromMs) * t) / totalMs),
-    outputRange: steps.map(CURVES[curve]),
-    extrapolate: 'clamp',
-  };
+/** A value at given moments of a clock of `totalMs`, each reached along its curve. */
+export function track(totalMs: number, points: ReadonlyArray<readonly [ms: number, value: number, curve?: Curve]>): Track {
+  const [first, ...rest] = points;
+  const inputRange = [first![0] / totalMs];
+  const outputRange = [first![1]];
+  let [fromMs, from] = first!;
+  for (const [ms, value, curve = 'soft'] of rest) {
+    // Standing still needs no pieces.
+    const pieces = value === from ? 1 : PIECES;
+    for (let piece = 1; piece <= pieces; piece++) {
+      const t = piece / pieces;
+      inputRange.push((fromMs + (ms - fromMs) * t) / totalMs);
+      outputRange.push(from + (value - from) * CURVES[curve](t));
+    }
+    [fromMs, from] = [ms, value];
+  }
+  return { inputRange, outputRange, extrapolate: 'clamp' };
 }
 
 export function openingTracks() {
   const total = OPENING_MS.full;
   return {
     /** The pin goes to the left and the name comes out. */
-    aside: track(total, OPENING_STILL_MS, 880, 'inOut'),
+    aside: track(total, [[OPENING_STILL_MS, 0], [880, 1, 'inOut']]),
     /** The bolt strikes from top to bottom. */
-    strike: track(total, 1360, 1700, 'in'),
+    strike: track(total, [[1360, 0], [1700, 1, 'in']]),
   };
 }
 
@@ -100,7 +117,7 @@ const EDGE = 28;
 /** Two pieces of the same half overlap: turned edges side by side let light through. */
 const OVERLAP = 12;
 /** The pin that shows in the 120 dp picture of the native splash. */
-const PIN_GLYPH = { width: 47.8, height: 56.4 };
+export const PIN_GLYPH = { width: 47.8, height: 56.4 };
 /** The narrowest screen where the pin and the name fit at their size. */
 const FULL_WIDTH = 330;
 

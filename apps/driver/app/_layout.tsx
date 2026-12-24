@@ -372,6 +372,11 @@ function RootLayoutInner() {
         tagline="Modo conductor · Cuba"
         pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
+        vehicles={{
+          moto: require('../assets/opening/moto.png'),
+          auto: require('../assets/opening/auto.png'),
+          triciclo: require('../assets/opening/triciclo.png'),
+        }}
         onMeasured={reportOpening}
       />
     </GestureHandlerRootView>
