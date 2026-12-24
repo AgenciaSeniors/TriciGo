@@ -1078,7 +1078,12 @@ export const rideService = {
       roadDistance = route.distance_m;
       displayDuration = calculateTripDuration(route.distance_m, params.service_type);
     } else {
-      const straightLine = haversineDistance(pickup, dropoff);
+      // TG-353: through every stop, like the route it stands in for. The fare's
+      // fallback below stays the direct line (00633).
+      let straightLine = 0;
+      for (let i = 1; i < allRoutePoints.length; i++) {
+        straightLine += haversineDistance(toGeo(allRoutePoints[i - 1]!), toGeo(allRoutePoints[i]!));
+      }
       roadDistance = estimateRoadDistance(straightLine);
       // TG-107: the same speed model as with a route, so the trip in progress agrees.
       displayDuration = calculateTripDuration(roadDistance, params.service_type);

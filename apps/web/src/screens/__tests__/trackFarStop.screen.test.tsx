@@ -341,3 +341,40 @@ it('the focus stays in the dialog while the stop is sent', async () => {
   }
   await act(async () => { answer(json({ id: 'x' }, { status: 201 })); });
 });
+
+// TG-353, cross-review r9 (R1): the minutes a stop adds count from the ones the trip shows. A car trip
+// of 6000 m (914 s) that support moved to a triciclo keeps its 914 s, and with a 1 km stop the server
+// sets the triciclo's minutes for 7000 m (26): 10 more, not the 4 of the triciclo's own 6000 m.
+describe('the minutes a stop adds', () => {
+  function rideWith(durationS: number, extraKm = 1) {
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: extraKm, extra_fare_cup: extraKm > 0 ? 300 : 0, new_total_cup: 1550 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      id: RIDE_ID, customer_id: RIDER_ID, driver_id: '22222222-2222-4222-8222-222222222222', status: 'in_progress',
+      service_type: 'triciclo_basico', ride_mode: 'passenger', payment_method: 'cash',
+      pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Vedado',
+      pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
+      estimated_fare_cup: 1250, estimated_fare_trc: 1250, discount_amount_cup: 0, estimated_distance_m: 6000,
+      estimated_duration_s: durationS, surge_multiplier: 1, created_at: new Date().toISOString(), canceled_at: null,
+      share_token: null, is_scheduled: false, scheduled_at: null,
+    }]));
+  }
+
+  it('count from the minutes stored after a service change', async () => {
+    rideWith(914);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('+10 min'));
+  });
+
+  it('count from the vehicle minutes the trip already has', async () => {
+    rideWith(1320);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('+4 min'));
+  });
+
+  it('add nothing for a stop on the way, which keeps the stored minutes (cross-review r10, R1)', async () => {
+    rideWith(914, 0);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('Parque Trillo'));
+    await waitFor(() => expect(screenText()).toContain('+0 min'));
+  });
+});
