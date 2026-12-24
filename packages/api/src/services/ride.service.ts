@@ -78,7 +78,7 @@ import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
-import { validate, createRideSchema } from '../schemas';
+import { validate, createRideSchema, uuidSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
@@ -118,11 +118,15 @@ function bookingDraftText(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
-/** The fields of a booking the sheet recomputes when it refreshes the price. */
+/**
+ * The fields of a booking the sheet recomputes when it refreshes the price. The promotion is one of
+ * them (TG-84): a code stops being sent when a partner place gives more, and it is refused as already
+ * used once the ride whose answer was lost is saved. As part of the key, either booked a second ride.
+ */
 const QUOTE_FIELDS = [
   'estimated_fare_cup', 'estimated_distance_m', 'estimated_duration_s', 'base_fare_cup',
   'per_km_rate_cup', 'per_minute_rate_cup', 'min_fare_cup', 'surge_multiplier',
-  'stops_surcharge_cup', 'pricing_rule_id', 'discount_amount_cup', 'insurance_premium_cup',
+  'stops_surcharge_cup', 'pricing_rule_id', 'promo_code_id', 'discount_amount_cup', 'insurance_premium_cup',
 ] as const;
 
 /** A booking draft without its quote: what the rider chose. */
@@ -1313,6 +1317,11 @@ export const rideService = {
      * throws BOOKING_CHANGED; the caller has already told the rider to confirm again.
      */
     stillConfirmed?: () => boolean;
+    /**
+     * An earlier request of this same scheduled ride was saved, with another promotion than the one
+     * sent now: the ride returned is that one, as it was confirmed the first time (TG-84).
+     */
+    onEarlierBookingKept?: () => void;
   }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
@@ -1377,7 +1386,9 @@ export const rideService = {
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
+    const otherPromo = !!scheduledKey && !!previous && (previous.params.promo_code_id ?? null) !== (validParams.promo_code_id ?? null);
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    let savedBefore = !!recovered;
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
@@ -1591,6 +1602,8 @@ export const rideService = {
         if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
           const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
           if (existing) {
+            // Meeting its own id: an earlier request got there first.
+            if (error.code === '23505') savedBefore = true;
             data = existing;
             error = null;
             // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
@@ -1899,6 +1912,7 @@ export const rideService = {
     // The earlier request was saved, and is now whole, but it is not the draft just
     // confirmed: the screens open the active ride and say so (TG-10 review v4, B1).
     if (earlierBookingKept) throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
+    if (savedBefore && otherPromo) options?.onEarlierBookingKept?.();
     return bookedRide;
   },
 
@@ -2982,11 +2996,11 @@ export const rideService = {
     if (!rpcError) {
       const result = (rpcData ?? {}) as Record<string, unknown>;
       const { promotion_id: id, discount_amount: discount, error: reason } = result;
-      if (result.valid === true && typeof id === 'string' && id !== '' && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
+      if (result.valid === true && uuidSchema.safeParse(id).success && typeof discount === 'number' && Number.isFinite(discount) && discount >= 0) {
         return {
           valid: true,
           // Minimal Promotion stub — callers only need id + code + type.
-          promotion: { id, code: result.code, type: result.type } as Promotion,
+          promotion: { id: id as string, code: result.code, type: result.type } as Promotion,
           discountAmount: discount,
         };
       }
@@ -3062,13 +3076,14 @@ export const rideService = {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('get_my_signup_promotion');
     if (error) {
-      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '')) return null;
+      // This function missing, and no other one: a helper it calls that is missing is a failed read.
+      if (error.code === 'PGRST202' || /could not find the function (public\.)?get_my_signup_promotion\b/i.test(error.message ?? '')) return null;
       logger.warn('get_my_signup_promotion_failed', { error: error.message });
       throw error;
     }
     if (Array.isArray(data) && data.length === 0) return null;
     const row = (Array.isArray(data) ? data[0] : null) as {
-      code?: string;
+      code?: unknown;
       type: Promotion['type'];
       discount_percent: number | string | null;
       discount_fixed_cup: number | string | null;
@@ -3076,7 +3091,7 @@ export const rideService = {
       valid_until: string | null;
       signup_code: string;
     } | null;
-    if (!row?.code) throw new Error('get_my_signup_promotion: unexpected answer');
+    if (typeof row?.code !== 'string' || !row.code.trim()) throw new Error('get_my_signup_promotion: unexpected answer');
     return {
       code: row.code,
       type: row.type,

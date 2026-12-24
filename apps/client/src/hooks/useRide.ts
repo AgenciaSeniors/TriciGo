@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService, partnerPlaceService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
@@ -15,7 +15,7 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -145,8 +145,27 @@ let fareRequestSeq = 0;
  * cancel waits, so "the same ride on screen" no longer says whose loading it is (TG-10 review v3, B1).
  */
 let rideLoadingHolder = 0;
-/** How long a request waits for the partner place's discount, when the tap came before it. */
-const PARTNER_DISCOUNT_WAIT_MS = 5000;
+
+/**
+ * What the rider confirms: the trip and its hour, the service (a delivery by moto is not a ride by moto),
+ * its package, who rides, the notes, who pays, the shared seats and the code in the field. A tap on
+ * "Aplicar" is a change too: the discount on screen is another one from then on.
+ */
+const confirmedOf = (d: ReturnType<typeof useRideStore.getState>['draft'], promo: PromoEntry): string =>
+  JSON.stringify([fareRouteOf(d), d.serviceType, selectedFareSlug(d), d.serviceType === 'mensajeria' ? d.delivery : null, d.guest,
+    d.pickup?.notes, d.dropoff?.notes, d.paymentMethod, d.walletRatio, d.corporateAccountId, d.shareRide, d.passengerCount,
+    promo.id, promo.taps]);
+
+/**
+ * The code that goes with the ride: the one in the field with a discount that counts now. The server
+ * takes the larger of its discount and the partner place's, and spends its use even when it loses or
+ * takes nothing off (00559, 00665). A code the home put there does not go for that.
+ */
+function promoToSend(s: Parameters<typeof promoResultOf>[0], partnerDiscountCup: number) {
+  const r = promoResultOf(s);
+  if (!r?.valid) return null;
+  return s.promoEntry.origin === 'home' && (!(r.discountAmount > 0) || partnerDiscountWins(r.discountAmount, partnerDiscountCup)) ? null : r;
+}
 
 /**
  * Ride actions for the customer flow.
@@ -486,8 +505,7 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it.
-   *  Undefined while the sheet has no answer yet. */
+  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it. */
   const confirmRide = useCallback(async (opts?: { partnerDiscountCup?: number }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
@@ -514,11 +532,13 @@ export function useRideActions() {
     // BUG-213: the ride must carry the price of the vehicle it is for. The store
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
-    const { draft: d, fareEstimate: selectedFare, promoResult: lastPromoResult, motoReplacement, guestRidesEnabled: dual, promoEntry: { origin: promoOrigin } } = useRideStore.getState();
+    const { draft: d, fareEstimate: selectedFare, promoResult: lastPromoResult, motoReplacement, guestRidesEnabled: dual, promoEntry, promoBooking } = useRideStore.getState();
     // TG-84: the ride goes with the discount of the fare it carries, or with none. The store keeps
     // what is sent: a canceled ride carries its code to the next booking only if it had one.
     const promoResult = promoResultOf(useRideStore.getState());
     if (promoResult !== lastPromoResult) setPromoResult(promoResult);
+    const sentPromo = promoToSend(useRideStore.getState(), opts?.partnerDiscountCup ?? 0);
+    const confirmedFare = promoFareOf(useRideStore.getState());
     const guestRequired = !!motoReplacement?.guestRequired;
     const guestOptionsAllowed = allowsGuestRide({
       cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
@@ -555,20 +575,35 @@ export function useRideActions() {
     // addresses): turning "Programar" on or off, or changing the hour, while one of
     // them is pending sent the copy captured here (a ride now for a ride for later, or
     // the old hour). Each await is followed by this check, and so is the request: a
-    // changed schedule sends nothing and the rider confirms again.
+    // changed schedule sends nothing and the rider confirms again. The same for the trip, the
+    // vehicle, the payment and the code (TG-84): what is on screen is no longer what was tapped. A
+    // booking the rider closed meanwhile sends nothing either, and there is nobody to tell.
     const scheduleIdentity = d.scheduledAt ? d.scheduledAt.getTime() : null;
-    const scheduleChanged = () => {
-      const now = useRideStore.getState().draft.scheduledAt;
-      if ((now ? now.getTime() : null) === scheduleIdentity) return false;
+    const confirmed = confirmedOf(d, promoEntry);
+    // The code's answer can also change by itself, when the price is refreshed. At the fare that was
+    // confirmed, or with a code that is refused at any fare, the total on screen is another one.
+    const discountChanged = (now: ReturnType<typeof useRideStore.getState>) => {
+      const answer = promoResultOf(now);
+      if (!answer || now.promoValidating) return false;
+      if (answer.valid && promoFareOf(now) !== confirmedFare) return false;
+      const wouldSend = promoToSend(now, opts?.partnerDiscountCup ?? 0);
+      return wouldSend?.promotionId !== sentPromo?.promotionId || wouldSend?.discountAmount !== sentPromo?.discountAmount;
+    };
+    const bookingChanged = () => {
+      const now = useRideStore.getState();
+      const closed = now.promoBooking !== promoBooking;
+      const hourChanged = (now.draft.scheduledAt ? now.draft.scheduledAt.getTime() : null) !== scheduleIdentity;
+      if (!closed && confirmedOf(now.draft, now.promoEntry) === confirmed && !discountChanged(now)) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
-      const message = i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' });
+      if (closed) return true;
+      const message = hourChanged
+        ? i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
+        : i18next.t('rider:ride.changed_confirm_again', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' });
       setError(message);
-      Toast.show({
-        type: 'info',
-        text1: i18next.t('common:schedule.check_hour', { defaultValue: 'Revisa la hora del viaje' }),
-        text2: message,
-      });
+      Toast.show(hourChanged
+        ? { type: 'info', text1: i18next.t('common:schedule.check_hour', { defaultValue: 'Revisa la hora del viaje' }), text2: message }
+        : { type: 'info', text1: message });
       return true;
     };
     if (!d.pickup || !d.dropoff) {
@@ -611,7 +646,7 @@ export function useRideActions() {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (bookingChanged()) return;
           // Bug 26 / TG-81: the 20 % margin lives in walletCoversFare, shared with the booking card.
           if (!walletCoversFare(bal.available, selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
@@ -651,7 +686,7 @@ export function useRideActions() {
         if (userId) {
           const walletPart = selectedFare.estimated_fare_cup * (d.walletRatio ?? 0.5);
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (bookingChanged()) return;
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
@@ -688,7 +723,7 @@ export function useRideActions() {
         // Bugfix: method is `getAccount`, not `getAccountDetails` —
         // same return shape (CorporateAccount).
         const freshAccount = await corporateService.getAccount(d.corporateAccountId);
-        if (scheduleChanged()) return;
+        if (bookingChanged()) return;
         // AUD-013 / BUG-073: monthly_budget_trc = 0 means UNLIMITED — the server trigger
         // (tg_rides_validate_corporate) only enforces budget when > 0, and web book/page.tsx
         // already guards with the same > 0 check. Without it, a default (0) budget computes a
@@ -710,7 +745,7 @@ export function useRideActions() {
       } catch (corpErr) {
         logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
         // Allow ride to proceed — server will enforce budget limits
-        if (scheduleChanged()) return;
+        if (bookingChanged()) return;
       }
     }
 
@@ -774,26 +809,13 @@ export function useRideActions() {
         } catch { /* fall through to coordinates */ }
         return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
       };
-      // The server takes the larger of the code's discount and the partner place's, and spends the
-      // code's use even when it loses (00559, 00665). A code the home put there does not go to lose,
-      // so when the tap came before the sheet had the place's answer, it is read here, on the fare
-      // that is sent. With no answer in time the code goes: it is the price on the button.
-      const partnerDiscountCup = async (at: { latitude: number; longitude: number }): Promise<number> => {
-        if (!promoResult?.valid || promoOrigin !== 'home' || d.corporateAccountId) return 0;
-        if (opts?.partnerDiscountCup !== undefined) return opts.partnerDiscountCup;
-        const read = partnerPlaceService
-          .getDiscountForDropoff(at.latitude, at.longitude, discountBaseCup(selectedFare), isDelivery ? 'cargo' : 'passenger')
-          .then((place) => (place.found ? place.discount_cup ?? 0 : 0), () => 0);
-        return Promise.race([read, new Promise<number>((resolve) => setTimeout(() => resolve(0), PARTNER_DISCOUNT_WAIT_MS))]);
-      };
-      const [pickupAddressFinal, dropoffAddressFinal, partnerCup] = await Promise.all([
+      const [pickupAddressFinal, dropoffAddressFinal] = await Promise.all([
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
-        partnerDiscountCup(d.dropoff.location),
       ]);
-      if (scheduleChanged()) return;
-      const sentPromo = promoResult?.valid && !partnerDiscountWins(promoResult.discountAmount, partnerCup) ? promoResult : null;
+      if (bookingChanged()) return;
 
+      let keptEarlierBooking = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: effectiveServiceType,
@@ -885,7 +907,8 @@ export function useRideActions() {
         recoverResponse: dual || guestRequired,
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
-        stillConfirmed: () => !scheduleChanged(),
+        stillConfirmed: () => !bookingChanged(),
+        onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
@@ -909,10 +932,15 @@ export function useRideActions() {
         Toast.show({
           type: 'success',
           text1: i18next.t('common:schedule.done_title', { defaultValue: 'Viaje programado' }),
-          text2: i18next.t('common:schedule.done_msg', {
-            when: formatScheduledAt(d.scheduledAt, i18next.language),
-            defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
-          }),
+          text2: keptEarlierBooking
+            ? i18next.t('common:schedule.kept_first_msg', {
+              when: formatScheduledAt(d.scheduledAt, i18next.language),
+              defaultValue: '{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.',
+            })
+            : i18next.t('common:schedule.done_msg', {
+              when: formatScheduledAt(d.scheduledAt, i18next.language),
+              defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
+            }),
           visibilityTime: 6000,
         });
         router.push('/(tabs)/rides');
@@ -995,7 +1023,7 @@ export function useRideActions() {
 
       scheduleSearchTimeout();
     } catch (err) {
-      // The schedule changed before the INSERT: nothing was sent, and scheduleChanged()
+      // The booking changed before the INSERT: nothing was sent, and bookingChanged()
       // already asked the rider to confirm again.
       if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') return;
       logger.error('confirmRide failed', {
@@ -1148,9 +1176,14 @@ export function useRideActions() {
     // (00658/00665). An applied code stays for the next booking, which
     // validates it again without a tap; resetAll() would empty the field.
     const switchingToMoto = reason === 'moto_deportiva_fallback';
-    // A code of the home that did not go with the ride is not carried: the home offers it again.
-    const homeCodeNotSent = entryBefore.origin === 'home' && !activeRide.promo_code_id;
-    const codeToCarry = resultBefore?.valid && !homeCodeNotSent && !(switchingToMoto && bookingStep) ? codeBefore.trim() : '';
+    // Only the code that went with this ride: with two rides, the field may hold the code of the other
+    // one, or of a booking on hold, which stays as it is. A code of the home that was not sent is not
+    // carried either: the home offers it again.
+    const codeOfThisRide = !bookingStep && !!resultBefore?.valid && !!activeRide.promo_code_id
+      && resultBefore.promotionId === activeRide.promo_code_id;
+    const codeToCarry = codeOfThisRide ? codeBefore.trim() : '';
+    // Never over a booking or a code started while the server answered.
+    const carryCode = () => { const s = useRideStore.getState(); if (codeToCarry && !s.bookingStep) s.carryPromoCode(codeToCarry); };
     const dual = state.trackingRideSlots || state.guestRidesEnabled;
     const loadingHold = ++rideLoadingHolder;
     const release = () => { if (rideLoadingHolder === loadingHold) setLoading(false); };
@@ -1221,7 +1254,7 @@ export function useRideActions() {
       // untouched home, never over a booking or a code started since (TG-114 review v5, R1-01).
       const now = useRideStore.getState();
       const untouched = now.flowStep === 'idle' && !now.promoCode.trim() && !now.promoResult;
-      if (codeToCarry && (shownNow || untouched)) now.carryPromoCode(codeToCarry);
+      if (shownNow || untouched) carryCode();
       announce();
       return 'canceled';
     } catch (err) {
@@ -1271,7 +1304,7 @@ export function useRideActions() {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
         dismiss();
         // Only a ride closed as canceled gave the code's use back; a completed one spent it.
-        if (codeToCarry && closedAs === 'canceled') useRideStore.getState().carryPromoCode(codeToCarry);
+        if (closedAs === 'canceled') carryCode();
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.already_closed_title', { defaultValue: 'El viaje ya se había cerrado' }),

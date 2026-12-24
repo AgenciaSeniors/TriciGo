@@ -862,7 +862,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, checkFailed: false },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, checkFailed: false },
         promoCode: ' review25 ',
       });
     });
@@ -1273,7 +1273,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       await sleep(50);
     }
     const discount = (percent: number) => () =>
-      json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent), promotion_id: PROMO_ID });
+      json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor((fares().at(-1) ?? 0) * percent) });
 
     async function tapAndCheck(expectedFares: number[], price: string) {
       await press(getButton('Aplicar'));
@@ -1368,7 +1368,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
   // The trip is priced again every 60 s, also while "Aplicar" waits for its answer.
   describe('the price changes during "Aplicar"', () => {
     const fares = () => requests('/rest/v1/rpc/validate_promo_code').map((req) => (req.body as { p_fare_amount: number }).p_fare_amount);
-    const tenPercent = (fare: number) => json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor(fare * 0.1), promotion_id: PROMO_ID });
+    const tenPercent = (fare: number) => json({ valid: true, promotion_id: PROMO_ID, discount_amount: Math.floor(fare * 0.1) });
     const original = MIN_FARE.triciclo_basico!;
     afterEach(() => { MIN_FARE.triciclo_basico = original; });
 

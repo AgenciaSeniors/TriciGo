@@ -324,6 +324,7 @@
     "location_off_body": "Activa el permiso de ubicación para centrar el mapa donde estás.",
     "request": "Solicitar viaje",
     "request_offline": "Necesitas conexión para solicitar un viaje.",
+    "changed_confirm_again": "Cambiaste el viaje. Revisa y confirma de nuevo.",
     "searching_driver": "Buscando conductor...",
     "search_expired_title": "No encontramos conductor",
     "search_expired_msg": "Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.",
