@@ -138,6 +138,37 @@ it('leaves no space for the clock while changes wait to be sent, with connection
   await waitFor(() => expect(paddingTop(byTestId('ride-choices'))).toBeGreaterThanOrEqual(CLOCK));
 });
 
+it('takes it from the ride on screen too', async () => {
+  await openHome(2);
+  await press(getButton(new RegExp(label('guest_ride'))));
+  await waitFor(() => expect(document.querySelector('[data-testid="home-scroll"]')).toBeNull());
+  const ride = () => paddingTop(byTestId('safe-area-view'));
+  expect(ride()).toBeLessThan(CLOCK);
+  // A ride of their own, alone, has no bar over it.
+  await act(async () => {
+    useRideStore.setState({ guestRidesEnabled: false });
+    useRideStore.getState().replaceActiveRides({ [rides[0]!.id]: rides[0] } as never);
+  });
+  await waitFor(() => expect(document.querySelector('[data-testid="ride-choices"]')).toBeNull());
+  expect(ride()).toBeGreaterThanOrEqual(CLOCK);
+});
+
+it('takes it from the booking of another ride too', async () => {
+  await openHome(1);
+  await press(getButton(label('book_another')));
+  /** The panel to search an address, the first thing of the booking. */
+  const panel = () => {
+    let el: HTMLElement | null = getByText('Elegir en el mapa');
+    while (el && getComputedStyle(el).zIndex !== '20') el = el.parentElement;
+    return paddingTop(el!);
+  };
+  await waitFor(() => panel());
+  expect(panel()).toBeLessThan(CLOCK);
+  await act(async () => { useRideStore.getState().replaceActiveRides({}); });
+  await waitFor(() => expect(document.querySelector('[data-testid="ride-choices"]')).toBeNull());
+  expect(panel()).toBeGreaterThanOrEqual(CLOCK);
+});
+
 it('takes the space of the clock from the pin picker too', async () => {
   const pickerTop = () => parseFloat(getComputedStyle(byTestId('picker-address')).top);
   await openHome(1);

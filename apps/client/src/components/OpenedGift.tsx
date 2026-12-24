@@ -12,6 +12,8 @@ import { useTokens } from '@/hooks/useTokens';
 import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WORDS } from '@/lib/walletRow';
 import { useThemeStore } from '@/stores/theme.store';
 
+const TRANSFER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 interface OpenedGiftLookup {
   gift: WalletMovement | null;
   /** The last question got no answer: the card offers to ask again. */
@@ -24,10 +26,15 @@ interface OpenedGiftLookup {
  * A gift opened from its notification (?gift=<transfer id>&opened=<tap>). The history moves on (the
  * daily exchange rate adjustment adds rows), and the gift of a driver goes to the driver's wallet,
  * which is not this one. It stays until the person leaves the tab. A question that failed is asked
- * again when they come back to the tab or the connection returns.
+ * again when they come back to the tab or the connection returns. Another account that signs in here
+ * opened nothing.
  */
 export function useOpenedGift(userId: string | undefined): OpenedGiftLookup {
-  const { gift: giftId, opened: tap } = useLocalSearchParams<{ gift?: string; opened?: string }>();
+  // Anybody can write the link: a param that it repeats comes as a new array in each render.
+  const params = useLocalSearchParams<{ gift?: string | string[]; opened?: string | string[] }>();
+  const giftId = typeof params.gift === 'string' && TRANSFER_ID.test(params.gift) ? params.gift : null;
+  const visit = `${giftId} ${params.opened}`;
+  const openedByRef = useRef({ visit: '', userId: '' });
   const [gift, setGift] = useState<WalletMovement | null>(null);
   const [failed, setFailed] = useState(false);
   const [looking, setLooking] = useState(false);
@@ -37,6 +44,8 @@ export function useOpenedGift(userId: string | undefined): OpenedGiftLookup {
 
   const look = useCallback(async () => {
     if (!userId || !giftId) return;
+    if (openedByRef.current.visit !== visit) openedByRef.current = { visit, userId };
+    if (openedByRef.current.userId !== userId) return;
     const mine = ++newestRef.current;
     setLooking(true);
     for (;;) {
@@ -48,7 +57,7 @@ export function useOpenedGift(userId: string | undefined): OpenedGiftLookup {
         setFailed(false);
       } catch (err) {
         if (mine !== newestRef.current) return;
-        logger.warn('The gift could not be read', { error: String(err) });
+        logger.warn('The gift could not be read', { error: err instanceof Error ? err.message : JSON.stringify(err) });
         // The connection came back while this one waited to fail.
         if (reconnections !== reconnectionsRef.current) continue;
         setFailed(true);
@@ -56,7 +65,7 @@ export function useOpenedGift(userId: string | undefined): OpenedGiftLookup {
       setLooking(false);
       return;
     }
-  }, [userId, giftId]);
+  }, [userId, giftId, visit]);
 
   useEffect(() => {
     void look();
@@ -66,7 +75,7 @@ export function useOpenedGift(userId: string | undefined): OpenedGiftLookup {
       setFailed(false);
       setLooking(false);
     };
-  }, [look, tap]);
+  }, [look]);
 
   useFocusEffect(useCallback(() => () => setGift(null), []));
   useRefreshOnFocus(() => { if (failed && !looking) void look(); });

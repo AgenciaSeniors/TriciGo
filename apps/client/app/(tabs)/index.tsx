@@ -119,7 +119,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
-import { KeptRoom } from '@/components/KeptRoom';
+import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
 import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
@@ -4165,6 +4165,8 @@ function SelectingView({ openPicker }: {
   // passenger count into the nested stepper's range (1–3) so the single visible
   // control never shows an out-of-range value carried over from another service.
   const handleShareRideToggle = (val: boolean) => {
+    // Only the Triciclo is shared: turning it on chooses it, or a new price could change the vehicle.
+    if (val) setServiceType(draft.serviceType);
     setShareRide(val);
     if (val && draft.serviceType === 'triciclo_basico' && (draft.passengerCount || 1) > shareMaxOccupied) {
       setPassengerCount(shareMaxOccupied);
@@ -4519,6 +4521,7 @@ function SelectingView({ openPicker }: {
   if (showsFare) hadFare.current = true;
   else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
   const keepsFare = !showsFare && hadFare.current;
+  const keptSizes = useRef<KeptSizes>({}).current;
   // In the place of an amount: a price that failed is not on its way.
   const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
   const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
@@ -5002,7 +5005,7 @@ function SelectingView({ openPicker }: {
                     </Text>
                   </View>
                   {/* Its width decides how many lines the description takes. */}
-                  <KeptRoom testID={`price-${slug}`} filled={motoLocked || (!!est && !tooClose)} style={{ alignItems: 'flex-end' }}>
+                  <KeptRoom sizes={keptSizes} name={`price-${slug}`} filled={motoLocked || (!!est && !tooClose)} style={{ alignItems: 'flex-end' }}>
                     {motoLocked ? (
                       <>
                         <Text variant="caption" color="tertiary">
@@ -5377,7 +5380,7 @@ function SelectingView({ openPicker }: {
                   accessibilityLabel={t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                 >
                   <Ionicons name="people-outline" size={22} color={draft.shareRide ? colors.brand.orange : colors.neutral[400]} />
-                  <KeptRoom testID="share-text" filled={!keepsFare} style={{ flex: 1 }}>
+                  <KeptRoom sizes={keptSizes} name="share-text" filled={!keepsFare} style={{ flex: 1 }}>
                     <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
                       {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                     </Text>
@@ -5424,7 +5427,7 @@ function SelectingView({ openPicker }: {
                 over "Método de pago" each new price moved it (TG-90). While the price is
                 asked again the box stays, without an amount: the list keeps its length. */}
             {(showsFare || keepsFare) && (
-              <KeptRoom testID="fare-box" filled={showsFare} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
+              <KeptRoom sizes={keptSizes} name="fare-box" filled={showsFare} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 {!selectedEstimate || !showsFare ? (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>

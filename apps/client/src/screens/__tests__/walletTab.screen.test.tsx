@@ -991,18 +991,41 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
       expect(questions()).toBe(2);
     });
 
-    it('an answer for the account that left does not reach the next one', async () => {
+    it('is only of the account that opened it: the next one gets neither its answer nor its error', async () => {
       let release!: (r: Response) => void;
       answer = () => new Promise((resolve) => { release = resolve; });
       await renderScreen(WalletScreen);
       await waitFor(() => expect(questions()).toBe(1));
-      const late = release;
-      answer = () => json([]);
+      const reads = () => backend.requests.filter((r) => r.path.startsWith(MOVEMENTS)).length;
+      const before = reads();
+      answer = down;
       await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never); });
-      await waitFor(() => expect(questions()).toBe(2));
-      await act(async () => late(found()));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await act(async () => release(found()));
       await flush();
       expect(screenText()).not.toContain(TITLE);
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it.each([
+      ['repeats the gift', { gift: [TRANSFER, TRANSFER], opened: '1' }],
+      ['carries an id that is not one', { gift: 'otro', opened: '1' }],
+    ])('a link that %s asks for no gift, and blames nothing', async (_what, params) => {
+      setSearchParams(params);
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await flush();
+      expect(questions()).toBe(0);
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('a link that repeats the tap asks once', async () => {
+      setSearchParams({ gift: TRANSFER, opened: ['1', '2'] });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await flush();
+      expect(questions()).toBe(1);
     });
   });
 });

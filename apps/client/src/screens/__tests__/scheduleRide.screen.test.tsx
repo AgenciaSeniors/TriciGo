@@ -10,7 +10,7 @@
 // ============================================================
 
 import { act, useReducer } from 'react';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform } from 'react-native';
 // @ts-expect-error react-native-web ships no types; its Alert is the one the web build runs.
@@ -54,6 +54,18 @@ const CONFIG = {
   base_fare_cup: 300, per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
 };
 const DAWN = { ...CONFIG, id: '22222222-2222-4222-8222-222222222223', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
+
+/** The phone tells a view its size (onLayout). react-native-web makes one observer for the whole file. */
+let tellSize: (el: Element) => void;
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: Array<{ target: Element }>) => void) { tellSize = (target) => callback([{ target }]); }
+    observe() { /* The test says when. */ }
+    unobserve() { /* Nothing to stop. */ }
+    disconnect() { /* Nothing to stop. */ }
+  });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 let backend: FakeSupabase;
 let flagOn: boolean;
@@ -159,7 +171,10 @@ describe('rider app, "Programar viaje"', () => {
 
   // The emulator (P19): each new price still moved "Método de pago". Nothing over it depends on the
   // price now, and what does keeps its place and its size while the price is on its way.
-  it('a new price moves nothing over "Método de pago", and what is under it keeps its place', async () => {
+  const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const room = (id: string) => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId(id)!)[side as 'minWidth']);
+  /** jsdom has no layout: what a price fills has a size here, and the test says when the phone tells it. */
+  function withSizes(): () => Promise<void> {
     const size = { width: 0, height: 0 };
     const offset = (side: 'width' | 'height') => function (this: HTMLElement) {
       const id = this.dataset.testid ?? '';
@@ -167,15 +182,23 @@ describe('rider app, "Programar viaje"', () => {
     };
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(offset('width'));
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(offset('height'));
-    let tellSize!: (el: Element) => void;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: (entries: Array<{ target: Element }>) => void) { tellSize = (target) => callback([{ target }]); }
-      observe() { /* The test says when. */ }
-      unobserve() { /* Nothing to stop. */ }
-      disconnect() { /* Nothing to stop. */ }
-    });
-    const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    const room = (id: string) => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId(id)!)[side as 'minWidth']);
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    return async () => {
+      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico', 'share-text']) tellSize(byTestId(id)!); });
+      // react-native-web answers each measure in a timer of its own, and one asks for the next.
+      await act(async () => { for (let turn = 0; turn < 8; turn++) await new Promise((resolve) => setTimeout(resolve, 0)); });
+    };
+  }
+  /** The next price does not answer until the test says so. */
+  function slowPrice(): () => Promise<void> {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
+    return () => act(async () => answer());
+  }
+
+  it('a new price moves nothing over "Método de pago", and what is under it keeps its place', async () => {
+    const tellSizes = withSizes();
     const sharing = () => document.querySelector('[role="switch"][aria-label="Compartir viaje"]');
     // What is drawn over "Método de pago" from the schedule on, in order.
     const overPayment = () => {
@@ -184,45 +207,56 @@ describe('rider app, "Programar viaje"', () => {
       const list = Array.from(row.parentElement!.children);
       return list.slice(list.indexOf(row) + 1, list.indexOf(payment)).map((el) => el.textContent);
     };
-    try {
-      await openBookingSheet();
-      await waitFor(() => expect(toggle()).not.toBeNull());
-      await press(getButton('Mixto'));
-      await press(toggle()!);
-      await waitFor(() => getButton(/^Programar Triciclo · /));
-      const fare = () => getByText('Tarifa estimada');
-      expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(sharing()).not.toBeNull();
-      const before = overPayment();
-      await act(async () => { for (const id of ['fare-box', 'price-triciclo_basico', 'share-text']) tellSize(byTestId(id)!); });
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await openBookingSheet();
+    await waitFor(() => expect(toggle()).not.toBeNull());
+    await press(getButton('Mixto'));
+    await press(toggle()!);
+    await waitFor(() => getButton(/^Programar Triciclo · /));
+    const fare = () => getByText('Tarifa estimada');
+    expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sharing()).not.toBeNull();
+    const before = overPayment();
+    await tellSizes();
 
-      // The price of the new hour takes a while.
-      let answer!: () => void;
-      const slow = new Promise<void>((resolve) => { answer = resolve; });
-      backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
-      await press(getButton(/^Hora:/));
-      await pickWallClock(year, month, day, 3, 30);
-      await waitFor(() => getButton('Calculando...'));
-      expect(byTestId('fare-box')!.textContent).toBe('Tarifa estimadaCalculando...');
-      expect(room('fare-box')).toEqual(['328px', '143px']);
-      expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
-      expect(room('share-text')).toEqual(['240px', '52px']);
-      expect(overPayment()).toEqual(before);
-      // They need a price, and stay while it comes. No amount is left, not even a zero, but the balance.
-      expect(sharing()).not.toBeNull();
-      expect(screenText()).toMatch(/Billetera: \d+%/);
-      expect(screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '')).not.toMatch(/\d (CUP|TriciCoin)/);
+    // The price of the new hour takes a while.
+    const answer = slowPrice();
+    await press(getButton(/^Hora:/));
+    await pickWallClock(year, month, day, 3, 30);
+    await waitFor(() => getButton('Calculando...'));
+    expect(byTestId('fare-box')!.textContent).toBe('Tarifa estimadaCalculando...');
+    expect(room('fare-box')).toEqual(['328px', '143px']);
+    expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+    expect(room('share-text')).toEqual(['240px', '52px']);
+    expect(overPayment()).toEqual(before);
+    // They need a price, and stay while it comes. No amount is left, not even a zero, but the balance.
+    expect(sharing()).not.toBeNull();
+    expect(screenText()).toMatch(/Billetera: \d+%/);
+    expect(screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '')).not.toMatch(/\d (CUP|TriciCoin)/);
 
-      await act(async () => answer());
-      await waitFor(() => getButton(/^Programar Triciclo · 2,000 CUP/));
-      expect(byTestId('fare-box')!.textContent).toContain('2,000 CUP');
-      expect(room('fare-box')).not.toContain('143px');
-      expect(overPayment()).toEqual(before);
-    } finally {
-      vi.unstubAllGlobals();
-      vi.restoreAllMocks();
-    }
+    await answer();
+    await waitFor(() => getButton(/^Programar Triciclo · 2,000 CUP/));
+    expect(byTestId('fare-box')!.textContent).toContain('2,000 CUP');
+    expect(room('fare-box')).not.toContain('143px');
+    expect(overPayment()).toEqual(before);
+  }, 30000);
+
+  // The search panel takes the place of the sheet: what was drawn there is drawn again after it.
+  it('the place is kept too for the price of another point, chosen on the search panel', async () => {
+    const tellSizes = withSizes();
+    await openBookingSheet();
+    await tellSizes();
+    const answer = slowPrice();
+    await press(getByText(/^Hotel Nacional, /));
+    await waitFor(() => getByText('Lugares populares'));
+    expect(byTestId('fare-box')).toBeNull();
+    await press(getByText('Parque Central'));
+    await waitFor(() => getButton('Calculando...'));
+    expect(room('fare-box')).toEqual(['328px', '143px']);
+    expect(room('price-triciclo_basico')).toEqual(['91px', '41px']);
+    expect(room('share-text')).toEqual(['240px', '52px']);
+    await answer();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo · /));
+    expect(room('fare-box')).not.toContain('143px');
   }, 30000);
 
   it('the split of a mixed payment is readable in the dark theme', async () => {

@@ -1,11 +1,15 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 
+/** The size that each box had, by its name. Of the screen: a box that is drawn again finds its own. */
+export type KeptSizes = Record<string, { minWidth: number; minHeight: number }>;
+
 interface Props {
+  sizes: KeptSizes;
+  name: string;
   /** Whether the content is there. While it is not, the box keeps the size it had. */
   filled: boolean;
   style?: StyleProp<ViewStyle>;
-  testID?: string;
   children?: ReactNode;
 }
 
@@ -14,14 +18,13 @@ interface Props {
  * Meanwhile it stays as wide and as tall as it was, so what is next to it does not
  * move under the rider's finger (TG-90).
  */
-export function KeptRoom({ filled, style, testID, children }: Props) {
-  const room = useRef<{ minWidth: number; minHeight: number } | null>(null);
+export function KeptRoom({ sizes, name, filled, style, children }: Props) {
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
-    if (filled) room.current = { minWidth: width, minHeight: height };
+    if (filled) sizes[name] = { minWidth: width, minHeight: height };
   };
   return (
-    <View testID={testID} style={[style, filled ? null : room.current]} onLayout={onLayout}>
+    <View testID={name} style={[style, filled ? null : sizes[name]]} onLayout={onLayout}>
       {children}
     </View>
   );

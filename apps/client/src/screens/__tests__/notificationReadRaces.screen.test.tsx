@@ -65,7 +65,13 @@ let head: (req: FakeRequest) => Response | Promise<Response>;
 const DONE = () => new Response(null, { status: 204 });
 const count = (n: number) => new Response(null, { status: 200, headers: { 'Content-Range': `*/${n}` } });
 const sent = (method: string) => backend.requests.filter((r) => r.method === method && r.path.startsWith('/rest/v1/notifications'));
-const offsetOf = (r: FakeRequest) => Number(/[?&]offset=(\d+)/.exec(r.path)?.[1] ?? 0);
+/** Where the page asked for starts: 0 for the first one, or after the notice it names (n-19 → 20). */
+const startOf = (r: FakeRequest) => Number(/id\.lt\."?n-(\d+)/.exec(decodeURIComponent(r.path))?.[1] ?? -1) + 1;
+/** A page of the server: 20 of those rows from there on, after the ones it is told to skip. */
+const pageOf = (rows: ReturnType<typeof notice>[], r: FakeRequest) => {
+  const skipped = Number(/[?&]offset=(\d+)/.exec(r.path)?.[1] ?? 0);
+  return restRowsResponse(r, rows.filter((n) => Number(n.id.slice(2)) >= startOf(r)).slice(skipped, skipped + 20));
+};
 const t = (key: string) => String(i18n.t(`notifications.${key}`, { ns: 'rider' }));
 const row = (n: number) => getButton(`Aviso ${n}: Detalle`);
 const isUnread = (n: number) => row(n).getAttribute('aria-valuetext') === t('unread_one');
@@ -296,18 +302,18 @@ describe('a list asked for before', () => {
     await press(getButton(t('mark_all_read')));
     await waitFor(() => expect(queryAllButtons(t('mark_all_read'))).toHaveLength(0));
 
-    answer = (req) => restRowsResponse(req, notices(offsetOf(req), 5, true));
+    answer = (req) => restRowsResponse(req, notices(startOf(req), 5, true));
     await act(async () => late.release(json(notices(20, 5))));
     await waitFor(() => row(24));
     expect([20, 21, 22, 23, 24].filter(isUnread)).toEqual([]);
     expect(queryAllButtons(/^Aviso \d+: Detalle$/)).toHaveLength(25);
-    expect(sent('GET').slice(-2).map(offsetOf)).toEqual([20, 20]);
+    expect(sent('GET').slice(-2).map(startOf)).toEqual([20, 20]);
   });
 
   it('a notice was marked skips none of «No leídas» in the next page', async () => {
     // The server leaves out what is read: after one is marked, the 21st unread is the 20th.
     let unread = notices(0, 25);
-    answer = (req) => restRowsResponse(req, unread.slice(offsetOf(req), offsetOf(req) + 20));
+    answer = (req) => pageOf(unread, req);
     await renderScreen(NotificationsScreen);
     await press(getButton(t('unread')));
     await waitFor(() => row(19));
@@ -324,7 +330,7 @@ describe('a list asked for before', () => {
     await act(async () => marking.release(DONE()));
     await act(async () => late.release(json(notices(20, 5))));
     await waitFor(() => row(24));
-    expect(sent('GET').slice(-2).map(offsetOf)).toEqual([20, 19]);
+    expect(sent('GET').slice(-2).map(startOf)).toEqual([20, 20]);
     expect(queryAllButtons(/^Aviso \d+: Detalle$/).map((b) => b.getAttribute('aria-label'))).toEqual(
       unread.map((n) => `${n.title}: Detalle`),
     );
@@ -332,7 +338,7 @@ describe('a list asked for before', () => {
 
   it.each(['was on its way', 'had not been asked for yet'])('a notice that arrives when the next page %s repeats no row', async (when) => {
     let all = notices(1, 25);
-    const serve = (req: FakeRequest) => restRowsResponse(req, all.slice(offsetOf(req), offsetOf(req) + 20));
+    const serve = (req: FakeRequest) => pageOf(all, req);
     const arrives = () => act(async () => {
       all = [notice(0), ...all];
       useNotificationStore.getState().incrementUnread(notice(0) as never);
@@ -355,5 +361,16 @@ describe('a list asked for before', () => {
     expect(queryAllButtons(/^Aviso \d+: Detalle$/).map((b) => b.getAttribute('aria-label'))).toEqual(
       notices(1, 25).map((n) => `${n.title}: Detalle`),
     );
+  });
+
+  it('a whole page of notices that arrives between two pages hides none of the old ones', async () => {
+    let all = notices(100, 25);
+    answer = (req) => pageOf(all, req);
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => row(119));
+    all = [...notices(80, 20), ...all];
+    await act(async () => { list.end!(); });
+    await waitFor(() => row(124));
+    expect(queryAllButtons(/^Aviso \d+: Detalle$/)).toHaveLength(25);
   });
 });

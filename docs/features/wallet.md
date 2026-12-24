@@ -17,7 +17,9 @@ is separate from reading a balance or a receipt.
 - A gift opened from its notice (`/wallet?gift=<transfer id>`) is read on its
   own (`OpenedGift.tsx`), above the history of the rider app and of its web
   version. When it cannot be read the tab says so and offers a retry, and
-  asks again on return and when the connection comes back.
+  asks again on return and when the connection comes back. A link whose id is not
+  a uuid asks for nothing, and another account that signs in opened no gift.
+  `/wallet` of tricigo.com does not say when it could not read it.
 - The driver app calls `getSummary` for the driver account. The list and the
   CSV read the net movement per account (`driverMovements.ts`, TG-122). The
   CSV has up to 1,000 of the latest movements.

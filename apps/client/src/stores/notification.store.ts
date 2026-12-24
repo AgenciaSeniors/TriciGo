@@ -34,12 +34,8 @@ export const useNotificationStore = create<NotificationState>((set) => ({
     ? { unreadCount: s.unreadCount + 1, arrivalVersion: s.arrivalVersion + 1 }
     : {})),
   setNotifications: (items) => set({ notifications: items }),
-  // Each notice that arrives moves the list of the server one place: its next page starts with a row already here.
   appendNotifications: (items) =>
-    set((s) => {
-      const listed = new Set(s.notifications.map((n) => n.id));
-      return { notifications: [...s.notifications, ...items.filter((n) => !listed.has(n.id))] };
-    }),
+    set((s) => ({ notifications: [...s.notifications, ...items] })),
   prependNotification: (item) =>
     set((s) => ({
       notifications: [item, ...s.notifications],
