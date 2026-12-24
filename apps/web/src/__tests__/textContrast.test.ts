@@ -305,6 +305,15 @@ function styleRules(): StyleRule[] {
   };
   walk([...style.sheet!.cssRules], []);
   style.remove();
+  // Every selector is tried once here, so cascaded() can skip the rules that do not set what it asks for.
+  const probe = document.createElement('div');
+  for (const { marked } of out.flatMap((rule) => rule.selectors)) {
+    try {
+      probe.matches(marked);
+    } catch {
+      unmatchable.add(marked);
+    }
+  }
   STYLE_RULES = out;
   return out;
 }
@@ -316,14 +325,14 @@ function styleRules(): StyleRule[] {
 function cascaded(el: Element, props: string[], env: Env): string | undefined {
   let best: { value: string; important: number; spec: number; order: number } | undefined;
   styleRules().forEach((rule, order) => {
+    // Matching is the slow part, so it is only done for a rule that sets one of `props`: a rule
+    // that does not cannot win. Trying all of them took 28 s of the 30 s limit on the CI.
+    if (!props.some((prop) => rule.declarations[prop]?.value)) return;
     if (!rule.media.every((text) => mediaApplies(text, env))) return;
     let spec = -1;
     for (const { marked, spec: s } of rule.selectors) {
-      try {
-        if (el.matches(marked)) spec = Math.max(spec, s);
-      } catch {
-        unmatchable.add(marked);
-      }
+      if (unmatchable.has(marked)) continue;
+      if (el.matches(marked)) spec = Math.max(spec, s);
     }
     if (spec < 0) return;
     for (const prop of props) {
