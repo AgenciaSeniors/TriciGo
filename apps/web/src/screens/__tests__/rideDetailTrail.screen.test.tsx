@@ -28,8 +28,6 @@ const plannedRoute = {
 
 const map = vi.hoisted(() => ({
   props: [] as Array<Record<string, unknown>>,
-  sources: {} as Record<string, { data: { geometry?: { coordinates: number[][] } } }>,
-  handlers: [] as [string, () => void][],
   routeRequests: 0,
   pending: null as Promise<typeof plannedRoute | null> | null,
 }));
@@ -62,38 +60,11 @@ vi.mock('@tricigo/utils', async (original) => ({
     return map.pending ?? Promise.resolve(plannedRoute);
   },
 }));
-vi.mock('mapbox-gl', () => {
-  class FakeMap {
-    addControl() {}
-    remove() {}
-    fitBounds() {}
-    on(event: string, fn: () => void) { map.handlers.push([event, fn]); }
-    off() {}
-    getStyle() { return { sources: { ...map.sources }, layers: [] }; }
-    addSource(id: string, source: { data: never }) { map.sources[id] = { ...source }; }
-    addLayer() {}
-    getLayer() { return undefined; }
-    getSource(id: string) {
-      const source = map.sources[id];
-      return source && { setData: (data: never) => { source.data = data; } };
-    }
-    setStyle() {}
-  }
-  class Marker {
-    setLngLat() { return this; }
-    getLngLat() { return { lng: 0, lat: 0 }; }
-    setRotation() { return this; }
-    getRotation() { return 0; }
-    addTo() { return this; }
-    remove() {}
-  }
-  class Control {}
-  class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
-});
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 import RideDetailPage from '@/app/rides/[id]/page';
 import TrackingMap from '@/app/track/TrackingMap';
+import { finishStyle, lineOn, resetMapbox } from './support/fakeMapbox';
 
 const PICKUP = { latitude: 23.1352, longitude: -82.3597 };
 const DROPOFF = { latitude: 23.1437, longitude: -82.3816 };
@@ -144,8 +115,6 @@ let backend: FakeSupabase;
 beforeEach(async () => {
   route.id = RIDE_ID;
   map.props = [];
-  map.sources = {};
-  map.handlers = [];
   map.routeRequests = 0;
   map.pending = null;
   backend = installFakeSupabase();
@@ -254,13 +223,9 @@ describe('web /rides/[id]: the route that was driven (TG-18, point 9)', () => {
 });
 
 describe('TrackingMap with a trail', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
-  });
+  beforeEach(resetMapbox);
 
-  const fire = (name: string) => act(async () => { for (const [e, fn] of [...map.handlers]) if (e === name) fn(); });
-  const drawn = () => map.sources.route?.data.geometry?.coordinates ?? [];
+  const drawn = () => lineOn('route');
 
   it.each(['planned', 'unavailable'])('a late %s route cannot replace a recorded trail', async (outcome) => {
     let finish!: (result: typeof plannedRoute | null) => void;
@@ -278,8 +243,7 @@ describe('TrackingMap with a trail', () => {
       );
     }
     await renderScreen(Host);
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     await waitFor(() => expect(map.routeRequests).toBe(1));
     await act(async () => showTrail());
     const recorded = [PICKUP, MIDWAY, DROPOFF].map(p => [p.longitude, p.latitude]);
@@ -300,8 +264,7 @@ describe('TrackingMap with a trail', () => {
         rideStatus="completed" trail={[PICKUP, { ...MIDWAY, longitude: NaN }]}
       />
     ));
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     await waitFor(() => expect(drawn()).toContainEqual([-82.37, 23.14]));
     expect(map.routeRequests).toBe(1);
   });
@@ -314,8 +277,7 @@ describe('TrackingMap with a trail', () => {
         rideStatus="completed" trail={[PICKUP, MIDWAY, DROPOFF]}
       />
     ));
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     expect(drawn()).toEqual([[PICKUP.longitude, PICKUP.latitude], [MIDWAY.longitude, MIDWAY.latitude], [DROPOFF.longitude, DROPOFF.latitude]]);
     expect(map.routeRequests).toBe(0);
   });
@@ -328,8 +290,7 @@ describe('TrackingMap with a trail', () => {
         rideStatus="completed" trail={null}
       />
     ));
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     await waitFor(() => expect(drawn()).toContainEqual([-82.37, 23.14]));
     expect(map.routeRequests).toBe(1);
   });

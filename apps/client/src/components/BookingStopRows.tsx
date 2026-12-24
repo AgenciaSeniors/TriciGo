@@ -81,7 +81,7 @@ export function BookingStopRows({
               >
                 {/* Numbered, like the stop's pin on the map: the destination keeps the plain dot. */}
                 <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: colors.brand.orange, alignItems: 'center', justifyContent: 'center', marginLeft: -4, marginRight: 6 }}>
-                  <Text style={{ color: colors.brand.black, fontSize: 11, fontWeight: '700', lineHeight: 13 }}>{i + 1}</Text>
+                  <Text style={{ color: colors.neutral[950], fontSize: 11, fontWeight: '700', lineHeight: 13 }}>{i + 1}</Text>
                 </View>
                 <Text variant="body" numberOfLines={1} style={{ flex: 1, color: overMap.ink }}>
                   {shownAddress(stop.address)}

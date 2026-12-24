@@ -34,7 +34,6 @@ const ALLOWED: Allowed[] = [
   { text: 'CUP', file: 'src/components/EarningsBarChart.tsx', reason: 'the currency code that labels the chart axis, the same in every language' },
   { text: '(CUP)', file: 'src/components/earnings/EarningsGoalCard.tsx', reason: 'a currency code, the same in every language' },
   { text: 'sin detalle', file: 'src/components/ExcessDistanceSheet.tsx', reason: 'goes into the excess-distance reason sent to the server; the team reads it in Spanish' },
-  { text: 'LA HABANA', file: 'src/components/RideMapView.tsx', reason: 'a place name, the watermark of the fallback map' },
   { text: 'SOS', file: 'src/components/trip/TripActionToolbar.tsx', reason: 'the emergency signal, the same in every language' },
   { text: 'TriciGo', file: 'src/stores/ride.store.ts', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Código de referido inválido', file: 'src/utils/inviteCode.ts', reason: 'compared with the error message the referral service throws; never shown' },

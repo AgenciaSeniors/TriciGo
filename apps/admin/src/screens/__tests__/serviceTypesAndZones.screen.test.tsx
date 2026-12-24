@@ -58,7 +58,8 @@ beforeEach(() => {
 });
 
 describe('service types', () => {
-  it.each(['', '-5', '12.5'])('a price typed as «%s» is refused next to its field, and nothing is saved', async (typed) => {
+  // Number reads the last two as 0 and as 10: what was typed is not what would be charged.
+  it.each(['', '-5', '12.5', '1e3', '1e-400', '10.0000000000000001'])('a price typed as «%s» is refused next to its field, and nothing is saved', async (typed) => {
     await open(ServiceTypesPage);
     await pressRow('Editar Moto');
     await typeInto(getField(a('service_types.col_base')), typed);
@@ -68,6 +69,21 @@ describe('service types', () => {
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(field.getAttribute('aria-describedby')!)!.textContent).toBe(a('service_types.error_amount'));
     expect(document.activeElement).toBe(field);
+  });
+
+  it('a price above what the column holds says its maximum, and the maximum itself is saved', async () => {
+    await open(ServiceTypesPage);
+    await pressRow('Editar Moto');
+    await typeInto(getField(a('service_types.col_base')), '2147483648');
+    await press(getButton(a('common.save')));
+    expect(writes).toEqual([]);
+    const field = getField(a('service_types.col_base'));
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)!.textContent)
+      .toBe(a('service_types.error_amount_high', { max: '2,147,483,647 CUP' }));
+    await typeInto(field, '2147483647');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ base_fare_cup: 2147483647 });
   });
 
   it('saves only what changed, once, and says so', async () => {
