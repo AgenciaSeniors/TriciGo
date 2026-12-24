@@ -110,6 +110,7 @@ class World {
       styleURL: () => mapStyleFor(this.theme),
       isOnline: () => this.phone.online,
       watchNetwork: () => () => {},
+      recheckNetwork: () => {},
       lookUpRegion: (point) => {
         if (!this.phone.online || !this.mounted) this.broken.push('look-up without signal or after unmount');
         const cellKey = gridCellKey(point.lat, point.lng);

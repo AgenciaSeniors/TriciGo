@@ -19,7 +19,8 @@ const nav = vi.hoisted(() => ({ pathname: '/profile/devices', router: { replace:
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: React.ReactNode }) => <a href={href}>{children}</a> }));
 
-import ProfileGuard, { SESSION_PATIENCE_MS } from '@/app/profile/ProfileGuard';
+import ProfileGuard from '@/app/profile/ProfileGuard';
+import { SESSION_PATIENCE_MS } from '@/lib/useSession';
 
 const PAGE = 'Mis dispositivos';
 const UNREACHABLE = tr('profile.unreachable_title', { ns: 'web' });

@@ -14,7 +14,7 @@
 ---
 
 1. Toque no sino na tela inicial. No site, entre na sua conta e abra **Notificações**.
-2. Selecione **Não lidas** para ver os que faltam ler. Para procurar um anterior, volte a **Todas** e role a lista para baixo. No app, puxe a lista para baixo a partir do topo para atualizar.
+2. Selecione **Não lidas** para ver os que faltam ler. Para procurar um anterior, volte a **Todas** e role a lista para baixo. No site, toque em **Ver mais** para trazer os anteriores. No app, puxe a lista para baixo a partir do topo para atualizar.
 3. Toque em um aviso para abri-lo. Uma mensagem do motorista leva ao chat, e uma resposta do suporte, ao seu ticket.
 
 Para marcar todos como lidos, toque em **Marcar tudo como lido** no app ou em **Marcar todas como lidas** no site. Isso inclui os que ainda não aparecem na tela. Os avisos ficam em **Todas** por 90 dias.

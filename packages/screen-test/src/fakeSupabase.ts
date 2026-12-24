@@ -57,8 +57,8 @@ export interface FakeSupabase {
    * unsigned access token for `userId` (valid for an hour) and /auth/v1/user
    * answers with that user.
    */
-  /** Signs in as this user. The token carries a `session_id` claim, like GoTrue's (a new one per call unless given). */
-  signIn(user: { id: string; phone?: string | null; email?: string | null; sessionId?: string }): Promise<void>;
+  /** Signs in as this user. The token carries a `session_id` claim, like GoTrue's (a new one per call unless given). `providers` are the ways it can sign in, as in `app_metadata.providers`. */
+  signIn(user: { id: string; phone?: string | null; email?: string | null; sessionId?: string; providers?: string[] }): Promise<void>;
 }
 
 function base64url(value: unknown): string {
@@ -113,6 +113,16 @@ export function restRowsResponse(req: FakeRequest, rows: unknown[]): Response {
     return rows.length ? json(rows[0]) : emptyRestResponse(req);
   }
   return json(rows);
+}
+
+/**
+ * The same, and how many there are in all, as PostgREST says it to a read that
+ * asks for `count: 'exact'`: for code that compares what it read with that count.
+ */
+export function countedRowsResponse(req: FakeRequest, rows: unknown[]): Response {
+  const response = restRowsResponse(req, rows);
+  response.headers.set('content-range', `${rows.length === 0 ? '*' : `0-${rows.length - 1}`}/${rows.length}`);
+  return response;
 }
 
 /** send-sms-otp after a send D7 accepted. */
@@ -247,7 +257,7 @@ export function installFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupa
         role: 'authenticated',
         phone: (user.phone ?? '').replace(/^\+/, ''),
         email: user.email ?? '',
-        app_metadata: { provider: 'phone' },
+        app_metadata: { provider: 'phone', ...(user.providers ? { providers: user.providers } : {}) },
         user_metadata: {},
         created_at: new Date(0).toISOString(),
       };

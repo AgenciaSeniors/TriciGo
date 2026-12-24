@@ -35,6 +35,8 @@ describe('announcementCtaWebHref', () => {
     expect(announcementCtaWebHref('')).toBeNull();
     expect(announcementCtaWebHref('/ruta-inventada')).toBeNull();
     expect(announcementCtaWebHref('javascript:alert(1)')).toBeNull();
+    expect(announcementCtaWebHref('/book?service=%')).toBeNull();
+    expect(isValidAnnouncementCta('/profile/blog?p=100%')).toBe(false);
   });
 
   it('covers every admin-offered target (none may 404 on web)', () => {

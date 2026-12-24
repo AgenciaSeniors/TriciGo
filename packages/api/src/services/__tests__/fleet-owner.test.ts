@@ -1075,6 +1075,14 @@ describe('corporateService.getRequestStatus', () => {
 
     expect(await corporateService.getRequestStatus(OWNER)).toBeNull();
   });
+
+  // TG-17: the web offered the request form again to somebody whose request it could not read.
+  it.each(['corporate_accounts', 'driver_fleets'] as const)('readRequestStatus says when %s cannot be read', async (table) => {
+    seed('corporate_accounts', clientRequest({}));
+    failures[table] = CONNECTION_LOST;
+
+    await expect(corporateService.readRequestStatus(OWNER)).rejects.toBeDefined();
+  });
 });
 
 describe('fleetService.addMember (id)', () => {
