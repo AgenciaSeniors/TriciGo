@@ -1117,6 +1117,12 @@ describe('the logo and the credit of Mapbox', () => {
     await renderMap(props);
     expectCredit(bottom);
   });
+
+  it.each([34, 48])('stay where they are on Android with an inset of %i at the bottom', async (inset) => {
+    setSafeAreaInsets({ top: 0, bottom: inset, left: 0, right: 0 });
+    await renderMap(tripAt('in_progress', at(600, 400)));
+    expectCredit(272);
+  });
 });
 
 describe('guards', () => {
