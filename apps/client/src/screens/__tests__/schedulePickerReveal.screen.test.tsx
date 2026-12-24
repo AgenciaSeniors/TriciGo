@@ -87,8 +87,8 @@ function boxOf(el: HTMLElement): { top: number; height: number } {
   return { top: 0, height: 0 };
 }
 
-/** react-native-web answers each measure in a timer of its own, one inside the other. */
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+/** react-native-web answers each measure in a timer, and asks the next one there: turns, not milliseconds. */
+const settle = () => act(async () => { for (let turn = 0; turn < 8; turn++) await new Promise((r) => setTimeout(r, 0)); });
 
 /** What the phone does when "Listo" gets its place, and each time that place is another. */
 async function laidOut() {
