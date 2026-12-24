@@ -64,7 +64,7 @@ interface Begun {
   remaining?: number;
   model?: string;
   answer?: unknown;
-  /** With a stored answer: whether another question would be turned away. */
+  /** With one that already ended: whether another question would be turned away. */
   closed?: boolean;
   history?: PastTurn[];
   approved?: boolean;
@@ -175,7 +175,8 @@ Deno.serve(async (req: Request) => {
     case 'busy': return json({ status: 'busy' });
     case 'daily_limit': return json({ status: 'daily_limit', limit: begun.limit });
     case 'off': case 'month_cap': case 'provider': return json({ status: 'off' });
-    default: return json({ status: 'unavailable' });       // closed, or the database did not answer
+    // One that already ended without an answer, or the database did not answer.
+    default: return json({ status: begun?.closed ? 'off' : 'unavailable' });
   }
 
   const model = begun.model ?? '';

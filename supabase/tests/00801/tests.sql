@@ -203,13 +203,13 @@ SELECT rehearsal.fail('O4 and it says when it is the last one', r ->> 'status' =
 DELETE FROM public.assistant_provider;
 INSERT INTO public.assistant_provider SELECT * FROM rehearsal.provider;
 SELECT rehearsal.fail('O5 closing it twice changes nothing',
-    rehearsal.done(v, 'Pisar', 900) = '{"status": "late"}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b;
+    rehearsal.done(v, 'Pisar', 900) = '{"status": "late", "closed": false}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b;
 SELECT rehearsal.fail('O5 nor its words', answer ->> 'text' = 'Mira tu saldo') FROM public.assistant_turns WHERE user_id = rehearsal.id(101);
 SELECT rehearsal.fail('O5 the same answer again was stored: the first reply was lost', rehearsal.done(v, 'Mira tu saldo') = '{"status": "ok", "closed": false}') FROM rehearsal.b;
 SELECT rehearsal.fail('O5 and is not paid twice', rehearsal.spent() = 1200, rehearsal.spent()::text);
 SELECT rehearsal.fail('O6 a failed one stays closed', public.assistant_finish_turn((r ->> 'turnId')::uuid, 'provider_down', NULL, NULL, NULL, NULL, NULL, NULL) = '{"status": "ok", "closed": false}')
   FROM rehearsal.start(101, 'falla') r;
-SELECT rehearsal.fail('O7 and is not asked again', rehearsal.start(101, 'falla') = '{"status": "closed"}' AND rehearsal.start(101, 'falla') = '{"status": "closed"}');
+SELECT rehearsal.fail('O7 and is not asked again', rehearsal.start(101, 'falla') = '{"status": "closed", "closed": false}' AND rehearsal.start(101, 'falla') = '{"status": "closed", "closed": false}');
 SELECT rehearsal.clean();
 
 -- 4. An abandoned turn: the function died after begin ---------------------------------------------
@@ -219,12 +219,12 @@ UPDATE public.assistant_turns SET started_at = now() - interval '59 seconds';
 SELECT rehearsal.fail('L1 inside the lease it is still busy', rehearsal.start(101, 'next') = '{"status": "busy"}');
 UPDATE public.assistant_turns SET started_at = now() - interval '61 seconds';
 SELECT rehearsal.fail('L2 past the lease the same question is closed, always',
-    rehearsal.start(101, 'dead') = '{"status": "closed"}' AND rehearsal.start(101, 'dead') = '{"status": "closed"}');
+    rehearsal.start(101, 'dead') = '{"status": "closed", "closed": false}' AND rehearsal.start(101, 'dead') = '{"status": "closed", "closed": false}');
 SELECT rehearsal.fail('L3 the state is abandoned and the reservation stays', state = 'abandoned' AND closed_at IS NOT NULL AND cost_micro_usd = 1000 AND rehearsal.spent() = 1000, state)
   FROM public.assistant_turns;
 INSERT INTO rehearsal.b SELECT 'next', rehearsal.start(101, 'next');
 SELECT rehearsal.fail('L4 a new question is admitted', v ->> 'status' = 'ok', v::text) FROM rehearsal.b WHERE k = 'next';
-SELECT rehearsal.fail('L5 the late finish changes nothing', rehearsal.done(v, 'tarde') = '{"status": "late"}' AND rehearsal.spent() = 2000, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'dead';
+SELECT rehearsal.fail('L5 the late finish changes nothing', rehearsal.done(v, 'tarde') = '{"status": "late", "closed": false}' AND rehearsal.spent() = 2000, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'dead';
 SELECT rehearsal.fail('L5 nor writes', count(*) = 0) FROM public.assistant_turns WHERE answer ->> 'text' = 'tarde';
 SELECT rehearsal.fail('L6 and the new one still ends well', rehearsal.done(v) = '{"status": "ok", "closed": false}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b WHERE k = 'next';
 SELECT rehearsal.clean();
@@ -325,6 +325,11 @@ COMMIT;
 SELECT rehearsal.fail('M7 the last one that fits is the last one', rehearsal.done(v, 'ok', 1000) = '{"status": "ok", "closed": true}') FROM rehearsal.b WHERE k = 'm1';
 SELECT rehearsal.fail('M7 also said twice', rehearsal.done(v, 'ok', 1000) = '{"status": "ok", "closed": true}') FROM rehearsal.b WHERE k = 'm1';
 SELECT rehearsal.fail('M7 also read again', rehearsal.start(101, 'm1') @> '{"status": "replay", "closed": true}', rehearsal.start(101, 'm1')::text);
+-- One that failed after it was paid says it too, however many times it is asked: its first answer can be lost.
+UPDATE public.assistant_turns SET state = 'failed', answer = NULL WHERE client_message_id = md5('m1')::uuid;
+SELECT rehearsal.fail('M7 also of one that failed', public.assistant_finish_turn((v ->> 'turnId')::uuid, 'provider_http', NULL, NULL, NULL, NULL, NULL, 1000) = '{"status": "late", "closed": true}') FROM rehearsal.b WHERE k = 'm1';
+SELECT rehearsal.fail('M7 and when it is asked again', rehearsal.start(101, 'm1') = '{"status": "closed", "closed": true}', rehearsal.start(101, 'm1')::text);
+SELECT rehearsal.fail('M7 and is paid once', rehearsal.spent() = 5002000, rehearsal.spent()::text);
 UPDATE public.assistant_turns SET state = 'open', closed_at = NULL, answer = NULL WHERE client_message_id = md5('m1')::uuid;
 SELECT rehearsal.done(v, 'ok', 100) FROM rehearsal.b WHERE k = 'm1';
 SELECT rehearsal.fail('M8 what comes back opens it for the next one', rehearsal.done(v, 'ok', 100) = '{"status": "ok", "closed": false}') FROM rehearsal.b WHERE k = 'm2';
@@ -515,6 +520,16 @@ SELECT rehearsal.fail('S7 the same words about another trip or another matter ar
 SELECT rehearsal.older('3 hours');
 SELECT rehearsal.fail('S7 and the card that stayed open knows its own', rehearsal.report(102, 'i1', 711) = md5('i1')::uuid);
 SELECT rehearsal.fail('S7 three', count(*) = 3, count(*)::text) FROM public.incident_reports;
+-- The answer to the second card is lost too, and it tries again when the ten minutes of the first are over.
+DELETE FROM public.incident_reports; DELETE FROM public.support_tickets;
+SELECT rehearsal.ticket(101, 'a', 'No me llega nada'), rehearsal.report(102, 'a', 711);
+SELECT rehearsal.older('590 seconds');
+SELECT rehearsal.fail('S9 the second card finds the first one', rehearsal.ticket(101, 'b', 'No me llega nada') = md5('a')::uuid AND rehearsal.report(102, 'b', 711) = md5('a')::uuid);
+SELECT rehearsal.older('11 seconds');
+SELECT rehearsal.fail('S9 and still knows it when its time is over', rehearsal.ticket(101, 'b', 'No me llega nada') = md5('a')::uuid AND rehearsal.report(102, 'b', 711) = md5('a')::uuid);
+SELECT rehearsal.fail('S9 one of each', (SELECT count(*) FROM public.support_tickets) = 1 AND (SELECT count(*) FROM public.incident_reports) = 1);
+SELECT rehearsal.fail('S9 and a card that is new then is another one', rehearsal.ticket(101, 'c', 'No me llega nada') = md5('c')::uuid AND rehearsal.report(102, 'c', 711) = md5('c')::uuid);
+SELECT rehearsal.fail('S9 what a card sent is of its driver', rehearsal.ticket(104, 'b', 'Otra cosa') = md5('b')::uuid);
 CREATE FUNCTION rehearsal.no(p_role text, p_user integer, p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE v text; v_detail text;
 BEGIN
@@ -540,6 +555,24 @@ SELECT rehearsal.fail('S8 not ' || c.name, rehearsal.no(c.role, c.who, c.sql) = 
   ('an SOS', 'authenticated', 102, format('send_assistant_report(%L, %L, ''sos'', ''hola'')', gen_random_uuid(), rehearsal.id(711)), '22023'),
   -- The functions run as who calls them, so the guards of the tables still look at the driver.
   ('the trip of somebody else', 'authenticated', 101, format('send_assistant_report(%L, %L, ''payment_dispute'', ''hola'')', gen_random_uuid(), rehearsal.id(711)), 'P0001 incident_not_your_ride')) c(name, role, who, sql, want);
+CREATE FUNCTION rehearsal.cards(p_role text, p_user integer, p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    PERFORM rehearsal.act(p_role, rehearsal.id(p_user));
+    EXECUTE p_sql INTO v;
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
+    WHEN OTHERS THEN RETURN SQLSTATE;
+  END;
+END $f$;
+SELECT rehearsal.fail('S10 what each card sent: ' || c.name, rehearsal.cards(c.role, c.who, c.sql) = c.want, rehearsal.cards(c.role, c.who, c.sql)) FROM (VALUES
+  ('is read by its driver', 'authenticated', 101, 'SELECT (count(*) > 40 AND bool_and(user_id = rehearsal.id(101)))::text FROM public.assistant_sent_cards', 'true'),
+  ('and by nobody else', 'authenticated', 105, 'SELECT count(*) FROM public.assistant_sent_cards', '0'),
+  ('nor without a session', 'anon', NULL, 'SELECT count(*) FROM public.assistant_sent_cards', '42501'),
+  ('is not written for somebody else', 'authenticated', 104, 'INSERT INTO public.assistant_sent_cards (user_id, card_id, row_id) VALUES (rehearsal.id(101), gen_random_uuid(), gen_random_uuid()) RETURNING 1', '42501'),
+  ('is not changed', 'authenticated', 101, 'UPDATE public.assistant_sent_cards SET row_id = card_id RETURNING 1', '42501'),
+  ('nor taken away', 'authenticated', 101, 'DELETE FROM public.assistant_sent_cards RETURNING 1', '42501')) c(name, role, who, sql, want);
 DELETE FROM public.incident_reports; DELETE FROM public.support_tickets;
 DELETE FROM public.rides WHERE id IN (rehearsal.id(711), rehearsal.id(712));
 
@@ -788,13 +821,15 @@ INSERT INTO public.assistant_spend VALUES (public._assistant_month(now()), 777);
 SELECT rehearsal.old(2, now() - interval '89 days');
 SELECT rehearsal.old(3, now() - interval '91 days');
 SELECT rehearsal.old(1, now() - interval '91 days', 'answered', 101, 402);
+UPDATE public.assistant_sent_cards SET created_at = now() - interval '91 days' WHERE user_id = rehearsal.id(102) AND card_id = md5('b')::uuid;
 SELECT rehearsal.fail('Z1 what is older than 90 days goes', public.prune_assistant_conversations() = 4);
 SELECT rehearsal.fail('Z1 and nothing else', (SELECT count(*) FROM public.assistant_turns) = 2 AND (SELECT count(*) FROM public.assistant_conversations) = 2 AND rehearsal.spent() = 777);
+SELECT rehearsal.fail('Z1 also what an old card sent, and only that', NOT EXISTS (SELECT 1 FROM public.assistant_sent_cards WHERE user_id = rehearsal.id(102) AND card_id = md5('b')::uuid) AND (SELECT count(*) FROM public.assistant_sent_cards) > 40);
 SELECT rehearsal.fail('Z2 every day', count(*) = 1 AND bool_and(command LIKE '%prune_assistant_conversations()%')) FROM cron.job WHERE jobname = 'prune-assistant-conversations';
 TRUNCATE rehearsal.b;
 INSERT INTO rehearsal.b SELECT 'z', rehearsal.start(101, 'z');
 DELETE FROM public.users WHERE id = rehearsal.id(101);
-SELECT rehearsal.fail('Z3 deleting the account deletes what it said, not what was spent', NOT EXISTS (SELECT 1 FROM public.assistant_turns WHERE user_id = rehearsal.id(101))
+SELECT rehearsal.fail('Z3 deleting the account deletes what it said, not what was spent', NOT EXISTS (SELECT 1 FROM public.assistant_turns WHERE user_id = rehearsal.id(101)) AND NOT EXISTS (SELECT 1 FROM public.assistant_sent_cards WHERE user_id = rehearsal.id(101))
     AND NOT EXISTS (SELECT 1 FROM public.assistant_conversations WHERE user_id = rehearsal.id(101)) AND rehearsal.spent() = 1777, rehearsal.spent()::text);
 SELECT rehearsal.fail('Z4 and the answer that was coming goes nowhere', rehearsal.done(v) = '{"status": "late"}') FROM rehearsal.b;
 \endif

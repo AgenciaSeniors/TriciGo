@@ -8,6 +8,8 @@
 --   assistant_review_requests                  "please review my application", once in 24 hours
 --   assistant_provider                         one row: whether a question would be answered
 -- The five are closed: RLS without policies and no grant to the API roles.
+--   assistant_sent_cards                       which ticket or report each card ended up in, 90 days;
+--                                              each driver reads and adds their own, nothing else
 --
 --   The driver (auth.uid(), never a user as a parameter): get_my_assistant, assistant_my_approval,
 --   assistant_my_balance, assistant_my_trips, assistant_my_reputation, send_assistant_ticket,
@@ -114,6 +116,30 @@ ALTER TABLE public.assistant_turns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_spend ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_review_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_provider ENABLE ROW LEVEL SECURITY;
+-- A card that was sent again finds the one that is there by its words, and keeps it: the answer that said
+-- so can be lost too. send_assistant_ticket and send_assistant_report run as the driver, so it is theirs.
+CREATE TABLE IF NOT EXISTS public.assistant_sent_cards (
+  user_id    uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  card_id    uuid NOT NULL,
+  row_id     uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, card_id)
+);
+ALTER TABLE public.assistant_sent_cards ENABLE ROW LEVEL SECURITY;
+DO $policies$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.assistant_sent_cards'::regclass AND polname = 'assistant_sent_cards_read') THEN
+    CREATE POLICY assistant_sent_cards_read ON public.assistant_sent_cards FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.assistant_sent_cards'::regclass AND polname = 'assistant_sent_cards_add') THEN
+    CREATE POLICY assistant_sent_cards_add ON public.assistant_sent_cards FOR INSERT TO authenticated WITH CHECK (user_id = (SELECT auth.uid()));
+  END IF;
+END
+$policies$;
+REVOKE ALL ON public.assistant_sent_cards FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.assistant_sent_cards TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_sent_cards TO service_role;
+
 REVOKE ALL ON public.assistant_conversations, public.assistant_turns, public.assistant_spend, public.assistant_review_requests,
   public.assistant_provider FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_conversations TO service_role;
@@ -581,8 +607,8 @@ $function$;
 
 -- What the driver confirmed in a card, once. When the answer to one is lost nobody knows whether it
 -- arrived, and they can open another card with the same words, or close the app and open it again. So the
--- server is the one that knows: the same id, or the same words within ten minutes, is the one that is
--- already there, and its id comes back. They run as who calls them (SECURITY INVOKER), so the policies and
+-- server is the one that knows: the same words within ten minutes are the one that is already there, its id
+-- comes back, and a card keeps for good the one it ended up in (assistant_sent_cards). They run as who calls them (SECURITY INVOKER), so the policies and
 -- the guards of the two tables (00653) look at the driver as when the app writes them itself.
 CREATE OR REPLACE FUNCTION public.send_assistant_ticket(p_id uuid, p_category text, p_subject text, p_text text)
 RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
@@ -600,13 +626,17 @@ BEGIN
     RAISE EXCEPTION 'send_assistant_ticket: invalid arguments' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT c.row_id INTO v_id FROM public.assistant_sent_cards c WHERE c.user_id = v_uid AND c.card_id = p_id;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
   SELECT t.id INTO v_id FROM public.support_tickets t
-   WHERE t.user_id = v_uid AND (t.id = p_id OR (t.description = v_text AND t.created_at > now() - interval '10 minutes'))
-   ORDER BY t.id = p_id DESC, t.created_at DESC LIMIT 1;
-  IF v_id IS NULL THEN
+   WHERE t.user_id = v_uid AND t.description = v_text AND t.created_at > now() - interval '10 minutes' ORDER BY t.created_at DESC, t.id LIMIT 1;
+  IF NOT FOUND THEN
     INSERT INTO public.support_tickets (id, user_id, category, subject, description) VALUES (p_id, v_uid, p_category, btrim(p_subject), v_text)
     RETURNING id INTO v_id;
   END IF;
+  INSERT INTO public.assistant_sent_cards (user_id, card_id, row_id) VALUES (v_uid, p_id, v_id);
   RETURN v_id;
 END
 $function$;
@@ -628,14 +658,18 @@ BEGIN
     RAISE EXCEPTION 'send_assistant_report: invalid arguments' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT c.row_id INTO v_id FROM public.assistant_sent_cards c WHERE c.user_id = v_uid AND c.card_id = p_id;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
   SELECT i.id INTO v_id FROM public.incident_reports i
-   WHERE i.reported_by = v_uid AND (i.id = p_id OR (i.ride_id = p_ride_id AND i.type = p_type::public.incident_type AND i.description = v_text
-     AND i.created_at > now() - interval '10 minutes'))
-   ORDER BY i.id = p_id DESC, i.created_at DESC LIMIT 1;
-  IF v_id IS NULL THEN
+   WHERE i.reported_by = v_uid AND i.ride_id = p_ride_id AND i.type = p_type::public.incident_type AND i.description = v_text
+     AND i.created_at > now() - interval '10 minutes' ORDER BY i.created_at DESC, i.id LIMIT 1;
+  IF NOT FOUND THEN
     INSERT INTO public.incident_reports (id, ride_id, reported_by, type, description) VALUES (p_id, p_ride_id, v_uid, p_type::public.incident_type, v_text)
     RETURNING id INTO v_id;
   END IF;
+  INSERT INTO public.assistant_sent_cards (user_id, card_id, row_id) VALUES (v_uid, p_id, v_id);
   RETURN v_id;
 END
 $function$;
@@ -751,7 +785,7 @@ BEGIN
       WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer,
                                                   'closed', NOT public._assistant_open())
       WHEN 'open' THEN jsonb_build_object('status', 'busy')
-      ELSE jsonb_build_object('status', 'closed') END;
+      ELSE jsonb_build_object('status', 'closed', 'closed', NOT public._assistant_open()) END;
   END IF;
   IF EXISTS (SELECT 1 FROM public.assistant_turns WHERE user_id = p_user_id AND state = 'open') THEN
     RETURN jsonb_build_object('status', 'busy');
@@ -830,10 +864,9 @@ BEGIN
          input_tokens = p_input_tokens, output_tokens = p_output_tokens, cost_micro_usd = v_cost
    WHERE id = p_turn_id AND state = 'open';
   IF NOT FOUND THEN
-    IF NOT EXISTS (SELECT 1 FROM public.assistant_turns t WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN
-      RETURN jsonb_build_object('status', 'late');
-    END IF;
-    RETURN jsonb_build_object('status', 'ok', 'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
+    RETURN jsonb_build_object('status', CASE WHEN EXISTS (SELECT 1 FROM public.assistant_turns t
+        WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN 'ok' ELSE 'late' END,
+      'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
   END IF;
   UPDATE public.assistant_spend SET micro_usd = GREATEST(micro_usd - v_turn.reserved_micro_usd + v_cost, 0)
    WHERE month = public._assistant_month(v_turn.started_at);
@@ -995,6 +1028,7 @@ DECLARE
 BEGIN
   DELETE FROM public.assistant_turns WHERE started_at < now() - interval '90 days';
   GET DIAGNOSTICS v_turns = ROW_COUNT;
+  DELETE FROM public.assistant_sent_cards WHERE created_at < now() - interval '90 days';
   DELETE FROM public.assistant_conversations c WHERE c.last_turn_at < now() - interval '90 days'
     AND NOT EXISTS (SELECT 1 FROM public.assistant_turns t WHERE t.conversation_id = c.id);
   RETURN v_turns;
@@ -1041,6 +1075,11 @@ BEGIN
       RAISE EXCEPTION '00801: % is open to the API', v_table;
     END IF;
   END LOOP;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.assistant_sent_cards'::regclass)
+     OR has_table_privilege('anon', 'public.assistant_sent_cards', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+     OR has_table_privilege('authenticated', 'public.assistant_sent_cards', 'UPDATE, DELETE, TRUNCATE') THEN
+    RAISE EXCEPTION '00801: assistant_sent_cards is open to more than its driver';
+  END IF;
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|send_assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')

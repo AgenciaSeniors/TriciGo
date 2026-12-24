@@ -183,7 +183,7 @@ describe('when it does not answer', () => {
     ['another question in progress', { status: 'busy' }, { status: 'busy' }],
     // It will say the same to everybody until somebody looks at it, or until next month: the app closes, and offers no other try.
     ['the cap of the month', { status: 'month_cap' }, { status: 'off' }], ['a provider that turned somebody away', { status: 'provider' }, { status: 'off' }],
-    ['a question that failed before', { status: 'closed' }, { status: 'unavailable' }],
+    ['a question that failed before', { status: 'closed', closed: false }, { status: 'unavailable' }],
   ])('%s: the provider is never called', async (_name, begun, reply) => {
     db.replies.assistant_begin_turn = { data: begun };
     expect(await ask()).toMatchObject({ status: 200, body: reply });
@@ -245,6 +245,13 @@ describe('when it does not answer', () => {
     db.replies.assistant_finish_turn = { data: { status: 'ok', closed: true } };
     model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
     expect((await ask()).body).toEqual({ status: 'off' });
+    // Also when the database had already closed it, and its first word was lost.
+    db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'late', closed: true } }];
+    expect((await ask()).body).toEqual({ status: 'off' });
+    model.mockClear();
+    db.replies.assistant_begin_turn = { data: { status: 'closed', closed: true } };
+    expect((await ask()).body).toEqual({ status: 'off' });
+    expect(model).not.toHaveBeenCalled();
   });
   it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
     vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));

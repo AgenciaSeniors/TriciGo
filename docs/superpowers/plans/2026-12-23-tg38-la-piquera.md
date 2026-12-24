@@ -522,6 +522,14 @@ Found while fixing them: an offer whose time was over was still "Esperando tu re
 zero of minutes online next to an offer of the same day is not shown; and 00801 refuses to be applied before 00726, 00745,
 00778, 00781 or 00800, which it reads.
 
+**Second round (2026-12-24, on `6b60ed34d`): FIX_NAO_CONFIRMADO.** Six of the eight confirmed (F01, F03, F05 to F08), and in the
+other two a case that needs two lost answers in a row. Both are fixed, with their tests, and nobody has reviewed that:
+
+| What was left | Now |
+| --- | --- |
+| F02 a question that was paid and failed, whose first word of the database was lost, with no money left: "try again" | a turn that already ended says `closed` too, when it is finished again and when it is asked again |
+| F04 a second card that found the first one by its words forgot it: trying again when the ten minutes were over wrote another | each card keeps the one it ended up in (`assistant_sent_cards`, only its driver reads and adds) |
+
 **New or changed sentences, for Eduardo to approve** (Spanish; the other two languages are next to them):
 
 - `facts.ts`, after the third review:

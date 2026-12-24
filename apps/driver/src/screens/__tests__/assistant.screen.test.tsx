@@ -55,16 +55,18 @@ const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw 
 type Sent = { p_id: string; p_text: string; p_category?: string; p_subject?: string; p_ride_id?: string; p_type?: string };
 const CARDS = { ticket: '/rest/v1/rpc/send_assistant_ticket', report: '/rest/v1/rpc/send_assistant_report' } as const;
 /** The side of the team, as 00801 keeps it: the same id, or the same words within ten minutes, is the one that
- *  is already there, and its id comes back. `before` can hold an answer, or lose it after it was written. */
+ *  is already there, and its id comes back; a card that found another one keeps it. `before` can hold an answer, or lose it after it was written. */
 function team(before: (row: Sent, nth: number) => void | Promise<void> = () => {}) {
   const rows: Array<Sent & { at: number }> = [];
+  const known = new Map<string, string>();
   const clock = { now: 0 };
   let calls = 0;
   for (const path of Object.values(CARDS)) backend.onPath(path, async (request) => {
     const sent = request.body as Sent;
     const same = (row: Sent & { at: number }) => row.p_text === sent.p_text && row.p_ride_id === sent.p_ride_id && row.p_type === sent.p_type && clock.now - row.at < 10;
-    let row = rows.find((one) => one.p_id === sent.p_id) ?? rows.find(same);
+    let row = rows.find((one) => one.p_id === known.get(sent.p_id)) ?? rows.find(same);
     if (!row) rows.push(row = { ...sent, at: clock.now });
+    known.set(sent.p_id, row.p_id);
     await before(sent, ++calls);
     return json(row.p_id);
   });
@@ -763,6 +765,20 @@ describe('the cards', () => {
       await see('assistant-card-sent');
       expect(server.rows).toHaveLength(1);
       expect(ids()[1]).not.toBe(ids()[0]);
+    });
+    it('and the second card keeps what it found, also when its own answer is lost and the ten minutes are over', async () => {
+      const server = team((_row, nth) => { if (nth <= 2) throw new TypeError('Network request failed'); });
+      const screen = await card();
+      await failed();
+      await screen.unmount();
+      server.clock.now += 9.8;
+      await card();
+      await failed();
+      server.clock.now += 0.4;
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      expect(server.rows).toHaveLength(1);
+      expect(ids()).toEqual([expect.any(String), ids()[1], ids()[1]]);
     });
   });
   it('the ticket that opens is the one that the server has, not the one of this card', async () => {
