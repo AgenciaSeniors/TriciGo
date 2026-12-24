@@ -16,7 +16,8 @@ confirmed empty wallet have different recovery paths.
 
 The screens pass a key to `walletService.sendGift` (00518). They keep it
 for a retry of the same submission and discard it when the recipient,
-amount or note changes. The service also supports an older RPC signature.
+amount or note changes. The key belongs to its sender: 00828 stores it as
+`gift:<sender>:<key>`. The service also supports an older RPC signature.
 Check the ledger before starting another gift after a timeout. Migration
 00635 limits a note to 500 characters and checks 20 sends per 86,400
 seconds per sender.
