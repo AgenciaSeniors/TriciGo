@@ -44,11 +44,27 @@ const blank = (faqs: readonly PanelSupportFaq[]): Draft => ({
   topic: '', question_es: '', answer_es: '', question_en: '', answer_en: '', question_pt: '', answer_pt: '', alternates: [],
   sort_order: Math.min(Math.max(0, ...faqs.map((faq) => faq.sort_order)) + 10, 9999), is_active: false,
 });
+const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+/**
+ * What somebody else saved meanwhile, with what was written here on top. What nobody touched here is
+ * theirs: a question that they withdrew is not published again by somebody who corrected a comma.
+ */
+const merged = (base: PanelSupportFaq, draft: Draft, saved: PanelSupportFaq): Draft => {
+  const [before, now] = [toDraft(base), toDraft(saved)];
+  const mine = (Object.keys(draft) as Array<keyof Draft>).filter((field) => !same(draft[field], before[field]));
+  return { ...now, ...Object.fromEntries(mine.map((field) => [field, draft[field]])) };
+};
 const missingTexts = (faq: SupportFaqDraft) => TEXTS.filter((field) => !faq[field].trim());
 
 const label = 'text-[12.5px] font-medium text-ink';
 const input = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px] leading-relaxed text-ink focus:border-primary-500 focus:outline-none';
 const primary = 'rounded-lg bg-primary-700 px-3.5 py-2 text-[13px] font-medium text-white hover:bg-primary-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
+
+/** Under a field that both changed: what is saved now. */
+function Theirs({ text }: { text: string }) {
+  const { t } = useTranslation('admin');
+  return <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {text}</span>;
+}
 
 export default function DriverFaqsPage() {
   const { t } = useTranslation('admin');
@@ -87,7 +103,7 @@ export default function DriverFaqsPage() {
   const dirty = useMemo(() => {
     if (!editing) return false;
     const before = editing.base ? toDraft(editing.base) : { ...blank(faqs ?? []), sort_order: editing.draft.sort_order };
-    return JSON.stringify(before) !== JSON.stringify(editing.draft);
+    return !same(before, editing.draft);
   }, [editing, faqs]);
   // Closing the tab with something written asks first, as the browser does.
   useEffect(() => {
@@ -104,7 +120,13 @@ export default function DriverFaqsPage() {
     setLeaveTo(null);
     setHistoryOpen(false);
   };
-  const go = (next: Editing | null) => (dirty ? setLeaveTo(next ?? 'list') : show(next));
+  // Nothing changes under a save: what it brings back takes the place of what is on the screen.
+  const locked = !canWrite || saving;
+  const go = (next: Editing | null) => {
+    if (saving) return;
+    if (dirty) setLeaveTo(next ?? 'list');
+    else show(next);
+  };
   const change = (patch: Partial<Draft>) => {
     setProblem(null);
     setEditing((now) => (now ? { ...now, draft: { ...now.draft, ...patch } } : now));
@@ -128,8 +150,10 @@ export default function DriverFaqsPage() {
           setProblem(t('driver_faqs.topic_taken'));
         } else {
           const other = (await load().catch(() => null))?.find((row) => row.topic === topic);
-          if (other) setTheirs(other);
-          else setProblem(message(err));
+          if (other) {
+            setTheirs(other);
+            setEditing({ ...editing, base: other, draft: merged(over, editing.draft, other) });
+          } else setProblem(message(err));
         }
       } else {
         setProblem(message(err));
@@ -154,7 +178,7 @@ export default function DriverFaqsPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t('driver_faqs.intro')}</p>
         {canWrite ? (
-          <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
+          <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs || saving} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
             <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}
           </button>
         ) : null}
@@ -173,7 +197,7 @@ export default function DriverFaqsPage() {
                 const current = editing?.base?.topic === faq.topic;
                 return (
                   <li key={faq.topic}>
-                    <button type="button" aria-current={current || undefined} onClick={() => { if (!current) go({ base: faq, draft: toDraft(faq) }); }} className={`flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors ${current ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'}`}>
+                    <button type="button" aria-current={current || undefined} disabled={saving && !current} onClick={() => { if (!current) go({ base: faq, draft: toDraft(faq) }); }} className={`flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors ${current ? 'bg-surface-sunken' : 'hover:bg-surface-sunken/60'}`}>
                       <span className="text-[13.5px] font-medium leading-snug text-ink">{faq.question_es || faq.topic}</span>
                       <span className="flex flex-wrap gap-1.5 text-[11.5px] font-medium">
                         <span className={`rounded-full px-2 py-0.5 ${faq.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'}`}>{t(faq.is_active ? 'driver_faqs.published' : 'driver_faqs.withdrawn')}</span>
@@ -214,7 +238,7 @@ export default function DriverFaqsPage() {
             ) : (
               <label className="flex max-w-md flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.topic')}</span>
-                <input className={`${input} font-mono`} value={editing.draft.topic} maxLength={40} placeholder="recargas" onChange={(event) => change({ topic: event.target.value.trim().toLowerCase() })} />
+                <input className={`${input} font-mono`} value={editing.draft.topic} maxLength={40} readOnly={saving} placeholder="recargas" onChange={(event) => change({ topic: event.target.value.trim().toLowerCase() })} />
                 <span className="text-[12px] text-ink-muted">{t('driver_faqs.topic_help')}</span>
               </label>
             )}
@@ -242,8 +266,8 @@ export default function DriverFaqsPage() {
                           <span className={label}>{t(`driver_faqs.${part}`)}</span>
                           <span className="font-mono text-[11.5px] text-ink-muted">{value.length}/{MAX[part]}</span>
                         </span>
-                        <textarea className={input} lang={language} rows={part === 'question' ? 2 : 9} maxLength={MAX[part]} readOnly={!canWrite} value={value} onChange={(event) => change({ [field]: event.target.value })} />
-                        {theirs && theirs[field] !== value ? <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12.5px] leading-relaxed text-ink"><b>{t('driver_faqs.theirs')}</b> {theirs[field]}</span> : null}
+                        <textarea className={input} lang={language} rows={part === 'question' ? 2 : 9} maxLength={MAX[part]} readOnly={locked} value={value} onChange={(event) => change({ [field]: event.target.value })} />
+                        {theirs && theirs[field] !== value ? <Theirs text={theirs[field]} /> : null}
                       </label>
                     );
                   })}
@@ -254,17 +278,19 @@ export default function DriverFaqsPage() {
             <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_140px]">
               <label className="flex flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.alternates')}</span>
-                <textarea className={input} lang="es" rows={3} readOnly={!canWrite} value={editing.draft.alternates.join('\n')} onChange={(event) => change({ alternates: event.target.value.split('\n').slice(0, MAX.alternates) })} />
+                <textarea className={input} lang="es" rows={3} readOnly={locked} value={editing.draft.alternates.join('\n')} onChange={(event) => change({ alternates: event.target.value.split('\n').slice(0, MAX.alternates) })} />
                 <span className="text-[12px] text-ink-muted">{t('driver_faqs.alternates_help', { max: MAX.alternates })}</span>
+                {theirs && !same(theirs.alternates, editing.draft.alternates) ? <Theirs text={theirs.alternates.join(' · ') || '—'} /> : null}
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className={label}>{t('driver_faqs.order')}</span>
-                <input className={input} type="number" min={0} max={9999} step={1} readOnly={!canWrite} value={editing.draft.sort_order} onChange={(event) => change({ sort_order: Math.min(Math.max(Math.trunc(Number(event.target.value)) || 0, 0), 9999) })} />
+                <input className={input} type="number" min={0} max={9999} step={1} readOnly={locked} value={editing.draft.sort_order} onChange={(event) => change({ sort_order: Math.min(Math.max(Math.trunc(Number(event.target.value)) || 0, 0), 9999) })} />
+                {theirs && theirs.sort_order !== editing.draft.sort_order ? <Theirs text={String(theirs.sort_order)} /> : null}
               </label>
             </div>
 
             <label className="flex items-start gap-2.5">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-600" disabled={!canWrite} checked={editing.draft.is_active} onChange={(event) => change({ is_active: event.target.checked })} />
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-600" disabled={locked} checked={editing.draft.is_active} onChange={(event) => change({ is_active: event.target.checked })} />
               <span className="flex flex-col">
                 <span className={label}>{t('driver_faqs.publish')}</span>
                 <span className="text-[12px] text-ink-muted">{t('driver_faqs.publish_help')}</span>

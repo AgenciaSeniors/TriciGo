@@ -116,6 +116,50 @@ describe('the questions of Help', () => {
     await waitFor(() => expect(saves()).toHaveLength(2));
     expect(saves()[1]).toMatchObject({ p_expected_revision: 4, p_faq: { answer_es: 'La mía' } });
   });
+  it('and what they changed and I did not stays as they left it', async () => {
+    await open();
+    await typeInto(area('Paga la comisión.'), 'La mía');
+    answer = { error: 'faq_changed', revision: 4 };
+    // Luis withdrew it, moved it, and corrected the English.
+    const his = { is_active: false, sort_order: 50, alternates: ['Mi saldo'], answer_en: 'It is for the commission.' };
+    rows = [faq({ ...his, revision: 4, editor: 'Luis' })];
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(screenText()).toContain(tr('conflict', { editor: 'Luis' })));
+    expect(area('It is for the commission.')).toBeTruthy();
+    // Only what both of us wrote is a difference.
+    expect(screenText().split(tr('theirs'))).toHaveLength(2);
+    answer = { success: true, revision: 5 };
+    await press(getButton(tr('save_mine')));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]).toMatchObject({ p_expected_revision: 4, p_faq: { ...draftOf(faq()), ...his, answer_es: 'La mía' } });
+  });
+  it('the order and the other ways to ask show what was saved too', async () => {
+    await open();
+    await typeInto(area('Qué hago con el saldo'), 'Para qué sirve');
+    await typeInto(document.querySelector<HTMLInputElement>('input[type="number"]')!, '30');
+    answer = { error: 'faq_changed', revision: 4 };
+    rows = [faq({ sort_order: 50, alternates: ['Mi saldo', 'El saldo'], revision: 4, editor: 'Luis' })];
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(screenText()).toContain(`${tr('theirs')} 50`));
+    expect(screenText()).toContain(`${tr('theirs')} Mi saldo · El saldo`);
+    expect(area('Para qué sirve')).toBeTruthy();
+  });
+  it('while it is being saved nothing changes under it', async () => {
+    let settle!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/admin_save_support_faq', () => new Promise<Response>((resolve) => { settle = resolve; }));
+    await open();
+    await typeInto(area('Paga la comisión.'), 'La mía');
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('form textarea, form input')];
+    expect(fields.filter((field) => !field.readOnly && !field.disabled)).toEqual([]);
+    expect([tr('new'), /^¿Cómo me llegan los viajes\?/].map((name) => isDisabled(getButton(name)))).toEqual([true, true]);
+    rows = [faq({ answer_es: 'La mía', revision: 4 }), rows[1]!];
+    settle(json(answer));
+    await waitFor(() => expect(screenText()).toContain(tr('saved_published')));
+    expect(area('La mía').readOnly).toBe(false);
+    expect(isDisabled(getButton(tr('new')))).toBe(false);
+  });
   it('or theirs, and mine is dropped', async () => {
     await open();
     await typeInto(area('Paga la comisión.'), 'La mía');
