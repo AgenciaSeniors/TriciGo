@@ -5,7 +5,7 @@
 // "¿A dónde vamos hoy?" with its search pill, and the services row, on the
 // cream page and the home's elev1 cards. It used to draw the old "fullscreen
 // map" layout (an elev2 block and a bottom sheet), a map the home no longer
-// has. The placeholders are colors.skeleton, 3:1 or more against these
+// has. The placeholders are colors.skeleton, seen against these
 // surfaces in both themes (homeLoading.screen.test.tsx).
 // ============================================================
 

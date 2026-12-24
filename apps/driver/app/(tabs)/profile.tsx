@@ -207,7 +207,7 @@ function NativeDriverProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
+      <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
             {t('profile.title')}
@@ -382,7 +382,7 @@ function NativeDriverProfileScreen() {
   const totalRides = String(driverProfile?.total_rides_completed ?? driverProfile?.total_rides ?? 0);
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}>
           {/* Page title */}
@@ -409,7 +409,8 @@ function NativeDriverProfileScreen() {
             <LinearGradient
               colors={[palette.accent.orangeGlow, 'transparent']}
               start={{ x: 1, y: 0 }}
-              end={{ x: 0.3, y: 0.7 }}
+              // It ends before the left and bottom edges of its square: at 0.3, 0.7 the edge was seen as a line.
+              end={{ x: 0.5, y: 0.5 }}
               style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
               pointerEvents="none"
             />
@@ -584,7 +585,7 @@ function NativeDriverProfileScreen() {
                   >
                     {stat.value}
                   </Text>
-                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginTop: 3 }} numberOfLines={1}>
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginTop: 3 }} numberOfLines={2}>
                     {stat.label}
                   </Text>
                 </View>
