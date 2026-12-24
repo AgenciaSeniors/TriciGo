@@ -105,7 +105,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     setSending(true);
     setError(null);
     try {
-      await sendInTurn(rideId, (turn) => send(amount, turn));
+      if (!(await sendInTurn(rideId, (turn) => send(amount, turn)))) setError('failed');
     } finally {
       setSending(false);
     }

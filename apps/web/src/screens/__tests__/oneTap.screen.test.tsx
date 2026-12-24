@@ -196,6 +196,52 @@ describe('one tap, one action', () => {
       full.mockRestore();
     });
 
+    // Review of #2065: a browser that has the lock and does not give it. The button came back with no word.
+    it('a browser that refuses the turn sends none, says so and leaves the button ready', async () => {
+      setLocks({ request: () => Promise.reject(new DOMException('denied', 'SecurityError')) });
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
+      await sendIt();
+      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_failed', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
+      expect(localStorage.getItem(TIP_KEY)).toBeNull();
+      expect(isDisabled(queryAllButtons(/%/)[0]!)).toBe(false);
+      setLocks(browserLocks());
+      await press(queryAllButtons(/%/)[0]!);
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
+    });
+
+    // The lock can also break once it is given. Another tab can have it then: a tip that is not out yet stays
+    // here, and one that is goes on, because only it knows how it ends.
+    it.each([
+      ['reads the ride: the tip stays here, and says so', '/rest/v1/rides', 'ride.tip_failed', 0],
+      ['sends the tip: nobody says that it did not go out', '/rest/v1/rpc/add_tip', 'ride.thanks_tip', 1],
+    ])('a turn that breaks while it %s', async (_name, path, says, sent) => {
+      let broken = false;
+      setLocks({
+        request: async (_n: string, _o: unknown, fn: () => Promise<unknown>) => {
+          void fn();
+          await vi.waitFor(() => expect(server.backend.requests.some((r) => r.path.startsWith(path))).toBe(true));
+          broken = true;
+          throw new DOMException('broken', 'AbortError');
+        },
+      });
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      const wait = async (response: Response) => { await held; return response; };
+      server.backend.onPath('/rest/v1/rides', (req) => (path.endsWith('rides') ? wait(restRowsResponse(req, [server.ride])) : restRowsResponse(req, [server.ride])));
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => (path.endsWith('rides') ? json('tip-id') : wait(json('tip-id'))));
+      await sendIt();
+      await waitFor(() => expect(broken).toBe(true));
+      await flush();
+      expect(screenText()).not.toContain(tr('ride.tip_failed', { ns: 'web' }));
+      expect(isDisabled(queryAllButtons(/%/)[0]!)).toBe(true);
+      answer();
+      await waitFor(() => expect(screenText()).toContain(tr(says, { ns: 'web' })));
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(sent);
+      expect(localStorage.getItem(TIP_KEY)).toBe(sent ? 'done' : null);
+    });
+
     it('can be sent again when the server said that it did not take it', async () => {
       let balance = 0;
       server.backend.onPath('/rest/v1/rpc/add_tip', () => (balance ? json('id') : json({ code: 'P0001', message: 'Insufficient balance' }, { status: 400 })));

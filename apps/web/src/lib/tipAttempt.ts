@@ -82,15 +82,30 @@ async function turnByWriting(rideId: string): Promise<() => Turn> {
  * Runs `send` in the turn of this tab. With the browser's lock, another tab with the same ride waits for
  * the answer of this one and then reads the ride again. Without it, `turn` says, right before the tip
  * goes out, whether another tab took the turn meanwhile.
+ *
+ * false: the browser has the lock and refused it (SecurityError in a page it does not trust), so `send` did
+ * not run and no tip went out. Writing the turn instead would not do: the other tabs wait for the lock.
  */
-export async function sendInTurn(rideId: string, send: (turn: () => Turn) => Promise<void>): Promise<void> {
+export async function sendInTurn(rideId: string, send: (turn: () => Turn) => Promise<void>): Promise<boolean> {
+  const started: { sending?: Promise<void>; turn: Turn } = { turn: 'mine' };
   try {
-    return await webLocks().run(key(rideId), () => send(() => 'mine'));
+    await webLocks().run(key(rideId), () => (started.sending = send(() => started.turn)));
+    return true;
   } catch (err) {
-    // It fails with this before running anything.
-    if ((err as { code?: unknown } | null)?.code !== CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) throw err;
+    // The lock broke after it was given, so another tab can have it: a tip that is not out yet stays here.
+    // One that is goes on, and only `send` knows how it ends.
+    if (started.sending) {
+      started.turn = 'other';
+      await started.sending;
+      return true;
+    }
+    if ((err as { code?: unknown } | null)?.code !== CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) {
+      console.error('[tipAttempt] the browser refused the turn:', err);
+      return false;
+    }
   }
-  return send(await turnByWriting(rideId));
+  await send(await turnByWriting(rideId));
+  return true;
 }
 
 /**
