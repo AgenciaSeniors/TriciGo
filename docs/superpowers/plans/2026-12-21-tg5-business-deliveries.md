@@ -316,7 +316,7 @@ One day of review each. S13 has a server half and an app half.
 | S2 | 444 | Invitations by confirmed phone, members with pages | Yes | S1 |
 | S3 | 444 | Branches, pickups, booking permission, company reader without money | Yes | S1 |
 | S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00845 | S1 |
-| S5 | 445 | Quote issued by the server | 00846 and an Edge Function | S1 |
+| S5 | 445 | Quote issued by the server | 00846 and an Edge Function | S4 |
 | S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | Yes | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
@@ -329,7 +329,29 @@ One day of review each. S13 has a server half and an app half.
 | S15 | 445 | Card recharges, refunds and chargebacks. Not in the first version (D1) | Yes | S4 |
 | S16 | 446, 447 | The first vertical test end to end, panel and web with the same numbers | No | all but S15 |
 
-After S1 these go in parallel: S2 with S3, S4 with S5, and S11.
+After S1 these go in parallel: S2 with S3, S4, and S11. After S4, S5 with S6.
+
+Order in production: 00722 and 00780 have to be applied before these; then 00840,
+00845, 00846 and 00847, each in its own transaction (00847 uses a value of an enum
+that 00845 adds).
+
+**No business enters the pilot before S8 is applied.** With S7 and without S8, a
+delivered shipment would be charged by the old path (00447) to the wallet of the
+creator, and its hold would stay.
+
+What the reviews of S4, S5 and S6 left for later:
+
+- **Taking money out of a business account** (445, before the first real credit). A
+  credit with a wrong amount, or what is left when a business leaves, has no function
+  that takes it back: `admin_adjust_wallet` finds wallets by person. A reversal tied to
+  the credit, for platform admins, with a receipt.
+- **Reports** (S16). `team_daily_metrics` counts as recharged only card payments, so a
+  credit by staff does not appear in the daily figure.
+- **A hold of a shipment canceled after pickup** (S13). It stays, on purpose, and until
+  S13 nothing lists it.
+- **Routes around the bay** (S7). If the apps start to price a motorcycle or a tricycle
+  around the bay (#2076), `_shared/server-route.ts` has to do the same, or the two
+  prices differ.
 
 ## Rollout and verification
 
