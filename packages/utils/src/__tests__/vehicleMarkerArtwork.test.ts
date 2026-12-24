@@ -1,5 +1,5 @@
 // ============================================================
-// The vehicle markers as files (TG-8): the two apps have every vehicle, and
+// The vehicle markers as files (TG-8): every surface has every vehicle, and
 // every PNG is the drawing of design/vehicle-markers at the size the code says.
 //
 // `vehicleIconSize()` turns points on screen into an `iconSize` with
@@ -71,6 +71,7 @@ const DENSITIES = [['', 1], ['@2x', 2], ['@3x', 3]] as const;
 
 /** In the apps the almendrón is `auto_clasico` (BUG-218), and `auto` is the same drawing. */
 const APP_NAMES: [string, MapVehicle][] = [...MAP_VEHICLES.map((v): [string, MapVehicle] => [v, v]), ['auto_clasico', 'auto']];
+const WEB_NAMES: [string, MapVehicle][] = MAP_VEHICLES.map((v) => [v, v]);
 
 const inDirectory = (directory: string, names: [string, MapVehicle][]): MarkerFile[] =>
   names.flatMap(([name, source]) =>
@@ -84,6 +85,16 @@ const SURFACES: Record<string, { directory: string; files: MarkerFile[] }> = {
   'driver app': {
     directory: 'apps/driver/assets/vehicles/markers',
     files: inDirectory('apps/driver/assets/vehicles/markers', APP_NAMES),
+  },
+  web: {
+    directory: 'apps/web/public/images/vehicles/markers',
+    files: inDirectory('apps/web/public/images/vehicles/markers', WEB_NAMES),
+  },
+  // One file per vehicle, the 2x one, for a badge of 30 px or less. Its map
+  // knows vehicle types only, never a service.
+  panel: {
+    directory: 'apps/admin/public/vehicles',
+    files: vehicleTypes.map((v) => ({ path: `apps/admin/public/vehicles/${v}.png`, name: v, drawing: v, density: 2 })),
   },
 };
 const FILES = Object.values(SURFACES).flatMap((surface) => surface.files);
@@ -322,7 +333,10 @@ describe('the glow of the Moto Deportiva (TG-66)', () => {
   // Drawn under the moto with the moto's icon size, so its proportion to the
   // moto is in the files. In the approved mockup the moto was 37 long and the
   // glow 70 across.
-  const glows = DENSITIES.map(([suffix]) => ['apps/client/assets/vehicles/markers', suffix] as const);
+  const glows = [
+    ...DENSITIES.map(([suffix]) => ['apps/client/assets/vehicles/markers', suffix] as const),
+    ['apps/web/public/images/vehicles/markers', '@2x'] as const,
+  ];
 
   for (const [directory, suffix] of glows) {
     it(`${directory}: moto_deportiva_glow${suffix}.png keeps the mockup's proportion to the moto`, async () => {
