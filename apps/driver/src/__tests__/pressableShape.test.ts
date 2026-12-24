@@ -26,7 +26,7 @@ it.each([
   ['app/(tabs)/index.tsx', "t('home.suggest_poi'"],
   ['app/wallet/recharge.tsx', '{presetLabel}\n'],
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
-  ['src/components/MapRoundButton.tsx', 'children(ink) : children}'],
+  ['src/components/MapRoundButton.tsx', '{children(ink)}'],
   ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
   ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.recharge_a11y'"],
   ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.gift'"],

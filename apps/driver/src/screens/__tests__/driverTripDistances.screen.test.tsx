@@ -27,10 +27,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { colors, midnightEmber } from '@tricigo/theme';
-import { allClasses, compileNativewind, contrast, paints, textColor } from './support/nativewindColors';
-
-vi.mock('react-native', async (importOriginal) =>
-  (await import('./support/nativewindColors')).classNameRecorder(await importOriginal()));
+import { allClasses, compileNativewind, contrast, hex, paints, textColor } from './support/nativewindColors';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
 const mapSignals = vi.hoisted(() => {
@@ -108,6 +105,9 @@ vi.mock('@/lib/nativeMapbox', async () => {
   }) };
 });
 
+// Copies className into data-nw so a test can resolve NativeWind colours; nothing else changes.
+vi.mock('react-native', async (orig) =>
+  (await import('./support/nativewindColors')).classNameRecorder(await orig<Record<string, unknown>>()));
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 const network = vi.hoisted(() => ({ tell: [] as ((state: object) => void)[] }));
 const signal = (is: boolean) => act(async () => network.tell.forEach((tell) => tell({ isConnected: is, isInternetReachable: is })));
@@ -910,9 +910,9 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
 });
 
 describe('driver map label language (TG-84)', () => {
-  it.each([false, true])('updates the mounted map when the app language changes (darkStyle: %s)', async (darkStyle) => {
+  it('updates the mounted map when the app language changes', async () => {
     vi.useFakeTimers();
-    await renderScreen(() => <RideMapView darkStyle={darkStyle} />);
+    await renderScreen(() => <RideMapView />);
     expect(mapSignals.localizeLabels).toEqual({ locale: 'es' });
 
     await act(async () => { await i18n.changeLanguage('en'); });
@@ -1549,6 +1549,21 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     const below = 720 - (84 + 96);
     const px = points.map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
     for (const h of px) expect(h).toBeGreaterThanOrEqual(24 + footerH);
+  });
+
+  it('the manual action keeps the dark outline label on the always-dark panel with the phone in light mode (TG-399)', async () => {
+    backend.onPath('/rest/v1/rpc/get_destination_arrival_eligibility', () => json(eligibility({ eligible: true, reason: 'eligible', remaining_s: 0 })));
+    useLocationStore.setState({ ...westOf(DROPOFF, 260), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', asked) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(manualButton()).not.toBeNull(), WAIT_MS);
+    const title = tr('trip.arrival_manual_action', D);
+    const label = [...manualButton()!.querySelectorAll<HTMLElement>('*')].find((el) => el.textContent === title && !el.children.length);
+    expect(label).toBeDefined();
+    // react-native-web drops className, so the colour comes from NativeWind's compiler in the light scheme:
+    // primary-500 (#FF4D00) on the panel's #18203A, not primary-700 (#BF3800, 2.89:1).
+    const nw = await compileNativewind(allClasses(manualButton()!));
+    expect(hex(textColor(label!, nw, 'light')!.color)).toBe(colors.primary[500]);
   });
 
   it('an older eligible answer that arrives after a newer refusal never reopens the action (B2)', async () => {

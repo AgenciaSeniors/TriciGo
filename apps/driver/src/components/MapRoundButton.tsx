@@ -9,22 +9,26 @@ interface MapRoundButtonProps {
   /** Distance from the bottom instead, for the one that floats over the sheet. */
   bottom?: number;
   /** The theme of the map under it. */
-  theme?: MapThemeName;
+  theme: MapThemeName;
   accessibilityLabel: string;
   accessibilityRole: AccessibilityRole;
   /** A toggle that is on is painted in the brand color. */
   active?: boolean;
   checked?: boolean;
   onPress: () => void;
-  /** The icon, or a function that takes the colour the icon has to be. */
-  children: React.ReactNode | ((ink: string) => React.ReactNode);
+  /** The icon, in the colour it is given. */
+  children: (ink: string) => React.ReactNode;
 }
 
 const { black, orange, white } = colors.brand;
-const SURFACE = {
-  light: { fill: white, border: colors.neutral[200], ink: black },
-  dark: { fill: darkColors.card, border: colors.border.default, ink: white },
+/** What floats over the map. Solid: a tint takes the colour of whatever street is under it. */
+export const MAP_BUTTON_SURFACE = {
+  light: { fill: white, border: colors.neutral[200], ink: black, quietInk: colors.neutral[600] },
+  dark: { fill: darkColors.card, border: colors.border.default, ink: white, quietInk: colors.neutral[300] },
 };
+
+/** From the edge of the screen, in line with the header over the map. */
+const MAP_EDGE = 16;
 
 /**
  * A round button over the driver's map. The place and the size are a plain style
@@ -32,17 +36,17 @@ const SURFACE = {
  * function, iOS dropped them and only the icon was left, in the corner (TG-150).
  */
 export function MapRoundButton({
-  top, bottom, theme = 'dark', accessibilityLabel, accessibilityRole, active = false, checked, onPress, children,
+  top, bottom, theme, accessibilityLabel, accessibilityRole, active = false, checked, onPress, children,
 }: MapRoundButtonProps) {
   // Black on the orange: white is 3.3:1 on it.
-  const { fill, border, ink } = active ? { fill: orange, border: orange, ink: black } : SURFACE[theme];
+  const { fill, border, ink } = active ? { fill: orange, border: orange, ink: black } : MAP_BUTTON_SURFACE[theme];
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole={accessibilityRole}
       accessibilityState={checked === undefined ? undefined : { checked }}
       accessibilityLabel={accessibilityLabel}
-      style={{ position: 'absolute', top, bottom, right: 12, width: 44, height: 44 }}
+      style={{ position: 'absolute', top, bottom, right: MAP_EDGE, width: 44, height: 44 }}
     >
       {({ pressed }) => (
         <View
@@ -63,7 +67,7 @@ export function MapRoundButton({
             opacity: pressed ? 0.7 : 1,
           }}
         >
-          {typeof children === 'function' ? children(ink) : children}
+          {children(ink)}
         </View>
       )}
     </Pressable>

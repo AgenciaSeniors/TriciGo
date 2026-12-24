@@ -61,13 +61,13 @@ describe('stepButtonLook', () => {
 
   it('is the full button in the phase\'s color at full weight', () => {
     expect(stepButtonLook('primary', '#f97316')).toEqual({
-      variant: 'primary', forceDark: false, labelColor: '#111111', style: { backgroundColor: '#f97316', minHeight: 56 },
+      variant: 'primary', forceDark: false, labelColor: colors.neutral[950], style: { backgroundColor: '#f97316', minHeight: 56 },
     });
   });
 
   it.each([
     ['accent[500]', midnightEmber.accent[500]], ['accent[600]', midnightEmber.accent[600]], ['accent[700]', midnightEmber.accent[700]],
-    ['success', midnightEmber.state.success],
+    ['success', midnightEmber.state.success], ['the green of «Cobrando…»', '#15803D'],
   ])('its label reads at 4.5:1 or more on %s', (_name, phase) => {
     expect(contrast(stepButtonLook('primary', phase).labelColor!, phase)).toBeGreaterThanOrEqual(4.5);
   });
@@ -77,7 +77,7 @@ describe('stepButtonLook', () => {
   });
 
   it('keeps the variant without a phase color (the stop\'s departure)', () => {
-    expect(stepButtonLook('primary')).toEqual({ variant: 'primary', forceDark: false, labelColor: '#111111' });
+    expect(stepButtonLook('primary')).toEqual({ variant: 'primary', forceDark: false });
     expect(stepButtonLook('secondary')).toEqual({ variant: 'outline', forceDark: true });
   });
 });
