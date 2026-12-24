@@ -6,7 +6,8 @@
 -- What. add_tip looks, with the wallet locked, for a tip that this rider already gave on this ride:
 --   - with the same amount, it answers with that tip and charges nothing;
 --   - with another amount, P0001 with DETAIL tip_already_sent and HINT the amount that was charged.
---     The message says it too, for the apps already installed, which show it as it comes.
+--     The message says it too: the installed apps show it as it comes. A page of the web that was open
+--     from before says that the tip could not be sent, and trying again there charges nothing.
 -- The screens offer one tip per ride. The rule lives here, and not in an id that each app would have to
 -- send, so it also covers the installed apps, an app that was closed in between, two tabs, and the app
 -- and the web at once.
@@ -15,13 +16,15 @@
 --   - Only a tip that is in the ledger counts: riders have an INSERT policy on tips (00295), and a row
 --     written that way never charged anything.
 --   - A repeat is answered also when the ride went to a dispute in between.
---   - Only the rider, with their own wallet. Before, an admin could charge a rider's wallet with it and no
---     audit row said so. Nothing calls it that way: the app and the web send the rider's own session.
+--   - Only the rider, with their own wallet. Before, an admin, or the service key without a session, could
+--     charge a rider's wallet with it, and no audit row said so. Nothing calls it that way: the app and
+--     the web send the rider's own session.
 --
 -- The rest of the body is the one of 00386 with the wallet lock of 00421. The migration stops if the live
 -- one is any other: nobody has read it for this change, and a CREATE OR REPLACE would drop what it has.
 --
--- Order: apply it before the apps and the web that come with it. Without it they do what they did.
+-- Order: apply it before the apps and the web that come with it. Without it every call is charged, as
+-- until now, and the app that expects one tip per ride can show less than what two of them cost.
 -- No table, data or grant changes, and it can be applied again.
 -- Rehearsal: supabase/tests/00818/run.sh. Rollback: the body of 00386 with the FOR UPDATE of 00421.
 

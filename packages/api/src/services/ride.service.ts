@@ -3384,7 +3384,8 @@ export const rideService = {
    *
    * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
    * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
-   * with what was charged in `details.amount`, and charges nothing.
+   * with what was charged in `details.amount`, and charges nothing. The messages are for a screen that
+   * does not know the code yet.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
@@ -3396,11 +3397,12 @@ export const rideService = {
     if (error?.details === 'tip_already_sent') {
       throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
     }
-    // The text of the server stays: it is in English, and each screen says it in its language.
-    if (error?.message === 'Insufficient balance for tip') throw new AppError(error.message, 'TIP_NO_BALANCE', 400);
+    if (error?.message === 'Insufficient balance for tip') {
+      throw new AppError('No tienes saldo para esa propina.', 'TIP_NO_BALANCE', 400);
+    }
     if (error) throw error;
     // Without the id of the tip nobody knows how it ended, as when the answer is lost.
-    if (typeof data !== 'string') throw new NetworkError('add_tip answered without a tip');
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió. Vuelve a enviarla: se cobra una sola vez.');
     return data;
   },
 

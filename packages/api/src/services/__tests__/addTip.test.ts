@@ -66,7 +66,7 @@ describe('rideService.addTip', () => {
 
   it('without balance, the screen can say so in its language', async () => {
     server.next = refused({ message: 'Insufficient balance for tip' });
-    await expect(tip(100)).rejects.toMatchObject({ code: 'TIP_NO_BALANCE', message: 'Insufficient balance for tip' });
+    await expect(tip(100)).rejects.toMatchObject({ code: 'TIP_NO_BALANCE', message: 'No tienes saldo para esa propina.' });
     await expect(tip(100)).resolves.toBe('tip-1');
   });
 

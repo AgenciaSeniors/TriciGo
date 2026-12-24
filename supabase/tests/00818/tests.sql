@@ -45,6 +45,10 @@ BEGIN
   v_first := rehearsal.tip('ana', 'ana', 1, 100);
   PERFORM rehearsal.t('1 the first call answers with the tip', EXISTS (SELECT 1 FROM public.tips WHERE id::text = v_first), v_first);
   PERFORM rehearsal.money_is('1 it charges the rider and pays the driver', c_one);
+  SELECT string_agg(concat_ws(' ', a.account_type, e.amount, e.balance_after), ', ' ORDER BY e.amount) || format(' by %s for %s %s', min(l.created_by::text), min(l.type::text), min(l.reference_type))
+    INTO v FROM public.ledger_transactions l JOIN public.ledger_entries e ON e.transaction_id = l.id JOIN public.wallet_accounts a ON a.id = e.account_id
+   WHERE l.idempotency_key = 'tip:' || v_first AND l.reference_id::text = v_first;
+  PERFORM rehearsal.t('1 the ledger says who paid whom, and what each one had after', v = 'customer_cash -100 900, tricicoin 100 100 by ' || rehearsal.person('ana') || ' for adjustment tip', v);
 
   -- 2. Again, as after a lost answer: what an installed app, a second tab or the web would send.
   v := rehearsal.tip('ana', 'ana', 1, 100);
@@ -109,6 +113,25 @@ BEGIN
   v := rehearsal.tip('cora', 'ana', 4, 100);
   PERFORM rehearsal.t('8 an admin with the wallet of a rider', v = 'P0001/Forbidden: can only tip from your own wallet', v);
   PERFORM rehearsal.money_is('7 and 8 move nothing', c_after);
+END $$;
+
+-- 8b. Only a finished ride takes a tip. And the case this is for, with a wallet that the first one emptied:
+-- the repeat is the same tip, not a tip without balance.
+DO $$
+DECLARE v_first text; v text; v_had integer;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['in_progress', 'disputed', 'canceled'] LOOP
+    UPDATE public.rides SET status = v WHERE id = rehearsal.ride(9);
+    PERFORM rehearsal.t('8b a first tip on a ride ' || v, rehearsal.tip('ana', 'ana', 9, 100) = 'P0001/Ride not found or not completed');
+  END LOOP;
+  UPDATE public.rides SET status = 'completed' WHERE id = rehearsal.ride(9);
+  SELECT balance INTO v_had FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash';
+  UPDATE public.wallet_accounts SET balance = 150 WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash';
+  v_first := rehearsal.tip('ana', 'ana', 9, 100);
+  v := rehearsal.tip('ana', 'ana', 9, 100);
+  PERFORM rehearsal.t('8b the repeat with 50 left', v = v_first AND length(v) = 36, v);
+  PERFORM rehearsal.t('8b charges nothing', (SELECT balance FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash') = 50);
+  UPDATE public.wallet_accounts SET balance = v_had WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash';
 END $$;
 
 -- 9. A row that a rider writes by hand (00295) is not a tip that was charged.

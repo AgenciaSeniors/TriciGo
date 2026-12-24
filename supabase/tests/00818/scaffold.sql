@@ -107,5 +107,5 @@ INSERT INTO public.rides (id, customer_id, driver_id, status)
 SELECT ('00000000-0000-4000-8000-00000000000' || n)::uuid,
        CASE WHEN n = 6 THEN 'eeeeeeee-0000-4000-8000-000000000001'::uuid ELSE 'aaaaaaaa-0000-4000-8000-000000000001' END,
        CASE WHEN n = 7 THEN 'cccccccc-0000-4000-8000-0000000000ff'::uuid ELSE 'dddddddd-0000-4000-8000-0000000000ff' END, 'completed'
-FROM generate_series(1, 8) n;
+FROM generate_series(1, 9) n;
 RESET ROLE;
