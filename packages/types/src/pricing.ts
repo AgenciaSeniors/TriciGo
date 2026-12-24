@@ -100,7 +100,6 @@ export interface ServiceTypeConfig {
 // Only weather can move fares now (zone + demand surge were removed).
 export type SurgeType = 'none' | 'weather';
 
-/** Fare estimate returned to the client before ride request */
 /** TG-89: the vehicle may not use a stretch of the car's route (the bay tunnel). */
 export interface VehicleRouteNotice {
   /** 'avoided': the route goes round it. 'unavoidable': no other route came, this is the car's. */
@@ -109,6 +108,7 @@ export interface VehicleRouteNotice {
   place: string;
 }
 
+/** Fare estimate returned to the client before ride request */
 export interface FareEstimate {
   service_type: ServiceTypeSlug;
   /** Fare in CUP/TRC whole units (1 TRC = 1 CUP) */

@@ -102,8 +102,65 @@ describe('today stays as it is', () => {
   it('without any route there is none, as before', async () => {
     router = () => null;
     expect(await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico')).toBeNull();
-    expect(flagReads).toBe(0);
   });
+
+  it('reads the switch while the router answers, not after it', async () => {
+    vi.useFakeTimers();
+    const slow = <T>(value: T) => new Promise<T>((done) => { setTimeout(() => done(value), 1000); });
+    const normal = fetch;
+    vi.stubGlobal('fetch', async (url: string) => slow(await normal(url)));
+    flag = () => slow({ data: { value: false }, error: null });
+    let done = 0;
+    const count = () => { done += 1; };
+    void fetchVehicleRoute([HOME, MORRO], 'triciclo_basico').then(count);
+    void fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico').then(count);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(done).toBe(2);
+  });
+});
+
+// The app prices the trip again every minute: a lost read of the switch dropped the price of a
+// tricycle from 12,081 to 2,524 CUP for half a minute, without a note.
+describe('the switch, once the server said it', () => {
+  const status = async () => (await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status;
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const MINUTES = 60_000;
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(await status()).toBe('avoided');
+    later(6 * MINUTES);
+  });
+
+  it.each<[string, typeof flag]>([
+    ['an error', async () => ({ data: null, error: { message: 'down' } })],
+    ['no network', async () => { throw new TypeError('Network request failed'); }],
+  ])('stays on through %s, and is asked for again in half a minute', async (_name, read) => {
+    flag = read;
+    expect(await status()).toBe('avoided');
+    expect(flagReads).toBe(2);
+    later(31_000);
+    flag = async () => ({ data: { value: false }, error: null });
+    expect(await status()).toBeUndefined();
+  });
+
+  it.each<[string, unknown]>([['turned off', { value: false }], ['its row deleted', null]])('%s, it is off', async (_name, data) => {
+    flag = async () => ({ data, error: null });
+    expect(await status()).toBeUndefined();
+    later(6 * MINUTES);
+    flag = async () => { throw new TypeError('Network request failed'); };
+    expect(await status()).toBeUndefined();
+  });
+});
+
+it('an answer of the switch that comes after 3 seconds counts from then on', async () => {
+  vi.useFakeTimers();
+  flag = () => new Promise((done) => { setTimeout(() => done({ data: { value: true }, error: null }), 3200); });
+  const first = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+  await vi.advanceTimersByTimeAsync(3000);
+  expect((await first)?.vehicle_route).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(300);
+  expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  expect(flagReads).toBe(1);
 });
 
 describe('with the switch on', () => {
@@ -140,6 +197,24 @@ describe('with the switch on', () => {
     const route = await fetchVehicleRoute([HOME, PUNTA, MORRO], 'triciclo_basico');
     expect(route?.vehicle_route?.status).toBe('avoided');
     expect(asked.at(-1)).toEqual(['-82.35873,23.1375', '-82.35868,23.14555', '-82.32352,23.12', '-82.35621,23.15072']);
+  });
+
+  it('with three stops on a slow network it still finds the way round', async () => {
+    vi.useFakeTimers();
+    const normal = fetch;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const answer = await normal(url);
+      await new Promise((done) => { setTimeout(done, 3000); });
+      return answer;
+    });
+    router = (points) => (points.length === 2 ? near : isRound(points) ? round : car);
+    const crossing = `${MORRO.lng},${MORRO.lat}`;
+    const legs = router;
+    router = (points) => (points.length === 2 && points[1] === crossing ? car : legs(points));
+    const stops = [1, 2, 3].map((i) => ({ lat: PUNTA.lat - i / 1000, lng: PUNTA.lng }));
+    const route = fetchVehicleRoute([HOME, ...stops, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(9500);
+    expect((await route)?.vehicle_route?.status).toBe('avoided');
   });
 
   it('asks for the way round once for all the vehicles that need it', async () => {

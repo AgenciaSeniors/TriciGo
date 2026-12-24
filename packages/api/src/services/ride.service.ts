@@ -85,7 +85,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
-import { quoteRoutes } from '../vehicleRoutes';
+import { quoteRoutes, readFlagAhead } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -943,6 +943,8 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
+    // TG-89: with the rest, so the quote does not wait for the switch after the route.
+    readFlagAhead(allRoutePoints, params.service_type);
     const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase

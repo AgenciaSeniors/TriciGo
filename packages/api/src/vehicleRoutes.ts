@@ -38,6 +38,7 @@ export interface RoutePoint {
 
 /** From the first point to the last through the ones between, for the map and the price. */
 export async function fetchVehicleRoute(points: RoutePoint[], service: string | null | undefined): Promise<RouteResult | null> {
+  readFlagAhead(points, service);
   return routeForVehicle(await fetchCarRoute(points), points, service);
 }
 
@@ -60,6 +61,7 @@ export async function fetchVehicleNavigationRoute(
   service: string | null | undefined,
 ): Promise<NavigationRouteResult | null> {
   const ask = (via: RoutePoint[]) => fetchNavigationRoute(via[0]!, via.at(-1)!, via.slice(1, -1));
+  readFlagAhead(points, service);
   const base = await ask(points);
   return avoid(base, points, service, async (via, silent) => {
     const route = await ask(via);
@@ -125,10 +127,14 @@ async function pointsAround(
   points: RoutePoint[],
   service: string | null | undefined,
 ): Promise<{ via: RoutePoint[]; silent: number[] } | null> {
+  // At the same time: one after the other, two stops on a slow network used up the whole wait.
+  const legs = points.length > 2
+    ? await Promise.all(points.slice(1).map((to, i) => fetchRoute(points[i]!, to)))
+    : [base];
   const via = [points[0]!];
   const silent: number[] = [];
   for (let i = 1; i < points.length; i++) {
-    const leg = points.length > 2 ? await fetchRoute(points[i - 1]!, points[i]!) : base;
+    const leg = legs[i - 1];
     const around = leg && waypointsAround(checkRoute(leg.coordinates, service).stretches);
     if (!around) return null;
     for (const point of around) {
@@ -156,25 +162,42 @@ function fetchAround(via: RoutePoint[]): Promise<RouteResult | null> {
   return route;
 }
 
-let flag: { until: number; value: Promise<boolean> } | null = null;
+/** Reads the switch while the router answers, for a trip that may need it: nobody waits for it after the route. */
+export function readFlagAhead(points: RoutePoint[], service: string | null | undefined): void {
+  if (tunnelBetween(points, service)) void isVehicleRoutesOn();
+}
 
-/** The switch (`feature_flags`). No row, an error or no answer in 3 seconds: off. */
+let flag: { until: number; value: Promise<boolean> } | null = null;
+/** What the server said last. One lost read must not change the price of a trip for half a minute. */
+let lastSaid = false;
+
+/**
+ * The switch (`feature_flags`). No row is off. An error, or no answer in 3 seconds, is what the
+ * server said last, and off if it never answered; it is asked again in 30 seconds.
+ */
 export function isVehicleRoutesOn(): Promise<boolean> {
   const now = Date.now();
   if (flag && now < flag.until && flag.until - now <= FLAG_TTL_MS) return flag.value;
   const mine = { until: now + FLAG_TTL_MS, value: Promise.resolve(false) };
   flag = mine;
-  mine.value = readFlag().catch(() => {
+  const answer = readFlag().then((on) => {
+    if (flag === mine) { // also when it comes late: it counts from then on
+      lastSaid = on;
+      mine.value = Promise.resolve(on);
+      mine.until = Date.now() + FLAG_TTL_MS;
+    }
+    return on;
+  });
+  mine.value = within(FLAG_WAIT_MS, answer).catch(() => {
     mine.until = Date.now() + FLAG_RETRY_MS;
-    return false;
+    return lastSaid;
   });
   return mine.value;
 }
 
 async function readFlag(): Promise<boolean> {
-  const { data, error } = await within(FLAG_WAIT_MS, Promise.resolve(
-    getSupabaseClient().from('feature_flags').select('value').eq('key', VEHICLE_ROUTES_FLAG).maybeSingle(),
-  ));
+  const { data, error } = await getSupabaseClient()
+    .from('feature_flags').select('value').eq('key', VEHICLE_ROUTES_FLAG).maybeSingle();
   if (error) throw error;
   return data?.value === true || data?.value === 'true';
 }
@@ -195,5 +218,6 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
 /** For tests: forget the switch and the routes. */
 export function resetVehicleRoutes(): void {
   flag = null;
+  lastSaid = false;
   aroundCache.clear();
 }

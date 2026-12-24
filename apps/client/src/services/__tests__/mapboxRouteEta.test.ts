@@ -28,6 +28,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -107,10 +108,15 @@ describe('getRouteETA', () => {
     });
 
     it('leaves the answer to the way round only while the switch is on', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
       flag.on = true;
       expect(await eta('triciclo_basico')).toBeNull();
+      await eta('triciclo_basico');
+      expect(urls).toHaveLength(1); // the answer is kept too: the screen asks at every position
       flag.on = false;
+      vi.setSystemTime(Date.now() + 31_000);
       expect((await eta('triciclo_basico'))?.distanceKm).toBe(3.7);
+      expect(urls[1]).toContain('overview=false'); // off, the request is the one of always
     });
 
     it('asks for the line only when it needs it', async () => {

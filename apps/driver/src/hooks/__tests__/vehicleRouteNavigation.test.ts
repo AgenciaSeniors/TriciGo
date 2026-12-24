@@ -42,10 +42,10 @@ beforeEach(async () => {
   root = createRoot(document.createElement('div'));
   await render();
 });
-afterEach(async () => { await act(async () => root.unmount()); });
+afterEach(async () => { vi.useRealTimers(); await act(async () => root.unmount()); });
 
 it("asks for the vehicle's route through the stops, and again when it recalculates", async () => {
-  const notice = { status: 'avoided', place: 'Túnel de la bahía' };
+  const notice = { status: 'unavoidable', place: 'Túnel de la bahía' };
   h.ask.mockResolvedValue(answer(notice));
   expect(nav.vehicleRoute).toBeNull();
   await act(async () => { await nav.startNavigation(at(-82.376), [at(-82.378)], { leg: 'dropoff' }); });
@@ -53,13 +53,86 @@ it("asks for the vehicle's route through the stops, and again when it recalculat
     [{ lat: 23.13, lng: -82.38 }, { lat: 23.13, lng: -82.378 }, { lat: 23.13, lng: -82.376 }], 'triciclo_basico');
   expect(nav.vehicleRoute).toEqual(notice);
 
-  h.ask.mockResolvedValue(answer({ ...notice, status: 'unavoidable' }));
+  h.ask.mockResolvedValue(answer({ ...notice, status: 'avoided' }));
   position = at(-82.379, 23.1306); // 60 m off the route
   await render();
   expect(h.ask).toHaveBeenCalledTimes(2);
   expect(h.ask.mock.calls[1]![1]).toBe('triciclo_basico');
-  expect(nav.vehicleRoute?.status).toBe('unavoidable');
+  expect(nav.vehicleRoute?.status).toBe('avoided');
 
   await act(async () => { nav.stopNavigation(); });
   expect(nav.vehicleRoute).toBeNull();
+});
+
+// Dispatch review of #2076: one lost request guided a tricycle into the tunnel for the rest of the
+// leg, because a driver who follows the line never asks for another route.
+const avoided = { status: 'avoided', place: 'Túnel de la bahía' };
+const unavoidable = { ...avoided, status: 'unavoidable' };
+const start = () => act(async () => { await nav.startNavigation(at(-82.376), [], { leg: 'dropoff' }); });
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+it('keeps the way round when a reroute only finds the forbidden one, and asks again in a while', async () => {
+  vi.useFakeTimers();
+  h.ask.mockResolvedValue(answer(avoided));
+  await start();
+  h.ask.mockResolvedValue(answer(unavoidable));
+  position = at(-82.379, 23.1306);
+  await render();
+  expect(h.ask).toHaveBeenCalledTimes(2);
+  expect(nav.vehicleRoute).toEqual(avoided);
+  expect(nav.isRerouting).toBe(false);
+
+  await pass(10_000);
+  position = at(-82.3791, 23.1306);
+  await render();
+  expect(h.ask).toHaveBeenCalledTimes(2); // not at every fix
+
+  await pass(21_000);
+  h.ask.mockResolvedValue({ ...answer(avoided), distance_m: 999 });
+  position = at(-82.3792, 23.1306);
+  await render();
+  expect(h.ask).toHaveBeenCalledTimes(3);
+});
+
+it('guided along the forbidden one, asks again on its own, less and less often, until the way round comes', async () => {
+  vi.useFakeTimers();
+  h.ask.mockResolvedValue(answer(unavoidable));
+  await start();
+  expect(nav.vehicleRoute).toEqual(unavoidable);
+  await pass(30_000);
+  expect(h.ask).toHaveBeenCalledTimes(2);
+  h.ask.mockResolvedValue(null); // no network
+  await pass(59_000);
+  expect(h.ask).toHaveBeenCalledTimes(2);
+  await pass(1_000);
+  expect(h.ask).toHaveBeenCalledTimes(3);
+  expect(nav.vehicleRoute).toEqual(unavoidable);
+  h.ask.mockResolvedValue(answer(avoided));
+  await pass(120_000);
+  expect(nav.vehicleRoute).toEqual(avoided);
+  await pass(600_000);
+  expect(h.ask).toHaveBeenCalledTimes(4);
+});
+
+it('the answer of that request does not bring back a navigation that was stopped', async () => {
+  vi.useFakeTimers();
+  h.ask.mockResolvedValue(answer(unavoidable));
+  await start();
+  let reply!: (route: object) => void;
+  h.ask.mockReturnValue(new Promise((done) => { reply = done; }));
+  await pass(30_000);
+  await act(async () => { nav.stopNavigation(); });
+  await act(async () => { reply(answer(avoided)); });
+  expect(nav.isNavigating).toBe(false);
+  expect(nav.routeCoordinates).toEqual([]);
+  await pass(600_000);
+  expect(h.ask).toHaveBeenCalledTimes(2);
+});
+
+it("a car's route, or today's without the switch, is never asked for again", async () => {
+  vi.useFakeTimers();
+  h.ask.mockResolvedValue(answer());
+  await start();
+  await pass(600_000);
+  expect(h.ask).toHaveBeenCalledTimes(1);
 });

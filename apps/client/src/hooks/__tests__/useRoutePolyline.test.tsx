@@ -43,3 +43,21 @@ it('keeps the line when only the vehicle changed, and another trip is not a way 
   await act(async () => set({ service: 'moto_standard', to: GUANABO }));
   expect(shown).toMatchObject({ coordinates: null, goesAround: false });
 });
+
+it('another vehicle chosen while the first route is on its way does not ask for it again', async () => {
+  let shown!: ReturnType<typeof useRoutePolyline>;
+  let set!: (service: string) => void;
+  let answer!: (route: object | null) => void;
+  router.route = new Promise((done) => { answer = done; });
+  router.requests = 0;
+  await renderScreen(() => {
+    const [service, setService] = useState('auto_standard');
+    set = setService;
+    shown = useRoutePolyline(HOME, MORRO, STOPS, service);
+    return null;
+  });
+  await act(async () => set('moto_standard'));
+  await act(async () => answer(round));
+  await waitFor(() => expect(shown.distanceM).toBe(19412));
+  expect(router.requests).toBe(1);
+});

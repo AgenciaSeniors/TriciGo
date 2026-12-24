@@ -689,7 +689,7 @@ export default function BookPage() {
   /* ─── Route: through the stops, in order (F31) ─── */
   const routeTripRef = useRef('');
   /** The car's route of this trip: another vehicle starts from it instead of asking again. */
-  const carRouteRef = useRef<{ trip: string; route: RouteResult } | null>(null);
+  const carRouteRef = useRef<{ trip: string; route: Promise<RouteResult | null> } | null>(null);
   useEffect(() => {
     // Another vehicle on the same trip (TG-89) keeps the line drawn until its own answers.
     const trip = JSON.stringify([pickup, ...waypoints, dropoff].map((p) => p && [p.latitude, p.longitude]));
@@ -707,11 +707,12 @@ export default function BookPage() {
     let current = true;
     if (!sameTrip) setRouteLoading(true);
     const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-    const known = carRouteRef.current?.trip === trip ? carRouteRef.current.route : null;
-    (known ? Promise.resolve(known) : fetchCarRoute(points))
+    const asked = carRouteRef.current?.trip === trip ? carRouteRef.current : { trip, route: fetchCarRoute(points).catch(() => null) };
+    carRouteRef.current = asked;
+    asked.route
       .then((carRoute) => {
-        if (current) carRouteRef.current = carRoute && { trip, route: carRoute };
-        return routeForVehicle(carRoute, points, routeService);
+        if (!carRoute && carRouteRef.current === asked) carRouteRef.current = null; // a failure is asked again
+        return current ? routeForVehicle(carRoute, points, routeService) : null;
       })
       .then((result) => {
         if (!current || !result) return;

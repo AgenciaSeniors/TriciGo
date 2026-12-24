@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { rideAssistService, rideService, type RideAssistContext } from '@tricigo/api';
 import type { ServiceTypeConfig, ServiceTypeSlug } from '@tricigo/types';
-import { formatCUP, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, formatDistance, cubaTimeZone } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { assistErrorKey } from './assistErrors';
@@ -22,6 +22,8 @@ import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 interface Quote {
   target: ServiceTypeSlug;
   fare: number;
+  /** TG-89: the vehicle may not use all of the car's route; why the price is what it is. */
+  routeNote: string | null;
 }
 
 interface Props {
@@ -102,7 +104,17 @@ export function AssistServiceChange({ ride, configs, proposalLine, onChanged, di
         time_zone: cubaTimeZone(),
       });
       if (seq !== latestQuote.current) return;
-      setQuote({ target: quoted, fare: estimate.estimated_fare_cup });
+      const around = estimate.vehicle_route;
+      setQuote({
+        target: quoted,
+        fare: estimate.estimated_fare_cup,
+        routeNote: around
+          ? t(around.status === 'avoided' ? 'ride_assist.change_goes_around' : 'ride_assist.change_may_be_longer', {
+            place: around.place,
+            distance: formatDistance(estimate.estimated_distance_m),
+          })
+          : null,
+      });
     } catch {
       if (seq !== latestQuote.current) return;
       showToast('error', t('ride_assist.change_quote_error'));
@@ -194,6 +206,7 @@ export function AssistServiceChange({ ride, configs, proposalLine, onChanged, di
                   current: formatCUP(ride.estimated_fare_cup),
                 })}
               </p>
+              {shownQuote.routeNote && <p className="text-sm text-amber-800 dark:text-amber-400">{shownQuote.routeNote}</p>}
               {ride.shared_ride && shownQuote.target !== 'triciclo_basico' && (
                 <p className="text-sm text-amber-800 dark:text-amber-400">{t('ride_assist.change_shared_lost')}</p>
               )}

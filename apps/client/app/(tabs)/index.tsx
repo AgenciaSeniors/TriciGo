@@ -3729,7 +3729,6 @@ function isValidCoordinate(lat: number, lng: number): boolean {
   return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat === 0 && lng === 0);
 }
 
-// UBER-1.2: Format currency with thousand separators
 /** TG-89: why this trip is longer than a car's, or may be. */
 function vehicleRouteNote(
   estimate: Pick<FareEstimate, 'vehicle_route' | 'estimated_distance_m'>,
@@ -3741,6 +3740,7 @@ function vehicleRouteNote(
     : t('rider:ride.route_may_be_longer', { place });
 }
 
+// UBER-1.2: Format currency with thousand separators
 function formatCurrency(amount: number): string {
   return Math.round(amount).toLocaleString('es-CU');
 }

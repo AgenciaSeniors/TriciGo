@@ -71,6 +71,12 @@ const REROUTE_THRESHOLD_M = 35;
  * ~8s worst case, aligned with the client `MIN_INTERVAL_MS`.
  */
 const REROUTE_COOLDOWN_MS = 4_000;
+/**
+ * TG-89: how long until the way round is asked for again when it did not come. One lost request must
+ * not leave a tricycle guided into the tunnel, and a route that does not exist is not asked for
+ * at every fix.
+ */
+const WAY_ROUND_RETRY_MS = 30_000;
 
 export interface InAppNavState {
   /** Whether navigation is active */
@@ -382,6 +388,38 @@ export function useInAppNavigation(
   }, [isNavigating, driverLocation, fetchRoute, resetAnnouncements]);
 
   /**
+   * Guiding along a stretch this vehicle may not use, because the way round did not come (TG-89):
+   * ask again, each time after twice as long, until it does. A driver who follows the line never
+   * leaves it, so nothing else would ask.
+   */
+  const latestRef = useRef({ driverLocation, isRerouting, fetchRoute });
+  latestRef.current = { driverLocation, isRerouting, fetchRoute };
+  useEffect(() => {
+    if (!isNavigating || route?.vehicle_route?.status !== 'unavoidable') return;
+    let timer: ReturnType<typeof setTimeout>;
+    let ended = false;
+    const askIn = (ms: number) => {
+      timer = setTimeout(async () => {
+        const { driverLocation: from, isRerouting: busy, fetchRoute: ask } = latestRef.current;
+        if (from && destinationRef.current && !busy) {
+          const seq = ++requestSeqRef.current;
+          const found = await ask(from, destinationRef.current).catch(() => null);
+          if (ended) return;
+          if (seq === requestSeqRef.current && found?.steps.length && found.vehicle_route?.status !== 'unavoidable') {
+            setRoute(found);
+            setCurrentStepIndex(0);
+            resetAnnouncements();
+            return;
+          }
+        }
+        askIn(ms * 2);
+      }, ms);
+    };
+    askIn(WAY_ROUND_RETRY_MS);
+    return () => { ended = true; clearTimeout(timer); };
+  }, [isNavigating, route, resetAnnouncements]);
+
+  /**
    * Ends the navigation; what it is saying is left alone. The end of the route uses it
    * directly: the phrase about the arrival may still be queued behind a Speech.stop(),
    * and a stop dropped it when the arrival announce and the end came with the same GPS
@@ -610,6 +648,12 @@ export function useInAppNavigation(
         .then((newRoute) => {
           // A stop or a newer request since: this route is for a navigation that is gone.
           if (seq !== requestSeqRef.current) return;
+          // The way round is on screen and only the car's route came: the one the vehicle may
+          // take stays, and it is asked again in a while.
+          if (route.vehicle_route?.status === 'avoided' && newRoute?.vehicle_route?.status === 'unavoidable') {
+            lastRerouteRef.current = Date.now() + WAY_ROUND_RETRY_MS - REROUTE_COOLDOWN_MS;
+            return;
+          }
           if (newRoute && newRoute.steps.length > 0) {
             setRoute(newRoute);
             setCurrentStepIndex(0);

@@ -219,7 +219,7 @@ export function RideActiveView() {
     activeRide?.status ?? null,
     activeRide?.service_type,
   );
-  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
@@ -332,16 +332,16 @@ export function RideActiveView() {
   ], pendingWaypointPoints);
   const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
   // Without a route, the same vehicle model as every other figure here (TG-107).
+  // Not across the bay for a vehicle that has to go round it (TG-89): the guess would be far too short.
   const nextStopGuess = driverPosition && nextStop && activeRide
+    && !(carRouteForbidden && tunnelBetween([driverPosition, nextStop].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type))
     ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
     : null;
   const nextStopMinutes = nextStop
     ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
   // TG-89: across the bay the minutes are of the way round, so the distance is too.
-  const aroundPickupKm = etaPhase === 'pickup' && distanceRemainingM !== null && driverPosition && activeRide?.pickup_location
-    && tunnelBetween([driverPosition, activeRide.pickup_location].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type)
-    ? distanceRemainingM / 1000 : null;
+  const aroundPickupKm = etaPhase === 'pickup' && carRouteForbidden && distanceRemainingM !== null ? distanceRemainingM / 1000 : null;
   const displayDistanceKm = currentRouteETA?.distanceKm ?? aroundPickupKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)

@@ -41,7 +41,7 @@ export function useRoutePolyline(
   const goesAround = aroundTrip === trip;
   const drawnTripRef = useRef<string | null>(null);
   /** The car's route of this trip: another vehicle starts from it instead of asking again. */
-  const carRouteRef = useRef<{ trip: string; route: RouteResult } | null>(null);
+  const carRouteRef = useRef<{ trip: string; route: Promise<RouteResult | null> } | null>(null);
   const cacheKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -63,9 +63,11 @@ export function useRoutePolyline(
 
     (async () => {
       const points = [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-      const carRoute = carRouteRef.current?.trip === trip ? carRouteRef.current.route : await fetchCarRoute(points);
+      const asked = carRouteRef.current?.trip === trip ? carRouteRef.current : { trip, route: fetchCarRoute(points).catch(() => null) };
+      carRouteRef.current = asked;
+      const carRoute = await asked.route;
+      if (!carRoute && carRouteRef.current === asked) carRouteRef.current = null; // a failure is asked again
       if (cancelled) return;
-      carRouteRef.current = carRoute && { trip, route: carRoute };
       const result = await routeForVehicle(carRoute, points, service);
 
       if (cancelled) return;

@@ -11,7 +11,7 @@ interface RouteETA {
   nextStopMinutes: number | null;
 }
 
-let etaCache: { key: string; result: RouteETA; timestamp: number } | null = null;
+let etaCache: { key: string; result: RouteETA | null; timestamp: number } | null = null;
 const CACHE_TTL = 30_000; // 30 seconds
 
 /**
@@ -37,7 +37,8 @@ export async function getRouteETA(
     return etaCache.result;
   }
 
-  const mayBeForbidden = tunnelBetween(points, serviceType) !== null;
+  // The switch before the request: off, the request is the one of always.
+  const mayBeForbidden = tunnelBetween(points, serviceType) !== null && (await isVehicleRoutesOn());
 
   try {
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${points.map((p) => `${p.lng},${p.lat}`).join(';')}?access_token=${MAPBOX_TOKEN}&${mayBeForbidden ? 'overview=full&geometries=geojson' : 'overview=false'}`;
@@ -50,7 +51,10 @@ export async function getRouteETA(
     const route = data.routes[0];
     if (mayBeForbidden) {
       const line = route.geometry?.coordinates?.map(([lng, lat]: [number, number]): [number, number] => [lat, lng]);
-      if (checkRoute(line, serviceType).status === 'forbidden' && (await isVehicleRoutesOn())) return null;
+      if (checkRoute(line, serviceType).status === 'forbidden') {
+        etaCache = { key: cacheKey, result: null, timestamp: Date.now() };
+        return null;
+      }
     }
     const result: RouteETA = serviceType
       ? {

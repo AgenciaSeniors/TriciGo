@@ -3505,6 +3505,8 @@
     "change_quote": "Calculate price",
     "change_quote_error": "Could not calculate the price. Try again.",
     "change_price": "New price: {{price}} (now: {{current}})",
+    "change_goes_around": "{{place}}: this vehicle can't go through there. The trip goes around it and is {{distance}} long.",
+    "change_may_be_longer": "{{place}}: this vehicle can't go through there, and the way around could not be worked out. The price is for a car's route.",
     "change_shared_lost": "The ride was shared: with another type it loses the shared-ride discount.",
     "change_propose": "Propose to the rider",
     "change_apply": "Apply (agreed on WhatsApp)",
