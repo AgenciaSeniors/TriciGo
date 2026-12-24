@@ -4,7 +4,7 @@
 // "domingo, 6 de diciembre" into "Domingo, 6 De Diciembre". The dates
 // follow the page's language now, and only the first letter is a capital.
 // ============================================================
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { notificationDayLabel, notificationTimeLabel } from '../notificationDates';
 
 const t = (key: string, options?: Record<string, unknown>) => (options?.count != null ? `${key}:${options.count}` : key);
@@ -36,6 +36,21 @@ it.each([
   ['the clock goes back', '2027-11-07T18:00:00Z', '2027-11-08T05:30:00Z'],
 ])('yesterday is the day before in the calendar, also when %s', (_, notice, now) => {
   expect(notificationDayLabel(notice, t, 'es', Date.parse(now))).toBe('web:notifications.date_yesterday');
+});
+
+// A browser that does not have a format falls back to its own: en-CA came back as «1/1/2027» and the page broke.
+it('today and yesterday do not depend on how the browser writes a date', () => {
+  const real = Date.prototype.toLocaleDateString;
+  const spy = vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, _lang, options) {
+    return real.call(this, 'en-US', options);
+  });
+  try {
+    const now = Date.parse('2027-01-01T04:00:00Z'); // midnight of the new year in Havana
+    expect(notificationDayLabel('2027-01-01T03:59:59Z', t, 'es', now)).toBe('web:notifications.date_yesterday');
+    expect(notificationDayLabel('2027-01-01T04:00:00Z', t, 'es', now)).toBe('web:notifications.date_today');
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 describe('the /notifications page uses these helpers (TG-120)', () => {
