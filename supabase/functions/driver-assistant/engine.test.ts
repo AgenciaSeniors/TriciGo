@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
 import { runTurn, type TurnInput } from './engine.ts';
 import { GUIDES } from './guides.ts';
-import { OPENINGS, PHRASES } from './phrases.ts';
+import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, type Completion, type CompletionRequest } from './provider.ts';
 import { TOOLS } from './prompt.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
@@ -236,6 +236,80 @@ describe('what the model can and cannot do', () => {
     expect(await prompt(true)).not.toContain('Su cuenta no está aprobada');
   });
 
+  describe('and is told only what they can do', () => {
+    // The twelve that 00800 publishes, and the names that the screens have in the app.
+    const migration = readFileSync(new URL('../../migrations/00800_support_faqs.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const published = [...migration.matchAll(/\('driver', '(\w+)', \d+, true,\n((?: {3}'(?:[^']|'')+',\n){6})/g)].map(([, topic, texts]) =>
+      ({ topic: topic!, texts: [...texts!.matchAll(/^ {3}'((?:[^']|'')+)',$/gm)].map((match) => match[1]!.replaceAll("''", "'")) }));
+    const faqsIn = (locale: Locale) => published.map(({ topic, texts }) => ({ topic, question: texts[LOCALES.indexOf(locale) * 2]!, answer: texts[LOCALES.indexOf(locale) * 2 + 1]! }));
+    const names = (locale: Locale): string[] => {
+      const app = JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/locales/${locale}/driver.json`, import.meta.url), 'utf8'));
+      return [app.common.profile_tab, app.common.earnings_tab, app.vehicles.title, app.trips_history.title, app.wallet.transactions, app.home.go_online, app.home.go_offline, app.notifications.title,
+        { es: 'Ayuda', en: 'Help', pt: 'Ajuda' }[locale], { es: 'Centro de Seguridad', en: 'Safety Center', pt: 'Centro de Segurança' }[locale], { es: 'en línea', en: 'online', pt: 'online' }[locale]];
+    };
+    const sends = (text: string, locale: Locale) => names(locale).filter((name) => text.includes(name));
+
+    it.each(LOCALES)('no published question sends them to a screen that does not open (%s)', async (locale) => {
+      expect(published).toHaveLength(12);
+      const { requests } = await run([answer()], {}, { approved: false, locale, faqs: faqsIn(locale) });
+      const content = requests[0]!.messages[0]!.content;
+      const offered = content.slice(content.indexOf('PREGUNTAS PUBLICADAS\n'), content.indexOf('GUÍAS QUE PUEDES LEER (id'));
+      const lines = offered.split('\n').filter((line) => /^\w+\.\d/.test(line));
+      expect(lines.filter((line) => sends(line, locale).length)).toEqual([]);
+      // What does not send them anywhere is still there.
+      for (const id of ['approval.4', 'documents.1', 'topup.1', 'topup.2', 'pricing.1', 'vehicles.1', 'coverage.1']) expect(lines.some((line) => line.startsWith(`${id} `)), id).toBe(true);
+      for (const id of ['credits.1', 'credits.2', 'vehicles.4', 'deliveries.1', 'deliveries.3', 'topup.3']) expect(lines.some((line) => line.startsWith(`${id} `)), id).toBe(false);
+    });
+    it.each(LOCALES)('nor does a guide, nor the official text that is opened under the answer (%s)', async (locale) => {
+      const { requests } = await run([answer()], {}, { approved: false, locale });
+      const content = requests[0]!.messages[0]!.content;
+      const ids = [...content.slice(content.indexOf('GUÍAS QUE PUEDES LEER (id')).matchAll(/^([a-z-]+\/[a-z-]+): /gm)].map((match) => match[1]!);
+      // Only the ones that are not about a screen that they cannot open.
+      expect(ids.sort()).toEqual([...GUIDES_OUTSIDE].sort());
+      expect(GUIDES.filter((guide) => ids.includes(guide.id))).toHaveLength(ids.length);
+      for (const guide of GUIDES) {
+        const { result, requests: asked } = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['G1.1', 'G1.2', 'G1.3', 'G1.4', 'cerrado'] })], {}, { approved: false, locale });
+        const told = JSON.parse(asked[1]!.messages.at(-1)!.content as string) as { frases?: string[]; error?: string };
+        expect(Boolean(told.frases?.length), guide.id).toBe(ids.includes(guide.id));
+        expect((told.frases ?? []).filter((line) => sends(line, locale).length), guide.id).toEqual([]);
+        expect(sends(`${result.answer!.text} ${result.answer!.source?.text ?? ''}`, locale), guide.id).toEqual([]);
+      }
+    });
+    it('whoever asks for one of those screens is told when it opens', async () => {
+      for (const locale of LOCALES) {
+        const { result } = await run([answer({ frases: ['credits.1', 'cerrado'] })], {}, { approved: false, locale, faqs: faqsIn(locale) });
+        expect(result.answer).toMatchObject({ text: phrase('cerrado', locale), source: null });
+      }
+      const { requests, result } = await run([answer({ frases: ['cerrado'] }), answer({ frases: ['credits.1'] })], {}, { faqs: faqsIn('es') });
+      expect(requests[0]!.messages[0]!.content).not.toContain(phrase('cerrado'));
+      expect(result.answer).toMatchObject({ text: 'Abre Referidos en tu perfil y revisa Mis referidos.', source: { id: 'faq/credits' } });
+    });
+    it('a question that is named whole gives what can be followed of it', async () => {
+      const { result } = await run([answer({ frases: ['pricing'] })], {}, { approved: false, faqs: faqsIn('es') });
+      expect(result.answer!.text).toMatch(/^La tarifa depende del vehículo/);
+      expect(sends(result.answer!.text, 'es')).toEqual([]);
+    });
+    it('in danger, the steps are the ones that they can take', async () => {
+      for (const locale of LOCALES) {
+        const { result } = await run([answer()], {}, { approved: false, locale, question: 'Me están golpeando' });
+        expect(result.answer).toMatchObject({ source: { id: 'guia/seguridad/ayuda' }, mood: 'serious', action: { type: 'ticket' } });
+        expect(result.answer!.source!.text).toMatch(/106[\s\S]*104[\s\S]*105/);
+        expect(sends(`${result.answer!.text} ${result.answer!.source!.text}`, locale)).toEqual([]);
+        expect(`${result.answer!.text} ${result.answer!.source!.text}`).not.toMatch(/perfil|profile/i);
+      }
+      expect((await run([answer()], {}, { question: 'Me están golpeando' })).result.answer!.source!.text).toContain('Centro de Seguridad');
+    });
+    it('nor does what their account says', async () => {
+      for (const locale of LOCALES) {
+        const far = { online: true, blockers: ['not_approved'], warnings: ['balance', 'alerts'], limits: { cargoOnly: true, maxDistanceKm: 3, noLongTrips: true }, rides: [], offers: [] };
+        const { requests } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer()], { mis_viajes_y_ofertas: far }, { approved: false, locale });
+        const told = JSON.parse(requests[1]!.messages.at(-1)!.content as string) as { frases: string[] };
+        expect(told.frases.length).toBeGreaterThan(0);
+        expect(told.frases.join(' ')).not.toMatch(/Configuración|Settings|Configurações/);
+      }
+    });
+  });
+
   it('opens four screens and no other', async () => {
     const open = async (accion: string) => (await run([answer({ accion })])).result.answer!.action;
     expect(await Promise.all(['recargar', 'documentos', 'vehiculos', 'conectarme', 'admin', 'https://x.y'].map(open))).toEqual([
@@ -371,7 +445,10 @@ describe('the mood is decided by the facts', () => {
     const { result: sorry } = await run([answer({ frases: ['equipo', 'lamento'] })], {}, danger);
     expect(sorry.answer).toMatchObject({ text: `${OPENINGS.lamento!.pancho.es} ${safety} ${phrase('equipo')}`, action: { type: 'ticket' } });
     const { result: only } = await run([answer({ frases: ['animo'] })], {}, danger);
-    expect(only.answer).toMatchObject({ text: safety, mood: 'serious', source: { id: 'guia/seguridad/ayuda' }, action: null });
+    // A person is always one tap away too.
+    expect(only.answer).toMatchObject({ text: safety, mood: 'serious', source: { id: 'guia/seguridad/ayuda' }, action: { type: 'ticket' } });
+    const { result: trip } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ accion: 'problema_viaje' })], { mis_viajes_y_ofertas: { rides: [{ id: 'ride-1', status: 'completed' }], blockers: [] } }, danger);
+    expect(trip.answer!.action).toEqual({ type: 'incident', rideId: 'ride-1' });
   });
   it('knows a robbery from a complaint about a charge', async () => {
     const said = async (question: string) => (await run([answer()], {}, { question })).result.answer!.text;
@@ -478,7 +555,7 @@ describe('limits', () => {
     const sizes = requests.map((request) => requestSize(request.messages, TOOLS));
     expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_INPUT_CHARS);
     const model = MODELS['deepseek-v4.1-flash-1214']!;
-    expect(sizes.reduce((total, size) => total + costMicroUsd(model, Math.ceil(size / 3), MAX_OUTPUT_TOKENS), 0)).toBeLessThanOrEqual(RESERVE_MICRO_USD);
+    expect(sizes.reduce((total, size) => total + costMicroUsd(model, size, MAX_OUTPUT_TOKENS), 0)).toBeLessThanOrEqual(RESERVE_MICRO_USD);
     // The first ones of the panel are the ones that stay.
     expect(requests[0]!.messages[0]!.content).toContain('tema_0.1');
     expect(requests[0]!.messages[0]!.content).not.toContain('tema_199.1');
@@ -502,6 +579,36 @@ describe('limits', () => {
     expect([told[2], told[3], told[5]].every((text) => text!.includes('Ya lo leíste'))).toBe(true);
     expect(readAccount).toHaveBeenCalledTimes(1);
   });
+  it('asks nothing else when what is left of the reserve might not cover it', async () => {
+    // Their count says more than there can be. What was reserved for four questions pays for no other.
+    const dear = (inputTokens: number): Reply => ({ toolCalls: [call('leer_guia', { id: GUIDES[0]!.id })], inputTokens, outputTokens: 50 });
+    const model = 'deepseek-v4.1-flash-1214';
+    const { result } = await run([dear(195_000)], {}, { model });
+    expect(result).toMatchObject({ outcome: 'fallback', calls: 1 });
+    expect(result.costMicroUsd).toBeLessThanOrEqual(RESERVE_MICRO_USD);
+    // Four at the most that a request can weigh do fit.
+    const { result: four } = await run([dear(MAX_INPUT_CHARS), dear(MAX_INPUT_CHARS), dear(MAX_INPUT_CHARS), { ...(answer() as object), inputTokens: MAX_INPUT_CHARS, outputTokens: MAX_OUTPUT_TOKENS }], {}, { model });
+    expect(four).toMatchObject({ outcome: 'ok', calls: 4 });
+    expect(four.costMicroUsd).toBeLessThanOrEqual(RESERVE_MICRO_USD);
+  });
+  it.each([
+    ['an object that is not text', { frases: [{ toString: null }] }], ['a list inside a list', { frases: [[{ valueOf: null, toString: null }]] }],
+    ['an object as the only one', { frases: { toString: 1 } }], ['data that are not names', { frases: ['explica'], datos: [{ toString: null }] }],
+    ['an action and a trip that are not text', { frases: ['explica'], accion: { toString: null }, viaje: { trim: 1 } }], ['numbers and nothing', { frases: [7, null, true] }],
+  ])('what it wrote badly is paid all the same: %s', async (_what, args) => {
+    const paid = { inputTokens: 4000, outputTokens: 50 };
+    const { result } = await run([{ toolCalls: [call('mi_saldo')], ...paid }, { ...(answer(args) as object), ...paid }, { ...(answer(args) as object), ...paid }], { mi_saldo: { balanceTriciCoin: 1 } });
+    expect(result.answer).not.toBeNull();
+    expect(result.costMicroUsd).toBe(result.calls * costMicroUsd(MODELS['mistral-small-3.2-24b-instruct-2506']!, 4000, 50));
+  });
+  it('a mistake of ours in the middle gives back no money that was spent', async () => {
+    const complete = vi.fn(async (): Promise<Completion> => ({ content: '', get toolCalls(): Completion['toolCalls'] { throw new TypeError('ours'); }, inputTokens: 4000, outputTokens: 50 }));
+    const result = await runTurn(input(), { complete, readAccount: async () => null, timeLeft: () => 20_000 });
+    expect(result).toMatchObject({ outcome: 'internal', answer: null, calls: 1 });
+    expect(result.costMicroUsd).toBeGreaterThan(0);
+    const inDanger = await runTurn(input({ question: 'Me están asaltando' }), { complete, readAccount: async () => null, timeLeft: () => 20_000 });
+    expect(inDanger.answer!.text).toContain('106');
+  });
   it('asks nothing of a model that is not in the list', async () => {
     expect((await run([], {}, { model: 'gpt-9' })).result).toMatchObject({ outcome: 'unknown_model', calls: 0 });
   });
@@ -514,6 +621,23 @@ describe('limits', () => {
     expect(text).not.toContain('pregunta 0 ');
     expect(text).toContain('pregunta 9 ');
     expect(requests[0].messages.at(-1)!.content).toBe('¿Cómo va mi solicitud?');
+  });
+});
+
+describe('what the team writes in the panel', () => {
+  it('the other ways to ask a question reach the model, and take their room', async () => {
+    const faq = { topic: 'saldo', question: '¿Para qué es mi saldo?', answer: 'Paga la comisión.' };
+    const asked = async (faqs: TurnInput['faqs']) => (await run([answer()], {}, { faqs })).requests[0]!.messages[0]!.content;
+    expect(await asked([{ ...faq, alternates: ['Qué es TriciCoin', 'Para qué recargo'] }])).toContain('¿Para qué es mi saldo? (también: Qué es TriciCoin / Para qué recargo)\nsaldo.1 Paga la comisión.');
+    expect(await asked([{ ...faq, alternates: [] }])).toContain('¿Para qué es mi saldo?\nsaldo.1');
+    const many = Array.from({ length: 60 }, (_, index) => ({ ...faq, topic: `t${index}`, alternates: Array(8).fill('x'.repeat(160)) }));
+    const content = await asked(many);
+    expect(content).toContain('t0.1');
+    expect(content).not.toContain('t59.1');
+  });
+  it('and a driver never reads them', async () => {
+    const { result } = await run([answer({ frases: ['saldo.1'] })], {}, { faqs: [{ topic: 'saldo', question: '¿?', answer: 'Paga la comisión.', alternates: ['Solo para el equipo'] }] });
+    expect(JSON.stringify(result.answer)).not.toContain('Solo para el equipo');
   });
 });
 

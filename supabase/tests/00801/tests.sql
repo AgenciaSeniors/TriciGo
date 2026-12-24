@@ -52,6 +52,7 @@ CREATE FUNCTION rehearsal.spent() RETURNS bigint LANGUAGE sql AS $f$ SELECT COAL
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rehearsal TO PUBLIC;
 
 -- 1. The switch ----------------------------------------------------------------------------------
+SELECT public.assistant_set_provider(NULL, 1000);
 SELECT rehearsal.fail('A1 it is born off', rehearsal.start(101, 'a1') = '{"status": "off"}' AND rehearsal.start(107, 'a1') = '{"status": "off"}');
 SELECT rehearsal.mode('"test"');
 SELECT rehearsal.fail('A2 test is for test accounts', rehearsal.start(101, 'a2') ->> 'status' = 'off' AND rehearsal.start(107, 'a2') ->> 'status' = 'ok');
@@ -75,27 +76,32 @@ BEGIN
   PERFORM set_config('role', 'none', true);
   RETURN CASE WHEN (r ->> 'available')::boolean THEN 'open' ELSE r ->> 'reason' END;
 END $f$;
+DELETE FROM public.assistant_provider;
 SELECT rehearsal.fail('P1 on, and nobody has said that the provider answers', rehearsal.why(101) = 'provider', rehearsal.why(101));
 SELECT rehearsal.mode('"test"');
 SELECT rehearsal.fail('P1 nor for a test account', rehearsal.why(107) = 'provider' AND rehearsal.why(101) = 'off', rehearsal.why(107));
 SELECT rehearsal.mode('"on"');
-SELECT public.assistant_set_provider(NULL);
+SELECT public.assistant_set_provider(NULL, 1000);
 SELECT rehearsal.fail('P2 it answers: it is offered', rehearsal.why(101) = 'open', rehearsal.why(101));
 UPDATE public.assistant_provider SET ready_at = now() - interval '29 minutes';
 SELECT rehearsal.fail('P3 and still is, half an hour later', rehearsal.why(101) = 'open', rehearsal.why(101));
 UPDATE public.assistant_provider SET ready_at = now() - interval '31 minutes';
 SELECT rehearsal.fail('P3 but no longer than that', rehearsal.why(101) = 'provider', rehearsal.why(101));
-SELECT public.assistant_set_provider(NULL);
+SELECT public.assistant_set_provider(NULL, 1000);
 SELECT public.assistant_set_provider('bad_key');
 SELECT rehearsal.fail('P4 a key that stops working closes it at once', rehearsal.why(101) = 'provider', rehearsal.why(101));
 SELECT rehearsal.fail('P4 and says why, in one row', count(*) = 1 AND bool_and(problem = 'bad_key' AND ready_at IS NULL)) FROM public.assistant_provider;
+DO $t$ BEGIN
+  PERFORM public.assistant_set_provider(NULL);
+  PERFORM rehearsal.fail('P4 ready without saying what a question can cost is a mistake', false);
+EXCEPTION WHEN invalid_parameter_value THEN NULL; END $t$;
 SELECT rehearsal.mode('"off"');
 SELECT public.check_assistant_provider();
 SELECT rehearsal.fail('P5 switched off, nothing is asked', count(*) = 0) FROM net.sent;
 SELECT rehearsal.mode('"on"');
 SELECT public.check_assistant_provider();
 SELECT rehearsal.fail('P6 on, the function looks at its key, and is told what was wrong: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
-    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "problem": "bad_key"}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
+    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "problem": "bad_key", "refusals": 0}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P6 and a bad answer reaches the team', count(*) = 1) FROM public.cron_http_calls WHERE jobname = 'assistant-provider';
 SELECT rehearsal.fail('P7 every ten minutes', count(*) = 1 AND bool_and(schedule = '4-59/10 * * * *' AND command LIKE '%check_assistant_provider()%')) FROM cron.job WHERE jobname = 'check-assistant-provider';
 DO $t$
@@ -106,7 +112,31 @@ BEGIN
 EXCEPTION WHEN SQLSTATE 'P0098' THEN PERFORM rehearsal.fail('P8 without the key of the service the run fails', false);
   WHEN OTHERS THEN PERFORM rehearsal.fail('P8 and says it', SQLERRM LIKE '%no service role key%', SQLERRM);
 END $t$;
-SELECT public.assistant_set_provider(NULL);
+-- A question that was refused closes the door, and only an answer opens it: the list of models answers
+-- for an account that cannot ask anything. A check says how many refusals there were when it began.
+SELECT public.assistant_set_provider(NULL, 1000);
+CREATE FUNCTION rehearsal.door(p_what text, p_wrote boolean, p_want boolean, p_why text) RETURNS void LANGUAGE sql AS $f$
+  SELECT rehearsal.fail(p_what, p_wrote IS NOT DISTINCT FROM p_want AND rehearsal.why(101) = p_why, concat_ws(' ', p_wrote, rehearsal.why(101), (SELECT problem FROM public.assistant_provider)))
+$f$;
+CREATE TABLE rehearsal.w (n integer, wrote boolean);
+INSERT INTO rehearsal.w SELECT 1, public.assistant_set_provider('refused');
+SELECT rehearsal.door('P9 a refused question closes it', (SELECT wrote FROM rehearsal.w WHERE n = 1), true, 'provider');
+SELECT rehearsal.fail('P9 also for who had it open', rehearsal.start(101, 'p9') = '{"status": "provider"}');
+SELECT rehearsal.fail('P9 and it costs nothing', rehearsal.spent() = 0 AND NOT EXISTS (SELECT 1 FROM public.assistant_turns WHERE client_message_id = md5('p9')::uuid));
+INSERT INTO rehearsal.w SELECT 2, public.assistant_set_provider(NULL, 1000, 0);
+SELECT rehearsal.door('P10 a check that began before does not open it', (SELECT wrote FROM rehearsal.w WHERE n = 2), false, 'provider');
+INSERT INTO rehearsal.w SELECT 3, public.assistant_set_provider(NULL, 1000, 1);
+SELECT rehearsal.door('P11 nor one that only looked at the list', (SELECT wrote FROM rehearsal.w WHERE n = 3), false, 'provider');
+INSERT INTO rehearsal.w SELECT 4, public.assistant_set_provider('bad_key', NULL, 1);
+SELECT rehearsal.door('P12 another problem does not take its place', (SELECT wrote FROM rehearsal.w WHERE n = 4), false, 'provider');
+INSERT INTO rehearsal.w SELECT 5, public.assistant_set_provider(NULL, 1000, 0, true);
+SELECT rehearsal.door('P13 nor an answer from before the refusal', (SELECT wrote FROM rehearsal.w WHERE n = 5), false, 'provider');
+SELECT rehearsal.fail('P13 it is still a refusal', count(*) = 1 AND bool_and(problem = 'refused' AND refusals = 1)) FROM public.assistant_provider;
+DELETE FROM net.sent;
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('P14 the check is told which refusal it looks at', bool_and(body @> '{"problem": "refused", "refusals": 1}'), max(body::text)) FROM net.sent;
+INSERT INTO rehearsal.w SELECT 6, public.assistant_set_provider(NULL, 1000, 1, true);
+SELECT rehearsal.door('P15 an answer opens it', (SELECT wrote FROM rehearsal.w WHERE n = 6), true, 'open');
 SELECT rehearsal.clean();
 
 -- 2. Who can call and read -----------------------------------------------------------------------
@@ -116,7 +146,7 @@ BEGIN
   FOR v_who IN SELECT * FROM (VALUES ('anon', NULL::uuid), ('authenticated', rehearsal.id(101)), ('authenticated', rehearsal.id(1))) x(role, uid) LOOP
     FOREACH v_sql IN ARRAY ARRAY['SELECT count(*) FROM public.assistant_turns', 'SELECT count(*) FROM public.assistant_conversations',
         'SELECT count(*) FROM public.assistant_spend', 'SELECT count(*) FROM public.assistant_review_requests',
-        'SELECT count(*) FROM public.assistant_provider', 'SELECT public.assistant_set_provider(NULL)', 'SELECT public.check_assistant_provider()',
+        'SELECT count(*) FROM public.assistant_provider', 'SELECT public.assistant_set_provider(NULL, 1000)', 'SELECT public.check_assistant_provider()',
         'UPDATE public.assistant_spend SET micro_usd = 0', 'DELETE FROM public.assistant_turns', 'TRUNCATE public.assistant_spend',
         'SELECT rehearsal.start(101, ''x'')', 'SELECT public.assistant_finish_turn(NULL, NULL, NULL, NULL, NULL, 0, 0, 0)',
         'SELECT public.prune_assistant_conversations()', 'SELECT public._assistant_balance(rehearsal.id(102))',
@@ -214,8 +244,59 @@ SELECT rehearsal.fail('D5 failures do not use up the day', rehearsal.start(101, 
 UPDATE public.assistant_turns SET state = 'failed', closed_at = now() WHERE state = 'open';
 SELECT rehearsal.fail('D6 but there are 60 attempts', rehearsal.start(101, 'd6') ->> 'status' = 'daily_limit');
 SELECT rehearsal.clean();
+-- What the app shows is what the next question will find.
+CREATE FUNCTION rehearsal.left_today(p_user integer) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('role', 'authenticated', true), set_config('request.jwt.claim.sub', rehearsal.id(p_user)::text, true);
+  r := public.get_my_assistant();
+  PERFORM set_config('role', 'none', true);
+  RETURN r ->> 'remaining';
+END $f$;
+UPDATE public.platform_config SET value = '1' WHERE key = 'driver_assistant_daily_limit';
+INSERT INTO public.assistant_conversations (id, user_id, character, locale) VALUES (rehearsal.id(401), rehearsal.id(101), 'pancho', 'es');
+CREATE FUNCTION rehearsal.opened(p_ago interval) RETURNS void LANGUAGE sql AS $f$
+  DELETE FROM public.assistant_turns;
+  INSERT INTO public.assistant_turns (conversation_id, user_id, client_message_id, question, state, started_at, reserved_micro_usd)
+  VALUES (rehearsal.id(401), rehearsal.id(101), gen_random_uuid(), 'x', 'open', now() - p_ago, 1)
+$f$;
+SELECT rehearsal.opened('59 seconds');
+SELECT rehearsal.fail('D7 one on its way is the question of today', rehearsal.left_today(101) = '0', rehearsal.left_today(101));
+SELECT rehearsal.opened('61 seconds');
+SELECT rehearsal.fail('D8 one whose function died is not', rehearsal.left_today(101) = '1', rehearsal.left_today(101));
+SELECT rehearsal.fail('D8 and another one is admitted', r ->> 'status' = 'ok' AND r ->> 'remaining' = '0', r::text) FROM (SELECT rehearsal.start(101, 'd8') AS r) q;
+DELETE FROM public.assistant_turns;
+SELECT rehearsal.old(3, now(), 'failed');
+SELECT rehearsal.fail('D9 with every attempt failed there are none left', rehearsal.left_today(101) = '0', rehearsal.left_today(101));
+SELECT rehearsal.fail('D9 and the next one is refused', rehearsal.start(101, 'd9') ->> 'status' = 'daily_limit');
+UPDATE public.platform_config SET value = '20' WHERE key = 'driver_assistant_daily_limit';
+SELECT rehearsal.clean();
 
 -- 6. The month cap -------------------------------------------------------------------------------
+-- Nobody is offered a question that would be refused, not even before the first refusal of the month.
+CREATE FUNCTION rehearsal.cap(p_usd text, p_spent bigint) RETURNS void LANGUAGE sql AS $f$
+  SELECT rehearsal.clean();
+  UPDATE public.platform_config SET value = to_jsonb(p_usd::numeric) WHERE key = 'driver_assistant_monthly_usd';
+  INSERT INTO public.assistant_spend (month, micro_usd) SELECT public._assistant_month(now()), p_spent WHERE p_spent IS NOT NULL
+$f$;
+SELECT rehearsal.cap('0', NULL);
+SELECT rehearsal.fail('M0 a cap of zero, and nobody has asked this month', rehearsal.why(101) = 'month_cap', rehearsal.why(101));
+SELECT rehearsal.fail('M0 the check that costs money is not paid either', public.assistant_reserve(5) IS FALSE AND rehearsal.spent() = 0);
+SELECT rehearsal.cap('0.002', 1000);
+SELECT rehearsal.fail('M0 room for exactly one', rehearsal.why(101) = 'open', rehearsal.why(101));
+SELECT rehearsal.cap('0.002', 1001);
+SELECT rehearsal.fail('M0 one micro less', rehearsal.why(101) = 'month_cap' AND rehearsal.start(101, 'm0') = '{"status": "month_cap"}', rehearsal.why(101));
+SELECT rehearsal.fail('M0 the check is paid while it fits', public.assistant_reserve(999));
+SELECT rehearsal.fail('M0 and is spent', rehearsal.spent() = 2000 AND public.assistant_reserve(1) IS FALSE, rehearsal.spent()::text);
+SELECT rehearsal.cap('0.0015', 1000);
+SELECT rehearsal.fail('M0 a cap that was lowered', rehearsal.why(101) = 'month_cap', rehearsal.why(101));
+-- Since the app hides it, nobody asks the question that would tell the team: the check does.
+SELECT public.check_assistant_provider(), public.check_assistant_provider();
+SELECT rehearsal.fail('M0 the check tells the team, once', count(*) = 2) FROM net.sent WHERE url LIKE '%/send-email';
+SELECT rehearsal.cap('0', NULL);
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('M0 a cap of zero that nobody has touched is not news', count(*) = 0) FROM net.sent WHERE url LIKE '%/send-email';
+SELECT rehearsal.clean();
 UPDATE public.platform_config SET value = '0.002' WHERE key = 'driver_assistant_monthly_usd';
 INSERT INTO public.assistant_spend (month, micro_usd) VALUES (public._assistant_month(now()) - interval '1 month', 5000000);
 TRUNCATE rehearsal.b;
@@ -283,7 +364,7 @@ BEGIN
   PERFORM rehearsal.fail('C10 and who cannot', v = 'false', v);
 END $t$;
 SELECT rehearsal.fail('C6 the published questions travel in the driver''s language', jsonb_array_length(v -> 'faqs') = 12
-    AND v -> 'faqs' -> 0 ->> 'topic' = 'approval' AND v ->> 'model' = 'mistral-small-3.2-24b-instruct-2506', v ->> 'faqs') FROM rehearsal.b WHERE k = 'c1';
+    AND v -> 'faqs' -> 0 ->> 'topic' = 'approval' AND v -> 'faqs' -> 0 -> 'alternates' = '["Sigo esperando la aprobación"]' AND v ->> 'model' = 'mistral-small-3.2-24b-instruct-2506', v ->> 'faqs') FROM rehearsal.b WHERE k = 'c1';
 UPDATE public.support_faqs SET is_active = false WHERE topic = 'approval';
 SELECT rehearsal.fail('C7 a withdrawn one does not', jsonb_array_length(r -> 'faqs') = 11 AND r -> 'faqs' -> 0 ->> 'question' = 'What if a document is rejected?', r -> 'faqs' ->> 0)
   FROM public.assistant_begin_turn(rehearsal.id(105), gen_random_uuid(), 'rafa', 'en', 'hi', NULL, 1) r;
@@ -393,11 +474,21 @@ INSERT INTO public.driver_heartbeat_log SELECT rehearsal.id(201), public._assist
 INSERT INTO public.driver_heartbeat_log VALUES (rehearsal.id(201), public._assistant_day_start(now()) - interval '8 hours 20 minutes', true), (rehearsal.id(201), public._assistant_day_start(now()) - interval '5 hours', false),
   (rehearsal.id(202), public._assistant_day_start(now()) - interval '3 hours', true);
 CREATE FUNCTION rehearsal.trips(p_user integer) RETURNS jsonb LANGUAGE sql AS $f$ SELECT public._assistant_trips(rehearsal.id(p_user)) $f$;
+CREATE FUNCTION rehearsal.near(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    v := rehearsal.trips(101) -> 'lastRequest' ->> 'outsideRadius';
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
+  END;
+END $f$;
 SELECT rehearsal.fail('T1 minutes with signal: a hole counts as three', t -> 'yesterday' = '{"offers": 1, "onlineMinutes": 66}', t ->> 'yesterday') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T2 offers of today, and of seven days', t -> 'today' ->> 'offers' = '1' AND t ->> 'offersLastSevenDays' = '3', t::text) FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T3 requests for this vehicle and of real people', t ->> 'requestsLast24h' = '2', t ->> 'requestsLast24h') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T4 how far the last one was', (t -> 'lastRequest' ->> 'distanceKm')::integer BETWEEN 78 AND 86 AND t -> 'lastRequest' ->> 'outsideRadius' = 'true' AND t -> 'lastRequest' ->> 'minutesAgo' = '30', t ->> 'lastRequest') FROM rehearsal.trips(101) t;
-SELECT rehearsal.fail('T5 the last trips, and who canceled', t -> 'rides' -> 0 @> '{"status": "completed", "fareTriciCoin": 2463, "commissionTriciCoin": 369, "payment": "cash", "canceledBy": null}'
+SELECT rehearsal.fail('T5 the last trips, and who canceled', t -> 'rides' -> 0 @> '{"status": "completed", "fareTriciCoin": 2463, "commissionTriciCoin": 369, "netTriciCoin": 2094, "payment": "cash", "canceledBy": null}'
     AND t -> 'rides' -> 1 ->> 'canceledBy' = 'driver' AND t -> 'rides' -> 2 ->> 'canceledBy' = 'passenger' AND t -> 'lastRide' = '{"own": true, "status": "completed"}', t ->> 'rides') FROM rehearsal.trips(101) t;
 SELECT rehearsal.fail('T6 nothing of the passenger', t::text !~* 'paula|51234567|secreta|matanzas|82\.36|23\.13|81\.57|23\.04' AND t::text !~ rehearsal.id(111)::text AND t::text !~ rehearsal.id(706)::text, t::text)
   FROM (SELECT rehearsal.trips(101) || jsonb_build_object('b', rehearsal.balance(101), 'r', public._assistant_reputation(rehearsal.id(101)), 'a', rehearsal.approval(101)) AS t) q;
@@ -410,6 +501,28 @@ BEGIN
   v_b := rehearsal.trips(101) -> 'lastRequest' -> 'distanceKm';
   PERFORM rehearsal.fail('T7 two pickups of the same corner look the same', v_a = v_b, v_a::text || ' ' || v_b::text);
 END $t$;
+-- What the driver kept, with the rule of Ganancias (tripNetEarnings): the tip and what TriciGo paid for the discount too.
+CREATE FUNCTION rehearsal.net(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    v := COALESCE(rehearsal.trips(101) -> 'rides' -> 0 ->> 'netTriciCoin', 'null');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN RETURN v;
+  END;
+END $f$;
+SELECT rehearsal.fail('T5 net: ' || c.name, rehearsal.net(c.sql) = c.want, rehearsal.net(c.sql)) FROM (VALUES
+  ('with a tip', 'UPDATE public.rides SET tip_amount = 150 WHERE id = rehearsal.id(701)', '2244'),
+  ('with a promotion', 'WITH t AS (INSERT INTO public.ledger_transactions (type, status, idempotency_key) VALUES (''promo_credit'', ''posted'', ''promo_subsidy:'' || rehearsal.id(701)) RETURNING id)
+     INSERT INTO public.ledger_entries (transaction_id, account_id, amount) SELECT t.id, rehearsal.id(599), x FROM t, unnest(ARRAY[-200, 200]) x', '2294'),
+  ('without its commission nobody knows', 'DELETE FROM public.ride_pricing_snapshots WHERE snapshot_type = ''final''', 'null')) c(name, sql, want);
+-- The distance that is shown is to a corner of the grid. Nobody is told "too far" for what that rounds.
+SELECT rehearsal.fail('T4 near the edge: ' || c.name, rehearsal.near(c.sql) = c.want, rehearsal.near(c.sql)) FROM (VALUES
+  ('48.8 km that look like 51', 'UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-82.36, 23.431), 4326)::geography WHERE id = rehearsal.id(201);
+     UPDATE public.rides SET pickup_location = ST_SetSRID(ST_MakePoint(-82.36, 22.99), 4326)::geography WHERE id = rehearsal.id(706)', 'false'),
+  ('72 km', 'UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-82.36, 23.65), 4326)::geography WHERE id = rehearsal.id(201);
+     UPDATE public.rides SET pickup_location = ST_SetSRID(ST_MakePoint(-82.36, 23.0), 4326)::geography WHERE id = rehearsal.id(706)', 'true')) c(name, sql, want);
 SELECT rehearsal.fail('T8 a driver ready to work has nothing in the way', t -> 'blockers' = '[]' AND t -> 'warnings' = '[]'
     AND t -> 'limits' = '{"cargoOnly": false, "maxDistanceKm": null, "noLongTrips": false}', t::text) FROM rehearsal.trips(101) t;
 CREATE FUNCTION rehearsal.blocks(p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
@@ -430,7 +543,10 @@ SELECT rehearsal.fail('T9 ' || c.want, rehearsal.blocks(c.sql) = c.want, rehears
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'', is_online = false WHERE id = rehearsal.id(201)', '["offline"] []'),
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '["no_signal"] []'),
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''600'')', '[] ["no_signal"]'),
-  ('UPDATE public.driver_profiles SET last_heartbeat_at = NULL WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '["no_signal"] []'),
+  -- As find_best_drivers looks at it: who never sent one passes, and at the exact second it is already late.
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = NULL WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '[] ["no_signal"]'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''600 seconds'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''600'')', '["no_signal"] []'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''599 seconds'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''600'')', '[] ["no_signal"]'),
   ('UPDATE public.driver_profiles SET is_on_break = true WHERE id = rehearsal.id(201)', '["break"] []'),
   ('UPDATE public.driver_profiles SET current_location = NULL WHERE id = rehearsal.id(201)', '["location"] []'),
   ('UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-54.59, -25.46), 4326)::geography WHERE id = rehearsal.id(201)', '["abroad"] []'),

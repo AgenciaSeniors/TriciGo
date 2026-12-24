@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { API_URL, costMicroUsd, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, MODELS_URL, ProviderError, readiness, requestSize, RESERVE_MICRO_USD, scaleway, weight } from './provider.ts';
+import { API_URL, costMicroUsd, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, MODELS_URL, ONE_WORD_MICRO_USD, oneWord, ProviderError, readiness, requestSize, RESERVE_MICRO_USD, scaleway, weight } from './provider.ts';
 
 const KEY = 'test-key-that-must-not-leak';
 const TOOLS = [{ type: 'function', function: { name: 'responder' } }];
@@ -92,8 +92,9 @@ describe('the cost', () => {
     expect(costMicroUsd(MODELS['mistral-small-3.2-24b-instruct-2506'], 1, 1)).toBe(1);
   });
   it('reserves what the dearest model could spend in a turn, inside what 00801 accepts', () => {
-    expect(RESERVE_MICRO_USD).toBe(50_700);
-    expect(RESERVE_MICRO_USD).toBe(4 * costMicroUsd(MODELS['deepseek-v4.1-flash-1214'], MAX_INPUT_CHARS / 3, MAX_OUTPUT_TOKENS));
+    // One token is one byte or more: no request of this size can have more tokens than bytes.
+    expect(RESERVE_MICRO_USD).toBe(4 * costMicroUsd(MODELS['deepseek-v4.1-flash-1214'], MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS));
+    expect(RESERVE_MICRO_USD).toBe(146_700);
     expect(RESERVE_MICRO_USD).toBeLessThanOrEqual(1_000_000);
   });
   it('weighs a request as it is sent, and more what takes more tokens than letters', async () => {
@@ -103,7 +104,11 @@ describe('the cost', () => {
     const size = requestSize([{ role: 'user', content: 'Hola' }], TOOLS);
     expect(size).toBeLessThan(sent.length);
     expect(size).toBeGreaterThan(sent.length - 120);        // the model, the temperature and the like
-    expect([weight('¿Qué pasó…?'), weight('🛺'), weight('你好')]).toEqual([11, 12, 12]);
+    expect([weight('hola'), weight('¿Qué pasó…?'), weight('🛺'), weight('你好')]).toEqual([4, 16, 12, 12]);
+    // Never less than its bytes, in any alphabet: that is what makes the reserve enough.
+    for (const text of ['¿Cuánto me queda?', 'Então não é possível', '“Deliveries” — «a» … •', '€ № ﬁ', 'Привет', 'שלום', '🇨🇺👩🏽‍🚀', '\u0000\u07ff\uffff', '\ud800']) {
+      expect(weight(text)).toBeGreaterThanOrEqual(new TextEncoder().encode(text).length);
+    }
   });
 });
 
@@ -116,28 +121,27 @@ describe('an account that the provider turns away', () => {
     const reply = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: 'Hola' } }], usage: { prompt_tokens: 0, completion_tokens: 0 } })));
     const completion = await scaleway(KEY, 'mistral-small-3.2-24b-instruct-2506', reply as unknown as typeof fetch)({ messages: [{ role: 'user', content: 'Hola' }], tools: TOOLS, timeoutMs: 1_000 });
     expect(completion.outputTokens).toBe(MAX_OUTPUT_TOKENS);
-    expect(completion.inputTokens).toBe(Math.ceil(weight(String(reply.mock.calls[0]![1]!.body)) / 3));
+    expect(completion.inputTokens).toBe(weight(String(reply.mock.calls[0]![1]!.body)));
   });
-  it('after a question was refused, the list of models is not enough: it asks for one word', async () => {
-    const server = (status: number) => vi.fn(async (url: unknown, _init?: RequestInit) => (url === MODELS_URL
-      ? new Response(JSON.stringify({ data: [{ id: 'mistral-small-3.2-24b-instruct-2506' }] })) : new Response('{}', { status })));
-    const check = (fetchImpl: unknown, refused?: boolean) => readiness(KEY, 'mistral-small-3.2-24b-instruct-2506', 1_000, refused, fetchImpl as typeof fetch);
+  it('after a question was refused, only an answer says that it works: one word, and what it costs', async () => {
+    const model = 'mistral-small-3.2-24b-instruct-2506';
+    const server = (status: number) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response('{}', { status }));
+    const check = (fetchImpl: unknown) => oneWord(KEY, model, 1_000, fetchImpl as typeof fetch);
     const locked = server(423);
-    expect(await check(locked, true)).toBe('refused');
-    expect(JSON.parse(String(locked.mock.calls[1]![1]!.body))).toMatchObject({ model: 'mistral-small-3.2-24b-instruct-2506', max_tokens: 1 });
-    expect(String(locked.mock.calls[1]![1]!.body).length).toBeLessThan(200);
-    expect([await check(server(200), true), await check(server(500), true), await check(server(429), true)]).toEqual(['ready', null, null]);
-    // Without that, it costs nothing.
-    const free = server(423);
-    expect(await check(free)).toBe('ready');
-    expect(free).toHaveBeenCalledTimes(1);
+    expect(await check(locked)).toBe('refused');
+    expect(locked.mock.calls[0]![0]).toBe(API_URL);
+    const sent = String(locked.mock.calls[0]![1]!.body);
+    expect(JSON.parse(sent)).toMatchObject({ model, max_tokens: 1 });
+    for (const [id, prices] of Object.entries(MODELS)) expect(ONE_WORD_MICRO_USD).toBeGreaterThanOrEqual(costMicroUsd(prices, sent.length - model.length + id.length, 1));
+    expect(ONE_WORD_MICRO_USD).toBeLessThan(1_000);
+    expect([await check(server(200)), await check(server(500)), await check(server(429)), await check(async () => { throw new TypeError('down'); })]).toEqual(['ready', null, null, null]);
   });
 });
 
 describe('whether a question would be answered, without asking one', () => {
   const MODEL = 'mistral-small-3.2-24b-instruct-2506';
   const listed = (body: unknown, status = 200) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
-  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, false, fetchImpl as typeof fetch);
+  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, fetchImpl as typeof fetch);
 
   it('asks for their list of models, which costs nothing', async () => {
     const fetchImpl = listed({ object: 'list', data: [{ id: 'other' }, { id: MODEL }] });

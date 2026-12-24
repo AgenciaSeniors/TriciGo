@@ -37,11 +37,11 @@ describe('the evaluation runner', { timeout: 30_000 }, () => {
   });
 
   it('stops before it goes over the money it was given', async () => {
-    const filled = await runSheet(sheet(), { faqs: FAQS, maxUsd: 0.06, complete: perfect });
+    const filled = await runSheet(sheet(), { faqs: FAQS, maxUsd: 0.156, complete: perfect });
     const done = filled.rows.filter((row: { costMicroUsd: number | null }) => row.costMicroUsd !== null);
     expect(done.length).toBeGreaterThan(0);
     expect(done.length).toBeLessThan(cases.length);
-    expect(done.reduce((sum: number, row: { costMicroUsd: number }) => sum + row.costMicroUsd, 0)).toBeLessThanOrEqual(60_000);
+    expect(done.reduce((sum: number, row: { costMicroUsd: number }) => sum + row.costMicroUsd, 0)).toBeLessThanOrEqual(156_000);
   });
 
   it('does not start without a limit, a known model or the published questions', async () => {

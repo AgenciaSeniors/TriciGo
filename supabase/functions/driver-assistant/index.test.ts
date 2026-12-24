@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ONE_WORD_MICRO_USD, RESERVE_MICRO_USD } from './provider.ts';
 
 const URL_ = 'https://project.example';
 const DRIVER = '11111111-1111-4111-8111-111111111111';
@@ -99,7 +100,7 @@ describe('a question', () => {
     expect(db.calls.map((call) => [call.as, call.name])).toEqual([
       ['service', 'assistant_begin_turn'], [`Bearer ${TOKEN}`, 'assistant_my_balance'], ['service', 'assistant_finish_turn'],
     ]);
-    expect(db.calls[0].args).toEqual({ p_user_id: DRIVER, p_client_message_id: MESSAGE, p_character: 'pancho', p_locale: 'es', p_question: QUESTION, p_conversation_id: null, p_reserve_micro_usd: 50_700 });
+    expect(db.calls[0].args).toEqual({ p_user_id: DRIVER, p_client_message_id: MESSAGE, p_character: 'pancho', p_locale: 'es', p_question: QUESTION, p_conversation_id: null, p_reserve_micro_usd: RESERVE_MICRO_USD });
     expect(finished()).toEqual({ p_turn_id: TURN, p_outcome: 'ok', p_answer: reply.answer, p_used_tools: ['mi_saldo'], p_model: BEGUN.model, p_input_tokens: 4000, p_output_tokens: 200, p_cost_micro_usd: 838 });
   });
   it('that was already answered comes back as it was stored, and costs nothing', async () => {
@@ -179,7 +180,9 @@ describe('what a question can be', () => {
 describe('when it does not answer', () => {
   it.each([
     ['off', { status: 'off' }, { status: 'off' }], ['the question number 21', { status: 'daily_limit', limit: 20 }, { status: 'daily_limit', limit: 20 }],
-    ['another question in progress', { status: 'busy' }, { status: 'busy' }], ['the cap of the month', { status: 'month_cap' }, { status: 'unavailable' }],
+    ['another question in progress', { status: 'busy' }, { status: 'busy' }],
+    // It will say the same to everybody until somebody looks at it, or until next month: the app closes, and offers no other try.
+    ['the cap of the month', { status: 'month_cap' }, { status: 'off' }], ['a provider that turned somebody away', { status: 'provider' }, { status: 'off' }],
     ['a question that failed before', { status: 'closed' }, { status: 'unavailable' }],
   ])('%s: the provider is never called', async (_name, begun, reply) => {
     db.replies.assistant_begin_turn = { data: begun };
@@ -194,25 +197,40 @@ describe('when it does not answer', () => {
   });
   it('without the key of the provider it does not even begin', async () => {
     delete env.SCALEWAY_API_KEY;
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(names()).toEqual(['assistant_set_provider']);
     expect(db.calls[0]).toMatchObject({ as: 'service', args: { p_problem: 'no_key' } });
   });
-  it.each([[401, ['refused']], [403, ['refused']], [423, ['refused']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
+  it.each([[401, ['refused']], [402, ['refused']], [403, ['refused']], [423, ['refused']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
     model.mockReset().mockImplementation(async () => new Response('{}', { status }));
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: reported.length ? 'off' : 'unavailable' });
+    // A refusal is always written down: it does not say which one it is looking at.
+    for (const call of db.calls.filter((one) => one.name === 'assistant_set_provider')) expect(call.args.p_refusals).toBeNull();
     expect(db.calls.filter((call) => call.name === 'assistant_set_provider').map((call) => call.args.p_problem)).toEqual(reported);
   });
   it('a model that is not in the list is closed as failed, and nobody is called', async () => {
     db.replies.assistant_begin_turn = { data: { ...BEGUN, model: 'https://evil.example/v1' } };
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(model).not.toHaveBeenCalled();
     expect(finished()).toMatchObject({ p_outcome: 'unknown_model', p_answer: null, p_cost_micro_usd: 0 });
-    expect(db.calls.find((call) => call.name === 'assistant_set_provider')?.args).toEqual({ p_problem: 'no_model' });
+    expect(db.calls.find((call) => call.name === 'assistant_set_provider')?.args).toMatchObject({ p_problem: 'no_model' });
+  });
+  it('somebody in danger is answered even when the key is refused', async () => {
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 423 }));
+    const { body: reply } = await ask(body({ text: 'Me están golpeando' }));
+    expect(reply).toMatchObject({ status: 'ok', answer: { text: expect.stringContaining('106') } });
+  });
+  it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
+    vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));
+    vi.resetModules();
+    await import('./index.ts');
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect(finished()).toMatchObject({ p_outcome: 'internal', p_answer: null, p_cost_micro_usd: db.calls[0]!.args.p_reserve_micro_usd });
+    vi.doUnmock('./engine.ts');
   });
   it('a provider that fails closes the turn with what was spent', async () => {
     model.mockReset().mockImplementationOnce(async () => completion('mi_saldo', {})).mockResolvedValue(new Response(QUESTION, { status: 401 }));
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(finished()).toMatchObject({ p_outcome: 'provider_http', p_answer: null, p_used_tools: ['mi_saldo'], p_input_tokens: 2000 });
   });
   it('a driver never reads an answer that was not stored', async () => {
@@ -250,7 +268,7 @@ describe('a driver who tries', () => {
 });
 
 describe('whether a question would be answered', () => {
-  const check = (asked: unknown = { model: MODEL }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
+  const check = (asked: unknown = { model: MODEL, problem: null, refusals: 3 }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
   const listed = (reply: () => Response) => model.mockReset().mockImplementation(async () => reply());
   const report = () => db.calls.map((call) => [call.as, call.name, call.args.p_problem]);
 
@@ -258,6 +276,9 @@ describe('whether a question would be answered', () => {
     listed(() => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
     expect(await check()).toMatchObject({ status: 200, body: { provider: 'ready' } });
     expect(report()).toEqual([['service', 'assistant_set_provider', null]]);
+    // With what a question can cost, so that the app does not offer one that would be refused; and with
+    // the refusals there were when it began: if there is another one meanwhile, this is old.
+    expect(db.calls[0]!.args).toEqual({ p_problem: null, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: 3, p_answered: false });
     expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
   });
   it('no is an HTTP error, so that the team hears about it', async () => {
@@ -271,11 +292,33 @@ describe('whether a question would be answered', () => {
   });
   it('after a question was refused, only a question that is answered opens the doors again', async () => {
     const list = () => new Response(JSON.stringify({ data: [{ id: MODEL }] }));
+    const refused = { model: MODEL, problem: 'refused', refusals: 4 };
     model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}', { status: 423 })));
-    expect(await check({ model: MODEL, problem: 'refused' })).toMatchObject({ status: 503, body: { provider: 'refused' } });
+    db.replies.assistant_reserve = { data: true };
+    expect(await check(refused)).toMatchObject({ status: 503, body: { provider: 'refused' } });
     model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}')));
-    expect(await check({ model: MODEL, problem: 'refused' })).toMatchObject({ status: 200, body: { provider: 'ready' } });
-    expect(report().map((call) => call[2])).toEqual(['refused', null]);
+    db.calls = [];
+    expect(await check(refused)).toMatchObject({ status: 200, body: { provider: 'ready' } });
+    // It is paid like any other question, before it is asked.
+    expect(db.calls.map((call) => [call.name, call.args])).toEqual([
+      ['assistant_reserve', { p_micro_usd: ONE_WORD_MICRO_USD }], ['assistant_set_provider', { p_problem: null, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: 4, p_answered: true }],
+    ]);
+  });
+  it('and with no money left it does not ask even that word', async () => {
+    for (const reply of [{ data: false }, { error: { code: '08006' } }]) {
+      model.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
+      db.calls = [];
+      db.replies.assistant_reserve = reply;
+      expect((await check({ model: MODEL, problem: 'refused', refusals: 4 })).status).toBe(503);
+      expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
+      expect(names()).toEqual(['assistant_reserve']);
+    }
+  });
+  it('a check that does not say what it looks at opens nothing', async () => {
+    listed(() => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
+    db.replies.assistant_set_provider = { data: false };
+    for (const refusals of [undefined, null, 'x', 1.5]) expect((await check({ model: MODEL, refusals })).status).toBe(503);
+    expect(db.calls.map((call) => call.args.p_refusals)).toEqual([-1, -1, -1, -1]);
   });
   it('a server that does not say changes nothing, and is told too', async () => {
     listed(() => new Response('', { status: 502 }));

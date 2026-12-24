@@ -14,7 +14,9 @@
 // The database asks it every ten minutes (check_assistant_provider), and no screen offers the assistant
 // until it says yes. A no is a 503, so check_cron_http_failures tells the team.
 //
-// Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, off, unavailable.
+// Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, unavailable (it can be
+// tried again) and off: it will say the same to everybody until somebody in the team looks at it, or
+// until next month, so the app closes it.
 // 400, 401 and 403 are for a caller that is not the app of a driver.
 //
 // Nothing that the driver or the model wrote goes to the logs.
@@ -22,7 +24,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { runTurn } from './engine.ts';
-import { MODELS, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
+import { MODELS, ONE_WORD_MICRO_USD, oneWord, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Character, type Locale, type PastTurn, type PublishedQuestion } from './types.ts';
 
 const MAX_BODY_BYTES = 8 * 1024;
@@ -112,14 +114,23 @@ Deno.serve(async (req: Request) => {
     if (error) console.error(`[driver-assistant] ${name} failed: ${error.code || 'no answer'}`);
     return error ? null : (data as T);
   };
-  /** null: it works. Anything else closes every door of the assistant until the next check. */
-  const report = (problem: string | null) => rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem });
+  /** null: it works. Anything else closes every door of the assistant. A check says which refusal it
+   *  looks at and whether something was answered; a question that was turned away says neither. */
+  const report = (problem: string | null, refusals: number | null = null, answered = false) =>
+    rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: refusals, p_answered: answered });
 
   if (isServiceKeyToken(token)) {
-    const asked: { model?: unknown; problem?: unknown } | null = await req.json().catch(() => null);
-    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS, asked?.problem === 'refused');
+    const asked: { model?: unknown; problem?: unknown; refusals?: unknown } | null = await req.json().catch(() => null);
+    const model = typeof asked?.model === 'string' ? asked.model : '';
+    let state = await readiness(key, model, DATABASE_MS);
+    const answered = state === 'ready' && asked?.problem === 'refused';
+    if (answered) {
+      // This one is paid. Without money for it, it stays refused: no question could be asked either.
+      const paid = await rpc<boolean>(service, 'assistant_reserve', { p_micro_usd: ONE_WORD_MICRO_USD });
+      state = paid ? await oneWord(key, model, DATABASE_MS) : null;
+    }
     if (state === null) return json({ provider: 'unknown' }, 503);
-    const stored = await report(state === 'ready' ? null : state);
+    const stored = await report(state === 'ready' ? null : state, Number.isSafeInteger(asked?.refusals) ? (asked!.refusals as number) : -1, answered);
     if (state !== 'ready') console.error(`[driver-assistant] the provider would not answer: ${state}`);
     return json({ provider: state }, state === 'ready' && stored ? 200 : 503);
   }
@@ -145,7 +156,7 @@ Deno.serve(async (req: Request) => {
   if (!key) {
     console.error('[driver-assistant] SCALEWAY_API_KEY is not set');
     await report('no_key');
-    return json({ status: 'unavailable' });
+    return json({ status: 'off' });
   }
 
   const begun = await rpc<Begun>(service, 'assistant_begin_turn', {
@@ -158,8 +169,8 @@ Deno.serve(async (req: Request) => {
     case 'not_driver': return json({ error: 'not_driver' }, 403);
     case 'busy': return json({ status: 'busy' });
     case 'daily_limit': return json({ status: 'daily_limit', limit: begun.limit });
-    case 'off': return json({ status: 'off' });
-    default: return json({ status: 'unavailable' });       // month_cap, closed, or the database did not answer
+    case 'off': case 'month_cap': case 'provider': return json({ status: 'off' });
+    default: return json({ status: 'unavailable' });       // closed, or the database did not answer
   }
 
   const model = begun.model ?? '';
@@ -185,12 +196,14 @@ Deno.serve(async (req: Request) => {
   const finish = () => rpc<{ status: string }>(service, 'assistant_finish_turn', {
     p_turn_id: begun.turnId, p_outcome: result?.outcome ?? (MODELS[model] ? 'internal' : 'unknown_model'), p_answer: result?.answer ?? null,
     p_used_tools: result?.usedTools ?? [], p_model: model, p_input_tokens: result?.inputTokens ?? 0,
-    p_output_tokens: result?.outputTokens ?? 0, p_cost_micro_usd: result?.costMicroUsd ?? 0,
+    p_output_tokens: result?.outputTokens ?? 0,
+    // Nobody knows what a turn that broke has spent: what was reserved for it.
+    p_cost_micro_usd: result ? result.costMicroUsd : MODELS[model] ? RESERVE_MICRO_USD : 0,
   });
   const finished = (await finish()) ?? (await finish());
   if (!result?.answer || finished?.status !== 'ok') {
     console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
-    return json({ status: 'unavailable' });
+    return json({ status: result?.keyRefused || !MODELS[model] ? 'off' : 'unavailable' });
   }
   return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer });
 });

@@ -66,8 +66,9 @@ second=$(race "rehearsal.start(102, 'r5')" "rehearsal.start(102, 'r5')")
 # Without each lock ------------------------------------------------------------------------------
 # The cap read first and spent after, instead of one conditional UPDATE: the race has to catch it.
 # (The INSERT goes too: on a row that another transaction is changing, it waits like the UPDATE.)
-sed -e 's/^  INSERT INTO public.assistant_spend (month) VALUES (v_month) ON CONFLICT (month) DO NOTHING;/  SELECT count(*) INTO v_attempts FROM public.assistant_spend s WHERE s.month = v_month AND s.micro_usd + p_reserve_micro_usd <= public._assistant_cap_micro_usd();/' \
-    -e 's/WHERE month = v_month AND micro_usd + p_reserve_micro_usd <= public._assistant_cap_micro_usd();/WHERE month = v_month AND v_attempts = 1;/' "$MIG" > "$TMP/cap.sql"
+sed -e 's/^  INSERT INTO public.assistant_spend (month) VALUES (v_month) ON CONFLICT (month) DO NOTHING;/  v_fits := public._assistant_fits(p_micro_usd);/' \
+    -e 's/^  v_month date := public._assistant_month(now());/&  v_fits boolean;/' \
+    -e 's/WHERE month = v_month AND micro_usd + p_micro_usd <= public._assistant_cap_micro_usd();/WHERE month = v_month AND v_fits;/' "$MIG" > "$TMP/cap.sql"
 cmp -s "$TMP/cap.sql" "$MIG" && bad "Q1 the mutation changed nothing"
 apply "$TMP/cap.sql" || bad "Q1 the mutated migration did not apply"
 second=$(race "rehearsal.start(102, 'r6')" "rehearsal.start(105, 'r7')")

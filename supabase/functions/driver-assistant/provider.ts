@@ -21,7 +21,7 @@ export const MODELS_URL = 'https://api.scaleway.ai/v1/models';
 export const MAX_CALLS = 4;
 /** It answers with ids, not with prose. */
 export const MAX_OUTPUT_TOKENS = 300;
-/** Every request the engine sends stays under this (requestSize), at three characters per token. */
+/** Every request the engine sends stays under this (requestSize). */
 export const MAX_INPUT_CHARS = 48_000;
 /** Above the exchange rate on purpose: the monthly cap in dollars falls short, never over. */
 const USD_PER_EUR = 1.25;
@@ -29,10 +29,11 @@ const USD_PER_EUR = 1.25;
 export function costMicroUsd(model: Model, inputTokens: number, outputTokens: number): number {
   return Math.ceil((inputTokens * model.input + outputTokens * model.output) * USD_PER_EUR);
 }
+/** What a request of this size could cost at most. A token is a byte or more, so there are never more
+ *  tokens than bytes. A real one is some three characters: most of what is set aside comes back. */
+export const worstCost = (model: Model, size: number): number => costMicroUsd(model, size, MAX_OUTPUT_TOKENS);
 /** What a turn could cost at most, with the dearest model. */
-export const RESERVE_MICRO_USD = Math.max(
-  ...Object.values(MODELS).map((model) => MAX_CALLS * costMicroUsd(model, MAX_INPUT_CHARS / 3, MAX_OUTPUT_TOKENS)),
-);
+export const RESERVE_MICRO_USD = Math.max(...Object.values(MODELS).map((model) => MAX_CALLS * worstCost(model, MAX_INPUT_CHARS)));
 
 export interface ToolCall {
   id: string;
@@ -80,8 +81,11 @@ export class ProviderError extends Error {
   }
 }
 
-/** Characters at three per token, the worst case of our three languages. An emoji or another alphabet takes more. */
-export const weight = (text: string): number => text.length + 5 * (text.match(/[^\u0000-\u024F\u2010-\u2027]/g)?.length ?? 0);
+/** Its bytes in UTF-8, or more: another alphabet and an emoji count for six, as they are written when they are escaped. */
+export const weight = (text: string): number => {
+  const count = (kind: RegExp): number => text.match(kind)?.length ?? 0;
+  return text.length + count(/[\u0080-\u024F]/g) + 2 * count(/[\u2010-\u2027]/g) + 5 * count(/[^\u0000-\u024F\u2010-\u2027]/g);
+};
 /** What a request weighs as it is sent: the sentences, the functions and everything around them. */
 export const requestSize = (messages: ChatMessage[], tools: readonly object[]): number => weight(JSON.stringify({ messages: messages.map(toWire), tools }));
 
@@ -148,7 +152,7 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
       return {
         content,
         toolCalls,
-        inputTokens: count(data?.usage?.prompt_tokens, Math.ceil(weight(body) / 3)),
+        inputTokens: count(data?.usage?.prompt_tokens, weight(body)),
         outputTokens: count(data?.usage?.completion_tokens, MAX_OUTPUT_TOKENS),
       };
     } finally {
@@ -161,11 +165,8 @@ export type Readiness = 'ready' | 'no_key' | 'bad_key' | 'no_model' | 'refused';
 /**
  * Whether a question would be answered, without asking one: the key is there, it works and the model is
  * in their list. null when their server did not say: nothing changes until it does.
- *
- * The list also answers for an account that cannot ask anything. So after a question was `refused`, one
- * word is asked for: it costs a millionth of a dollar, and only until it works again.
  */
-export async function readiness(key: string, modelId: string, timeoutMs: number, refused = false, fetchImpl: typeof fetch = fetch): Promise<Readiness | null> {
+export async function readiness(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<Readiness | null> {
   if (!key) return 'no_key';
   if (!MODELS[modelId]) return 'no_model';
   try {
@@ -174,11 +175,23 @@ export async function readiness(key: string, modelId: string, timeoutMs: number,
     if (!response.ok) return null;
     const list: unknown = (await response.json())?.data;
     if (!Array.isArray(list)) return null;
-    if (!list.some((model: { id?: unknown }) => model?.id === modelId)) return 'no_model';
-    if (!refused) return 'ready';
+    return list.some((model: { id?: unknown }) => model?.id === modelId) ? 'ready' : 'no_model';
+  } catch {
+    return null;
+  }
+}
+
+const oneWordBody = (modelId: string): string => JSON.stringify({ model: modelId, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1 });
+/** What asking for it could cost at most, with any of the models. It is set aside before it is asked. */
+export const ONE_WORD_MICRO_USD = Math.max(...Object.entries(MODELS).map(([id, model]) => costMicroUsd(model, weight(oneWordBody(id)), 1)));
+/**
+ * The list also answers for an account that cannot ask anything. After a question was `refused`, only an
+ * answer says that it works again: one word. null when their server did not say.
+ */
+export async function oneWord(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'refused' | null> {
+  try {
     const word = await fetchImpl(API_URL, {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({ model: modelId, messages: [{ role: 'user', content: 'ok' }], max_tokens: 1 }),
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs), body: oneWordBody(modelId),
     });
     await word.body?.cancel().catch(() => {});
     return word.ok ? 'ready' : REFUSALS.includes(word.status) ? 'refused' : null;

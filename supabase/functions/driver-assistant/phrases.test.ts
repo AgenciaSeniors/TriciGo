@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GUIDES } from './guides.ts';
-import { GREETINGS, isCondition, LIGHT, numbered, OPENINGS, PHRASES, sentences } from './phrases.ts';
+import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, numbered, OPENINGS, PHRASES, reachable, sentences } from './phrases.ts';
 import { CHARACTERS, LOCALES } from './types.ts';
 
 const ours = [
   ...Object.entries(OPENINGS).flatMap(([id, by]) => CHARACTERS.map((character) => [`${id} (${character})`, by[character]] as const)),
   ...Object.entries(PHRASES).map(([id, phrase]) => [id, phrase.text] as const),
+  ['the steps in danger (registering)', { es: EMERGENCY_OUTSIDE.es.split('\n')[0]!, en: EMERGENCY_OUTSIDE.en.split('\n')[0]!, pt: EMERGENCY_OUTSIDE.pt.split('\n')[0]! }] as const,
   ...Object.entries(PHRASES).flatMap(([id, phrase]) => (phrase.outside ? [[`${id} (registering)`, phrase.outside] as const] : [])),
 ];
 /** The first twelve, as 00800 publishes them. */
@@ -41,6 +42,21 @@ describe('a published text, in sentences', () => {
     ]);
     expect(['Si no ves la recarga:', 'Cuando recibas uno:', 'If you were invited:', 'When you receive one:', 'Se você foi convidado:', 'Quando você receber uma:'].every(isCondition)).toBe(true);
     expect(['Quitar un vehículo:', 'Quién recibe el SOS:', 'Sign in with your email:', 'Selfie:'].some(isCondition)).toBe(false);
+  });
+  it('after a step that somebody without an account cannot take, nothing else under that heading is said', () => {
+    const lines = numbered('g', 'Paga la comisión. Abre TriciCoin en tu perfil. Elige el monto.\n\nSi todavía no te aprobaron:\n\nToca Contactar soporte.\n\nSi estás en línea:\n\nEspera.');
+    expect(reachable(lines, 'es').map(([id]) => id)).toEqual(['g.1', 'g.4']);
+    expect(reachable(numbered('g', 'Uno. Dos.'), 'pt')).toHaveLength(2);
+    // The guide of the registration is theirs, whole: "carteira de motorista" is a licence, not the wallet.
+    for (const locale of LOCALES) {
+      const steps = numbered('G', GUIDES.find((guide) => guide.id === 'cuenta/registro')!.text[locale]);
+      expect(reachable(steps, locale)).toEqual(steps);
+      for (const id of GUIDES_OUTSIDE) expect(reachable(numbered('G', GUIDES.find((guide) => guide.id === id)!.text[locale]), locale).length, id).toBeGreaterThan(2);
+    }
+    // What the assistant itself says to them does not send them anywhere either.
+    for (const locale of LOCALES) {
+      for (const said of [EMERGENCY_OUTSIDE, PHRASES.sos!.outside!, PHRASES.cerrado!.text]) expect(needsApproval(said[locale], locale), said[locale]).toBe(false);
+    }
   });
   it('does not cut a text of the screen that is quoted', () => {
     expect(sentences('Si ves «No se pudo confirmar el vehículo. Revisa Mis vehículos.», corrige el documento. Listo.')).toEqual([

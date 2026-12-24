@@ -58,6 +58,7 @@ CREATE TYPE public.wallet_account_type AS ENUM ('customer_cash', 'driver_cash', 
 CREATE TYPE public.ledger_entry_type AS ENUM ('recharge', 'ride_payment', 'ride_hold', 'ride_hold_release', 'commission',
   'transfer_in', 'transfer_out', 'promo_credit', 'redemption', 'adjustment', 'insurance_premium', 'refund',
   'quota_deduction', 'quota_recharge', 'fx_revaluation');
+CREATE TYPE public.ledger_transaction_status AS ENUM ('pending', 'posted', 'archived', 'reversed');
 CREATE TYPE public.pricing_snapshot_type AS ENUM ('estimate', 'final');
 
 CREATE TABLE public.users (
@@ -89,7 +90,8 @@ CREATE TABLE public.wallet_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, account_type public.wallet_account_type NOT NULL,
   balance integer NOT NULL DEFAULT 0, is_frozen boolean NOT NULL DEFAULT false, UNIQUE (user_id, account_type));
 CREATE TABLE public.ledger_transactions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), type public.ledger_entry_type NOT NULL, description text NOT NULL DEFAULT '');
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), type public.ledger_entry_type NOT NULL, description text NOT NULL DEFAULT '',
+  status public.ledger_transaction_status NOT NULL DEFAULT 'posted', idempotency_key text NOT NULL UNIQUE DEFAULT gen_random_uuid()::text);
 CREATE TABLE public.ledger_entries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), transaction_id uuid NOT NULL, account_id uuid NOT NULL, amount integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now());
@@ -102,7 +104,7 @@ CREATE TABLE public.rides (
   status public.ride_status NOT NULL DEFAULT 'searching', payment_method public.payment_method NOT NULL DEFAULT 'cash',
   pickup_location geography NOT NULL, pickup_address text NOT NULL, final_fare_cup integer, accepted_at timestamptz,
   completed_at timestamptz, canceled_at timestamptz, canceled_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
-  ride_mode text NOT NULL DEFAULT 'passenger');
+  ride_mode text NOT NULL DEFAULT 'passenger', tip_amount integer DEFAULT 0);
 CREATE TABLE public.ride_pricing_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, snapshot_type public.pricing_snapshot_type NOT NULL,
   commission_amount integer, created_at timestamptz NOT NULL DEFAULT now());

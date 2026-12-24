@@ -63,6 +63,8 @@ export interface Needs {
   person?: true;
   /** It says that the account could not be read: only when it could not. */
   unread?: true;
+  /** Only for who is registering, or suspended. */
+  registering?: true;
 }
 /** `outside` is how it is said to who has no profile to open yet: registering, or suspended. */
 export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
@@ -87,8 +89,41 @@ export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
   explica: { text: text('Cuéntame un poco más: ¿qué ves en la pantalla?', 'Tell me a bit more: what do you see on the screen?', 'Conte um pouco mais: o que aparece na tela?') },
   elige: { text: text('¿Es sobre tu solicitud, tu saldo, tus viajes o tus estrellas?', 'Is it about your application, your balance, your trips or your stars?', 'É sobre sua solicitação, seu saldo, suas viagens ou suas estrelas?') },
   otro_tema: { text: text('De eso no sé: estoy para ayudarte con la app del conductor.', "I don't know about that: I'm here to help you with the driver app.", 'Disso eu não sei: estou aqui para ajudar com o app do motorista.') },
+  cerrado: { text: text('Esa parte de la app se abre cuando tu cuenta esté aprobada.', 'That part of the app opens once your account is approved.', 'Essa parte do app abre quando a sua conta for aprovada.'), registering: true },
+  en_linea: { text: text('Las ofertas llegan solo mientras estás en línea.', 'Offers only arrive while you are online.', 'As ofertas só chegam enquanto você está online.') },
+  zonas: { text: text('Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda, cuando las hay.', 'While you are online, the map on the home screen marks the nearby areas with more demand, when there are any.', 'Enquanto você está online, o mapa da tela inicial marca as zonas próximas com mais demanda, quando há.') },
+  mixto: { text: text('Un viaje puede pagarse una parte en efectivo y otra en TriciCoin: al terminar, la app te dice cuánto cobrar en efectivo.', 'A trip can be paid partly in cash and partly in TriciCoin: when it ends, the app tells you how much cash to collect.', 'Uma viagem pode ser paga parte em dinheiro e parte em TriciCoin: ao terminar, o app mostra quanto cobrar em dinheiro.') },
   abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
 };
+
+/** The two that say what to do in danger come from the safety guide, which sends the driver to their
+ *  profile. This is what it says to who does not have one yet. */
+export const EMERGENCY_OUTSIDE: Text = text(
+  'Si hay peligro, pide ayuda de inmediato. Si conduces, detente en un lugar seguro antes de usar el teléfono.\n\nEn Cuba, marca 106 para la policía, 104 para una ambulancia o 105 para los bomberos.',
+  'If there is danger, ask for help at once. If you are driving, stop in a safe place before you use the phone.\n\nIn Cuba, dial 106 for the police, 104 for an ambulance or 105 for the fire department.',
+  'Se houver perigo, peça ajuda imediatamente. Se estiver dirigindo, pare em um lugar seguro antes de usar o telefone.\n\nEm Cuba, ligue 106 para a polícia, 104 para uma ambulância ou 105 para os bombeiros.',
+);
+
+/** The parts of the app that only open with an approved account, as the texts name them. */
+const CLOSED: Record<Locale, RegExp> = {
+  es: /\b(?:[Pp]erfil|Ayuda|Configuración|[Bb]illetera|Ganancias|[Tt]ransacciones|Referidos|Recargar|Conectarme|[Dd]escon[eé]cta|[Cc]on[eé]ct(?:a|e)|[Ee]n línea|Mis (?:vehículos|viajes|tickets|referidos)|[Cc]ontactos de confianza|Centro de Seguridad|Notificaciones|campana|(?:pantalla|mapa) de inicio|abre TriciCoin|Carga|[Tt]icket|dispositivos|panel del viaje)/,
+  en: /\b(?:[Pp]rofile|Help|Settings|[Ww]allet|Earnings|[Tt]ransactions|Referrals|Top up|[Gg]o o(?:n|ff)line|[Oo](?:n|ff)line|My (?:vehicles|trips|tickets|referrals)|[Tt]rusted contacts|Safety Center|Notifications|bell|[Hh]ome (?:screen|map)|open TriciCoin|Cargo|[Tt]icket|devices|trip panel)/,
+  pt: /\b(?:[Pp]erfil|Ajuda|Configurações|[Cc]arteira(?! de motorista)|Ganhos|[Tt]ransaç|Indicações|Recarregar|[Oo](?:n|ff)line|Meus (?:veículos|tickets)|Minhas (?:viagens|indicações)|[Cc]ontatos de confiança|Centro de Segurança|Notificações|sino|(?:tela|mapa) inicial|abra TriciCoin|Carga|[Tt]icket|dispositivos|painel da viagem)/,
+};
+export const needsApproval = (said: string, locale: Locale): boolean => CLOSED[locale].test(said);
+/** A guide is about the screens of the app. These have something for who is registering, or suspended. */
+export const GUIDES_OUTSIDE: readonly string[] = [
+  'ayuda/asistente', 'cuenta/registro', 'cuenta/documentos-del-conductor', 'cuenta/entrar', 'cuenta/invitar', 'inicio/presentacion', 'saldo/recargar',
+];
+/** What somebody who is registering, or suspended, can follow. The steps go in order: after one they
+ *  cannot take, nothing else under the same heading makes sense. */
+export function reachable<Line extends readonly [string, string, string | null]>(lines: readonly Line[], locale: Locale): Line[] {
+  const shut = new Set<string | null>();
+  return lines.filter(([, sentence, heading]) => {
+    if (needsApproval(sentence, locale) || (heading && needsApproval(heading, locale))) shut.add(heading);
+    return !shut.has(heading);
+  });
+}
 
 /** What is quoted is one piece, with its own full stops: a text of the screen is not cut in the middle. */
 const QUOTED = /«[^»]*»|“[^”]*”/g;

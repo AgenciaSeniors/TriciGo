@@ -45,6 +45,8 @@ export interface PublishedQuestion {
   topic: string;
   question: string;
   answer: string;
+  /** Other ways to ask it, in Spanish, that the team wrote in the panel. */
+  alternates?: string[];
 }
 
 /** An earlier turn: the words, and which facts were shown, never their figures. */

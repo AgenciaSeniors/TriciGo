@@ -5,9 +5,9 @@
 import { soundsLikeDanger } from './danger.ts';
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
-import { GREETINGS, isCondition, LIGHT, type Needs, numbered, OPENINGS, PHRASES, shown } from './phrases.ts';
-import { published, systemPrompt, TOOLS } from './prompt.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
+import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, type Needs, numbered, OPENINGS, PHRASES, reachable, shown } from './phrases.ts';
+import { answerOf, published, systemPrompt, TOOLS } from './prompt.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, weight, worstCost, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
 /** The opening is one of them. */
@@ -61,6 +61,8 @@ interface Sentence extends Needs {
   id: string;
   text: string;
   source?: Source;
+  /** The text it comes from, also when that one is not shown whole: the model can name it. */
+  from?: string;
   facts?: string[];
   /** "Si todavía no te aprobaron:", when what it says is only true then. */
   condition?: string;
@@ -85,17 +87,25 @@ const parse = (json: string): Record<string, unknown> => {
 };
 const isAccountTool = (name: string): name is AccountTool => (ACCOUNT_TOOLS as readonly string[]).includes(name);
 const size = (messages: ChatMessage[]): number => requestSize(messages, TOOLS);
-const list = (value: unknown): string[] => (Array.isArray(value) ? value : [value ?? '']).flatMap((item) => String(item).split(/[,;]/)).map((item) => item.trim()).filter(Boolean);
+/** The names in it. The model can write anything there, and what is not text names nothing. */
+const list = (value: unknown): string[] => (Array.isArray(value) ? value : [value])
+  .flatMap((item) => (typeof item === 'string' ? item.split(/[,;]/) : [])).map((item) => item.trim()).filter(Boolean);
 
 /** The first ones that fit. The panel has no limit of questions, and a request does. */
-function thatFit(faqs: readonly PublishedQuestion[]): PublishedQuestion[] {
+function thatFit({ faqs, approved, locale }: TurnInput): PublishedQuestion[] {
   let room = MAX_FAQ_CHARS;
-  return faqs.filter((faq) => (room -= weight(JSON.stringify(published(faq))) + 4) >= 0);
+  return faqs.filter((faq) => (room -= weight(JSON.stringify(published(faq, approved, locale))) + 4) >= 0);
 }
 
 export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnResult> {
   const { character, locale, approved } = input;
-  const faqs = thatFit(input.faqs);
+  const faqs = thatFit(input);
+  /** A guide, in the sentences that this driver can follow. */
+  const stepsOf = (guide: Guide, prefix: string) => {
+    const lines = numbered(prefix, guide.text[locale]);
+    return approved ? lines : reachable(lines, locale);
+  };
+  const readable = approved ? GUIDES : GUIDES.filter((guide) => GUIDES_OUTSIDE.includes(guide.id));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
@@ -110,13 +120,15 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const sentences = new Map<string, Sentence>();
   const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
   for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
-  for (const [id, { text, outside, ...needs }] of Object.entries(PHRASES)) offer({ id, text: ((!approved && outside) || text)[locale], ...needs });
+  for (const [id, { text, outside, ...needs }] of Object.entries(PHRASES)) if (!needs.registering || !approved) offer({ id, text: ((!approved && outside) || text)[locale], ...needs });
   for (const faq of faqs) {
     const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
-    publish(numbered(faq.topic, faq.answer), source);
+    publish(answerOf(faq, approved, locale), source);
   }
-  function publish(lines: ReturnType<typeof numbered>, source: Source): void {
-    for (const [id, text, heading] of lines) offer({ id, text, source, condition: heading && isCondition(heading) ? heading : undefined });
+  function publish(lines: ReturnType<typeof numbered>, whole: Source): void {
+    // The official text can be opened under the answer: not one that sends them where they cannot go.
+    const source = approved || !needsApproval(whole.text, locale) ? whole : undefined;
+    for (const [id, text, heading] of lines) offer({ id, text, source, from: whole.id, condition: heading && isCondition(heading) ? heading : undefined });
   }
   let said = 0;       // sentences about the account: C1, C2…
 
@@ -129,7 +141,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // The oldest turns are the first to go, and those of other days before the ones of this conversation.
   const history = [...input.history.filter((turn) => !turn.sameConversation), ...input.history.filter((turn) => turn.sameConversation)];
   const conversation = (): ChatMessage[] => [
-    { role: 'system', content: systemPrompt({ ...input, history, faqs, guides: GUIDES }) },
+    { role: 'system', content: systemPrompt({ ...input, history, faqs, guides: readable }) },
     ...history.filter((turn) => turn.sameConversation).flatMap((turn): ChatMessage[] => [
       { role: 'user', content: turn.question },
       { role: 'assistant', content: turn.facts.length ? `${turn.text}\n(La app mostró: ${turn.facts.join(', ')})` : turn.text },
@@ -144,53 +156,62 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
 
   /** Nobody in danger is told that the assistant is out of order. */
   const failed = (why: string, keyRefused = false): TurnResult => (danger ? result(fallback(), 'fallback', keyRefused) : result(null, why, keyRefused));
-  let refused = 0;
-  let failures = 0;
-  while (used.calls < MAX_CALLS) {
-    const left = deps.timeLeft();
-    if (left < MIN_CALL_MS) return refused ? result(fallback(), 'fallback') : failed('timeout');
-    const asked = size(messages);
-    // The money that was reserved covers requests of this size and no other.
-    if (asked > MAX_INPUT_CHARS) return result(fallback(), 'fallback');
-    const last = refused > 0 || used.calls === MAX_CALLS - 1;
-    used.calls += 1;
-    let completion: Completion;
-    try {
-      completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
-    } catch (error) {
-      // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
-      if (!(error instanceof ProviderError && error.code === 'http')) spend(Math.ceil(asked / 3), MAX_OUTPUT_TOKENS);
-      if (error instanceof ProviderError && error.retryable && failures === 0) {
-        failures += 1;
-        continue;
-      }
-      return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
-    }
-    spend(completion.inputTokens, completion.outputTokens);
-
-    // They go back to the model, and a call that was cut in the middle is not JSON: their server would refuse it.
-    const calls = completion.toolCalls.map((call) => ({ ...call, arguments: JSON.stringify(parse(call.arguments)) }));
-    if (!last && calls.some((call) => isAccountTool(call.name) || call.name === 'leer_guia')) {
-      // An answer that came with the readings was chosen without them: it is not used.
-      messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
-      const contents = await Promise.all(calls.map(read));
-      calls.forEach((call, index) => messages.push({ role: 'tool', toolCallId: call.id, content: contents[index] }));
-      continue;
-    }
-
-    const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
-    const answer = compose(args);
-    if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
-    refused += 1;
-    if (refused > 1) break;
-    const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
-    messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
-    if (calls.length) calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
-    else messages.push({ role: 'user', content: why });
+  try {
+    return await converse();
+  } catch {
+    // A mistake of ours after a call: it was paid all the same.
+    return failed('internal');
   }
-  return refused ? result(fallback(), 'fallback') : failed('no_answer');
 
   // ---------------------------------------------------------------------------------------------
+  async function converse(): Promise<TurnResult> {
+    let refused = 0;
+    let failures = 0;
+    while (used.calls < MAX_CALLS) {
+      const left = deps.timeLeft();
+      if (left < MIN_CALL_MS) return refused ? result(fallback(), 'fallback') : failed('timeout');
+      const asked = size(messages);
+      // The money that was reserved covers requests of this size, and what is left of it has to cover this one.
+      if (asked > MAX_INPUT_CHARS || used.costMicroUsd + worstCost(model, asked) > RESERVE_MICRO_USD) return result(fallback(), 'fallback');
+      const last = refused > 0 || used.calls === MAX_CALLS - 1;
+      used.calls += 1;
+      let completion: Completion;
+      try {
+        completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
+      } catch (error) {
+        // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
+        if (!(error instanceof ProviderError && error.code === 'http')) spend(asked, MAX_OUTPUT_TOKENS);
+        if (error instanceof ProviderError && error.retryable && failures === 0) {
+          failures += 1;
+          continue;
+        }
+        return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
+      }
+      spend(completion.inputTokens, completion.outputTokens);
+
+      // They go back to the model, and a call that was cut in the middle is not JSON: their server would refuse it.
+      const calls = completion.toolCalls.map((call) => ({ ...call, arguments: JSON.stringify(parse(call.arguments)) }));
+      if (!last && calls.some((call) => isAccountTool(call.name) || call.name === 'leer_guia')) {
+        // An answer that came with the readings was chosen without them: it is not used.
+        messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+        const contents = await Promise.all(calls.map(read));
+        calls.forEach((call, index) => messages.push({ role: 'tool', toolCallId: call.id, content: contents[index] }));
+        continue;
+      }
+
+      const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
+      const answer = compose(args);
+      if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
+      refused += 1;
+      if (refused > 1) break;
+      const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
+      messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+      if (calls.length) calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
+      else messages.push({ role: 'user', content: why });
+    }
+    return refused ? result(fallback(), 'fallback') : failed('no_answer');
+  }
+
   async function read({ name, arguments: json }: ToolCall): Promise<string> {
     if (isAccountTool(name)) {
       if (readings.has(name)) return AGAIN;
@@ -201,7 +222,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         if (!reading) return UNREADABLE;
         readings.set(name, reading);
         data[name] = value as Record<string, unknown>;
-        const frases = reading.says.map((sentence) => {
+        const frases = reading.says.filter((sentence) => approved || !needsApproval(sentence.text, locale)).map((sentence) => {
           const id = `C${++said}`;
           offer({ id, ...sentence });
           return `${id} ${sentence.text}`;
@@ -213,13 +234,13 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     }
     if (name === 'leer_guia') {
       const { id } = parse(json);
-      const guide = GUIDES.find((item) => item.id === id);
+      const guide = readable.find((item) => item.id === id);
       if (!guide) return JSON.stringify({ error: 'Esa guía no existe. Usa un id de la lista GUÍAS.' });
       if (guides.has(guide.id)) return AGAIN;
       if (guides.size >= MAX_GUIDES) return JSON.stringify({ error: 'Ya leíste dos guías: responde con lo que tienes.' });
+      const lines = stepsOf(guide, `G${guides.size + 1}`);
       guides.set(guide.id, guide);
       const source = { id: `guia/${guide.id}`, title: guide.title[locale], text: guide.text[locale] };
-      const lines = numbered(`G${guides.size}`, source.text);
       publish(lines, source);
       return JSON.stringify({ titulo: source.title, frases: lines.map(shown) });
     }
@@ -262,7 +283,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     return [...new Set(ids.flatMap((name) => {
       const id = (/[\p{L}\p{N}_]+(?:\.\d+)?/u.exec(name)?.[0] ?? '').toLowerCase();
       const one = sentences.get(id);
-      return one ? [one] : [...sentences.values()].filter((sentence) => sentence.source?.id === `faq/${id}`);
+      return one ? [one] : [...sentences.values()].filter((sentence) => sentence.from === `faq/${id}`);
     }))];
   }
 
@@ -270,8 +291,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   function compose(args: Record<string, unknown>): Answer | null {
     const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
     const asked = action(args.accion, args.viaje);
-    const offered: Action | null = named.some((sentence) => sentence.person) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const inDanger = named.some(isSafety);
+    const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
@@ -305,7 +326,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       text: chosen.map((sentence) => (/[.!?…]["”»)]?$/.test(sentence.text) ? sentence.text : `${sentence.text}.`)).join(' '),
       mood: feeling,
       facts: facts.filter((fact) => promised.has(fact.id) || room-- > 0),
-      source: chosen.some(isSafety) ? { id: `guia/${SAFETY_GUIDE.id}`, title: SAFETY_GUIDE.title[locale], text: SAFETY_GUIDE.text[locale] } : mostUsed(sources),
+      // The app knows it by its id, and puts the number of the police next to it.
+      source: chosen.some(isSafety) ? { id: `guia/${SAFETY_GUIDE.id}`, title: SAFETY_GUIDE.title[locale], text: (approved ? SAFETY_GUIDE.text : EMERGENCY_OUTSIDE)[locale] } : mostUsed(sources),
       action: offered,
     };
   }
