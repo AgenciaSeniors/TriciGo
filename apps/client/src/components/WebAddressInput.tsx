@@ -352,7 +352,7 @@ export function WebAddressInput({
                 longitude: intersection.longitude,
                 place_name: `${cuban.main} e/ ${cuban.cross1} y ${cuban.cross2}`,
                 full_address: intersection.address,
-                source: 'overpass',
+                source: 'supabase',
                 specificity: 1.0,
               };
               setResults([r]);

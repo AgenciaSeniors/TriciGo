@@ -272,11 +272,11 @@ export function ConfirmLocationScreen({
   );
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
-  // !address}`, forcing the user to wait out the reverse-geocode (the
-  // Overpass fallback runs 1-6s ×3 retries) before the screen advanced
-  // — "avanza pero se demora". Confirming only needs the COORDINATE
-  // (centerRef.current, always fresh from the map). We geocode the exact
-  // center here, raced against a 3s cap; reverseGeocode is cached
+  // !address}`, forcing the user to wait out the reverse-geocode (up to
+  // 3 retries) before the screen advanced — "avanza pero se demora".
+  // Confirming only needs the COORDINATE (centerRef.current, always fresh
+  // from the map). We geocode the exact center here, raced against a 3s
+  // cap; reverseGeocode is cached
   // (~55m cells) so when the address bar already resolved this spot it's
   // an instant cache hit. The tap is acknowledged immediately (spinner).
   const handleConfirm = async () => {
