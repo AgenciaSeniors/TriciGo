@@ -278,6 +278,24 @@ describe('00812 an account that could not be read after its decision', () => {
   });
 });
 
+it.each([
+  ['approved', 'Suspender', async () => {
+    await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, 'Sin pago');
+    await press(Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button')).at(-1)!);
+  }],
+  ['suspended', 'Reactivar', async () => {}],
+])('does not offer again what it just did to a company that was %s when it cannot read it', async (status, action, confirm) => {
+  actor.status = status;
+  details.mockResolvedValue(decision());
+  await page();
+  await waitFor(() => expect(getButton(action)).toBeDefined());
+  readAccount.mockRejectedValue(new Error('internal'));
+  await press(getButton(action));
+  await confirm();
+  await waitFor(() => expect(screenText()).toContain('Esta cuenta cambió y no pudimos volver a leerla.'));
+  expect(queryAllButtons(action)).toHaveLength(0);
+});
+
 describe('00812 the panel does not promise what the server does not do yet', () => {
   const openReject = async () => {
     await press(await waitFor(() => getButton('Rechazar')));
@@ -336,7 +354,8 @@ it.each([
 });
 
 describe('00812 a decision whose answer did not arrive', () => {
-  const lost = () => { throw new Error('Network request failed'); };
+  // What supabase-js gives: it does not reject, its error has an empty code.
+  const lost = () => { throw { code: '', message: 'TypeError: Failed to fetch' }; };
   const dialog = () => document.querySelector('[role="dialog"]');
   const confirm = async (reason: string) => {
     await typeInto(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, reason);
@@ -391,10 +410,13 @@ describe('00812 a decision whose answer did not arrive', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('a refusal that says nothing changed does not read the account again', async () => {
+  it.each([
+    ['of an ops function', new Refusal('raw', 'forbidden')],
+    ['of the database', { code: '42501', message: 'raw' }],
+  ])('a refusal %s says that nothing was written: it does not read the account again', async (_whose, refusal) => {
     await page();
     await waitFor(() => expect(screenText()).toContain('QA Contact'));
-    decide.approve.mockImplementation(async () => { throw new Refusal('raw', 'forbidden'); });
+    decide.approve.mockImplementation(async () => { throw refusal; });
     await press(getButton('Aprobar'));
     await flush();
     expect(screenText()).toContain('QA Contact');

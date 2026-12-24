@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { isOpsStaleError, opsErrorKey, opsErrorMessage } from '@/lib/opsErrors';
+import { isOpsStaleError, opsErrorMessage, wasRefused } from '@/lib/opsErrors';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
@@ -125,8 +125,7 @@ function BusinessDetail({ id }: { id: string }) {
       setShowRejectModal(false);
       setShowSuspendModal(false);
     }
-    // Without a refusal of the server there is no knowing whether it was written.
-    if (stale || !opsErrorKey(err)) await reload();
+    if (stale || !wasRefused(err)) await reload();
   }
 
   async function handleApprove() {

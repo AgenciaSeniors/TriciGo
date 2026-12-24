@@ -96,6 +96,15 @@ export function opsErrorMessage(err: unknown, t: (key: string) => string): strin
   return key ? t(key) : getErrorMessage(err);
 }
 
+/**
+ * Whether the server answered with an error, so it wrote nothing. Without a code (a lost connection,
+ * a gateway that gave up waiting) there is no knowing, and the page has to read again.
+ */
+export function wasRefused(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && code !== '' && code !== 'NETWORK_ERROR';
+}
+
 /** Whether a failed action means the row changed meanwhile, so the page should reload it. */
 export function isOpsStaleError(err: unknown): boolean {
   return err instanceof AppError && STALE_CODES.has(err.code);
