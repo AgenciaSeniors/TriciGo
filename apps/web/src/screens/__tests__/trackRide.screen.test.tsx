@@ -555,7 +555,11 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, next, newAt, driver_id);
     expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
     expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
-    if (step) expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+    if (step) {
+      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+      // The badge names the same step: it said "Viaje en curso" from the moment of the accept.
+      expect(document.querySelector('.track-status-badge')?.textContent).toBe(web(step));
+    }
   });
 });
 

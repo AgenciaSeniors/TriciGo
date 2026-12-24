@@ -25,7 +25,7 @@ vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
-vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
+vi.mock('@tricigo/utils', async (original) => ({ ...(await original<object>()), fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
 
 type Stop = { address: string; latitude: number; longitude: number };
 const chosen = vi.hoisted(() => ({ stop: null as unknown }));

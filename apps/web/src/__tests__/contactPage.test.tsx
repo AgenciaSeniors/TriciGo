@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import ContactPage from '../app/contact/page';
-import { CONTACT_PHONE, SUPPORT_EMAIL } from '../lib/contact';
+import { SUPPORT_WHATSAPP_PHONES, supportWhatsAppUrl } from '@tricigo/utils';
+import { SUPPORT_EMAIL } from '../lib/contact';
+import { corporateServiceJsonLd, siteJsonLd } from '../lib/siteJsonLd';
 
 function serverPage() {
   const container = document.createElement('div');
@@ -12,9 +14,19 @@ function serverPage() {
 describe('public contact details before hydration', () => {
   it('keeps the visible addresses and their destinations in sync', () => {
     const links = Array.from(serverPage().querySelectorAll('a'));
-    const expected = [[SUPPORT_EMAIL, `mailto:${SUPPORT_EMAIL}`]];
-    if (CONTACT_PHONE) expected.push([CONTACT_PHONE, `tel:${CONTACT_PHONE}`]);
-    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual(expected);
+    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      [SUPPORT_EMAIL, `mailto:${SUPPORT_EMAIL}`],
+      // The number of the panel, or this one until it answers: the same WhatsApp as /support.
+      ['chatear con soporte por WhatsApp', supportWhatsAppUrl(SUPPORT_WHATSAPP_PHONES[0])],
+    ]);
+  });
+
+  // The Brazilian line went out and there is no Cuban one yet (Eduardo, 2026-12-23).
+  it('offers no phone line, and neither does what the site tells the search engines', () => {
+    const main = serverPage();
+    expect(main.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(main.textContent).not.toMatch(/tel[eé]fono|\+\d/i);
+    expect(JSON.stringify([siteJsonLd, corporateServiceJsonLd])).not.toMatch(/telephone|\+\d{2}/);
   });
 
   it('offers a line break before the domain instead of stranding the last letter', () => {

@@ -81,7 +81,7 @@ export function ArrivalRequestCard({ ride, rideId, onAnswer, refresh }: Props) {
   const small = { fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0.6rem 0 0', textAlign: 'center' as const };
 
   return (
-    <div className="track-card" data-testid="arrival-request-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
+    <div className="track-card" data-testid="arrival-request-card" style={{ background: 'var(--primary-alpha-10)', border: '1px solid var(--primary)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
         <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 700 }}>{title}</span>
       </div>
@@ -93,7 +93,7 @@ export function ArrivalRequestCard({ ride, rideId, onAnswer, refresh }: Props) {
       )}
       <div style={{ display: 'flex', gap: '0.5rem' }}>
         <button type="button" disabled={busy} onClick={() => { void answer(true); }}
-          style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
+          style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
           {yesLabel}
         </button>
         {prompt.kind !== 'rejected' && (
