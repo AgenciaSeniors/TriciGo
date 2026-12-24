@@ -166,7 +166,7 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
               key={day}
               onPress={() => toggleDay(day)}
               className={`w-9 h-9 rounded-full items-center justify-center ${
-                isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
               }`}
             >
               <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-500 dark:text-neutral-400'}`}>
@@ -182,7 +182,7 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
       {Platform.OS === 'android' && !showTimePicker && (
         <Pressable
           onPress={() => setShowTimePicker(true)}
-          className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-4 py-3 flex-row items-center mb-4"
+          className="bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-xl px-4 py-3 flex-row items-center mb-4"
         >
           <Ionicons name="time-outline" size={18} color={colors.neutral[500]} />
           <Text variant="body" className="ml-2">
@@ -210,7 +210,7 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
             key={slug}
             onPress={() => setServiceType(slug)}
             className={`flex-1 flex-row items-center justify-center py-2.5 rounded-xl border ${
-              serviceType === slug ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+              serviceType === slug ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
             }`}
           >
             <Ionicons
@@ -236,7 +236,7 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
             key={key}
             onPress={() => setPaymentMethod(key)}
             className={`flex-1 flex-row items-center justify-center py-2.5 rounded-xl border ${
-              paymentMethod === key ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+              paymentMethod === key ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
             }`}
           >
             <Ionicons

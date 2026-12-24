@@ -326,11 +326,11 @@ export default function LoginScreen() {
 
             {/* Divider */}
             <View className="flex-row items-center my-6">
-              <View className="flex-1 h-px bg-neutral-200 dark:bg-neutral-700" />
+              <View className="flex-1 h-px bg-neutral-200 dark:bg-cuban-dark-border" />
               <Text variant="caption" color="tertiary" className="mx-4">
                 {t('auth.or_continue_with', { defaultValue: 'o continúa con' })}
               </Text>
-              <View className="flex-1 h-px bg-neutral-200 dark:bg-neutral-700" />
+              <View className="flex-1 h-px bg-neutral-200 dark:bg-cuban-dark-border" />
             </View>
 
             {/* Social login buttons — stacked full-width so each shows the
@@ -339,7 +339,7 @@ export default function LoginScreen() {
                 Apple button is black on light / white on dark per the HIG. */}
             <View className="gap-3">
               <Pressable
-                className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-700"
+                className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-neutral-50 dark:bg-cuban-dark-elev1 border border-neutral-200 dark:border-cuban-dark-border active:bg-neutral-100 dark:active:bg-cuban-dark-elev2"
                 style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: socialLoading ? 0.5 : 1 }}
                 disabled={socialLoading || loading}
                 onPress={async () => {

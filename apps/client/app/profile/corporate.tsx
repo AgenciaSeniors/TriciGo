@@ -638,7 +638,7 @@ export default function CorporateProfileScreen() {
                   );
                 })()}
               </Text>
-              <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
+              <View className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3">
                 <Text variant="caption" color="secondary">
                   {t('corporate.request_contact_label', { defaultValue: 'Contacto registrado' })}
                 </Text>
@@ -1207,7 +1207,7 @@ export default function CorporateProfileScreen() {
                     </Text>
                   ) : (
                     employeeReports.map((r) => (
-                      <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-neutral-800">
+                      <Card key={r.user_id} variant="filled" padding="sm" className="mb-2 bg-neutral-50 dark:bg-cuban-dark-elev2">
                         <View className="flex-row justify-between items-center mb-1">
                           <Text variant="bodySmall" className="font-semibold">{r.name}</Text>
                           <Text variant="caption" color="secondary">{formatPhoneForDisplay(r.phone)}</Text>

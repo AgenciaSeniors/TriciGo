@@ -179,7 +179,7 @@ function ContactList({ userId }: { userId?: string }) {
                 ) : null}
 
                 {/* Auto-share toggle with description */}
-                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-cuban-dark-border">
                   <View className="flex-1 mr-3">
                     <Text variant="caption" color="secondary">
                       {t('trusted_contacts.auto_share')}

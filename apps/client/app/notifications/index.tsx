@@ -275,7 +275,7 @@ export default function NotificationsScreen() {
     return (
       <Pressable
         onPress={() => handleTap(item)}
-        className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
+        className={`flex-row py-3 border-b border-neutral-100 dark:border-cuban-dark-border ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
         style={{ paddingHorizontal: GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${item.body}`}
@@ -344,7 +344,7 @@ export default function NotificationsScreen() {
             >
               <View
                 className={`px-3 py-1.5 rounded-full items-center ${
-                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                  filter === f ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text

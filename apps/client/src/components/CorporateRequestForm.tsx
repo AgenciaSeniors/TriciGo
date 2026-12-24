@@ -356,7 +356,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
             className={`w-5 h-5 rounded border-2 items-center justify-center ${
               requiresInvoice
                 ? 'bg-primary-500 border-primary-500'
-                : 'border-neutral-300 dark:border-neutral-600'
+                : 'border-neutral-300 dark:border-cuban-dark-ink-3'
             }`}
           >
             {requiresInvoice && <Text className="text-white text-xs">✓</Text>}

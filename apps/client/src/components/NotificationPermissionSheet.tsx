@@ -179,7 +179,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
       {/* Bottom sheet */}
       <View
-        className="bg-white dark:bg-neutral-900 rounded-t-3xl px-6 pt-6"
+        className="bg-white dark:bg-cuban-dark-paper rounded-t-3xl px-6 pt-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         {/* Handle */}

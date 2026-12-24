@@ -29,7 +29,7 @@ export default function TabLayout() {
           ? { display: 'none' }
           : {
               backgroundColor: isDark ? cubanDark.bg.paper : colors.background.primary,
-              borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
+              borderTopColor: isDark ? cubanDark.border : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
               height: 60 + insets.bottom,

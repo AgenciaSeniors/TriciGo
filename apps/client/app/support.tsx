@@ -66,7 +66,7 @@ export default function SupportScreen() {
             <Pressable
               key={`${method.label}-${method.description}`}
               onPress={method.onPress}
-              className="flex-row items-center py-4 border-b border-neutral-100 dark:border-neutral-800"
+              className="flex-row items-center py-4 border-b border-neutral-100 dark:border-cuban-dark-border"
             >
               <View
                 style={{
@@ -88,7 +88,7 @@ export default function SupportScreen() {
           {/* Help center link */}
           <Pressable
             onPress={() => router.push('/profile/help')}
-            className="flex-row items-center py-4 border-b border-neutral-100 dark:border-neutral-800"
+            className="flex-row items-center py-4 border-b border-neutral-100 dark:border-cuban-dark-border"
           >
             <View
               style={{

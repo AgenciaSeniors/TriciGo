@@ -20,7 +20,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { formatRating } from '@tricigo/utils';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useShownAddress } from '@/lib/useShownAddress';
 import type { SearchingDriverPresence } from '@tricigo/types';
@@ -120,8 +120,8 @@ function DriverChip({ driver, index, isDark }: { driver: SearchingDriverPresence
     ]).start();
   }, [slideAnim, fadeAnim, index]);
 
-  const chipBg = isDark ? darkColors.background.tertiary : colors.neutral[50];
-  const chipBorder = isDark ? darkColors.border.light : colors.neutral[200];
+  const chipBg = isDark ? cubanDark.bg.elev2 : colors.neutral[50];
+  const chipBorder = isDark ? cubanDark.border : colors.neutral[200];
   const chipText = isDark ? darkColors.text.primary : colors.neutral[900];
   const chipMuted = isDark ? darkColors.text.tertiary : colors.neutral[500];
 
@@ -222,7 +222,7 @@ function TripSummary({
   if (!pickupAddress && !dropoffAddress && !fareDisplay && !etaLabel && !vehicleLabel && !packageLabel && !recipientName) return null;
   const text = isDark ? darkColors.text.primary : colors.neutral[900];
   const mute = isDark ? darkColors.text.tertiary : colors.neutral[500];
-  const divider = isDark ? darkColors.border.light : colors.neutral[200];
+  const divider = isDark ? cubanDark.border : colors.neutral[200];
 
   return (
     <View style={[styles.summary, { borderTopColor: divider }]}>
@@ -316,8 +316,8 @@ export function DriverInfoMiniCard({
   // information from the first second of the search.
   if (count === 0 && !hasTripSummary) return null;
 
-  const containerBg = isDark ? darkColors.background.secondary : '#fff';
-  const containerBorder = isDark ? darkColors.border.light : colors.neutral[200];
+  const containerBg = isDark ? cubanDark.bg.elev1 : '#fff';
+  const containerBorder = isDark ? cubanDark.border : colors.neutral[200];
   const headerText = isDark ? darkColors.text.primary : colors.neutral[900];
 
   const headerCopy =

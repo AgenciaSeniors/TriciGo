@@ -48,10 +48,10 @@ function SkeletonRows() {
           key={`skel-${i}`}
           style={{ opacity: anim, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center' }}
         >
-          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: isDark ? darkColors.background.tertiary : '#e5e5e5' }} />
+          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: isDark ? colors.skeleton.dark : '#e5e5e5' }} />
           <View style={{ flex: 1, marginLeft: 8 }}>
-            <View style={{ height: 12, backgroundColor: isDark ? darkColors.background.tertiary : '#e5e5e5', borderRadius: 4, width: `${85 - i * 15}%` as any }} />
-            <View style={{ height: 10, backgroundColor: isDark ? darkColors.background.secondary : '#f0f0f0', borderRadius: 4, width: `${60 - i * 10}%` as any, marginTop: 6 }} />
+            <View style={{ height: 12, backgroundColor: isDark ? colors.skeleton.dark : '#e5e5e5', borderRadius: 4, width: `${85 - i * 15}%` as any }} />
+            <View style={{ height: 10, backgroundColor: isDark ? colors.skeleton.dark : '#f0f0f0', borderRadius: 4, width: `${60 - i * 10}%` as any, marginTop: 6 }} />
           </View>
         </Animated.View>
       ))}

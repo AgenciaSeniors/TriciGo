@@ -161,7 +161,7 @@ export default function ChatScreen() {
       >
         <View
           className={`px-4 py-2 rounded-2xl ${
-            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-neutral-800 rounded-bl-sm'
+            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-cuban-dark-elev2 rounded-bl-sm'
           }`}
         >
           <Text
@@ -311,7 +311,7 @@ export default function ChatScreen() {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={t('chat.safety_menu_title', { defaultValue: 'Seguridad' })}
-                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700"
+                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-cuban-dark-elev1 active:bg-neutral-200 dark:active:bg-cuban-dark-elev2"
                 >
                   <Ionicons name="ellipsis-vertical" size={20} color={colors.neutral[500]} />
                 </Pressable>
@@ -432,7 +432,7 @@ export default function ChatScreen() {
               onChangeText={(v) => { setText(v); notifyTyping(); }}
               placeholder={t('chat.placeholder')}
               accessibilityLabel={t('chat.placeholder')}
-              className="flex-1 bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
+              className="flex-1 bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
               placeholderTextColor={colors.neutral[400]}
               multiline
               maxLength={500}

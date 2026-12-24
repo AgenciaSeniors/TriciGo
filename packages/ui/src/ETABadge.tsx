@@ -83,9 +83,9 @@ export function ETABadge({
   // Light variant uses a solid white pill with an orange hairline border
   // so the orange text + icon read at the WCAG-AA contrast level on any
   // light surface; bg-primary-50 alone was too close to the orange tones.
-  const bgClass = isDark ? 'bg-neutral-700' : 'bg-white border border-primary-200';
+  const bgClass = isDark ? 'bg-cuban-dark-elev1' : 'bg-white border border-primary-200';
   // TG-103: the brand orange in both variants, not Tailwind's orange-500/600.
-  // The icon reads at 3.3:1 on the white pill and 3.1:1 on neutral-700; the
+  // The icon reads at 3.3:1 on the white pill and 5.3:1 on the navy one; the
   // label carries the ETA in text.
   const iconColor = colors.brand.orange;
   const textColorProp = isDark ? 'inverse' : 'primary';

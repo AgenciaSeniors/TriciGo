@@ -8,7 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { customerService } from '@tricigo/api';
@@ -216,15 +216,16 @@ export default function RidePreferencesScreen() {
                     accessibilityLabel={t(opt.labelKey)}
                     accessibilityState={{ selected }}
                   aria-selected={selected}
+                    // Dark: the card's own navy with a border, and one step lighter once chosen.
                     style={{
                       borderWidth: selected ? 2 : 1,
-                      borderColor: selected ? colors.primary[500] : isDark ? colors.neutral[700] : colors.neutral[200],
-                      backgroundColor: selected ? isDark ? colors.neutral[800] : colors.primary[50] : isDark ? colors.neutral[900] : colors.brand.white,
+                      borderColor: selected ? colors.primary[500] : isDark ? cubanDark.border : colors.neutral[200],
+                      backgroundColor: selected ? isDark ? cubanDark.bg.elev2 : colors.primary[50] : isDark ? cubanDark.bg.elev1 : colors.brand.white,
                     }}
                     className={`flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-xl border ${
                       selected
                         ? 'bg-primary-50 border-primary-500'
-                        : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-700'
+                        : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                     }`}
                   >
                     <Ionicons
@@ -317,13 +318,13 @@ export default function RidePreferencesScreen() {
                   aria-selected={selected}
                   style={{
                     borderWidth: selected ? 2 : 1,
-                    borderColor: selected ? colors.primary[500] : isDark ? colors.neutral[700] : colors.neutral[200],
-                    backgroundColor: selected ? isDark ? colors.neutral[800] : colors.primary[50] : isDark ? colors.neutral[900] : colors.brand.white,
+                    borderColor: selected ? colors.primary[500] : isDark ? cubanDark.border : colors.neutral[200],
+                    backgroundColor: selected ? isDark ? cubanDark.bg.elev2 : colors.primary[50] : isDark ? cubanDark.bg.elev1 : colors.brand.white,
                   }}
                   className={`flex-row items-center gap-3 px-3 py-3 rounded-xl border ${
                     selected
                       ? 'bg-primary-50 border-primary-300'
-                      : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-700'
+                      : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                   }`}
                 >
                   <Ionicons

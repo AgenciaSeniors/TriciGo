@@ -200,7 +200,7 @@ export default function RecurringRidesScreen() {
               <View className="flex-row items-start mb-2">
                 <View className="mt-1 mr-2">
                   <View className="w-2.5 h-2.5 rounded-full bg-primary-500" />
-                  <View className="w-px h-3 bg-neutral-200 dark:bg-neutral-700 ml-[4px]" />
+                  <View className="w-px h-3 bg-neutral-200 dark:bg-cuban-dark-dusk ml-[4px]" />
                   <View className="w-2.5 h-2.5 rounded-full bg-neutral-400" />
                 </View>
                 <View className="flex-1">
@@ -222,10 +222,10 @@ export default function RecurringRidesScreen() {
                     <View
                       key={day}
                       className={`w-7 h-7 rounded-full items-center justify-center ${
-                        isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                        isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev2'
                       }`}
                     >
-                      <Text className={`text-xs font-semibold ${isActive ? 'text-white' : 'text-neutral-400 dark:text-neutral-500'}`}>
+                      <Text className={`text-xs font-semibold ${isActive ? 'text-white' : 'text-neutral-400'}`}>
                         {t(`recurring.${DAY_KEYS[day - 1]}`)}
                       </Text>
                     </View>
@@ -245,7 +245,7 @@ export default function RecurringRidesScreen() {
               )}
 
               {/* Actions */}
-              <View className="flex-row gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+              <View className="flex-row gap-2 pt-2 border-t border-neutral-100 dark:border-cuban-dark-border">
                 {actionLoading === ride.id ? (
                   <ActivityIndicator size="small" color={isDark ? colors.primary[400] : colors.primary[500]} />
                 ) : (
@@ -254,7 +254,7 @@ export default function RecurringRidesScreen() {
                       onPress={() =>
                         ride.status === 'active' ? handlePause(ride.id) : handleResume(ride.id)
                       }
-                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev2"
                     >
                       <Ionicons
                         name={ride.status === 'active' ? 'pause-outline' : 'play-outline'}
@@ -267,7 +267,7 @@ export default function RecurringRidesScreen() {
                     </Pressable>
                     <Pressable
                       onPress={() => setEditingRide(ride)}
-                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev2"
                     >
                       <Ionicons name="pencil-outline" size={14} color={isDark ? darkColors.text.secondary : colors.neutral[600]} />
                       <Text className="text-xs font-medium text-neutral-600 dark:text-neutral-400">

@@ -1253,7 +1253,7 @@ export function RideActiveView() {
         />
         {!driverPosition && (
           <View
-            className="absolute inset-0 items-center justify-center bg-neutral-100/80 dark:bg-neutral-900/80"
+            className="absolute inset-0 items-center justify-center bg-neutral-100/80 dark:bg-cuban-dark-paper/80"
             style={{ borderRadius: 12 }}
           >
             {positionTimeoutReached ? (
@@ -1886,7 +1886,7 @@ export function RideActiveView() {
                 {splits.map((split) => (
                   <View
                     key={split.id}
-                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                   >
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" numberOfLines={1}>

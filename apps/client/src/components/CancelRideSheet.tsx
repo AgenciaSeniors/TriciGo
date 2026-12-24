@@ -194,7 +194,7 @@ function CancelRideSheetInner({
       ) : notice === 'unknown' ? (
         // Preview couldn't be computed (transient error). Don't claim "no
         // penalty" — the server may still apply one. Show a neutral notice.
-        <View className="rounded-xl px-4 py-3 mb-4 bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-700">
+        <View className="rounded-xl px-4 py-3 mb-4 bg-neutral-50 dark:bg-cuban-dark-elev1 border border-neutral-200 dark:border-cuban-dark-border">
           <View className="flex-row items-center">
             <Ionicons name="help-circle-outline" size={16} color={colors.neutral[400]} />
             <Text variant="body" className="ml-2 text-neutral-600 dark:text-neutral-300 font-medium">
@@ -221,7 +221,7 @@ function CancelRideSheetInner({
               className={`flex-row items-center rounded-xl px-4 py-3 mb-2 border ${
                 selected
                   ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                  : 'border-neutral-200 dark:border-neutral-700'
+                  : 'border-neutral-200 dark:border-cuban-dark-border'
               }`}
             >
               <Ionicons

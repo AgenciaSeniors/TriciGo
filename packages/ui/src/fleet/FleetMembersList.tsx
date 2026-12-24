@@ -318,7 +318,7 @@ export function FleetMembersList({
         const { label, actions } = fleetMemberActions(m, sends, fleetStatus, now);
         const busy = busyId === m.id;
         return (
-          <View key={m.id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+          <View key={m.id} className="py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
             <View className="flex-row items-center justify-between">
               <View className="flex-1 mr-2">
                 <Text variant="bodySmall" className="font-medium">{m.driver_name}</Text>

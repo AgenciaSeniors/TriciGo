@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
@@ -1002,7 +1002,7 @@ function RideMapViewInner({
         style={{
           height,
           alignSelf: 'stretch',
-          backgroundColor: isDark ? darkColors.background.tertiary : colors.neutral[100],
+          backgroundColor: isDark ? cubanDark.bg.elev1 : colors.neutral[100],
           justifyContent: 'center',
           alignItems: 'center',
           borderRadius: 12,
@@ -1545,7 +1545,7 @@ function RideMapViewInner({
               accessibilityLabel={t('map.driver_eta', { eta: driverEtaLabel })}
               style={{
                 marginBottom: MARKER.driver.size * 0.7,
-                backgroundColor: isDark ? darkColors.card : '#ffffff',
+                backgroundColor: isDark ? cubanDark.bg.elev1 : '#ffffff',
                 paddingHorizontal: 8,
                 paddingVertical: 4,
                 borderRadius: 8,
@@ -1631,7 +1631,7 @@ function RideMapViewInner({
               accessibilityLabel={t('map.dismiss_callout', { defaultValue: 'Cerrar' })}
               style={{
                 marginBottom: 20,
-                backgroundColor: isDark ? darkColors.card : '#ffffff',
+                backgroundColor: isDark ? cubanDark.bg.elev1 : '#ffffff',
                 paddingHorizontal: 10,
                 paddingVertical: 6,
                 borderRadius: 8,
@@ -1687,7 +1687,7 @@ function RideMapViewInner({
             width: 44,
             height: 44,
             borderRadius: 22,
-            backgroundColor: isDark ? darkColors.card : '#ffffff',
+            backgroundColor: isDark ? cubanDark.bg.elev1 : '#ffffff',
             alignItems: 'center',
             justifyContent: 'center',
             shadowColor: '#000',

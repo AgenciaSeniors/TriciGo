@@ -228,7 +228,7 @@ export function FleetDashboard({
                 const card = membershipCard(m);
                 const leavingThis = leavingId === m.member_id;
                 return (
-                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
+                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3">
                     {/* The name and the owner are other people's text: drawn as is, never interpreted */}
                     <Text variant="body" className="font-medium">
                       {card.title ?? t('fleet.member_fleet_generic', { defaultValue: 'Flota de conductores' })}
@@ -331,7 +331,7 @@ export function FleetDashboard({
                 </Text>
               )}
               {ownerFleet.account.status === 'approved' && ownerFleet.account.commission_percent !== null && (
-                <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3 mb-2">
+                <View className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3 mb-2">
                   <Text variant="caption" color="secondary">
                     {t('fleet.commission_assigned', { defaultValue: 'Comisión asignada' })}
                   </Text>

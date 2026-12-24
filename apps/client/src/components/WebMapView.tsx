@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Platform, View } from 'react-native';
 import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE } from '@tricigo/utils';
-import { darkColors } from '@tricigo/theme';
+import { cubanDark } from '@tricigo/theme';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -368,7 +368,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   }, [driverRoute]);
 
   if (Platform.OS !== 'web' || !mapboxgl) {
-    return <View style={[{ flex: 1, backgroundColor: isDark ? darkColors.background.secondary : '#e5e5e5' }, containerStyle as any]} />;
+    return <View style={[{ flex: 1, backgroundColor: isDark ? cubanDark.bg.elev1 : '#e5e5e5' }, containerStyle as any]} />;
   }
 
   return (
