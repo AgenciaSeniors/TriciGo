@@ -105,28 +105,6 @@ const pendingBookings = new Map<string, {
   atomic?: boolean;
 }>();
 
-// The tip whose answer never came, by rider and ride: sending it again repeats the attempt, so
-// add_tip_once (00818) charges it once. Closing the app forgets it; the ride read again has the tip.
-interface TipAttempt {
-  id: string;
-  /** The function that got it and never answered. Only add_tip_once knows a repeat. */
-  unanswered?: 'add_tip_once' | 'add_tip';
-  /** The tips the ride had before add_tip, which does not say which attempt a tip is. */
-  before?: string[];
-}
-const openTipAttempts = new Map<string, TipAttempt>();
-const tipsOnTheirWay = new Map<string, { amount: number; answer: Promise<string> }>();
-const TIP_UNCONFIRMED_MESSAGE = 'Todavía no sabemos si tu propina anterior llegó. Para no cobrarte dos veces, no enviamos otra: revisa el viaje más tarde.';
-
-/** Whether the server said no, and so charged nothing. Without its word, nobody knows. */
-function isRefusal(error: { code?: string } | null): boolean {
-  return !!error && /^(?!08|57P)[0-9A-Z]{5}$|^PGRST/.test(error.code ?? '');
-}
-
-function tipAlreadySent(amount: number): AppError {
-  return new AppError('Tu propina anterior ya se había enviado. No te cobramos otra.', 'TIP_ALREADY_SENT', 409, { amount });
-}
-
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
 function bookingDraftText(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
@@ -3404,73 +3382,26 @@ export const rideService = {
   /**
    * Add a tip to a completed ride (100% to driver, no commission).
    *
-   * Calling it again after a lost answer repeats the same attempt, and add_tip_once (00818) charges an
-   * attempt once. If that tip had gone through with another amount, it throws `TIP_ALREADY_SENT` with
-   * `details.amount`, what was charged. The attempt lives in memory: a screen that opens the ride again
-   * looks at its `tip_amount` before offering a tip.
-   *
-   * Without 00818 it goes by add_tip, which charges every call. So a tip that add_tip did not answer, or
-   * one that add_tip_once did not and is not there any more, is looked for on the ride before anything
-   * else is sent. Until it is there it throws `TIP_UNCONFIRMED` and sends nothing: no wait proves it will
-   * not arrive, a call can reach the database long after the app gave up on it (review of #2090, B1).
+   * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
+   * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
+   * with what was charged in `details.amount`, and charges nothing.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
-    const key = `${fromUserId}:${rideId}`;
-    const onItsWay = tipsOnTheirWay.get(key);
-    if (onItsWay) {
-      if (onItsWay.amount === amount) return onItsWay.answer;
-      const failure = await onItsWay.answer.then(() => null, (error: unknown) => error ?? new Error('tip failed'));
-      if (failure === null) throw tipAlreadySent(onItsWay.amount);
-      // A tip that was charged, or one that may still arrive, is the answer for every tap that waited on
-      // it: none of them starts another attempt (review of #2090, tip-once-v3 B2).
-      if (failure instanceof AppError && failure.code === 'TIP_ALREADY_SENT') throw tipAlreadySent(Number(failure.details?.amount));
-      if (failure instanceof AppError && failure.code === 'TIP_UNCONFIRMED') throw failure;
-      return this.addTip(rideId, fromUserId, amount);
-    }
-    const answer = this._sendTip(key, rideId, fromUserId, amount).finally(() => tipsOnTheirWay.delete(key));
-    tipsOnTheirWay.set(key, { amount, answer });
-    return answer;
-  },
-
-  async _sendTip(key: string, rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
-    const attempt: TipAttempt = openTipAttempts.get(key) ?? { id: newBookingId() };
-    openTipAttempts.set(key, attempt);
-    const settle = () => { openTipAttempts.delete(key); };
-    const myTips = async () => (await this.getTipsForRide(rideId)).filter((tip) => tip.from_user_id === fromUserId);
-    /**
-     * The id of the attempt nobody answered, once it is on the ride. Until then nothing else goes: only
-     * add_tip_once with the same attempt knows a repeat, and the first call can still be on its way.
-     */
-    const lookForIt = async (): Promise<string> => {
-      const found = (await myTips()).find((tip) => tip.attempt_id === attempt.id
-        || (attempt.before && !attempt.before.includes(tip.id)));
-      if (!found) throw new AppError(TIP_UNCONFIRMED_MESSAGE, 'TIP_UNCONFIRMED', 409);
-      settle();
-      if (found.amount !== amount) throw tipAlreadySent(found.amount);
-      return found.id;
-    };
-    const args = { p_ride_id: rideId, p_from_user_id: fromUserId, p_amount: amount };
-
-    if (attempt.unanswered === 'add_tip') return lookForIt();
-    let via: 'add_tip_once' | 'add_tip' = 'add_tip_once';
-    let { data, error } = await supabase.rpc('add_tip_once', { ...args, p_attempt_id: attempt.id });
-    if (isMissingRpc(error)) {
-      if (attempt.unanswered) return lookForIt();
-      attempt.before = (await myTips()).map((tip) => tip.id);
-      via = 'add_tip';
-      ({ data, error } = await supabase.rpc('add_tip', args));
+    const { data, error } = await supabase.rpc('add_tip', {
+      p_ride_id: rideId,
+      p_from_user_id: fromUserId,
+      p_amount: amount,
+    });
+    if (error?.details === 'tip_already_sent') {
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
     }
-    if (error?.details === 'tip_attempt_conflict') {
-      settle();
-      throw tipAlreadySent(Number(error.hint));
-    }
-    if (error) {
-      if (!isRefusal(error)) attempt.unanswered = via;
-      throw error;
-    }
-    settle();
-    return data as string;
+    // The text of the server stays: it is in English, and each screen says it in its language.
+    if (error?.message === 'Insufficient balance for tip') throw new AppError(error.message, 'TIP_NO_BALANCE', 400);
+    if (error) throw error;
+    // Without the id of the tip nobody knows how it ended, as when the answer is lost.
+    if (typeof data !== 'string') throw new NetworkError('add_tip answered without a tip');
+    return data;
   },
 
   /**

@@ -133,15 +133,10 @@ describe('split store integration', () => {
 
   it('adds the confirmed tip to the latest store value rather than a render snapshot', () => {
     store().addConfirmedTip('r1', 300);
-    expect(store().activeRide?.tip_amount).toBe(400);
-    store().addConfirmedTip('r1', 200);
-    expect(store().activeRide?.tip_amount).toBe(600);
-    // Review of #2090: sent with 600 on the ride, and a read brought it before its answer.
-    store().setActiveRide({ ...store().activeRide!, tip_amount: 700 });
-    store().addConfirmedTip('r1', 100, 600);
-    expect(store().activeRide?.tip_amount).toBe(700);
-    store().addConfirmedTip('r1', 50, 700);
-    expect(store().activeRide?.tip_amount).toBe(750);
+    expect(store().activeRide?.tip_amount).toBe(300);
+    // A read of the ride brings it, and the answer of a second tap confirms it again: it is one tip.
+    store().addConfirmedTip('r1', 300);
+    expect(store().activeRide?.tip_amount).toBe(300);
     store().setActiveRide({ id: 'r2', tip_amount: 0 } as Ride);
     store().addConfirmedTip('r1', 300);
     expect(store().activeRide?.tip_amount).toBe(0);

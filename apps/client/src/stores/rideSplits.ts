@@ -68,18 +68,15 @@ export function createSplitReader(
 }
 
 /**
- * Mirror a successful add_tip response in the current ride only. With `before`, the tip the ride had when
- * this one was sent, a copy that a read already brought up to date stays as it is.
+ * Mirror a successful add_tip response in the current ride only. A ride has one tip (00818), so a copy
+ * that a read of the ride already brought up to date stays as it is.
  */
 export function withConfirmedTip<T extends { id: string; tip_amount?: number | null }>(
   ride: T | null,
   rideId: string,
   amount: number,
-  before?: number,
 ): T | null {
-  if (ride?.id !== rideId) return ride;
-  const now = ride.tip_amount ?? 0;
-  return { ...ride, tip_amount: before === undefined ? now + amount : Math.max(now, before + amount) };
+  return ride?.id === rideId ? { ...ride, tip_amount: Math.max(ride.tip_amount ?? 0, amount) } : ride;
 }
 
 /**

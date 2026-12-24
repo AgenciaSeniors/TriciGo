@@ -92,12 +92,6 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
   );
 }
 
-/** What the server had already charged when it refuses a second tip for the same attempt (00818). */
-function tipAlreadySent(err: unknown): number | null {
-  const amount = err instanceof AppError && err.code === 'TIP_ALREADY_SENT' ? Number(err.details?.amount) : 0;
-  return amount > 0 ? amount : null;
-}
-
 export function RideCompleteView() {
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
@@ -305,9 +299,6 @@ export function RideCompleteView() {
     }
   }, [submitted, fadeAnim, scaleAnim, celebrate]);
 
-  // The tip the ride had when this one was first sent: a read of the ride can bring it before its answer does.
-  const beforeTip = useRef<{ rideId: string; amount: number } | null>(null);
-
   if (!activeRide) return null;
 
   // BUG-fare-display-parity: "Total cobrado" debe incluir el tip que el
@@ -349,17 +340,13 @@ export function RideCompleteView() {
       return;
     }
     setSendingTip(true);
-    if (beforeTip.current?.rideId !== activeRide.id) beforeTip.current = { rideId: activeRide.id, amount: activeRide.tip_amount ?? 0 };
-    // Read before the await: a second tap in the same frame waits on the same call and confirms it too,
-    // and with the same base the second confirmation adds nothing (review of #2090, tip-once-v3 R1).
-    const before = beforeTip.current.amount;
-    const confirm = (charged: number) => {
-      addConfirmedTip(activeRide.id, charged, before);
-      beforeTip.current = null;
-    };
+    const { id: rideId, tip_amount: before } = activeRide;
+    // Somebody else can sign in on this phone while the answer is on its way.
+    const sameAccount = () => useAuthStore.getState().user?.id === userId;
     try {
-      await rideService.addTip(activeRide.id, userId, amount);
-      confirm(amount);
+      await rideService.addTip(rideId, userId, amount);
+      if (!sameAccount()) return;
+      addConfirmedTip(rideId, amount);
       setTipSent(true);
       setShowTipConfetti(true);
       triggerHaptic('success');
@@ -371,19 +358,25 @@ export function RideCompleteView() {
       ]).start();
       Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
     } catch (err) {
-      const sent = tipAlreadySent(err);
-      if (sent) {
-        // The one before went through, with another amount: this one was not charged.
-        confirm(sent);
+      if (!sameAccount()) return;
+      const code = err instanceof AppError ? err.code : null;
+      if (code === 'TIP_ALREADY_SENT') {
+        // The one before went through, with another amount: this one was not charged (00818).
+        const charged = Number((err as AppError).details?.amount);
+        addConfirmedTip(rideId, charged);
         setTipSent(true);
-        Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(sent) }) });
+        Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(charged) }) });
         return;
       }
-      if (err instanceof AppError && err.code === 'TIP_UNCONFIRMED') {
-        Toast.show({ type: 'error', text1: t('ride.tip_unconfirmed') });
+      const latest = useRideStore.getState().activeRide;
+      if (latest?.id === rideId && (latest.tip_amount ?? 0) > (before ?? 0)) {
+        // Its answer got lost, and a read of the ride brought the tip meanwhile.
+        setTipSent(true);
+        Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
         return;
       }
-      Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(err) });
+      if (code === 'TIP_NO_BALANCE') Toast.show({ type: 'error', text1: t('ride.tip_no_balance') });
+      else Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(err) });
     } finally {
       setSendingTip(false);
     }

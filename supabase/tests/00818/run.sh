@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Rehearsal of 00818 (add_tip_once, TG-18), from supabase/tests/_template, plus two races between real
+# Rehearsal of 00818 (one tip per ride, TG-18), from supabase/tests/_template, plus races between real
 # sessions, negative runs of the migration's own checks and a CRLF copy. No PostGIS needed.
 #   supabase/tests/00818/run.sh none                                  -> scaffold + tests: must FAIL (exit 1)
-#   supabase/tests/00818/run.sh supabase/migrations/00818_add_tip_once.sql -> migration twice + everything: must PASS
+#   supabase/tests/00818/run.sh supabase/migrations/00818_one_tip_per_ride.sql -> migration twice + everything: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -39,7 +39,7 @@ record() { DB="$MAIN" db -c "INSERT INTO rehearsal._t_fail VALUES ($(quote "$1")
 one() { db -c "$1" | tr -d '\r'; }
 expect() { [ "$2" = "$3" ] || record "$1" "expected [$3], got [$2]"; }
 
-# ── Races: two sessions send the same attempt ──
+# ── Races: two sessions tip the same ride ──
 # A tips and keeps its transaction open. B starts, and A ends only once Postgres says that A is
 # blocking B. A race in which B never had to wait fails (R0), because it proved nothing.
 wait_for() { # a query that answers t when it is time; up to 20 s
@@ -47,13 +47,13 @@ wait_for() { # a query that answers t when it is time; up to 20 s
   for i in $(seq 1 400); do [ "$(one "$1" 2>/dev/null)" = t ] && return 0; sleep 0.05; done
   return 1
 }
-race() { # $1 label, $2 ride, $3 how A ends
-  local label="$1" a b tip="SELECT 'answer ' || rehearsal.tip('ana', 'ana', $2, 100, 8)"
-  PGAPPNAME="race_a_$label" db -c "BEGIN" -c "$tip" -c "SELECT rehearsal.hold('$label')" -c "$3" > "$OUT/$label.a" 2>&1 &
+race() { # $1 label, $2 ride, $3 how A ends, $4 what B tips (A tips 100)
+  local label="$1" a b
+  PGAPPNAME="race_a_$label" db -c "BEGIN" -c "SELECT 'answer ' || rehearsal.tip('ana', 'ana', $2, 100)" -c "SELECT rehearsal.hold('$label')" -c "$3" > "$OUT/$label.a" 2>&1 &
   a=$!
   wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_a_$label' AND wait_event = 'PgSleep')" \
     || record "R0 $label: the first session got to hold its transaction" "$(head -c 300 "$OUT/$label.a")"
-  PGAPPNAME="race_b_$label" db -c "$tip" > "$OUT/$label.b" 2>&1 &
+  PGAPPNAME="race_b_$label" db -c "SELECT 'answer ' || rehearsal.tip('ana', 'ana', $2, $4)" > "$OUT/$label.b" 2>&1 &
   b=$!
   wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity b JOIN pg_stat_activity a ON a.pid = ANY (pg_blocking_pids(b.pid))
                             WHERE b.application_name = 'race_b_$label' AND a.application_name = 'race_a_$label' AND b.wait_event_type = 'Lock')" \
@@ -63,7 +63,7 @@ race() { # $1 label, $2 ride, $3 how A ends
 }
 answer() { tr -d '\r' < "$OUT/$1" | sed -n 's/^answer //p' | tail -1; }
 races() {
-  local before
+  local before spent
   db -c "CREATE TABLE rehearsal.go (label text PRIMARY KEY);
          CREATE FUNCTION rehearsal.hold(p text) RETURNS void LANGUAGE plpgsql AS \$f\$
          DECLARE v boolean; BEGIN
@@ -72,13 +72,17 @@ races() {
              EXIT WHEN v; PERFORM pg_sleep(0.05);
            END LOOP; END \$f\$;" >/dev/null || exit 2
   before=$(one "SELECT balance FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash'")
-  race commit 4 COMMIT
+  spent="SELECT $before - balance FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash'"
+  race commit 4 COMMIT 100
   expect "R1 the one that waited answers with the tip of the first" "$(answer commit.b)" "$(answer commit.a)"
   expect "R1 its answer is a tip" "$(answer commit.b | wc -c)" 37
-  expect "R1 the wallet is charged once" "$(one "SELECT $before - balance FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash'")" 100
-  race rollback 5 ROLLBACK
+  expect "R1 the wallet is charged once" "$(one "$spent")" 100
+  race rollback 5 ROLLBACK 100
   expect "R2 the one that waited charges when the first was undone" "$(one "SELECT count(*) || ' ' || min(id::text) FROM public.tips WHERE ride_id = rehearsal.ride(5)")" "1 $(answer rollback.b)"
-  expect "R2 the wallet is charged once" "$(one "SELECT $before - balance FROM public.wallet_accounts WHERE user_id = rehearsal.person('ana') AND account_type = 'customer_cash'")" 200
+  expect "R2 the wallet is charged once" "$(one "$spent")" 200
+  race other 8 COMMIT 70
+  expect "R3 another amount that waited says what was charged" "$(answer other.b | cut -d/ -f1-3)" "P0001/tip_already_sent/100"
+  expect "R3 the wallet is charged once" "$(one "$spent")" 300
 }
 
 fresh "$MAIN"
@@ -101,20 +105,23 @@ if [ "$MIG" != none ]; then
     else case "$err" in *"$2"*) ;; *) record "$1" "$(printf '%s' "$err" | grep -m1 ERROR)" ;; esac; fi
     DB="$MAIN"
   }
-  refuses "N1 refuses an add_tip that pays another wallet" "is not the one that pays the live driver wallet" \
+  refuses "N1 refuses an add_tip that is not the one of git" "is not the one this was written on" \
     "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.add_tip(uuid,uuid,integer)'::regprocedure), '''tricicoin''', '''driver_cash'''); END \$x\$" ""
-  refuses "N2 refuses an index of that name that is not unique" "is not the unique index" \
-    "ALTER TABLE public.tips ADD COLUMN attempt_id uuid; CREATE INDEX tips_ride_attempt_key ON public.tips (ride_id, attempt_id) WHERE attempt_id IS NOT NULL" ""
-  refuses "N3 refuses to end open to a caller without a session" "has the wrong grants" "" "/^REVOKE ALL ON FUNCTION public.add_tip_once/d"
-  refuses "N4 refuses to end closed to the apps" "has the wrong grants" "" "/^GRANT EXECUTE ON FUNCTION public.add_tip_once/d"
+  refuses "N2 refuses to run without add_tip" "does not exist" "DROP FUNCTION public.add_tip(uuid, uuid, integer)" ""
+  refuses "N3 refuses a second add_tip" "there is more than one public.add_tip" \
+    "CREATE FUNCTION public.add_tip(p_ride_id uuid, p_amount integer) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'" ""
+  refuses "N4 refuses to end open to a caller without a session" "has the wrong grants" "GRANT EXECUTE ON FUNCTION public.add_tip(uuid, uuid, integer) TO anon" ""
+  refuses "N5 refuses to end closed to the apps" "has the wrong grants" "REVOKE EXECUTE ON FUNCTION public.add_tip(uuid, uuid, integer) FROM authenticated" ""
+  refuses "N6 refuses a body that is not the one of the file" "did not end as this file writes it" "" "s/v_sent.amount IS DISTINCT FROM p_amount/v_sent.amount < p_amount/"
+  refuses "N7 refuses to end without its search_path" "did not end as this file writes it" "" "/^ SET search_path TO/d"
 
-  # N5: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
+  # N8: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"
   sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
   if apply "$OUT/crlf.sql" >/dev/null && run_tests; then
     crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail")
-    [ "$crlf" = 0 ] || record "N5 a CRLF copy passes the same checks" "$crlf"
-  else record "N5 a CRLF copy applies and its checks run"; fi
+    [ "$crlf" = 0 ] || record "N8 a CRLF copy passes the same checks" "$crlf"
+  else record "N8 a CRLF copy applies and its checks run"; fi
   DB="$MAIN"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"${MAIN}_neg\" WITH (FORCE)" -c "DROP DATABASE IF EXISTS \"${MAIN}_crlf\" WITH (FORCE)" >/dev/null 2>&1
 fi

@@ -323,8 +323,6 @@ export interface Tip {
   to_driver_id: string;
   amount: number;
   created_at: string;
-  /** The attempt it was sent with (00818). Not there, or null, for a tip of add_tip. */
-  attempt_id?: string | null;
 }
 
 export interface RideTransition {

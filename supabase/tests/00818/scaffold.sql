@@ -1,6 +1,7 @@
--- Scaffold of the rehearsal of 00818 (add_tip_once).
+-- Scaffold of the rehearsal of 00818 (one tip per ride).
 -- add_tip is the one git installs: 00386 and the wallet lock of 00421, run as they are. Its body in
--- production was not read for this rehearsal. The migration calls it and never changes it.
+-- production was not read for this rehearsal: the migration stops if it is any other.
+-- is_admin is a stand-in for the one of 00592 (the same answers, without current_user_role).
 -- Ana (a…) rides, Luis (d…) drives, Eva (e…) is another rider, Cora (c…) an admin.
 SET client_min_messages = warning;
 DO $$
@@ -59,11 +60,28 @@ CREATE TABLE public.tips (
 );
 ALTER TABLE public.tips ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can read own tips" ON public.tips FOR SELECT USING (from_user_id = auth.uid() OR to_driver_id = auth.uid());
-CREATE POLICY "Users can create tips on own rides" ON public.tips FOR INSERT WITH CHECK (
-  from_user_id = auth.uid() AND EXISTS (SELECT 1 FROM public.rides r WHERE r.id = tips.ride_id AND r.customer_id = auth.uid()));
+CREATE POLICY "Users can create tips on own rides" ON public.tips
+  FOR INSERT
+  WITH CHECK (
+    from_user_id = auth.uid()
+    AND EXISTS (
+      SELECT 1
+      FROM public.rides r
+      WHERE r.id = tips.ride_id
+        AND r.customer_id = auth.uid()
+        AND r.status IN ('in_progress', 'arrived_at_destination', 'completed', 'disputed')
+        AND (
+          -- The driver of this ride must match the tipped driver
+          tips.to_driver_id IN (
+            SELECT dp.user_id FROM public.driver_profiles dp
+            WHERE dp.id = r.driver_id
+          )
+        )
+    )
+  );
 -- As production gives them today, so only the RLS and the functions stand between a client and a row.
 GRANT ALL ON public.tips TO anon, authenticated, service_role;
-GRANT SELECT ON public.rides TO authenticated;
+GRANT SELECT ON public.rides, public.driver_profiles TO authenticated;
 -- 00218: a new function is not for everybody by default.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
 
@@ -78,14 +96,16 @@ GRANT EXECUTE ON FUNCTION public.add_tip(uuid, uuid, integer) TO authenticated, 
 INSERT INTO public.users VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'customer'), ('dddddddd-0000-4000-8000-000000000001', 'driver'),
   ('eeeeeeee-0000-4000-8000-000000000001', 'customer'), ('cccccccc-0000-4000-8000-000000000001', 'admin');
-INSERT INTO public.driver_profiles VALUES ('dddddddd-0000-4000-8000-0000000000ff', 'dddddddd-0000-4000-8000-000000000001');
+INSERT INTO public.driver_profiles VALUES
+  ('dddddddd-0000-4000-8000-0000000000ff', 'dddddddd-0000-4000-8000-000000000001'),
+  ('cccccccc-0000-4000-8000-0000000000ff', 'cccccccc-0000-4000-8000-000000000001');
 INSERT INTO public.wallet_accounts (user_id, account_type, balance) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'customer_cash', 1000), ('eeeeeeee-0000-4000-8000-000000000001', 'customer_cash', 1000),
   ('dddddddd-0000-4000-8000-000000000001', 'tricicoin', 0);
--- Rides 1 to 5 are Ana's and 6 Eva's, all finished.
+-- All the rides are finished. Eva rode the 6 and Ana the others. Cora drove the 7, and has no wallet yet.
 INSERT INTO public.rides (id, customer_id, driver_id, status)
 SELECT ('00000000-0000-4000-8000-00000000000' || n)::uuid,
        CASE WHEN n = 6 THEN 'eeeeeeee-0000-4000-8000-000000000001'::uuid ELSE 'aaaaaaaa-0000-4000-8000-000000000001' END,
-       'dddddddd-0000-4000-8000-0000000000ff', 'completed'
-FROM generate_series(1, 6) n;
+       CASE WHEN n = 7 THEN 'cccccccc-0000-4000-8000-0000000000ff'::uuid ELSE 'dddddddd-0000-4000-8000-0000000000ff' END, 'completed'
+FROM generate_series(1, 8) n;
 RESET ROLE;

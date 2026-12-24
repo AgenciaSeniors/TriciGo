@@ -20,7 +20,7 @@
  *   - !ride.tip_amount (don't re-prompt if the user already tipped)
  */
 import { useState } from 'react';
-import { AppError, rideService } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 
@@ -43,8 +43,6 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  // The tip before went through, with this amount: nothing else was charged (00818).
-  const [alreadySent, setAlreadySent] = useState<number | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
 
@@ -68,30 +66,11 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       // parent refetches and unmounts us.
       setTimeout(() => onTipSubmitted?.(), 1200);
     } catch (err) {
-      if (err instanceof AppError && err.code === 'TIP_ALREADY_SENT') {
-        setAlreadySent(Number(err.details?.amount));
-        // The total of the ride does not have it yet. Longer than a "Gracias": this one is to be read.
-        setTimeout(() => onTipSubmitted?.(), 5000);
-        return;
-      }
-      if (err instanceof AppError && err.code === 'TIP_UNCONFIRMED') {
-        setError(t('rider:ride.tip_unconfirmed'));
-        return;
-      }
       const msg = err instanceof Error ? err.message : '';
       setError(msg || t('ride.tip_failed', { defaultValue: 'No se pudo enviar la propina. Intenta de nuevo.' }));
     } finally {
       setSending(false);
     }
-  }
-
-  if (alreadySent !== null) {
-    return (
-      <div role="status" style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-primary)' }}>
-        <strong>{t('rider:ride.tip_already_sent')}</strong>
-        <p style={{ margin: '0.25rem 0 0', color: 'var(--text-secondary)' }}>{t('rider:ride.tip_already_sent_detail', { amount: formatTRC(alreadySent) })}</p>
-      </div>
-    );
   }
 
   if (success) {

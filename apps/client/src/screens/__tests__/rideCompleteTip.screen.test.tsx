@@ -1,10 +1,9 @@
-// A tip whose answer was lost (TG-18). The tip may already be charged, so sending it again has to be the
-// same attempt: add_tip_once (00818) charges an attempt once. The screen and the service are the real
-// ones, against a fake backend that loses the first answer.
+// The tip of a finished ride when its answer gets lost or comes late (TG-18). The screen and the service are
+// the real ones, against a backend that charges as add_tip does since 00818: one tip per ride.
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
-import { cleanupScreens, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -28,116 +27,146 @@ const DRIVER = {
   vehicle_color: 'Negro', vehicle_plate: 'QA-0141', vehicle_photo_url: null, vehicle_year: 2022, vehicle_type: 'moto',
 };
 
-const t = (key: string) => tr(key, { ns: 'rider' });
+const t = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...options });
 const tip = (amount: string) => getButton(new RegExp(`^${t('ride.tip_confirm')} · ${amount}`));
+const lastToast = () => vi.mocked(Toast.show).mock.calls.at(-1)?.[0];
+const onRide = () => useRideStore.getState().activeRide?.tip_amount;
 let backend: FakeSupabase;
-const sent = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/add_tip')).map((r) => r.body as Record<string, unknown>);
+/** What the wallet has paid, by ride. */
+let charged: Record<string, number>;
+let calls: number;
+/** What happens to the next call once the server has done it: what it does here, and then its answer gets lost if it throws. */
+let onTheWayBack: (() => void) | undefined;
 const lost = (): never => { throw new TypeError('Network request failed'); };
 
-/** The finished ride with the first tip, of 10%, already sent and its answer lost. */
-async function loseTheFirst(rideId: string, second: () => Response) {
-  let answers = 0;
-  backend.onPath('/rest/v1/rpc/add_tip', () => (++answers === 1 ? lost() : second()));
-  const ride = { ...RIDE, id: rideId };
+/** The finished ride, open with its tip form and the 10% (100) picked. */
+async function open(rideId: string, tipAmount = 0) {
+  const ride = { ...RIDE, id: rideId, tip_amount: tipAmount };
   useRideStore.getState().setActiveRide(ride as never);
   useRideStore.getState().setRideWithDriver({ ...ride, ...DRIVER } as never);
   useRideStore.getState().setFlowStep('completed');
   await renderScreen(RideCompleteView);
-  await press(await waitFor(() => getButton(/^10% ·/)));
+  if (!tipAmount) await press(await waitFor(() => getButton(/^10% ·/)));
+}
+/** The first tip, of 100, charged and with its answer lost. */
+async function loseTheFirst(rideId: string) {
+  await open(rideId);
+  onTheWayBack = lost;
   await press(tip('100'));
-  await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'error' }));
-  expect(sent()).toHaveLength(1);
+  await waitFor(() => expect(lastToast()).toMatchObject({ type: 'error' }));
+  expect(charged).toEqual({ [rideId]: 100 });
   expect(screenText()).not.toContain(t('ride.thanks_tip'));
 }
+const ride = (n: number) => `44444444-4444-4444-8444-00000000000${n}`;
 
 beforeEach(async () => {
   vi.mocked(Toast.show).mockClear();
+  charged = {};
+  calls = 0;
+  onTheWayBack = undefined;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/add_tip', (req) => {
+    const { p_ride_id: id, p_amount: amount } = req.body as { p_ride_id: string; p_amount: number };
+    calls += 1;
+    charged[id] ??= amount;
+    const back = onTheWayBack;
+    onTheWayBack = undefined;
+    back?.();
+    return charged[id] === amount ? json(`tip-${id}`) : json({
+      code: 'P0001', message: `Este viaje ya tiene tu propina de ${charged[id]} TriciCoin. No te cobramos otra.`, details: 'tip_already_sent', hint: String(charged[id]),
+    }, { status: 400 });
+  });
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
 
 describe('a tip whose answer was lost', () => {
-  it('is sent again as the same attempt, and counts once', async () => {
-    await loseTheFirst('44444444-4444-4444-8444-000000000001', () => json('tip-1'));
+  it('is sent again and charged once', async () => {
+    await loseTheFirst(ride(1));
     await press(tip('100'));
     await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
-    expect(sent()).toHaveLength(2);
-    expect(sent()[0]!.p_attempt_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(sent()[1]).toEqual(sent()[0]);
-    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
+    expect(calls).toBe(2);
+    expect(charged).toEqual({ [ride(1)]: 100 });
+    expect(onRide()).toBe(100);
   });
 
-  it('and had gone through: another amount is not charged, and the app says which one was', async () => {
-    await loseTheFirst('44444444-4444-4444-8444-000000000002', () => json({
-      code: 'P0001', message: 'Tu propina anterior ya se había enviado. No te cobramos otra.', details: 'tip_attempt_conflict', hint: '100',
-    }, { status: 400 }));
+  it('with another amount, the app says which one was charged', async () => {
+    await loseTheFirst(ride(2));
     await press(getButton(/^20% ·/));
     await press(tip('200'));
     await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
-    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
-    expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({
-      type: 'info', text1: t('ride.tip_already_sent'), text2: expect.stringContaining('100 TriciCoin'),
-    });
+    expect(onRide()).toBe(100);
+    expect(lastToast()).toMatchObject({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: '100 TriciCoin' }) });
   });
 
   // Review of #2090: a read of the ride brought the tip while the second try was on its way.
   it('counts once, on the ride and in its pending rating, when a read brings it first', async () => {
-    const id = '44444444-4444-4444-8444-000000000004';
-    await loseTheFirst(id, () => {
-      const read = { ...RIDE, id, version: 2, tip_amount: 100 } as never;
-      useRideStore.getState().queueRideReview(read);
-      return json({ code: 'P0001', message: 'Tu propina anterior ya se había enviado. No te cobramos otra.', details: 'tip_attempt_conflict', hint: '100' }, { status: 400 });
-    });
+    const id = ride(3);
+    await loseTheFirst(id);
+    onTheWayBack = () => useRideStore.getState().queueRideReview({ ...RIDE, id, version: 2, tip_amount: 100 } as never);
     await press(getButton(/^20% ·/));
     await press(tip('200'));
-    await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'info' }));
-    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
+    await waitFor(() => expect(lastToast()).toMatchObject({ type: 'info' }));
+    expect(onRide()).toBe(100);
     expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
   });
 
-  // Review of #2090, tip-once-v3 R1: two taps on "Confirmar" in the same frame shared one call, and the
-  // second confirmation added the tip again: one charge of 100, tip_amount 200 on the screen.
-  it('two taps in the same frame are one tip, on the ride and in its pending rating', async () => {
-    const id = '44444444-4444-4444-8444-000000000005';
-    backend.onPath('/rest/v1/rpc/add_tip', () => {
-      useRideStore.getState().queueRideReview({ ...RIDE, id } as never);
-      return json('tip-1');
-    });
-    const ride = { ...RIDE, id };
-    useRideStore.getState().setActiveRide(ride as never);
-    useRideStore.getState().setRideWithDriver({ ...ride, ...DRIVER } as never);
-    useRideStore.getState().setFlowStep('completed');
-    await renderScreen(RideCompleteView);
-    await press(await waitFor(() => getButton(/^10% ·/)));
-    const confirm = tip('100');
-    await act(async () => {
-      confirm.click();
-      confirm.click();
-    });
-    await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
-    expect(sent()).toHaveLength(1);
-    expect(useRideStore.getState().activeRide?.tip_amount).toBe(100);
-    expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
+  it('and that a read of the ride brought meanwhile is not said to have failed', async () => {
+    const id = ride(4);
+    await open(id);
+    onTheWayBack = () => {
+      useRideStore.getState().queueRideReview({ ...RIDE, id, version: 2, tip_amount: 100 } as never);
+      lost();
+    };
+    await press(tip('100'));
+    await waitFor(() => expect(lastToast()).toMatchObject({ type: 'success', text1: t('ride.tip_sent_confirmation') }));
+    expect(screenText()).toContain(t('ride.thanks_tip'));
+    expect(onRide()).toBe(100);
   });
 
-  // The attempt id lives in memory. After closing the app, the finished ride comes back as the server has
-  // it, with the tip that was charged.
-  it('is not offered again once the ride comes back with it', async () => {
-    const id = '44444444-4444-4444-8444-000000000003';
-    await loseTheFirst(id, () => json('tip-2'));
-    await cleanupScreens();
-    useRideStore.getState().resetAll();
-    const ride = { ...RIDE, id, tip_amount: 100 };
-    useRideStore.getState().setActiveRide(ride as never);
-    useRideStore.getState().setRideWithDriver({ ...ride, ...DRIVER } as never);
-    useRideStore.getState().setFlowStep('completed');
-    await renderScreen(RideCompleteView);
+  it('is not offered again once the ride comes back with it, as after closing the app', async () => {
+    await open(ride(5), 100);
     await waitFor(() => expect(screenText()).toContain('100 TriciCoin'));
     expect(queryAllButtons(/^\d+% ·/)).toHaveLength(0);
     expect(screenText()).not.toContain(t('ride.tip_title'));
   });
+});
+
+// Review of #2090, tip-once-v3 R1: one charge of 100 and a tip of 200 on the screen.
+it('two taps in the same frame are one tip, on the ride and in its pending rating', async () => {
+  const id = ride(6);
+  await open(id);
+  useRideStore.getState().queueRideReview({ ...RIDE, id } as never);
+  const confirm = tip('100');
+  await act(async () => {
+    confirm.click();
+    confirm.click();
+  });
+  await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
+  expect(charged).toEqual({ [id]: 100 });
+  expect(onRide()).toBe(100);
+  expect(useRideStore.getState().pendingReviewsById[id]?.tip_amount).toBe(100);
+});
+
+it('without balance, the app says so in its language', async () => {
+  backend.onPath('/rest/v1/rpc/add_tip', () => json({ code: 'P0001', message: 'Insufficient balance for tip', details: null, hint: null }, { status: 400 }));
+  await open(ride(7));
+  await press(tip('100'));
+  await waitFor(() => expect(lastToast()).toMatchObject({ type: 'error', text1: t('ride.tip_no_balance') }));
+  expect(onRide()).toBe(0);
+});
+
+it.each([['went out', () => undefined], ['got lost', lost]])('a tip that %s after another person signed in on the phone is not theirs to read about', async (_what, back) => {
+  await open(ride(8));
+  onTheWayBack = () => {
+    useAuthStore.getState().setUser({ ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as never);
+    back();
+  };
+  await press(tip('100'));
+  await waitFor(() => expect(calls).toBe(1));
+  await act(async () => { await new Promise((done) => { setTimeout(done, 50); }); });
+  expect(Toast.show).not.toHaveBeenCalled();
 });
