@@ -2290,12 +2290,14 @@ Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: 
   FROM ride_fare_raises f ORDER BY f.created_at DESC LIMIT 20;
   ```
 
-### El aviso de una oferta dice la tarifa que paga el pasajero (TG-102, 00821)
+### El aviso de una oferta dice lo mismo que su tarjeta (TG-102, 00821)
 
-- **Con descuento, el aviso de una oferta y el de un viaje asignado por soporte dicen la tarifa ya rebajada**, igual que la tarjeta (`riderExpectedFareCup`). Si TriciGo le devuelve ese dinero al conductor, añaden "+500 CUP de promoción, los paga TriciGo". Sin descuento, el texto es el de siempre, byte por byte.
-- **Qué se le devuelve al conductor** (`_offer_paid_back_discount_cup`, la misma regla que `complete_ride_and_pay`): un código de promoción o el descuento de un lugar asociado. El de viaje compartido no.
-- **Un texto que falla no detiene la oferta ni la asignación:** `_offer_push_discounted_body` y `_assign_push_discounted_body` devuelven NULL y sale el texto de siempre. Ningún cliente ejecuta los seis ayudantes.
-- **Cuerpos tras 00821** (parches con verja md5, conservan sus líneas `-- 00821`): `notify_driver_new_offer` `a7167d8f…`, `admin_assign_ride_to_driver` `d0500d92…`, o `8660dd46…` si antes entró la 00816. **La 00816 va antes:** al revés, no reconoce el cuerpo y se detiene.
+- **El aviso de una oferta, el de un viaje asignado por soporte y la tarjeta (`IncomingRideCard`) dicen la tarifa que paga el pasajero, ya rebajada, en su moneda:** «2,500 TriciCoin» si `payment_method` es `tricicoin`, también en un viaje dividido, y «2,500 CUP» en efectivo, mixto o de empresa. Es la regla de la pantalla de fin de viaje del conductor. Hasta entonces, el aviso y la tarjeta decían CUP en todos.
+- **Una tabla de casos para los dos: `supabase/tests/00821/card-cases.psv`.** El ensayo comprueba con ella el aviso, y `offerCardCurrency.screen.test.tsx`, la tarjeta real. La moneda está en `_ride_amount_text` (SQL) y en `offerAmount` (`@tricigo/utils`): se cambian juntas, con un caso nuevo en la tabla.
+- **Si TriciGo le devuelve el descuento al conductor**, el aviso añade "+500 CUP de promoción, los paga TriciGo". Qué se devuelve (`_offer_paid_back_discount_cup`, la misma regla que `complete_ride_and_pay`): un código de promoción o el descuento de un lugar asociado. El de viaje compartido no.
+- **Un texto que falla no detiene la oferta ni la asignación:** `_offer_push_body` y `_assign_push_body` devuelven NULL y sale el texto de antes. Ningún cliente ejecuta los seis ayudantes.
+- **Cuerpos tras 00821** (parches con verja md5, conservan sus líneas `-- 00821`): `notify_driver_new_offer` `8cfc3184…`, `admin_assign_ride_to_driver` `17722138…`, o `350bdb45…` si antes entró la 00816. **La 00816 va antes:** al revés, no reconoce el cuerpo y se detiene.
+- **La migración cambia el aviso y el OTA del conductor, la tarjeta.** Entre uno y otro, un viaje con TriciCoin dice TriciCoin en un lado y CUP en el otro, con el mismo número.
 - **Ensayo:** `supabase/tests/00821/run.sh` y `mutants.sh`. **Estado:** sin aplicar. Espera la autorización de Eduardo.
 
 ### «Rechazar» llega al servidor y lanza la ronda siguiente (TG-41, 00711)
