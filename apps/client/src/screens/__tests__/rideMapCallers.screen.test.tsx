@@ -199,9 +199,10 @@ describe('the trip on the booking map', () => {
 });
 
 describe('what is fixed at the bottom of the booking sheet', () => {
-  // 360 x 640 with letters at 130 %: the sheet was 240 points and the notice of a short balance takes
-  // 128, so there was no vehicle to see and "Solicitar viaje" ended under the edge of the screen.
-  it('is counted: a notice over "Solicitar viaje" leaves the vehicles their room and the button on the screen', async () => {
+  // 360 x 640 with letters at 130 %: the sheet was 240 points whatever was said over the button, so
+  // there was no vehicle to see and "Solicitar viaje" ended under the edge of the screen. (The notice
+  // of a short balance is measured on its own: riderOfflineWallet.screen.test.tsx.)
+  it('is counted: the lines over "Solicitar viaje" leave the vehicles their room and the button on the screen', async () => {
     const { bar, sheet, screen } = await openBooking();
     await layOut(screen, { width: 360, height: 640, x: 0, y: 0 });
     await layOut(bar, { width: 336, height: 290, x: 12, y: 36 });

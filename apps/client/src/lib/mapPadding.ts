@@ -30,6 +30,8 @@ const DISC = MAP_PICKUP_SIZE.disc / 2;
 export const MAP_STRIP = Math.ceil(PIN_AIR + DROP_SIZE.height + TRIP_MIN + DISC + OVER_SHEET);
 /** The least a sheet shows over what is fixed at its bottom: a vehicle and a half. */
 const SHEET_LIST_MIN = 144;
+/** Less list than this is less than one vehicle: what is over the button goes into the list. */
+const SHEET_LIST_FLOOR = 72;
 
 /** How far the pins of a trip reach past its points, north and south. */
 export interface PinReach { top: number; bottom: number }
@@ -99,6 +101,21 @@ export function bookingMapPadding(m: {
 export function bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number }): number {
   const room = mapHeight - topReserved - MAP_STRIP;
   return Math.max(isDelivery ? room : Math.min(room, mapHeight / 2), Math.min(SHEET_LIST_MIN + fixed, Math.max(mapHeight / 2, fixed)));
+}
+
+/**
+ * The sheet when it says that the balance is too short, in a notice of `notice` points (0: it does
+ * not). It is fixed over the button, where it is always seen, while the list keeps room for a
+ * vehicle. Large letters or a short phone leave none, and what is in the list (the vehicles, the
+ * ways to pay, the promo code) could not be reached: then the notice goes first in the list, and the
+ * sheet is as tall as before up to half the screen. `fixed`: the handle, the button and the lines
+ * over it, without the notice.
+ */
+export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, notice }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; notice: number }): { maxHeight: number; noticeInList: boolean } {
+  const maxHeight = bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed: fixed + notice });
+  if (notice === 0 || maxHeight - fixed - notice >= SHEET_LIST_FLOOR) return { maxHeight, noticeInList: false };
+  const alone = bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed });
+  return { maxHeight: Math.min(maxHeight, Math.max(mapHeight / 2, alone)), noticeInList: true };
 }
 
 /**

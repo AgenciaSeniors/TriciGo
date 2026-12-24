@@ -32,6 +32,7 @@ import HomeScreen from '../../../app/(tabs)/index';
 import { clearLastBalances } from '@/hooks/useHomeBalance';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
+import { layOut } from './mapStandIn';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -524,4 +525,67 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     expect(screenText()).not.toContain('No tienes saldo suficiente');
     expect(isDisabled(request)).toBe(false);
   }, 30000);
+});
+
+// Letters at 200 % on a phone 800 points tall: the notice is 280 points and it was fixed over the
+// button, so the list of vehicles, the ways to pay and the promo code had 0 points and could not be
+// reached. At 130 % on one 640 tall they had 42, less than one vehicle.
+describe('TG-8: the notice of a short balance on a sheet with no room for it', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+  const notice = () => document.querySelector<HTMLElement>('[role="alert"]')!;
+  const list = () => getButton('TriciCoin').closest<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const sheetHeight = () => Number.parseFloat(getComputedStyle(byId('booking-sheet')).maxHeight);
+
+  /** The booking with TriciCoin chosen and no balance, laid out as this phone does. */
+  async function shortOn({ height, bar, noticeHeight }: { height: number; bar: number; noticeHeight: number }) {
+    await reviewTripToHotelNacional();
+    await layOut(byId('booking-sheet').parentElement, { width: 360, height });
+    await layOut(byId('address-bar'), { width: 336, height: bar - 36, x: 12, y: 36 });
+    await layOut(byId('booking-sheet-footer'), { width: 328, height: 64 });
+    // The ways to pay are at the end of the list.
+    list().scrollTop = 421;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText(WALLET_SHORT));
+    await layOut(byId('booking-sheet-notice'), { width: 328, height: noticeHeight });
+  }
+
+  it.each([
+    { phone: 'letters at 200 %, 800 tall', height: 800, bar: 332, noticeHeight: 280 },
+    { phone: 'letters at 200 %, 640 tall', height: 640, bar: 332, noticeHeight: 280 },
+    { phone: 'letters at 130 %, 640 tall', height: 640, bar: 240, noticeHeight: 158 },
+  ])('$phone: it goes first in the list, which has room again, and the button stays', async (phone) => {
+    await shortOn(phone);
+    expect(list().contains(notice())).toBe(true);
+    expect(notice().compareDocumentPosition(getButton(/^Triciclo/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list().contains(byId('booking-request-button'))).toBe(false);
+    // The handle takes 24 and the bottom 8; half the screen is for the sheet, as before.
+    expect(sheetHeight()).toBe(phone.height / 2);
+    expect(sheetHeight() - 24 - 64 - 8).toBeGreaterThanOrEqual(144);
+    // Measured in its new place, it stays there.
+    await layOut(byId('booking-sheet-notice'), { width: 328, height: phone.noticeHeight });
+    expect(list().contains(notice())).toBe(true);
+  }, 30_000);
+
+  it('the list goes back to its start once, where the notice is, and then it is the rider who moves it', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 300;
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(useRideStore.getState().error).toBe(WALLET_SHORT));
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  it('the tap that finds no balance says so next to the button: the notice may be scrolled away', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    expect(byId('booking-sheet-footer').textContent).not.toContain(WALLET_SHORT);
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain(WALLET_SHORT));
+  }, 30_000);
+
+  it('with room for a vehicle it stays over the button, where it is always seen', async () => {
+    await shortOn({ height: 800, bar: 216, noticeHeight: 136 });
+    expect(list().contains(notice())).toBe(false);
+    expect(byId('booking-sheet').contains(notice())).toBe(true);
+    expect(list().scrollTop).toBe(421);
+  }, 30_000);
 });

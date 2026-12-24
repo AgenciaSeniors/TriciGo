@@ -111,7 +111,7 @@ import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetMaxHeight, tripPinReach, keyboardSheetMaxHeight } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -4547,8 +4547,10 @@ function SelectingView({ openPicker }: {
   const [mapHeight, setMapHeight] = useState<number | null>(null);
   const [topBarBottom, setTopBarBottom] = useState<number | null>(null);
   const [sheetTop, setSheetTop] = useState<number | null>(null);
-  // What stays under the list of the sheet: the button, and the notices over it. The button alone until it is measured.
+  // What stays under the list of the sheet: the button, and the line over it. The button alone until it is measured.
   const [sheetFooter, setSheetFooter] = useState(64);
+  // The notice of a short balance is measured on its own: it is over the button or in the list.
+  const [walletNoticeHeight, setWalletNoticeHeight] = useState(0);
   const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
@@ -4559,13 +4561,34 @@ function SelectingView({ openPicker }: {
   });
   const mapFitPadding = sheetShown && sheetBottom === 0 ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
   // The trip keeps its strip of map: with stops the address card is tall and the sheet gives way
-  // (TG-8). On the keyboard it is half the screen at most.
+  // (TG-8). On the keyboard it is half the screen at most, and the notice stays where it was.
+  const sheetLayout = mapHeight != null && topBarBottom != null
+    ? bookingSheetLayout({
+      mapHeight, topReserved: topBarBottom, isDelivery,
+      fixed: SHEET_HANDLE_HEIGHT + sheetFooter + insets.bottom + 8, notice: walletShort ? walletNoticeHeight : 0,
+    })
+    : null;
   const sheetMaxHeight: number | `${number}%` =
-    sheetBottom === 0 && mapHeight != null && topBarBottom != null
-      ? bookingSheetMaxHeight({ mapHeight, topReserved: topBarBottom, isDelivery, fixed: SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom })
+    sheetBottom === 0 && sheetLayout
+      ? sheetLayout.maxHeight
       : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
       ? keyboardSheetMaxHeight(mapHeight, sheetBottom, insets.top)
       : '50%';
+  const noticeInList = sheetLayout?.noticeInList ?? false;
+  // The ways to pay are at the end of the list and the notice is at its start.
+  useEffect(() => {
+    if (noticeInList && sheetBottom === 0) sheetListRef.current?.scrollTo({ y: 0, animated: true });
+    // Only when the notice comes in: afterwards the list is the rider's to move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noticeInList]);
+  const walletNotice = walletShort ? (
+    <View testID="booking-sheet-notice" onLayout={(e) => setWalletNoticeHeight(e.nativeEvent.layout.height)} style={{ flexShrink: 0, marginBottom: noticeInList ? 8 : 0 }}>
+      <WalletShortNotice
+        onRecharge={() => router.push('/(tabs)/wallet')}
+        onPayCash={() => handlePaymentMethodChange('cash')}
+      />
+    </View>
+  ) : null;
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
   // "Reintentar" prices the trip again; a request goes through confirmRide.
@@ -4980,8 +5003,10 @@ function SelectingView({ openPicker }: {
             <View testID="booking-sheet-underlay" pointerEvents="none" style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: sheetBottom, backgroundColor: tokens.bg.elev1 }} />
           )}
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
-          {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView ref={sheetListRef} onFocus={revealTypedField} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          {/* "handled": "Aplicar" answers the first tap with the keyboard open. With the notice in it
+              the list may show nothing else, so its bar says that there is more. */}
+          <ScrollView ref={sheetListRef} testID="booking-sheet-list" onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+            {noticeInList && walletNotice}
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5483,18 +5508,14 @@ function SelectingView({ openPicker }: {
               style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
             />
           </View>
+          {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
               The wallet notice and the error are not either-or: a short balance read before the tap
-              must not hide why the tap failed (no connection). Only the notice's own words are not repeated. */}
-          {walletShort && (
-            <WalletShortNotice
-              onRecharge={() => router.push('/(tabs)/wallet')}
-              onPayCash={() => handlePaymentMethodChange('cash')}
-            />
-          )}
+              must not hide why the tap failed (no connection). Only the notice's own words are not repeated,
+              while it is over this line. */}
           {!online ? (
             // TG-113: no request without a connection; the button below is off too.
             <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
@@ -5507,7 +5528,7 @@ function SelectingView({ openPicker }: {
               {fareProblem}
             </Text>
           ) : ctaState.kind === 'request' && error
-            && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
+            && !(walletShort && !noticeInList && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
             </Text>

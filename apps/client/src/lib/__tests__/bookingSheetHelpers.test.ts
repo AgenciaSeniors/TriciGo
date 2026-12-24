@@ -16,7 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
 import { MAP_PICKUP_SIZE, maxSharedOccupied, shareRideDiscount, type GeoPoint } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetMaxHeight, keyboardSheetMaxHeight, MAP_STRIP, OVER_SHEET, tripPinReach } from '../mapPadding';
+import { bookingMapPadding, bookingSheetLayout, bookingSheetMaxHeight, keyboardSheetMaxHeight, MAP_STRIP, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
 
 /** What does not scroll in the sheet: the handle, "Solicitar viaje" and the padding, with no notice over the button. */
@@ -300,6 +300,31 @@ describe('bookingMapPadding', () => {
       expect(bookingSheetMaxHeight({ mapHeight: 640, topReserved: 330, isDelivery: false, fixed: BUTTON_ONLY + 128 })).toBe(320);
       expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY + 128 })).toBe(368);
       expect(bookingSheetMaxHeight({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY + 272 + 48 })).toBe(416);
+    });
+
+    // Fixed over the button it left the list of vehicles 0 points at 200 %, and 64 on a phone 640 tall.
+    // Measured on the screens, with the 24 points of the bar of the phone.
+    it.each([
+      // phone, address card, notice, where the notice goes, the sheet
+      [800, 216, 136, false, 400], // the usual letters: 144 points of list
+      [800, 240, 158, false, 400], // 130 %
+      [640, 216, 136, true, 320],
+      [640, 240, 158, true, 320],
+      [800, 332, 280, true, 400], // 200 %
+      [640, 332, 280, true, 320],
+      [800, 480, 280, true, 400], // 200 % and stops
+    ])('%i tall, addresses to %i and a notice of %i: in the list %s, a sheet of %i', (mapHeight, topReserved, notice, noticeInList, maxHeight) => {
+      expect(bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 24, notice })).toEqual({ maxHeight, noticeInList });
+    });
+
+    it('without a notice the sheet is what it was', () => {
+      expect(bookingSheetLayout({ mapHeight: 800, topReserved: 480, isDelivery: false, fixed: BUTTON_ONLY, notice: 0 })).toEqual({ maxHeight: 240, noticeInList: false });
+    });
+
+    it('once in the list the notice stays: the line of an error under it takes more room, not less', () => {
+      for (const extra of [0, 24, 64, 96]) {
+        expect(bookingSheetLayout({ mapHeight: 800, topReserved: 332, isDelivery: false, fixed: BUTTON_ONLY + extra, notice: 280 }).noticeInList).toBe(true);
+      }
     });
   });
 
