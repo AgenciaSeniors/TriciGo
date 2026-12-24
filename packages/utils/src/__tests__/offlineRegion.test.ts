@@ -165,7 +165,12 @@ describe('the wait after a failure', () => {
     // Read in the binary of Mapbox's store (offlineManagerFacts.test.ts says which and how).
     ["The tile region 'cell_192_-687_dark-v11_r1' can't be loaded because it would increase the number of mapbox tiles to 751, which is beyond the maximum allowed 750 tiles. Please contact Mapbox if your use case requires a larger region size.", 'limit'],
     ['Group load with same identifier started', 'canceled'],
-    ['Load was canceled', 'canceled'],
+    // A full phone, and also a load that was canceled: offlineMapSync.ts knows which.
+    ['Load was canceled', 'stopped'],
+    ['Failed to resolve tileset descriptors: The available space on disk [8388608] is lower than low disk space abort threshold [12582912] and that does not allow to download file', 'no-space'],
+    ['Tile store disk quota, including partial downloads, does not allow to download file', 'no-space'],
+    ['Disk quota exceeded, failed to update entry', 'no-space'],
+    ['Not enough disk space: 1024 bytes available but required 4096', 'no-space'],
     ["Failed to resolve tileset descriptors: Couldn't connect to server: net::ERR_INTERNET_DISCONNECTED", 'network'],
     ['Not connected', 'network'],
     ['Connection lost', 'network'],
