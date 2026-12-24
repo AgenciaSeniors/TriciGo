@@ -21,6 +21,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -70,30 +71,8 @@ export default function SegmentsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
 
-  const segmentLabel = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Nunca pidieron',
-      missed_ride: 'Sin chofer',
-      lapsed: 'Viajaron, +30 días sin pedir',
-      new_users: 'Recién llegados',
-      power_users: 'Power users',
-      inactive: 'Inactivos',
-      by_province: 'Por provincia de recogida',
-    };
-    return t(`segments.type_${type}`, { defaultValue: fallbacks[type] });
-  };
-  const segmentDescription = (type: SegmentType): string => {
-    const fallbacks: Record<SegmentType, string> = {
-      never_rode: 'Se registraron y nunca pidieron un viaje.',
-      missed_ride: 'Pidieron, no consiguieron chofer y no volvieron a viajar. La lista de Sin chofer, sin los conductores.',
-      lapsed: 'Viajaron al menos una vez y no piden nada hace más de 30 días.',
-      new_users: 'Se registraron en los últimos 7 días.',
-      power_users: 'Pidieron más de 10 viajes.',
-      inactive: 'No pidieron nada en 30 días. Incluye a quien nunca pidió.',
-      by_province: 'Pasajeros cuyo viaje más reciente se pidió en esa provincia. No es donde viven.',
-    };
-    return t(`segments.desc_${type}`, { defaultValue: fallbacks[type] });
-  };
+  const segmentLabel = (type: SegmentType): string => t(`segments.type_${type}`);
+  const segmentDescription = (type: SegmentType): string => t(`segments.desc_${type}`);
 
   const [error, setError] = useState<string | null>(null);
   const [counts, setCounts] = useState<Record<SegmentType, number | null>>(EMPTY_COUNTS);
@@ -113,6 +92,13 @@ export default function SegmentsPage() {
   const requestRef = useRef(0);
   // A preview is independent of other lists. The same province can be selected twice (TG-289).
   const previewRef = useRef(0);
+
+  // On a phone the list opens under eight cards: without this, «Ver usuarios» seemed to do nothing.
+  const listRef = useRef<HTMLDivElement>(null);
+  const reveal = () => listRef.current?.scrollIntoView?.({ block: 'start' });
+  useEffect(() => {
+    if (activeSegment) reveal();
+  }, [activeSegment]);
 
   // A missing segment RPC carries a specific code even though its status is 503.
   const segmentErrorMessage = useCallback((err: unknown) => {
@@ -170,6 +156,7 @@ export default function SegmentsPage() {
   const handleViewUsers = (segment: SegmentType) => {
     setActiveSegment(segment);
     setPage(0);
+    reveal();
     if (segment === 'by_province' && !selectedProvince) {
       setUsers([]);
       setTotal(0);
@@ -283,7 +270,17 @@ export default function SegmentsPage() {
     {
       id: 'email',
       header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
-      cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
+      // Match Users on desktop. A native title alone would leave a keyboard
+      // user with only the ellipsis. The card already wraps at its own width.
+      truncate: { maxWidth: '14rem', text: (u) => u.email },
+      cell: (u) => u.email ? (
+        <span
+          tabIndex={0}
+          className="block [overflow-wrap:anywhere] lg:truncate lg:focus:whitespace-normal focus-visible:px-1 focus-visible:-outline-offset-2"
+        >
+          {u.email}
+        </span>
+      ) : <span className="text-ink-subtle">—</span>,
       hideBelow: 'lg',
       secondary: true,
     },
@@ -311,6 +308,7 @@ export default function SegmentsPage() {
     },
   ];
 
+  const waitingForProvince = activeSegment === 'by_province' && !selectedProvince;
   const canExport =
     !!activeSegment && total > 0 && !usersLoading && (activeSegment !== 'by_province' || !!selectedProvince);
 
@@ -332,13 +330,10 @@ export default function SegmentsPage() {
         <TestAccountsNote />
       </div>
 
-      {error && (
-        <div role="alert" className="admin-card border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-600 dark:text-red-400">
-          {error}
-        </div>
-      )}
+      {error && <AdminErrorBanner message={error} onRetry={() => void loadCounts()} />}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {/* As many columns as fit, four at most: with enlarged text, four fixed ones cut the figures. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(14rem,21%)),1fr))] gap-4">
         {SEGMENT_ORDER.map((type) => {
           const meta = SEGMENT_META[type];
           const Icon = meta.icon;
@@ -378,6 +373,8 @@ export default function SegmentsPage() {
                 type="button"
                 onClick={() => handleViewUsers(type)}
                 disabled={type === 'by_province' && !selectedProvince}
+                // Eight buttons say «Ver usuarios»: the name adds whose.
+                aria-label={`${t('segments.view_users', { defaultValue: 'Ver usuarios' })}: ${segmentLabel(type)}`}
                 className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {t('segments.view_users', { defaultValue: 'Ver usuarios' })}
@@ -388,10 +385,20 @@ export default function SegmentsPage() {
       </div>
 
       {activeSegment && (
+        <div ref={listRef} className="scroll-mt-4">
         <SectionCard
           eyebrow={t('segments.section_result_eyebrow', { defaultValue: 'Resultado' })}
           title={segmentLabel(activeSegment)}
-          description={t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })}
+          // «0 personas» only when the server said so, not while it is asked nor when it did not answer.
+          description={
+            usersError
+              ? t('pagination.total_unavailable')
+              : usersLoading
+                ? t('common.loading')
+                : waitingForProvince
+                  ? undefined
+                  : t('segments.total_label', { n: total, defaultValue: '{{n}} personas' })
+          }
         >
           <div className="mb-3 flex justify-end">
             <button
@@ -416,15 +423,20 @@ export default function SegmentsPage() {
             onRetry={() => {
               if (activeSegment) void loadUsers(activeSegment, page, selectedProvince);
             }}
-            empty={{
-              icon: UsersIcon,
-              title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
-              body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
-            }}
+            empty={
+              waitingForProvince
+                ? { icon: MapPinned, title: t('segments.pick_province_title'), body: t('segments.pick_province_body') }
+                : {
+                    icon: UsersIcon,
+                    title: t('segments.empty_title', { defaultValue: 'Sin usuarios en este segmento' }),
+                    body: t('segments.empty_body', { defaultValue: 'Todavía no hay nadie que cumpla las condiciones.' }),
+                  }
+            }
             pagination={{ page, pageSize: PAGE_SIZE, total }}
             onPaginationChange={(next) => handlePageChange(next.page)}
           />
         </SectionCard>
+        </div>
       )}
 
       {!activeSegment && (

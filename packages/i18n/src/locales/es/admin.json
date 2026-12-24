@@ -107,6 +107,7 @@
     "actions": "Acciones",
     "date": "Fecha",
     "no_name": "Sin nombre",
+    "nothing_yet": "Todavía no hay nada aquí",
     "back_to_config": "Volver a configuración",
     "edit": "Editar",
     "processing": "Procesando...",
@@ -125,14 +126,28 @@
     "clear_search": "Limpiar búsqueda",
     "filters": "Filtros",
     "retry": "Reintentar",
+    "dismiss_error": "Cerrar aviso de error",
+    "dismiss_notice": "Cerrar aviso",
+    "unsaved_window": "Lo que escribiste no se ha guardado. Para salir sin guardarlo, pulsa «Cancelar» o Escape otra vez.",
+    "close": "Cerrar",
     "back": "Volver",
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
     "uploading": "Subiendo…",
-    "more_actions": "Más acciones"
+    "more_actions": "Más acciones",
+    "activate": "Activar",
+    "deactivate": "Desactivar",
+    "changes_saved": "Cambios guardados"
   },
   "header": {
+    "panel_label": "Encabezado del panel",
+    "mobile_navigation": "Navegación móvil",
+    "main_navigation": "Navegación principal",
+    "side_menu": "Menú lateral",
+    "breadcrumb": "Dónde estás",
+    "skip_to_content": "Saltar al contenido",
+    "account": "Cuenta",
     "light_mode": "Modo claro",
     "dark_mode": "Modo oscuro",
     "role_admin": "Administrador",
@@ -155,6 +170,10 @@
   "notifications_bell": {
     "aria": "Novedades",
     "title": "Novedades",
+    "waiting_one": "{{count}} pendiente",
+    "waiting_many": "{{count}} pendientes",
+    "waiting_other": "{{count}} pendientes",
+    "unavailable": "No pudimos leer todo lo pendiente.",
     "sos": "SOS activo",
     "sos_body": "Incidente crítico abierto.",
     "incidents": "Incidentes abiertos",
@@ -175,6 +194,8 @@
   "filters": {
     "advanced_filters": "Filtros avanzados",
     "clear_all": "Limpiar filtros",
+    "none_match_title": "Nada coincide con estos filtros",
+    "none_match_body": "Cambia los filtros o límpialos para ver la lista completa.",
     "search": "Buscar",
     "search_address_placeholder": "Buscar por dirección...",
     "search_user_placeholder": "Buscar por nombre o teléfono...",
@@ -185,12 +206,12 @@
     "date_from": "Desde",
     "date_to": "Hasta",
     "status": "Estado",
-    "rating_min": "Rating mínimo",
+    "rating_min": "Calificación mínima",
     "vehicle_type": "Tipo de vehículo",
     "all": "Todos",
     "status_filters_aria": "Filtros de estado",
     "all_vehicles": "Todos los vehículos",
-    "any_rating": "Cualquier rating"
+    "any_rating": "Cualquier calificación"
   },
   "sidebar": {
     "moto_deportiva": "Moto Deportiva",
@@ -219,6 +240,7 @@
     "notifications": "Notificaciones push",
     "content": "Páginas legales y FAQ",
     "live_map": "Mapa en vivo",
+    "live_map_short": "Mapa",
     "quests": "Misiones",
     "blog": "Blog",
     "admin_panel": "Panel de administración",
@@ -232,6 +254,9 @@
     "logout": "Cerrar sesión",
     "close_menu": "Cerrar menú",
     "open_menu": "Abrir menú",
+    "more": "Más",
+    "expand": "Expandir menú",
+    "collapse": "Contraer menú",
     "competitors": "Competencia",
     "team": "Equipo",
     "dashboard_short": "Pulso",
@@ -441,9 +466,9 @@
     "col_phone": "Teléfono",
     "col_vehicle": "Vehículo",
     "col_status": "Estado",
-    "col_rating": "Rating",
+    "col_rating": "Calificación",
     "col_registered": "Registro",
-    "filter_all": "Todos",
+    "filter_all": "Todos los estados",
     "filter_pending": "Pendientes",
     "filter_in_review": "En revisión",
     "filter_approved": "Aprobados",
@@ -1484,15 +1509,26 @@
   },
   "service_types": {
     "title": "Tipos de servicio",
-    "col_slug": "Slug",
-    "col_name_es": "Nombre ES",
     "col_base": "Base",
-    "col_per_km": "Por KM",
-    "col_per_min": "Por Min",
-    "col_min": "Mín",
+    "col_per_km": "Por km",
+    "col_per_min": "Por minuto",
+    "col_min": "Mínima",
     "col_passengers": "Pasajeros",
-    "col_active": "Activo",
-    "no_service_types": "Sin tipos de servicio"
+    "col_active": "Estado",
+    "no_service_types": "Sin tipos de servicio",
+    "col_name": "Nombre",
+    "description": "Los vehículos que se pueden pedir y el precio que se aplica cuando ninguna regla de tarifa cubre la hora. Se guarda en dólares: el CUP cambia solo con la tasa de ElToque.",
+    "edit_title": "Editar {{name}}",
+    "edit_help": "Escribe el precio de hoy en CUP. Se guarda su valor en dólares y el CUP se recalcula solo con la tasa de ElToque.",
+    "per_km_help": "También es lo que se cobra por el desvío de las paradas, a cualquier hora.",
+    "min_help": "Es también el piso: un viaje con un precio menor se rechaza.",
+    "error_name": "Escribe un nombre.",
+    "error_amount": "Escribe un número entero, de 0 en adelante.",
+    "error_passengers": "Escribe un número entero, de 0 a {{max}}.",
+    "deactivate_title": "¿Desactivar {{name}}?",
+    "deactivate_confirm": "La app y la web dejan de darle precio, así que nadie podrá pedirlo. Los viajes de este servicio que ya se pidieron no se podrán aceptar ni cobrar hasta que lo vuelvas a activar: espera a que terminen.",
+    "activate_title": "¿Activar {{name}}?",
+    "activate_confirm": "La app y la web vuelven a darle precio. Si el servicio tiene otras condiciones, como un piloto en línea, siguen valiendo."
   },
   "pricing": {
     "follows_moto": "Sigue el precio de la moto",
@@ -1542,14 +1578,20 @@
   },
   "zones": {
     "title": "Zonas operativas",
-    "map_note": "Edición de polígonos disponible en futura versión con integración de mapas.",
+    "map_note": "Aquí se cambian el nombre y el estado de cada zona. Sus límites no se editan desde el panel.",
     "type_operational": "Operativa",
     "type_restricted": "Restringida",
     "col_name": "Nombre",
     "col_type": "Tipo",
     "col_surge_multiplier": "Multiplicador surge",
-    "col_active": "Activo",
-    "no_zones": "Sin zonas configuradas"
+    "col_active": "Estado",
+    "no_zones": "Sin zonas configuradas",
+    "edit_title": "Editar {{name}}",
+    "error_name": "Escribe un nombre.",
+    "deactivate_title": "¿Desactivar {{name}}?",
+    "deactivate_confirm": "Si tiene tarifa mínima, deja de aplicarse en los viajes nuevos. Los viajes que ya se pidieron conservan su precio.",
+    "activate_title": "¿Activar {{name}}?",
+    "activate_confirm": "Si tiene tarifa mínima, se aplica en los viajes nuevos."
   },
   "surge_zones": {
     "title": "Zonas de tarifa dinámica",
@@ -1586,7 +1628,8 @@
     "turn_on": "Encender",
     "turn_off": "Apagar",
     "turn_on_confirm": "La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.",
-    "turn_off_confirm": "La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva."
+    "turn_off_confirm": "La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva.",
+    "requires_super_admin": "Solo un super admin puede hacer cambios en esta página. Tu cuenta puede ver los valores."
   },
   "settings": {
     "title": "Configuración",
@@ -1621,7 +1664,8 @@
     "automation": "Automatización",
     "automation_desc": "Reglas de auto-aprobación y auto-resolución",
     "cities": "Ciudades",
-    "cities_desc": "Gestionar ciudades y áreas de operación"
+    "cities_desc": "Gestionar ciudades y áreas de operación",
+    "super_admin_only": "Solo un super admin puede cambiar estos valores. Tu cuenta puede verlos."
   },
   "cities": {
     "title": "Ciudades",
@@ -1710,7 +1754,7 @@
     "severity_high": "Alta",
     "severity_critical": "Crítica",
     "empty_unresolved_title": "Sin alertas activas",
-    "empty_unresolved_body": "Nada pendiente de revisión. El sistema no detectó fraude reciente.",
+    "empty_unresolved_body": "Nada pendiente de revisión.",
     "empty_all_title": "Sin alertas registradas",
     "empty_all_body": "Todavía no hay alertas para mostrar en este alcance.",
     "section_eyebrow": "Antifraude",
@@ -1746,6 +1790,8 @@
     "status_dismissed": "Descartado",
     "empty_title": "Sin casos para revisar",
     "empty_body": "No se detectaron pares sospechosos. Buena señal.",
+    "empty_pending_title": "Sin casos pendientes",
+    "empty_pending_body": "Para buscar un caso ya revisado, abre «Todos».",
     "action_review": "Revisar",
     "action_dismiss": "Descartar",
     "action_warning": "Aviso",
@@ -1912,7 +1958,7 @@
     "exchange_rate_fallback_cup_help": "Tasa USD/CUP de respaldo si no hay tasa actual configurada",
     "openweather_api_key": "API Key de OpenWeatherMap",
     "openweather_api_key_help": "Clave para consultas de clima. Obtener en openweathermap.org",
-    "weather_surge_enabled": "Surge por clima activo",
+    "weather_surge_enabled": "Recargo por mal tiempo activo",
     "weather_surge_enabled_help": "Activar/desactivar el aumento automático de tarifa por mal tiempo (lluvia, tormenta, frío)",
     "weather_surge_multiplier": "Multiplicador por mal tiempo (actual)",
     "weather_surge_multiplier_help": "Valor actual del recargo por clima (lo escribe el sistema cada 15 min). 1.0 = sin recargo.",
@@ -1968,9 +2014,9 @@
     "cancel_rating_value_third": "Estrellas desde la tercera cancelación tardía",
     "cancel_rating_value_third_help": "Estrellas que aporta la 3ª+ cancelación tardía en 24h. Por defecto 2.0",
     "cancel_rating_event_window_days": "Vigencia de las cancelaciones en la calificación",
-    "cancel_rating_event_window_days_help": "Días que un evento de cancelación sigue contando en el rating (0 = permanente). Por defecto 90",
+    "cancel_rating_event_window_days_help": "Días que un evento de cancelación sigue contando en la calificación (0 = permanente). Por defecto 90",
     "low_rating_rider_threshold": "Umbral de calificación para limitar la primera ronda",
-    "low_rating_rider_threshold_help": "Rating bajo el cual el pasajero recibe la 1ª ronda de despacho reducida (0 desactiva el gate). Por defecto 3.0",
+    "low_rating_rider_threshold_help": "Calificación por debajo de la cual el pasajero recibe la 1ª ronda de despacho reducida (0 quita el límite). Por defecto 3.0",
     "low_rating_rider_dispatch_limit": "Máximo de conductores en la primera ronda limitada",
     "low_rating_rider_dispatch_limit_help": "Conductores máximos en la 1ª ronda para pasajeros bajo el umbral. Por defecto 5",
     "low_rating_rider_radius_m": "Radio de búsqueda en la primera ronda limitada",
@@ -2643,7 +2689,7 @@
     "page_description": "Los mismos grupos de pasajeros que puedes elegir en Campañas. El CSV trae el segmento completo.",
     "load_error": "No pudimos cargar los segmentos.",
     "type_new_users": "Recién llegados",
-    "type_power_users": "Power users",
+    "type_power_users": "Los que más piden",
     "type_inactive": "Inactivos",
     "section_result_eyebrow": "Resultado",
     "page_label": "Página",
@@ -2659,6 +2705,8 @@
     "no_name": "Sin nombre",
     "empty_title": "Sin usuarios en este segmento",
     "empty_body": "Todavía no hay nadie que cumpla las condiciones.",
+    "pick_province_title": "Elige una provincia",
+    "pick_province_body": "La lista aparece cuando la eliges arriba.",
     "start_eyebrow": "Empieza por aquí",
     "start_title": "Elige un segmento arriba",
     "start_description": "Cada tarjeta abre la lista detallada de quiénes lo componen.",
@@ -2693,7 +2741,7 @@
     "name_placeholder": "Nombre de la campaña",
     "label_segment": "Segmento",
     "segment_new_users": "Recién llegados",
-    "segment_power_users": "Power users",
+    "segment_power_users": "Los que más piden",
     "segment_inactive": "Inactivos",
     "segment_all": "Todos",
     "segment_by_city": "Por ciudad",
@@ -3385,6 +3433,7 @@
     "banner_title_single": "1 viaje esperando conductor",
     "banner_title_many": "{{count}} viajes esperando conductor",
     "banner_help": "Un pasajero pidió ayuda",
+    "banner_help_many": "{{n}} pasajeros pidieron ayuda",
     "banner_sound_off": "Haz clic en cualquier parte del panel para activar el sonido de las alertas.",
     "banner_more_one": "y {{count}} más",
     "banner_more_other": "y {{count}} más",
@@ -4008,7 +4057,8 @@
     "driver_license_missing": "La licencia de conducción más reciente del conductor falta o no está verificada.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
-    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."
+    "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico.",
+    "NOTHING_WRITTEN": "No se guardó: tu cuenta ya no puede cambiarlo o la fila ya no existe. Recarga la página."
   },
   "labels": {
     "other": "Otro",
@@ -4220,6 +4270,9 @@
     "total_unavailable": "Total no disponible",
     "page_size": "Por página",
     "empty": "Sin resultados",
+    "no_more_title": "No hay más en esta lista",
+    "no_more_body": "Ya viste todo lo que hay en las páginas anteriores.",
+    "first_page": "Volver a la primera página",
     "range": "{{from}} a {{to}} de {{total}}"
   },
   "records": {
@@ -4269,6 +4322,11 @@
     "evidence_truncated": "Se muestra solo una parte de los datos.",
     "fit_points": "Encuadrar puntos"
   },
+  "panel_map": {
+    "incomplete": "Faltan partes del mapa: no se pudieron cargar.",
+    "improve": "Mejorar este mapa",
+    "logo": "Mapbox (abre su sitio)"
+  },
   "metrics": {
     "choose_period": "Elige el período",
     "last_days": "Últimos {{count}} días",
@@ -4315,5 +4373,15 @@
     "csv_yes": "Sí",
     "csv_no": "No",
     "csv_unknown": "sin dato"
+  },
+  "photo_crop": {
+    "title": "Encuadra la foto",
+    "description": "Arrastra la foto o muévela con las flechas del teclado, y usa el control para acercar. Lo que quede dentro del marco es exactamente lo que verá el pasajero.",
+    "frame": "Encuadre de la foto: muévela con las flechas",
+    "zoom": "Acercar",
+    "use": "Usar esta foto",
+    "error_read": "No se pudo leer la imagen.",
+    "error_browser": "El navegador no permitió procesar la imagen.",
+    "error_crop": "No se pudo recortar la imagen."
   }
 }

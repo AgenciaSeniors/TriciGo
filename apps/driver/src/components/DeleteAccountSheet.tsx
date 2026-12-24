@@ -51,7 +51,7 @@ export function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onC
   };
 
   return (
-    <BottomSheet visible={visible} onClose={deleting ? undefined : onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={deleting ? undefined : onClose}>
       <Text variant="h4" className="mb-2">{t('profile.delete_account_confirm_title')}</Text>
       <Text variant="bodySmall" color="secondary" className="mb-4">{t('profile.delete_account_confirm_msg')}</Text>
       <Input

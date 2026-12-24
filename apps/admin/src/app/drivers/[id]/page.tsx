@@ -34,6 +34,7 @@ import type {
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { personLabel } from '@/components/data/PersonCell';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
@@ -125,10 +126,10 @@ async function loadDriverVehicles(driverId: string): Promise<DriverVehicles> {
 
 // ─── Status visual tokens ─────────────────────────────────────
 const STATUS_STYLES: Record<DriverStatus, { dot: string; text: string; bg: string; gradient: string }> = {
-  pending_verification: { dot: 'bg-yellow-500', text: 'text-yellow-700', bg: 'bg-yellow-50', gradient: 'from-yellow-400 to-amber-600' },
-  under_review:         { dot: 'bg-blue-500',   text: 'text-blue-700',   bg: 'bg-blue-50',   gradient: 'from-blue-400 to-blue-600' },
-  approved:             { dot: 'bg-green-500',  text: 'text-green-700',  bg: 'bg-green-50',  gradient: 'from-green-400 to-emerald-600' },
-  rejected:             { dot: 'bg-red-500',    text: 'text-red-700',    bg: 'bg-red-50',    gradient: 'from-red-400 to-rose-600' },
+  pending_verification: { dot: 'bg-yellow-500', text: 'text-yellow-700 dark:text-yellow-400', bg: 'bg-yellow-50 dark:bg-yellow-500/10', gradient: 'from-yellow-400 to-amber-600' },
+  under_review:         { dot: 'bg-blue-500',   text: 'text-blue-700 dark:text-blue-400',   bg: 'bg-blue-50 dark:bg-blue-500/10',   gradient: 'from-blue-400 to-blue-600' },
+  approved:             { dot: 'bg-green-500',  text: 'text-green-700 dark:text-green-400',  bg: 'bg-green-50 dark:bg-green-500/10',  gradient: 'from-green-400 to-emerald-600' },
+  rejected:             { dot: 'bg-red-500',    text: 'text-red-700 dark:text-red-400',    bg: 'bg-red-50 dark:bg-red-500/10',    gradient: 'from-red-400 to-rose-600' },
   suspended:            { dot: 'bg-orange-500', text: 'text-orange-700', bg: 'bg-orange-50', gradient: 'from-orange-400 to-orange-600' },
 };
 
@@ -170,6 +171,8 @@ function AdminDriverDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [showReasonModal, setShowReasonModal] = useState<'reject' | 'suspend' | null>(null);
   const [reason, setReason] = useState('');
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const closeReasonModal = () => { setShowReasonModal(null); setReason(''); };
   const [reapproveOpen, setReapproveOpen] = useState(false);
   const closeReapprove = useCallback(() => setReapproveOpen(false), []);
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
@@ -291,16 +294,6 @@ function AdminDriverDetailPage() {
       cancelled = true;
     };
   }, [driver?.documents]);
-
-  // Close modal on ESC
-  useEffect(() => {
-    if (!showReasonModal) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setShowReasonModal(null); setReason(''); }
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [showReasonModal]);
 
   // ─── Handlers ──────────────────────────────────────────────
   const refreshDriver = async () => {
@@ -452,7 +445,8 @@ function AdminDriverDetailPage() {
         defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
       }));
       setWalletModalOpen(false);
-      await refreshDriver();
+      // Not waited for: the window can be opened again meanwhile.
+      refreshDriver().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -539,7 +533,7 @@ function AdminDriverDetailPage() {
         </p>
         <button
           onClick={() => router.push('/drivers')}
-          className="text-sm text-primary-500 hover:text-primary-600"
+          className="text-sm text-primary-700 hover:underline dark:text-primary-400"
         >
           {t('common.back', { defaultValue: 'Volver' })}
         </button>
@@ -736,8 +730,8 @@ function AdminDriverDetailPage() {
                   <div
                     key={docType}
                     className={`rounded-lg border p-3 ${
-                      docVerified ? 'border-green-200/80 bg-green-50/30' :
-                      docRejected ? 'border-red-200/80 bg-red-50/30' :
+                      docVerified ? 'border-green-200/80 bg-green-50/30 dark:border-green-900 dark:bg-green-500/10' :
+                      docRejected ? 'border-red-200/80 bg-red-50/30 dark:border-red-900 dark:bg-red-500/10' :
                       docMissing ? 'border-dashed border-line bg-surface-sunken' :
                       'border-line bg-surface-elevated'
                     }`}
@@ -751,10 +745,10 @@ function AdminDriverDetailPage() {
                         </p>
                       </div>
                       <div className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                        docVerified ? 'bg-green-100 text-green-700' :
-                        docRejected ? 'bg-red-100 text-red-700' :
-                        docMissing ? 'bg-neutral-100 text-neutral-500' :
-                        'bg-yellow-100 text-yellow-700'
+                        docVerified ? 'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400' :
+                        docRejected ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
+                        docMissing ? 'bg-surface-sunken text-ink-muted' :
+                        'bg-yellow-100 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-400'
                       }`}>
                         {docVerified ? <CheckCircle2 size={10} /> : docRejected ? <XCircle size={10} /> : docMissing ? <Upload size={10} /> : <Clock size={10} />}
                         {docVerified ? t('verification.doc_status_verified', { defaultValue: 'Verificado' }) :
@@ -775,7 +769,7 @@ function AdminDriverDetailPage() {
                           <button
                             onClick={() => handleAdminUploadDoc(docType)}
                             disabled={isUploading}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
                           >
                             {isUploading
                               ? <><Clock size={11} className="animate-spin" /> {t('common.uploading', { defaultValue: 'Subiendo…' })}</>
@@ -813,8 +807,8 @@ function AdminDriverDetailPage() {
                           );
                         })()}
                         {url === '__error__' && (
-                          <div className="w-full h-28 bg-red-50 border border-red-200 rounded-md mb-2 flex items-center justify-center">
-                            <span className="text-[10px] text-red-500">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
+                          <div className="w-full h-28 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-900 rounded-md mb-2 flex items-center justify-center">
+                            <span className="text-[10px] text-red-700 dark:text-red-400">{t('verification.doc_load_error', { defaultValue: 'Error cargando' })}</span>
                           </div>
                         )}
                         {!url && (
@@ -827,7 +821,7 @@ function AdminDriverDetailPage() {
                         <div className="flex items-center justify-between text-[10px] text-ink-muted mb-2">
                           <span>{formatAdminDate(doc.uploaded_at)}</span>
                           {doc.face_match_score != null && (
-                            <span className={`font-medium ${doc.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-600' : 'text-red-600'}`}>
+                            <span className={`font-medium ${doc.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                               {Math.round(doc.face_match_score * 100)}%
                             </span>
                           )}
@@ -835,13 +829,13 @@ function AdminDriverDetailPage() {
 
                         {/* Rejection / Verification notes */}
                         {docRejected && doc.rejection_reason && (
-                          <div className="px-2 py-1.5 mb-2 rounded bg-red-50 border border-red-100">
-                            <p className="text-[10px] text-red-700">{doc.rejection_reason}</p>
+                          <div className="px-2 py-1.5 mb-2 rounded bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-900">
+                            <p className="text-[10px] text-red-700 dark:text-red-400">{doc.rejection_reason}</p>
                           </div>
                         )}
                         {docVerified && doc.verification_notes && (
-                          <div className="px-2 py-1.5 mb-2 rounded bg-green-50 border border-green-100">
-                            <p className="text-[10px] text-green-700 italic">{doc.verification_notes}</p>
+                          <div className="px-2 py-1.5 mb-2 rounded bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-900">
+                            <p className="text-[10px] text-green-700 dark:text-green-400 italic">{doc.verification_notes}</p>
                           </div>
                         )}
 
@@ -851,7 +845,7 @@ function AdminDriverDetailPage() {
                             <button
                               onClick={() => handleVerifyDoc(doc.id, true)}
                               disabled={verifyingDoc === doc.id}
-                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 transition-colors"
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-700 text-white hover:bg-green-800 disabled:opacity-50 transition-colors"
                             >
                               <CheckCircle2 size={12} />
                               {t('verification.verify_doc', { defaultValue: 'Verificar' })}
@@ -869,8 +863,8 @@ function AdminDriverDetailPage() {
 
                         {/* Reject panel — multi-select chips + optional note */}
                         {!docVerified && rejectingDocId === doc.id && (
-                          <div className="mt-2 space-y-2 rounded-md border border-red-200 bg-red-50/50 p-2">
-                            <p className="text-[10px] font-semibold text-red-700 uppercase tracking-wider">
+                          <div className="mt-2 space-y-2 rounded-md border border-red-200 bg-red-50/50 p-2 dark:border-red-900 dark:bg-red-500/10">
+                            <p className="text-[10px] font-semibold text-red-700 dark:text-red-400 uppercase tracking-wider">
                               {t('verification.reject_pick_reasons', { defaultValue: 'Elige los motivos' })}
                             </p>
                             <div className="flex flex-wrap gap-1">
@@ -884,7 +878,7 @@ function AdminDriverDetailPage() {
                                     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border transition-colors ${
                                       active
                                         ? 'bg-red-600 text-white border-red-600'
-                                        : 'bg-white text-red-700 border-red-200 hover:bg-red-100'
+                                        : 'bg-surface-elevated text-red-700 dark:text-red-400 border-red-200 dark:border-red-900 hover:bg-red-100 dark:hover:bg-red-500/20'
                                     }`}
                                   >
                                     {active && <CheckCircle2 size={10} />}
@@ -904,7 +898,7 @@ function AdminDriverDetailPage() {
                               <button
                                 onClick={() => cancelReject(doc.id)}
                                 disabled={verifyingDoc === doc.id}
-                                className="flex-1 inline-flex items-center justify-center px-2 py-1 rounded text-[11px] font-medium bg-white text-ink-muted border border-line hover:bg-surface-sunken disabled:opacity-50 transition-colors"
+                                className="flex-1 inline-flex items-center justify-center px-2 py-1 rounded text-[11px] font-medium bg-surface-elevated text-ink-muted border border-line hover:bg-surface-sunken disabled:opacity-50 transition-colors"
                               >
                                 {t('common.cancel', { defaultValue: 'Cancelar' })}
                               </button>
@@ -1049,7 +1043,7 @@ function AdminDriverDetailPage() {
                   {contractView.contract.pdf_es_path && (
                     <button
                       onClick={() => handleDownloadContract(contractView.contract.pdf_es_path!)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-black hover:bg-primary-400 transition-colors"
                     >
                       <Download size={12} />
                       {t('drivers.contract_download_es', { defaultValue: 'Descargar (ES)' })}
@@ -1075,7 +1069,7 @@ function AdminDriverDetailPage() {
                   <button
                     onClick={handleGenerateContract}
                     disabled={generatingContract}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-500 text-black hover:bg-primary-400 disabled:opacity-50 transition-colors"
                   >
                     <FileText size={12} />
                     {generatingContract
@@ -1109,11 +1103,11 @@ function AdminDriverDetailPage() {
                         <td className="text-sm text-ink-muted">{formatAdminDate(check.requested_at)}</td>
                         <td>
                           <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                            check.status === 'passed' ? 'bg-green-100 text-green-700' :
-                            check.status === 'failed' ? 'bg-red-100 text-red-700' :
-                            check.status === 'processing' ? 'bg-blue-100 text-blue-700' :
-                            check.status === 'expired' ? 'bg-neutral-100 text-neutral-500' :
-                            'bg-yellow-100 text-yellow-700'
+                            check.status === 'passed' ? 'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400' :
+                            check.status === 'failed' ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
+                            check.status === 'processing' ? 'bg-blue-100 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400' :
+                            check.status === 'expired' ? 'bg-surface-sunken text-ink-muted' :
+                            'bg-yellow-100 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-400'
                           }`}>
                             <span className={`w-1.5 h-1.5 rounded-full ${
                               check.status === 'passed' ? 'bg-green-500' :
@@ -1126,7 +1120,7 @@ function AdminDriverDetailPage() {
                         </td>
                         <td>
                           {check.face_match_score != null ? (
-                            <span className={`text-sm font-medium tabular-nums ${check.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-600' : 'text-red-600'}`}>
+                            <span className={`text-sm font-medium tabular-nums ${check.face_match_score >= 0.8 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                               {Math.round(check.face_match_score * 100)}%
                             </span>
                           ) : (
@@ -1169,7 +1163,7 @@ function AdminDriverDetailPage() {
                       <p className="text-[10px] text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
                     </div>
                     <span className={`text-sm font-medium tabular-nums shrink-0 ${
-                      evt.delta > 0 ? 'text-green-700 dark:text-green-600' : evt.delta < 0 ? 'text-red-600' : 'text-neutral-400'
+                      evt.delta > 0 ? 'text-green-700 dark:text-green-400' : evt.delta < 0 ? 'text-red-700 dark:text-red-400' : 'text-ink-subtle'
                     }`}>
                       {evt.delta > 0 ? '+' : ''}{Number(evt.delta).toFixed(1)}
                     </span>
@@ -1179,7 +1173,7 @@ function AdminDriverDetailPage() {
               {scoreEvents.length > 10 && (
                 <button
                   onClick={() => setShowAllEvents((v) => !v)}
-                  className="mt-2 text-sm text-primary-500 hover:text-primary-600"
+                  className="mt-2 text-sm text-primary-700 hover:underline dark:text-primary-400"
                 >
                   {showAllEvents
                     ? t('common.show_less', { defaultValue: 'Ver menos' })
@@ -1264,7 +1258,7 @@ function AdminDriverDetailPage() {
               </dl>
               {driver.profile.cargo_only && <div className="mt-3"><CargoOnlyBadge /></div>}
               {vehicle.accepts_cargo && (
-                <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 text-green-700 border border-green-200">
+                <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-900">
                   <Package size={10} />
                   {t('drivers.accepts_cargo', { defaultValue: 'Acepta carga' })} · {vehicle.max_cargo_weight_kg ?? '?'}kg
                 </div>
@@ -1295,10 +1289,10 @@ function AdminDriverDetailPage() {
             {/* Match score mini */}
             <div className="mt-3 pt-3 border-t border-line">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
+                <span className="text-xs text-ink-subtle">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
                 <span className={`text-sm font-semibold tabular-nums ${
-                  Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-600' :
-                  Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-yellow-600' : 'text-red-600'
+                  Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-400' :
+                  Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-amber-400' : 'text-red-700 dark:text-red-400'
                 }`}>
                   {Number(profile.match_score ?? 50).toFixed(1)}
                 </span>
@@ -1312,7 +1306,7 @@ function AdminDriverDetailPage() {
                   style={{ width: `${Math.min(100, Math.max(0, Number(profile.match_score ?? 50)))}%` }}
                 />
               </div>
-              <p className="text-[10px] text-neutral-500 mt-1.5">
+              <p className="text-[10px] text-ink-subtle mt-1.5">
                 {profile.total_rides_offered ?? 0} {t('drivers.rides_offered', { defaultValue: 'viajes ofrecidos' })}
               </p>
             </div>
@@ -1337,12 +1331,12 @@ function AdminDriverDetailPage() {
                   </div>
                 )}
                 {wallet.is_frozen && (
-                  <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2">
-                    <p className="text-xs font-semibold text-red-700">
+                  <div className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-900 px-3 py-2">
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-400">
                       {t('drivers.wallet_frozen', { defaultValue: 'Billetera congelada' })}
                     </p>
                     {wallet.frozen_reason && (
-                      <p className="text-[11px] text-red-700 mt-0.5">{wallet.frozen_reason}</p>
+                      <p className="text-[11px] text-red-700 dark:text-red-400 mt-0.5">{wallet.frozen_reason}</p>
                     )}
                   </div>
                 )}
@@ -1355,9 +1349,9 @@ function AdminDriverDetailPage() {
           {/* Churn Risk */}
           {churnRisk && (
             <section className={`rounded-xl border p-4 ${
-              churnRisk.risk_level === 'high' ? 'bg-red-50 border-red-200' :
-              churnRisk.risk_level === 'medium' ? 'bg-amber-50 border-amber-200' :
-              'bg-green-50 border-green-200'
+              churnRisk.risk_level === 'high' ? 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-900' :
+              churnRisk.risk_level === 'medium' ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-900' :
+              'bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-900'
             }`}>
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
@@ -1367,16 +1361,16 @@ function AdminDriverDetailPage() {
                   </h3>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  churnRisk.risk_level === 'high' ? 'bg-red-100 text-red-700' :
-                  churnRisk.risk_level === 'medium' ? 'bg-amber-100 text-amber-700' :
-                  'bg-green-100 text-green-700'
+                  churnRisk.risk_level === 'high' ? 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400' :
+                  churnRisk.risk_level === 'medium' ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400' :
+                  'bg-green-100 dark:bg-green-500/10 text-green-700 dark:text-green-400'
                 }`}>
                   {labelFor(t, RISK_LEVEL_LABEL, churnRisk.risk_level).toUpperCase()}
                 </span>
               </div>
               <div className="flex items-baseline gap-1 mb-1">
                 <span className="text-2xl font-bold text-ink tabular-nums">{churnRisk.churn_risk_score}</span>
-                <span className="text-xs text-neutral-500">/100</span>
+                <span className="text-xs text-ink-subtle">/100</span>
               </div>
               <p className="text-xs text-ink-muted">
                 {churnRisk.earnings_this_week > 0 && <> · {formatCUP(churnRisk.earnings_this_week)} esta semana</>}
@@ -1396,8 +1390,8 @@ function AdminDriverDetailPage() {
             <div className="flex items-center gap-2">
               <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${
                 profile.is_financially_eligible !== false
-                  ? 'bg-green-50 text-green-700 border border-green-200'
-                  : 'bg-red-50 text-red-700 border border-red-200'
+                  ? 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-900'
+                  : 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900'
               }`}>
                 {profile.is_financially_eligible !== false
                   ? <><CheckCircle2 size={11} /> {t('drivers.eligible', { defaultValue: 'Elegible' })}</>
@@ -1405,7 +1399,7 @@ function AdminDriverDetailPage() {
               </span>
             </div>
             {profile.negative_balance_since && (
-              <p className="text-[11px] text-neutral-500 mt-2">
+              <p className="text-[11px] text-ink-subtle mt-2">
                 {t('drivers.negative_balance_since', { defaultValue: 'Balance negativo desde' })} {formatAdminDate(profile.negative_balance_since)}
               </p>
             )}
@@ -1416,86 +1410,64 @@ function AdminDriverDetailPage() {
       </div>
 
       {/* ─── Reason modal ──────────────────────────────── */}
-      {showReasonModal && (
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) { setShowReasonModal(null); setReason(''); }
-          }}
-        >
-          <div className="bg-surface-elevated rounded-xl w-full max-w-lg shadow-xl my-auto max-h-[90dvh] overflow-y-auto">
-            <div className="p-5 border-b border-line">
-              <h3 className="text-lg font-semibold text-ink">
-                {showReasonModal === 'reject'
-                  ? t('drivers.reject_reason_title', { defaultValue: 'Rechazar conductor' })
-                  : t('drivers.suspend_reason_title', { defaultValue: 'Suspender conductor' })}
-              </h3>
-              <p className="text-sm text-neutral-500 mt-1">
-                {showReasonModal === 'reject'
-                  ? t('drivers.reject_helper', { defaultValue: 'Explica al conductor por qué su solicitud fue rechazada.' })
-                  : t('drivers.suspend_helper', { defaultValue: 'Esta acción tiene consecuencias importantes. Revisa antes de continuar.' })}
-              </p>
-            </div>
-
-            <div className="p-5">
-              {showReasonModal === 'suspend' && (
-                <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg">
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertTriangle size={14} className="text-orange-600" />
-                    <p className="text-sm font-semibold text-orange-800">
-                      {t('drivers.suspend_warning_title', { defaultValue: 'Al suspender este conductor' })}
-                    </p>
-                  </div>
-                  <ul className="space-y-1 text-xs text-orange-700 ml-5 list-disc">
-                    {/* What ops_set_driver_status does (00672, 00691), and no more. */}
-                    <li>{t('drivers.suspend_effect_offline')}</li>
-                    <li>{t('drivers.suspend_effect_ride')}</li>
-                    <li>{t('drivers.suspend_effect_wallet')}</li>
-                    <li>{t('drivers.suspend_effect_undo')}</li>
-                  </ul>
-                </div>
-              )}
-              {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
-
-              <textarea
-                autoFocus
-                className="w-full border border-line bg-surface text-ink rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                rows={4}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder={t('drivers.explain_reason_placeholder', { defaultValue: 'Explica el motivo...' })}
-                aria-label={t('drivers.explain_reason_placeholder')}
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-line bg-surface-sunken/50 rounded-b-xl">
-              <button
-                onClick={() => { setShowReasonModal(null); setReason(''); }}
-                className="px-4 h-9 rounded-md text-sm font-medium text-ink hover:bg-surface-sunken transition-colors"
-              >
-                {t('common.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                onClick={handleRejectOrSuspend}
-                disabled={!isReasonValid(reason) || actionLoading}
-                className={`px-4 h-9 rounded-md text-sm font-medium text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                  showReasonModal === 'reject'
-                    ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-orange-600 hover:bg-orange-700'
-                }`}
-              >
-                {actionLoading
-                  ? t('common.processing', { defaultValue: 'Procesando...' })
-                  : showReasonModal === 'reject'
-                    ? t('drivers.action_reject', { defaultValue: 'Rechazar' })
-                    : t('drivers.action_suspend', { defaultValue: 'Suspender' })}
-              </button>
-            </div>
+      <AdminDialog
+        open={showReasonModal !== null}
+        size="lg"
+        title={showReasonModal === 'reject'
+          ? t('drivers.reject_reason_title', { defaultValue: 'Rechazar conductor' })
+          : t('drivers.suspend_reason_title', { defaultValue: 'Suspender conductor' })}
+        description={showReasonModal === 'reject'
+          ? t('drivers.reject_helper', { defaultValue: 'Explica al conductor por qué su solicitud fue rechazada.' })
+          : t('drivers.suspend_helper', { defaultValue: 'Esta acción tiene consecuencias importantes. Revisa antes de continuar.' })}
+        onClose={closeReasonModal}
+        busy={actionLoading}
+        initialFocus={reasonRef}
+        actions={
+          <>
+            <DialogButton onClick={closeReasonModal} disabled={actionLoading}>
+              {t('common.cancel', { defaultValue: 'Cancelar' })}
+            </DialogButton>
+            <DialogButton
+              tone={showReasonModal === 'reject' ? 'danger' : 'warning'}
+              onClick={handleRejectOrSuspend}
+              disabled={!isReasonValid(reason) || actionLoading}
+            >
+              {actionLoading
+                ? t('common.processing', { defaultValue: 'Procesando...' })
+                : showReasonModal === 'reject'
+                  ? t('drivers.action_reject', { defaultValue: 'Rechazar' })
+                  : t('drivers.action_suspend', { defaultValue: 'Suspender' })}
+            </DialogButton>
+          </>
+        }
+      >
+        {showReasonModal === 'suspend' && (
+          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-400">
+            <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+              {t('drivers.suspend_warning_title', { defaultValue: 'Al suspender este conductor' })}
+            </p>
+            <ul className="ml-5 list-disc space-y-1 text-xs">
+              {/* What ops_set_driver_status does (00672, 00691), and no more. */}
+              <li>{t('drivers.suspend_effect_offline')}</li>
+              <li>{t('drivers.suspend_effect_ride')}</li>
+              <li>{t('drivers.suspend_effect_wallet')}</li>
+              <li>{t('drivers.suspend_effect_undo')}</li>
+            </ul>
           </div>
-        </div>
-      )}
+        )}
+        {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
+
+        <textarea
+          ref={reasonRef}
+          className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle sm:text-sm"
+          rows={4}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder={t('drivers.explain_reason_placeholder', { defaultValue: 'Explica el motivo...' })}
+          aria-label={t('drivers.explain_reason_placeholder')}
+        />
+      </AdminDialog>
 
       <AdminConfirmModal
         open={reapproveOpen}
@@ -1557,8 +1529,8 @@ function Field({
 }) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <dt className="text-xs text-neutral-500 flex items-center gap-1.5 shrink-0 pt-0.5">
-        {Icon && <Icon size={11} className="text-neutral-400" />}
+      <dt className="text-xs text-ink-subtle flex items-center gap-1.5 shrink-0 pt-0.5">
+        {Icon && <Icon size={11} className="text-ink-subtle" />}
         {label}
       </dt>
       <dd className={`text-sm text-ink text-right ${mono ? 'font-mono' : ''}`}>{value}</dd>
@@ -1573,7 +1545,7 @@ function Metric({ label, value, icon }: { label: string; value: React.ReactNode;
         {icon}
         {value}
       </div>
-      <div className="text-[10px] text-neutral-500 mt-0.5">{label}</div>
+      <div className="text-[10px] text-ink-subtle mt-0.5">{label}</div>
     </div>
   );
 }

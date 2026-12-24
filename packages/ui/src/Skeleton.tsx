@@ -3,12 +3,22 @@ import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 
+/**
+ * The pulse, from max down to min and back. colors.skeleton is seen on
+ * every surface a placeholder is drawn on, also at min (TG-115); the old pulse went
+ * down to 0.4 and left the bars at about 1.05:1.
+ */
+export const SKELETON_OPACITY = { min: 0.85, max: 1 } as const;
+
 interface SkeletonProps {
   width?: number | string;
   height?: number;
   borderRadius?: number;
   className?: string;
   style?: ViewStyle;
+  /** The screen's theme. Without it, NativeWind's colour scheme decides. */
+  mode?: 'light' | 'dark';
+  testID?: string;
 }
 
 /**
@@ -21,16 +31,18 @@ export function Skeleton({
   borderRadius = 8,
   className,
   style,
+  mode,
+  testID,
 }: SkeletonProps) {
   const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const opacity = useRef(new Animated.Value(0.4)).current;
+  const isDark = (mode ?? colorScheme) === 'dark';
+  const opacity = useRef(new Animated.Value(SKELETON_OPACITY.max)).current;
 
   useEffect(() => {
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.8, duration: 900, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.4, duration: 900, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();
@@ -39,13 +51,14 @@ export function Skeleton({
 
   return (
     <Animated.View
+      testID={testID}
       className={className}
       style={[
         {
           width: width as any,
           height,
           borderRadius,
-          backgroundColor: isDark ? colors.neutral[800] : '#E2E8F0',
+          backgroundColor: isDark ? colors.skeleton.dark : colors.skeleton.light,
           opacity,
         },
         style,
