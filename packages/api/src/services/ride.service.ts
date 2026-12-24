@@ -2046,7 +2046,11 @@ export const rideService = {
             .rpc('get_ride_party_profiles', { p_ride_id: rideId })
             .maybeSingle());
           const parties = partiesRead.data;
-          if (!parties && isTransientReadFailure(partiesRead)) unresolved.add('profile');
+          if (!parties && isTransientReadFailure(partiesRead)) {
+            // Nobody said whose the phone is: the ride may have another driver by now.
+            result.driver_phone = result.driver_masked_phone = null;
+            unresolved.add('profile'); unresolved.add('contact');
+          }
           if (parties && parties.driver_id !== undefined && parties.driver_id !== rideData.driver_id) {
             // Another driver took the ride between the first read and this one: the name and the
             // phone would be of one and the plate of the other. The whole card is read again, once.

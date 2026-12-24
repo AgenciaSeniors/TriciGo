@@ -4887,7 +4887,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBeNull();
     expect(r?.vehicle_plate).toBe('A222222');
-    expect(unresolved(r)).toEqual(['profile']);
+    expect(unresolved(r)).toEqual(['profile', 'contact']);
   });
 
   it('marks the phone unresolved when its read does not get through, and not when the server has none', async () => {
@@ -4920,6 +4920,13 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
       wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
       const r = await rideService.getRideWithDriver(RIDE_ID);
       expect(r).toMatchObject({ driver_id: DRIVER_ID, driver_name: null, driver_phone: null });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('and whose name it is could not be read: the phone, which may be of the other one, waits too', async () => {
+      wire({ parties: DOWN, contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_name: null, driver_phone: null, driver_masked_phone: null, vehicle_plate: 'A222222' });
       expect(unresolved(r)).toEqual(['profile', 'contact']);
     });
 
