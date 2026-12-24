@@ -34,9 +34,9 @@ export function uploadFailedText(err: unknown, tc: Translate): string | null {
 }
 
 /**
- * The message for a driver document upload that failed. getErrorMessage shows the error's own text,
- * which for a refused document (storage-upload's 409 document_locked, TG-25) is Spanish whatever
- * the app's language: this one is translated. `tc` is the caller's t; the key names its namespace.
+ * The message for a driver document upload that failed, in the app's language (TG-390): only a
+ * reason our server wrote stays as it came. A refused document (storage-upload's 409
+ * document_locked, TG-25) has its own text. `tc` is the caller's t; the keys name their namespace.
  */
 export function documentUploadErrorMessage(err: unknown, tc: Translate): string {
   if (isMissingUploadFileError(err)) {
@@ -45,5 +45,5 @@ export function documentUploadErrorMessage(err: unknown, tc: Translate): string 
   if (isDocumentLockedError(err)) {
     return tc('common:errors.document_locked', { defaultValue: (err as Error).message });
   }
-  return uploadFailedText(err, tc) ?? getErrorMessage(err);
+  return uploadFailedText(err, tc) ?? getErrorMessage(err, tc);
 }

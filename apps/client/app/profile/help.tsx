@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -113,16 +113,22 @@ export default function HelpScreen() {
   const [recentRides, setRecentRides] = useState<Ride[]>([]);
   const [rideId, setRideId] = useState<string | null>(null);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchTickets = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     setLoadingTickets(true);
     try {
       const data = await supportService.getUserTickets(userId);
+      if (read !== latestRead.current) return;
       setTickets(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.help_tickets'));
     } finally {
-      setLoadingTickets(false);
+      if (read === latestRead.current) setLoadingTickets(false);
     }
   }, [userId]);
 
@@ -242,7 +248,7 @@ export default function HelpScreen() {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
         </View>
       </Screen>
     );
