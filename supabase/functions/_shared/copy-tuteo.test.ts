@@ -22,8 +22,9 @@ const VOSEO_FORMS = [
 
 // Unicode-aware word boundaries: \b is ASCII-only in JS, so /\bpodés\b/ never
 // matches the trailing "s" after "é" the way it looks like it should.
+// "Usá-lo" is Portuguese: Spanish never writes that hyphen.
 const wordPattern = (w: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}_])${w}(?![\\p{L}\\p{N}_])`, 'iu');
+  new RegExp(`(?<![\\p{L}\\p{N}_])${w}(?![\\p{L}\\p{N}_]|-l[oa]s?(?!\\p{L}))`, 'iu');
 const BANNED = VOSEO_FORMS.map((w) => ({ form: w, re: wordPattern(w) }));
 // "sos" is also the SOS incident type ('sos' in send-push). Only the verb is
 // banned: "sos" followed by another lowercase word ("sos contacto de confianza").
@@ -76,6 +77,7 @@ describe('Edge Function copy uses tuteo', () => {
       'const b = `Recibís este aviso porque sos contacto de confianza`;',
       "const c = 'sos';",
       "const d = 'Escríbenos a soporte@tricigo.com';",
+      "const e = 'Para usá-lo e revisá-las, abra o app';",
     ].join('\n');
 
     expect(findVoseo(src).sort()).toEqual(['Escribinos', 'Recibís', 'sos <palabra>'].sort());
