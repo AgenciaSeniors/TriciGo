@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import type { GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
@@ -42,15 +42,18 @@ describe.each(['light', 'dark'] as const)('guest booking contrast in %s mode', m
     if (!required) await press(getButton(label('guest')));
     for (const key of ['name', 'phone']) {
       const field = getField(label(key));
-      expect(field.placeholder).toBe(label(key));
-      const style = getComputedStyle(field);
-      const bg = style.backgroundColor;
-      // react-native-web passes this CSS variable to ::placeholder.
-      const hint = style.getPropertyValue('--placeholderTextColor');
-      expect.soft(contrast(over(hint, bg), bg), key).toBeGreaterThanOrEqual(4.5);
+      const bg = getComputedStyle(field).backgroundColor;
       const entry = key === 'name' ? 'Test' : '50000100';
-      await typeInto(field, entry);
-      expect(field.value).toBe(entry);
+      for (const text of ['', entry]) {
+        await typeInto(field, text);
+        expect(field.value).toBe(text);
+        // The name is text above the field: as a placeholder, large text cut it
+        // and it was gone once the rider typed.
+        const { paper, elev1 } = (mode === 'light' ? cubanLight : cubanDark).bg;
+        for (const page of [paper, elev1]) {
+          expect.soft(contrast(getComputedStyle(getByText(label(key))).color, page), key).toBeGreaterThanOrEqual(4.5);
+        }
+      }
       expect(contrast(over(getComputedStyle(field).color, bg), bg)).toBeGreaterThanOrEqual(4.5);
     }
   });
