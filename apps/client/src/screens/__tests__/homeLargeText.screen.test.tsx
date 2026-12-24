@@ -107,7 +107,7 @@ it.each([['light', cubanLight.bg.elev1], ['dark', cubanDark.bg.elev1]] as const)
   expect(contrast(getComputedStyle(getByText('SALDO')).color, card)).toBeGreaterThanOrEqual(4.5);
 });
 
-it.each([[1, '25%'], [1.3, '50%'], [2, '50%']])('with text at %s the categories take %s of the row each', async (scale, width) => {
+it.each([[1, '25%'], [1.15, '25%'], [1.2, '50%'], [2, '50%']])('with text at %s the categories take %s of the row each', async (scale, width) => {
   fontScale(scale);
   await renderScreen(AddressSearchInput, { onSelect: vi.fn(), autoExpand: true });
   const tile = await waitFor(() => getButton('Hospitales'));
