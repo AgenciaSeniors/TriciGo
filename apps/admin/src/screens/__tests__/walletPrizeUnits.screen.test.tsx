@@ -2,15 +2,16 @@
 // Panel: money that enters or leaves a wallet reads in TriciCoin (TG-470).
 //
 // A gift and a referral prize move wallet_accounts rows (customer_cash or tricicoin), and the
-// approval bonus is paid into the driver's tricicoin wallet (00691), so their amounts carry the
-// wallet's unit. The amounts someone sets for the next referrals stay in CUP.
+// approval and signup code bonuses are paid into the driver's tricicoin wallet (00691, 00666), so
+// their amounts carry the wallet's unit. The amounts someone sets for the next ones stay in CUP.
 // ============================================================
 
 import type { ComponentProps, ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -21,6 +22,7 @@ vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...pr
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: 'super_admin', loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'admin-1', loading: false }) }));
 
+import CodePerformancePage from '@/app/code-performance/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReferralsPage from '@/app/referrals/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
@@ -109,6 +111,60 @@ describe('Referidos', () => {
     expect(screenText()).toContain('Montos de referidos (CUP)');
     await typeInto(document.querySelector<HTMLInputElement>('input')!, '700');
     expect(screenText()).toContain('500 CUP → 700 CUP');
+  });
+});
+
+describe('Rendimiento de códigos', () => {
+  const tab = (label: string) => press(getButton(new RegExp(`^${label}`)));
+
+  it('writes what the referral codes paid in TriciCoin, and the discount of a promotion in CUP', async () => {
+    const referral = (code: string, referrer_id: string, status: string, bonus_amount: number) => ({ code, referrer_id, status, bonus_amount });
+    table('/rest/v1/referrals', [
+      referral('ANA', 'r-1', 'rewarded', 1000), referral('ANA', 'r-1', 'rewarded', 500), referral('BETO', 'r-2', 'pending', 500),
+    ]);
+    await open(CodePerformancePage);
+    expect(screenText()).toMatch(/Descuento entregado0CUP/);
+    await tab('Códigos de referido');
+    expect(cells('ANA')).toContain('1,500 TriciCoin');
+    expect(cells('BETO')).toContain('0 TriciCoin');
+    expect(kpi('Bono pagado')).toEqual(['1,500', 'TriciCoin']);
+    expect(screenText()).not.toMatch(/\bCUP\b/);
+  });
+
+  it('writes the bonuses paid to drivers in TriciCoin, on screen and in the CSV, and the amount someone sets in CUP', async () => {
+    const code = (name: string, driver_bonus_cup: number, drivers_bonus_paid: number, driver_bonus_paid_cup: number) => ({
+      code: name, label: name, channel: 'otro', audience: 'ambos', is_active: true, created_at: at, signups: 3, rider_signups: 1,
+      driver_signups: 2, drivers_approved: 2, riders_with_ride: 0, drivers_with_ride: 2, promotion_id: null, promotion_code: null,
+      promo_rides: 0, driver_bonus_cup, drivers_bonus_paid, driver_bonus_paid_cup,
+    });
+    backend.onPath('/rest/v1/rpc/admin_signup_code_stats', () => json([code('VIGO', 1000, 2, 2000), code('NADA', 0, 0, 0)]));
+    let file: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { file = blob as Blob; return 'blob:x'; });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    await open(CodePerformancePage);
+    await tab('Códigos de origen');
+    expect(cells('VIGO')).toContain('2 · 2,000 TriciCoin');
+    expect(cells('NADA')).toContain('0');
+
+    const input = Array.from(document.querySelectorAll('tbody tr')).find((r) => r.textContent!.includes('VIGO'))!
+      .querySelector<HTMLInputElement>('[data-bonus-cell] input')!;
+    await typeInto(input, '1500');
+    expect(screenText()).toContain('1,000 CUP → 1,500 CUP');
+
+    await press(getButton(/CSV/));
+    const [header, ...lines] = (await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(file!);
+    })).split('\n').map((line) => line.split(','));
+    expect(header!.slice(13, 16)).toEqual(['Saldo para choferes (CUP)', 'Choferes con bono', 'Bonos pagados (TriciCoin)']);
+    expect(lines.find(([name]) => name === 'VIGO')!.slice(13, 16)).toEqual(['1000', '2', '2000']);
+  });
+
+  it('names the unit of the CSV column in the three languages', () => {
+    for (const lng of ['es', 'en', 'pt']) {
+      expect(i18n.t('code_performance.csv_driver_bonus_paid_cup', { ns: 'admin', lng })).toMatch(/ \(TriciCoin\)$/);
+    }
   });
 });
 

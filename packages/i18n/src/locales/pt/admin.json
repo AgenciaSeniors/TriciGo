@@ -3082,7 +3082,7 @@
     "col_drivers_bonus_paid": "Bônus a motoristas",
     "csv_driver_bonus_cup": "Saldo para motoristas (CUP)",
     "csv_drivers_bonus_paid": "Motoristas com bônus",
-    "csv_driver_bonus_paid_cup": "Bônus pagos (CUP)"
+    "csv_driver_bonus_paid_cup": "Bônus pagos (TriciCoin)"
   },
   "launch_pulse": {
     "seg_no_offer": "Sem oferta",

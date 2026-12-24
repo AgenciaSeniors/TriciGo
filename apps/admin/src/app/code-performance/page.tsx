@@ -16,7 +16,7 @@ import {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from '@tricigo/api';
-import { formatCUP, getErrorMessage, promotionLinkStatus, type PromotionLinkStatus } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatCUP, formatTRC, formatTriciCoinNumber, getErrorMessage, promotionLinkStatus, type PromotionLinkStatus } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KpiCard } from '@/components/dashboard/KpiCard';
@@ -737,7 +737,7 @@ export default function CodePerformancePage() {
         },
         {
           key: 'driver_bonus_paid_cup',
-          label: t('code_performance.csv_driver_bonus_paid_cup', { defaultValue: 'Bonos pagados (CUP)' }),
+          label: t('code_performance.csv_driver_bonus_paid_cup', { defaultValue: 'Bonos pagados (TriciCoin)' }),
         },
         {
           key: 'is_active',
@@ -902,7 +902,7 @@ export default function CodePerformancePage() {
       {
         id: 'bonus_paid_cup',
         header: t('code_performance.col_bonus_paid', { defaultValue: 'Bono pagado' }),
-        cell: (r) => <span className="font-mono font-medium text-ink" data-tabular>{formatCUP(r.bonus_paid_cup)}</span>,
+        cell: (r) => <span className="whitespace-nowrap font-mono font-medium text-ink" data-tabular>{formatTRC(r.bonus_paid_cup)}</span>,
         align: 'right',
         sortKey: 'bonus_paid_cup',
       },
@@ -1104,7 +1104,7 @@ export default function CodePerformancePage() {
         cell: (c) => (
           <span className="whitespace-nowrap font-mono text-ink-muted" data-tabular>
             {num(c.drivers_bonus_paid)}
-            {c.drivers_bonus_paid > 0 ? ` · ${formatCUP(c.driver_bonus_paid_cup)}` : ''}
+            {c.drivers_bonus_paid > 0 ? ` · ${formatTRC(c.driver_bonus_paid_cup)}` : ''}
           </span>
         ),
         align: 'right',
@@ -1526,7 +1526,7 @@ export default function CodePerformancePage() {
             <KpiCard label={t('code_performance.kpi_influencers', { defaultValue: 'Referentes' })} value={num(refTotals.influencers)} loading={loading} />
             <KpiCard label={t('code_performance.kpi_invited', { defaultValue: 'Invitados' })} value={num(refTotals.invited)} tone="info" loading={loading} />
             <KpiCard label={t('code_performance.kpi_rewarded', { defaultValue: 'Premiados' })} value={num(refTotals.rewarded)} tone="success" loading={loading} />
-            <KpiCard label={t('code_performance.kpi_bonus_paid', { defaultValue: 'Bono pagado' })} value={cupUnit(refTotals.paid)} unit="CUP" tone="primary" loading={loading} />
+            <KpiCard label={t('code_performance.kpi_bonus_paid', { defaultValue: 'Bono pagado' })} value={formatTriciCoinNumber(refTotals.paid)} hint={TRICICOIN_NAME} tone="primary" loading={loading} />
           </div>
 
           <DataTable<ReferralCodePerformance>
