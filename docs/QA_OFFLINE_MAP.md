@@ -50,16 +50,20 @@ Para abrir la app cada vez: `python scripts/qa/adb_ui.py open client` (o `driver
 Cortar la señal sin cortar Metro:
 
 ```bash
-adb shell "iptables -I OUTPUT -p tcp --dport 443 -j REJECT; ip6tables -I OUTPUT -p tcp --dport 443 -j REJECT"
+adb shell "iptables -I OUTPUT -p tcp --dport 443 -j REJECT; ip6tables -I OUTPUT -p tcp --dport 443 -j REJECT; iptables -I OUTPUT -p udp --dport 443 -j REJECT; ip6tables -I OUTPUT -p udp --dport 443 -j REJECT"
 ```
 
 Devolverla:
 
 ```bash
-adb shell "iptables -D OUTPUT -p tcp --dport 443 -j REJECT; ip6tables -D OUTPUT -p tcp --dport 443 -j REJECT"
+adb shell "iptables -D OUTPUT -p tcp --dport 443 -j REJECT; ip6tables -D OUTPUT -p tcp --dport 443 -j REJECT; iptables -D OUTPUT -p udp --dport 443 -j REJECT; ip6tables -D OUTPUT -p udp --dport 443 -j REJECT"
 ```
 
 La app tarda hasta un minuto en enterarse, porque NetInfo vuelve a medir cada tanto.
+
+**Corta también UDP 443.** Mapbox baja las teselas por QUIC (HTTP/3 sobre UDP). El 24/12, con el corte solo en TCP, el conductor bajó el paquete entero (22,4 MB en 185 s) con el corte puesto y sin ningún fallo: la prueba no probaba nada. Antes de cortar, `adb shell "cat /proc/net/udp /proc/net/udp6 | grep -ci ':01BB '"` cuenta las conexiones QUIC abiertas (había 3 o 4).
+
+**Si la app habla con Supabase por un proxy en la PC** (`adb reverse` a un puerto local, como en las rondas de emulador con datos de producción de solo lectura), corta también el proxy. NetInfo mide la señal contra `<SUPABASE_URL>/auth/v1/health`, y ese pedido va por el túnel de adb, no por el 443 del teléfono: la app nunca pierde la señal y todo fallo sale `reason: 'other'`. Con el proxy de las rondas, la regla `down` al principio del archivo de control corta todas sus conexiones.
 
 Empezar de cero **sin cerrar la sesión** (`pm clear` también sirve, pero obliga a pedir otro código por SMS):
 
@@ -169,14 +173,21 @@ Vuelve a abrirla. Tiene que decir `packs on this phone { complete: 0, half: 1, �
 Desde cero. Apenas salga `downloading`, corta la señal y no te muevas:
 
 ```
-[OfflineMap] pack failed { theme: 'light', percent: …, downloaded_mb: …, reason: 'network', attempt: 1, retry_in_s: 25 }
+[OfflineMap] pack failed { theme: 'light', percent: …, downloaded_mb: …, reason: 'incomplete', attempt: 1, retry_in_s: 25 }
+[OfflineMap] that failure was the signal { reason: 'network', attempt: 1 }
 ```
 
-Mientras la app se crea con señal, los intentos se espacian: 25, 50, 100 segundos, hasta 30 minutos. Si avanzó algo entre uno y otro, vuelve a 25. Sin señal no intenta nada. Al devolverla, termina solo: `downloading { …, resumed: true }` y `pack ready`.
+Mapbox no dice por qué le faltó una parte, así que el motivo lo da el teléfono. Con `iptables` el teléfono cree que hay señal hasta que pregunta: la segunda línea sale unos segundos después de la primera, 15 como mucho. En modo avión ya lo sabe, y la primera línea dice `reason: 'network'` sola. También puede decirlo de entrada si cortaste antes de que bajara el estilo. **Si la segunda no sale en un minuto, la prueba falla.**
+
+Sin señal no intenta nada. **Al devolverla, sigue solo en segundos** (5 a 10 con `iptables`, que es cada cuánto pregunta): `downloading { …, resumed: true }` y `pack ready`. Mientras la app se crea con señal, los intentos se espacian: 25, 50, 100 segundos, hasta 30 minutos. Si avanzó algo entre uno y otro, vuelve a 25. Si la señal se cae y vuelve sin parar, reintenta enseguida tres veces; después espera lo mismo que con cualquier otro fallo.
 
 Si no sale ningún error, Mapbox se quedó esperando la señal. También vale: al volver, sigue y termina. El tiempo sin señal o con la app cerrada no cuenta como fallo: déjala media hora sin señal y no puede salir ningún `stalled`.
 
+En el emulador, con el corte completo (TCP y UDP 443, y el proxy cortado), esto fue lo que pasó las dos veces del 24/12: cortando a los 3 s y a los 20 s de `downloading`, 4 y 6 minutos sin señal sin ninguna línea, y al devolverla `pack ready { mb: 22.4, downloaded_mb: 22.4, resumed: false }` unos 3 minutos después, con la misma carga. Las dos líneas de arriba salen cuando Mapbox sí da la carga por terminada a medias.
+
 ## 7. El teléfono lleno
+
+Para Mapbox el teléfono está lleno cuando quedan menos de 12 MB libres. Entonces corta la descarga y dice «Load was canceled», las mismas palabras de una descarga cancelada: la app lo lee como falta de espacio. Se leyó en el código de Mapbox (23/12/2026) y todavía no se ha probado en un emulador ni en un teléfono.
 
 Solo en el emulador. Mira cuánto queda y llénalo casi todo (cambia `3G` por el espacio libre menos unos 5 MB):
 
@@ -194,7 +205,7 @@ Desde cero, con señal:
 [OfflineMap] pack failed { …, reason: 'no-space', attempt: 1, retry_in_s: 1800 }
 ```
 
-Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí.
+Sale en segundos. Si a los 20 minutos sale `reason: 'stalled'`, la app no reconoció el teléfono lleno. Si `reason` es `'other'`, copia la línea `the SDK said { message: … }` (solo en desarrollo) y suma esas palabras a `offlineFailureReason`. Si ya había un paquete de la zona, tiene que seguir ahí.
 
 Reabre la app dos veces: **no puede intentarlo de nuevo.** Con el teléfono lleno espera 30 minutos, después una hora, y así hasta seis, aunque se abra la app muchas veces.
 
@@ -261,7 +272,8 @@ En un build de tienda, la consola no puede mostrar ninguna línea con `cell_`: l
 | `waiting { why }` (solo en desarrollo) | `no-position`: falta la ubicación. `no-style`: el conductor no tiene ningún mapa abierto. `offline`: la app se cree sin señal. `just-arrived`: la persona lleva menos de 15 minutos en esta zona | Lo que diga |
 | `no streets in this area, nothing to download` | El servidor no tiene calles en esa zona | Probar en el Capitolio |
 | `could not ask for the streets of this area` | Falló `get_offline_region_for_point` | Mirar la API. Se reintenta solo |
-| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta) u `other` | En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
+| `pack failed { reason }` | `network`, `no-space`, `limit` (límite de Mapbox), `stalled` (20 minutos sin avanzar, con señal y la app abierta), `incomplete` (a Mapbox le faltó bajar una parte y no dijo por qué) u `other` | En `incomplete`, si después no sale `that failure was the signal`, mirar en el registro de Android las líneas de Mapbox de ese momento. En `other`, leer `the SDK said` en desarrollo. Salvo `network`, la espera llega a seis horas y sigue al reabrir la app |
+| `that failure was the signal` | El teléfono se dio cuenta de que no había señal después del fallo | Normal. Al volver la señal se reintenta solo |
 | `pack gone over` | Mapbox repasó un paquete que ya estaba, por si su estilo quedó a medias | Normal. `downloaded_mb` tiene que ser 0 |
 | `a map without signal { style }` | `drawn`: un mapa dibujó ese tema sin ninguna red, así que su estilo está en el teléfono. `missing`: lo pidió sin señal y no llegó en 15 segundos | Con `missing`, el mapa usa el otro tema y el paquete se termina con la próxima señal |
 | `pack deleted { why }` | `replaced`: ya estaba el que lo reemplaza, y un mapa lo dibujó sin red. `over-budget`: zona vieja, para hacer lugar. `broken`: dos intentos de terminarlo no avanzaron. Pasa una vez por sesión y zona, como mucho | Normal |

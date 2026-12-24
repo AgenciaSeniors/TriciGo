@@ -119,6 +119,9 @@ async function openApp({ saved = {}, server, online = true }: { saved?: Record<s
     phone.online = is;
     heard.forEach((listener) => listener({ isConnected: is, isInternetReachable: is }));
   };
+  // It asks our server again, and takes a moment. The network is there all along.
+  const lookAgain = () => heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: phone.online }));
+  vi.mocked(NetInfo.refresh).mockImplementation(async () => { setTimeout(lookAgain, 2_000); return {} as never; });
   signal(online);
   useLocationStore.getState().setLocation(23.1357, -82.3666, null);
   const streets = () => json([{ cell_key: CELL, sw_lng: SW[0], sw_lat: SW[1], ne_lng: NE[0], ne_lat: NE[1] }]);
@@ -138,6 +141,9 @@ async function openApp({ saved = {}, server, online = true }: { saved?: Record<s
     streets, backend, Root, Map, MapView,
     lookUps: () => backend.requests.filter((r) => r.path.startsWith(RPC)),
     signal: (is: boolean) => act(async () => signal(is)),
+    /** NetInfo asks once more, and meanwhile it does not know. */
+    asksAgain: () => act(async () => { heard.forEach((listener) => listener({ isConnected: true, isInternetReachable: null })); setTimeout(lookAgain, 10_000); }),
+    internetIsBack: () => act(async () => { phone.online = true; lookAgain(); }),
     /** A new position of the GPS. */
     drive: (lat: number, lng: number) => act(async () => useLocationStore.getState().setLocation(lat, lng, null)),
     /** The home screen over the app root. */
@@ -209,6 +215,53 @@ describe('the cases of #1985', () => {
     await poll();
     await poll();
     expect(phone.complete).toEqual([DARK_PACK]);
+  });
+
+  it('finishes a download that lost the signal as soon as it is back, not at the next poll', async () => {
+    const app = await openApp();
+    await app.show('dark');
+    await pass(4_500);
+    await app.signal(false);
+    // Polls at 60 and 90 s. The SDK ends short of tile packs, and says nothing of why.
+    await pass(70_000);
+    expect(phone.downloading).toEqual([]);
+    expect(phone.complete).toEqual([]);
+    await app.signal(true);
+    await pass(8_000);
+    expect(phone.complete).toEqual([DARK_PACK]);
+    expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
+  });
+
+  it('does not take NetInfo asking again for the signal that is back', async () => {
+    const app = await openApp();
+    await app.show('dark');
+    await pass(4_500);
+    phone.online = false;
+    await pass(60_000);
+    // Any request of the app that fails has it ask again.
+    for (let i = 0; i < 20; i++) {
+      await app.asksAgain();
+      await pass(30_000);
+    }
+    expect(phone.names('resumePackDownload')).toEqual([]);
+    await app.internetIsBack();
+    await pass(8_000);
+    expect(phone.complete).toEqual([DARK_PACK]);
+  });
+
+  it('with a network that has no internet behind it, it does not try over and over, and finishes when there is', async () => {
+    const app = await openApp();
+    await app.show('dark');
+    await pass(4_500);
+    // The app goes on believing that there is signal, as with the signal cut by iptables.
+    phone.online = false;
+    await pass(10 * 60_000);
+    expect(phone.names('resumePackDownload')).toEqual([]);
+    await app.internetIsBack();
+    await pass(8_000);
+    expect(phone.complete).toEqual([DARK_PACK]);
+    expect(phone.names('resumePackDownload')).toEqual([DARK_PACK]);
+    expect(new Set(phone.fetched).size).toBe(phone.fetched.length);
   });
 
   it('does not start new downloads after unmount', async () => {
