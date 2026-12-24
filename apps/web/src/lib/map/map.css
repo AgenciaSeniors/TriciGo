@@ -1,0 +1,645 @@
+/* ============================================================
+   The maps of the web (TG-8): their pins, their controls and what they show
+   while there is no map.
+
+   The colours of the map come from lib/map/theme.ts (--map-*), which reads
+   packages/utils/src/mapBrand.ts. The rest are the tokens of globals.css.
+   --map-covered-top and --map-covered-bottom say how much of the map is under
+   the header and under the sheet of a phone (lib/map/camera.ts).
+   ============================================================ */
+
+.map-frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  /* The land of the map, so nothing flashes white in the dark theme. */
+  background: var(--map-land);
+}
+
+.map-frame > .map-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* The frame cuts whatever is outside it, so the ring goes inside. */
+.map-frame .mapboxgl-canvas:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -3px;
+}
+
+/* ── Controls: a finger needs 44 × 44 ── */
+.map-frame .mapboxgl-ctrl-top-right {
+  top: var(--map-covered-top, 0px);
+}
+/* The logo and the credit have to be seen: over the sheet, and over the pins below. */
+.map-frame .mapboxgl-ctrl-bottom-left,
+.map-frame .mapboxgl-ctrl-bottom-right {
+  bottom: var(--map-covered-bottom, 0px);
+  z-index: 6;
+}
+.map-frame .mapboxgl-ctrl-group {
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+.map-frame .mapboxgl-ctrl-group:not(:empty) {
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+.map-frame .mapboxgl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+  color: var(--text-primary);
+}
+.map-frame .mapboxgl-ctrl-group button + button {
+  border-top: 1px solid var(--border);
+}
+.map-frame .mapboxgl-ctrl-group button:first-child {
+  border-radius: 12px 12px 0 0;
+}
+.map-frame .mapboxgl-ctrl-group button:last-child {
+  border-radius: 0 0 12px 12px;
+}
+.map-frame .mapboxgl-ctrl-group button:only-child {
+  border-radius: 12px;
+}
+.map-frame .mapboxgl-ctrl-group button:not(:disabled):hover {
+  background-color: var(--bg-hover);
+}
+.map-frame .mapboxgl-ctrl-group button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+/* Mapbox ships its icons in #333. */
+[data-theme="dark"] .map-frame .mapboxgl-ctrl-group .mapboxgl-ctrl-icon {
+  filter: invert(1);
+}
+.map-recenter[hidden] {
+  display: none;
+}
+.map-recenter svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* "Two fingers", over a map that shares the scroll of its page. */
+.map-frame .mapboxgl-touch-pan-blocker,
+.map-frame .mapboxgl-scroll-zoom-blocker {
+  box-sizing: border-box;
+  padding: 0 24px;
+  /* Mapbox sets Helvetica on everything inside its container. */
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* ── Popups, in the theme of the page ── */
+.map-frame .mapboxgl-popup {
+  z-index: 6;
+}
+.map-frame .mapboxgl-popup-content {
+  max-width: 220px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  box-shadow: 0 0 0 1px var(--border-light), 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.map-frame .mapboxgl-popup-anchor-top .mapboxgl-popup-tip,
+.map-frame .mapboxgl-popup-anchor-top-left .mapboxgl-popup-tip,
+.map-frame .mapboxgl-popup-anchor-top-right .mapboxgl-popup-tip {
+  border-bottom-color: var(--bg-card);
+}
+.map-frame .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip,
+.map-frame .mapboxgl-popup-anchor-bottom-left .mapboxgl-popup-tip,
+.map-frame .mapboxgl-popup-anchor-bottom-right .mapboxgl-popup-tip {
+  border-top-color: var(--bg-card);
+}
+.map-frame .mapboxgl-popup-anchor-left .mapboxgl-popup-tip {
+  border-right-color: var(--bg-card);
+}
+.map-frame .mapboxgl-popup-anchor-right .mapboxgl-popup-tip {
+  border-left-color: var(--bg-card);
+}
+.map-popup-title {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.map-popup-text {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ── Pins ── The vehicle goes under every pin and over the person's own dot. */
+.map-self { z-index: 1; }
+.map-vehicle { z-index: 2; }
+.map-stop { z-index: 3; }
+.map-place { z-index: 3; }
+.map-pickup { z-index: 4; }
+.map-dropoff { z-index: 5; }
+
+.map-pickup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--map-pickup-size);
+  height: var(--map-pickup-size);
+  border: var(--map-pickup-rim-size) solid var(--map-pickup-rim);
+  border-radius: 50%;
+  background: var(--map-pickup-disc);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+.map-pickup::after {
+  content: '';
+  width: var(--map-pickup-dot-size);
+  height: var(--map-pickup-dot-size);
+  border-radius: 50%;
+  background: var(--map-pickup-dot);
+}
+
+.map-dropoff {
+  width: var(--map-dropoff-width);
+  height: var(--map-dropoff-height);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.32));
+}
+.map-dropoff svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The white rim goes around the drawing. */
+  overflow: visible;
+}
+
+.map-stop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--map-stop-size);
+  height: var(--map-stop-size);
+  border: 3px solid var(--map-dropoff-glyph);
+  border-radius: 50%;
+  background: var(--map-dropoff-fill);
+  color: var(--on-primary);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+.map-self {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid var(--map-self-ring);
+  border-radius: 50%;
+  background: var(--map-self-fill);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.map-self::before {
+  content: '';
+  position: absolute;
+  inset: -13.5px;
+  border-radius: 50%;
+  background: var(--map-self-fill);
+  opacity: 0.1;
+}
+
+/* A saved place: the neutral disc with its icon, on a short stem to its point. */
+.map-place {
+  display: flex;
+  justify-content: center;
+  width: 44px;
+  height: 46px;
+  cursor: pointer;
+}
+.map-place::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  height: 12px;
+  margin-left: -1.5px;
+  border-radius: 0 0 2px 2px;
+  background: var(--map-pickup-disc);
+}
+.map-place-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--map-pickup-rim);
+  border-radius: 50%;
+  background: var(--map-pickup-disc);
+  color: var(--map-pickup-dot);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+.map-place-face svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-place--selected {
+  z-index: 4;
+}
+.map-place--selected::before {
+  background: var(--map-dropoff-fill);
+}
+.map-place--selected .map-place-face {
+  background: var(--map-dropoff-fill);
+  color: var(--on-primary);
+}
+.map-place:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+/* ── The vehicle of the ride ── */
+.map-vehicle {
+  width: var(--map-vehicle-size);
+  height: var(--map-vehicle-size);
+}
+.map-vehicle > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.map-vehicle-halo {
+  width: 68px;
+  height: 68px;
+}
+.map-vehicle-halo::before,
+.map-vehicle-halo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--map-halo-color);
+  opacity: var(--map-halo-opacity);
+}
+.map-vehicle-halo::before {
+  animation: map-halo 2.4s ease-in-out infinite;
+}
+.map-vehicle-halo::after {
+  inset: 10px;
+  opacity: 0.12;
+}
+@keyframes map-halo {
+  0%, 100% { transform: scale(0.88); }
+  50% { transform: scale(1.08); }
+}
+.map-vehicle-art {
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.3));
+}
+.map-vehicle-arrow {
+  width: 34px;
+  height: 34px;
+  border: 3px solid var(--map-pickup-rim);
+  border-radius: 50%;
+  background: var(--map-pickup-disc);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+.map-vehicle-arrow svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 4px auto 0;
+  fill: var(--map-pickup-dot);
+}
+
+/* ── While there is no map ── */
+.map-status {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(var(--map-covered-top, 0px) + 16px) 20px calc(var(--map-covered-bottom, 0px) + 16px);
+  background: var(--map-land);
+  color: var(--map-label);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+/* Nothing to zoom yet, and on a phone the buttons are over the words. */
+.map-frame:has(> .map-status) .mapboxgl-ctrl-top-right {
+  display: none;
+}
+.map-status-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.map-status-text {
+  margin: 0;
+  max-width: 32ch;
+}
+.map-status-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.map-status-btn:hover {
+  background: var(--bg-hover);
+}
+
+
+/* ── The booking: the map moves under a pin ── */
+.booking-map {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.booking-map-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+/* Its height is in globals.css, next to the layout of the page. */
+.booking-map-box {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.booking-map-view {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.booking-map-bar {
+  flex: 0 0 auto;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.booking-map-address {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  /* Two lines from the start: the button does not move when the address comes. */
+  min-height: 2.8em;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.booking-map-confirm {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.booking-map-confirm:disabled {
+  background: var(--border);
+  color: var(--text-tertiary);
+  cursor: default;
+}
+.booking-map-locate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.booking-map-locate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.booking-map-locate svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.booking-map-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* A circle of 32 px that answers to a finger of 44. */
+.book-swap {
+  position: relative;
+}
+.book-swap::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+
+/* The tip of the pin is the middle of the map: the point that is confirmed. */
+.map-center-pin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  transition: transform 0.18s ease-out;
+}
+.map-center-pin--moving {
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.map-center-pin > .map-dropoff {
+  display: block;
+}
+/* The disc of the pickup on a stem: once confirmed, it lands on the point. */
+.map-center-disc::before {
+  content: '';
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  width: 3px;
+  height: 14px;
+  margin-left: -1.5px;
+  background: var(--map-pickup-disc);
+  box-shadow: 0 0 0 1px var(--map-pickup-rim);
+}
+.map-center-disc {
+  position: relative;
+  margin-bottom: 14px;
+}
+
+.map-pill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 128px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgba(0, 0, 0, 0.16);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  transform: translateX(-50%);
+}
+.map-pill-spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-vehicle-halo::before,
+  .map-status-spinner,
+  .map-pill-spinner {
+    animation: none;
+  }
+  .map-center-pin {
+    transition: none;
+  }
+}
+
+/* A stop in a list, as on the map. */
+.map-key-stop {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--map-dropoff-fill);
+  color: var(--on-primary);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* ── Choosing a point ── With the keyboard, the cross is the point of Enter. */
+.map-frame--pick::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  background:
+    linear-gradient(var(--map-pickup-disc), var(--map-pickup-disc)) center / 3px 100% no-repeat,
+    linear-gradient(var(--map-pickup-disc), var(--map-pickup-disc)) center / 100% 3px no-repeat;
+  filter: drop-shadow(0 0 1px var(--map-pickup-rim)) drop-shadow(0 0 1px var(--map-pickup-rim));
+  opacity: 0;
+  pointer-events: none;
+}
+.map-frame--pick:has(.mapboxgl-canvas:focus-visible)::after {
+  opacity: 1;
+}
+.saved-places-map {
+  height: 280px;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+.saved-places-map.map-frame--pick {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+/* ── No map at all ── */
+.map-unavailable {
+  height: 100%;
+  min-height: 160px;
+  border-radius: inherit;
+}
+.map-status-icon {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.map-status-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.map-unavailable .map-status {
+  gap: 8px;
+}
+.map-unavailable .map-status-text {
+  max-width: 40ch;
+  font-weight: 500;
+}

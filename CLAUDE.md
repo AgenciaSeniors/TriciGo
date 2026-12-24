@@ -1368,7 +1368,14 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
 - **No agregar un hash ni un nonce al CSP por ese script:** con cualquiera de los dos, el navegador ignora `'unsafe-inline'` y bloquea los scripts de Next.
 - **El tema se cambia solo con `setThemePreference`** (`webTheme.ts`). Lo que se ve antes de hidratar (el logo) se elige con CSS: `theme-light-only` y `theme-dark-only`.
 - **Un campo de texto nuevo** lleva `input-base`, o fondo y color propios; lo exige `webTheme.test.tsx`. Un interruptor apagado usa `--switch-off` y un botón deshabilitado, `--border` con `--text-tertiary`.
-- **Un mapa nuevo** usa `pageMapStyle()` y `followPageAppearance()` (`mapAppearance.ts`): siguen el tema y el idioma, y vuelven a dibujar las fuentes propias (`ownSources`) cuando cambia el estilo. Mientras baja el estilo nuevo el mapa no tiene fuentes: un dato que llega por su cuenta (una ruta pedida) se escribe con `setSourceData`, nunca con `getSource().setData`, o se pierde.
+- **Los mapas de la web (TG-8, 2026-12-23)** se arman con las piezas de `apps/web/src/lib/map/`: `useWebMap` crea el mapa, sigue el tema y el idioma, y da su estado (cargando, lento, falló, listo) con «Reintentar»; `route.ts` dibuja la ruta con sus dos trazos, `markers.ts` los pines, `vehicleMarker.ts` el vehículo y `useRideCamera` encuadra el viaje. Colores, grosores y tamaños salen de `packages/utils/src/mapBrand.ts` (`--map-*` en el CSS); `mapBrandGuard.test.ts` falla con un color o una URL de estilo escritos a mano.
+  - **Lo que la página escribe sobre el mapa de un viaje lleva `data-covers-map`**: la cámara y los botones cuentan solo la parte del mapa que queda libre entre el encabezado, la hoja y esos avisos (`coveredInsets`). Sin esa marca, el conductor o el destino quedan detrás.
+  - **Un dato que llega por su cuenta se escribe con el `setSourceData` de `useWebMap`**: mientras baja el estilo nuevo el mapa no tiene fuentes, y lo escrito con `getSource().setData` se pierde.
+  - **El mapa sigue el tamaño de su caja** (`useWebMap`, con `trackResize: false`): el alfiler de «Mueve el mapa» está en el medio de la caja, y un lienzo de otro tamaño confirmaba un punto a 65 m del que se veía.
+  - **Un mapa que es una caja en una página larga lleva `sharesScroll`**: un dedo desplaza la página y dos mueven el mapa. En `/book` se enciende recién con el viaje elegido, porque antes mover el mapa con un dedo es elegir el punto.
+  - **Después de `map.remove()`, Mapbox lanza un error si se le pide una fuente o una capa**, y las limpiezas de React corren en el orden en que se declararon los efectos: una limpieza que toca el mapa pregunta antes `isChanging()`.
+  - **Las pruebas** usan el mapa de mentira `src/screens/__tests__/support/fakeMapbox.ts`.
+  - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
 
 ### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
 
@@ -2216,9 +2223,9 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 
 ### Los vehículos del mapa: un dibujo por vehículo (TG-8, 2026-12-23)
 
-Los PNG de los marcadores de las dos apps salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
+Los PNG de los marcadores de las dos apps, la web y el panel salen de `design/vehicle-markers/` (un SVG por vehículo, con las reglas de la familia en su README) con `node scripts/generate-vehicle-markers.mjs`. No se editan a mano: `vehicleMarkerArtwork.test.ts` (`packages/utils`) compara cada PNG con su dibujo.
 
-- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`.
+- **Miden 48 de largo y no tienen margen, así que no son cuadrados.** El tamaño en pantalla sale de `vehicleIconSize()` con `VEHICLE_ARTWORK_LENGTH`. Un `<img>` con el mismo ancho y alto los aplasta si no lleva `object-fit: contain`. mapbox-gl registra un `<img>` con su `width` y su `height`: `new Image(80, 80)` también los aplasta (en la web se usa `new Image()` con `pixelRatio`).
 - **Cambiar los dibujos no pide tocar código:** se reemplazan los archivos de esa carpeta (un SVG o un PNG grande con fondo transparente por vehículo) y se corre el script, que recorta, centra y pone el contorno blanco. Para comparar otra versión antes, `--sheet <carpeta>`: aparece en `docs/qa/tg8-vehicles/index.html`, que los dibuja a 28 y 44 puntos, en ocho rumbos, sobre cada superficie y con daltonismo.
 - **La lista de vehículos es una sola: `MAP_VEHICLES`** (`packages/utils/src/markers.ts`). Los registros de las dos apps (`src/components/mapMarkerImages.ts`) se tipan con ella, así que una app no compila si le falta uno, y el nombre de la imagen sale de `vehicleMarkerImage()`.
 - **Un tipo que llega del servidor pasa antes por `isMapVehicle()`.** Con un nombre que nadie registró, Mapbox no dibuja nada y no da error: así, un tipo de vehículo nuevo en la base dejaría al conductor sin marcador en las apps que no lo conocen.
@@ -3321,7 +3328,9 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 - **Una lista vacía dice por qué:** nada todavía (`empty`), nada con este filtro (`filtered` y `onClearFilters` de `DataTable`), más allá del final, o no se pudo leer (`error` y `onRetry`). Nunca «Sin resultados» cuando falló la lectura.
 - **Los avisos van por encima de las ventanas,** cada uno con su ×, y esperan mientras el puntero o el foco está encima. Son dos marcas aparte: que el puntero salga no suelta el aviso cuyo × tiene el foco.
 - **Los márgenes, los avatares y los íconos de las piezas comunes van en px; el texto, en rem.** Con la letra al 200 %, un margen en rem le quita a un teléfono el ancho que necesitan las palabras.
+- **El tamaño de un título sale solo de `TITLE_SIZES`** (`apps/admin/tailwind.config.ts`): `text-page`, `text-title`, `text-eyebrow`… Uno en px no crece con la letra del navegador, y `titleSizes.test.ts` falla si aparece. Los de página se detienen en el 11 % del ancho: al 200 %, «Automatización» no entraba en un teléfono.
 - **`break-words`, no `[overflow-wrap:anywhere]`, en lo que contiene chips.** `anywhere` deja que un hermano largo achique el chip hasta una letra por renglón («Abier / to»), también con la letra normal.
+- **Un texto al lado de un estado, un botón o un reloj va en `flex-wrap`, con `max-w-full flex-1` en el texto y sin `min-w-0`.** Así pide el ancho de su palabra más larga, y lo de al lado baja de línea cuando no entra. Con `min-w-0`, en Soporte al 200 % el nombre del pasajero salía una letra por renglón; con el ancho automático y sin `flex-wrap`, un correo largo empujaba el reloj del inicio fuera de la tarjeta. Si el texto lo escribe una persona, lleva también `break-words`.
 - **`src/browser/` corre las piezas comunes en un Chromium real** (proyecto `browser` de vitest, parte de `pnpm --filter @tricigo/admin test`): con letra de 100 a 200 %, de 320 a 1366 px, comprueba que nada se corta, nada se tapa y ninguna palabra se parte, y recorre el teclado. Una pieza común nueva se suma a `fixture.tsx`. jsdom no ve nada de eso. Las tipografías del panel vienen de Google y ahí no cargan, así que se ve la del sistema: Inter en la nube y otra mucho más ancha en CI (DejaVu Sans da los mismos fallos). Un texto que entra justo aquí puede partirse allá: hay que probar con las dos.
 - **Devolver el foco va en la limpieza de un `useEffect`, no de un `useLayoutEffect`:** si el elemento sigue en la página, React le devuelve el foco a quien lo tenía y pisa el cambio.
 
@@ -5546,6 +5555,14 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Builds anteriores** siguen cotizando por la ruta completa y cobrando el desvío dos veces hasta que se actualicen. Lo arregla el build nuevo de la app y el deploy de la web; el servidor no cambió.
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
+
+### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
+
+Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
+
+- **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
+- **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje, dos veces: en la vista previa (`estimateWaypointAddition`) y justo antes de guardarla (`addWaypointToActiveRide`), con las paradas que el viaje tiene en ese momento. La lista de la pantalla no alcanza: carga por su cuenta y puede llegar después de la vista previa. Si las paradas no se pueden leer, no se guarda nada; si la parada no entra, sigue en pantalla para cambiarla.
+- **El servidor no la aplica, a propósito.** La app 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: un rechazo la dejaría reservar sin la parada y sin avisar, también a quien vuelva con ella meses después de la 2.0.0. Y medir bien obliga a bloquear el viaje antes que la tarifa, al revés de lo que hace el recálculo al llegar a una parada o al quitarla. A cambio protege poco: el recargo por paradas ya se cobra, y a un viaje así lo puede completar soporte desde `/rides/[id]/assist` (el límite de 200 km no corre para el equipo).
 
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 

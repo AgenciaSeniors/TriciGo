@@ -47,7 +47,7 @@ export default function FunnelPage() {
     <div className="flex flex-col gap-5">
       <div>
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">{t('funnel.page_eyebrow')}</p>
-        <h1 className="font-display text-[26px] font-semibold text-ink">{t('funnel.title')}</h1>
+        <h1 className="font-display text-page font-semibold text-ink">{t('funnel.title')}</h1>
         <p className="mt-1 text-[13px] text-ink-muted">{t('funnel.cohort_description')}</p>
         {data && <TestAccountsNote excluded className="mt-1 text-[12px] text-ink-subtle" />}
       </div>

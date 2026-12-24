@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
+import { isReasonValid } from '@/lib/actionReason';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -106,11 +107,11 @@ export default function BusinessDetailPage() {
   }
 
   async function handleReject() {
-    if (!id || !adminUserId || !account || actionLoading) return;
+    if (!id || !adminUserId || !account || actionLoading || !isReasonValid(rejectReason)) return;
     setActionLoading(true);
     try {
-      if (hasFleet) await onboardingService.reviewFleetAccount(id, 'rejected', account.status, rejectReason);
-      else await corporateService.rejectAccount(id, adminUserId, rejectReason);
+      if (hasFleet) await onboardingService.reviewFleetAccount(id, 'rejected', account.status, rejectReason.trim());
+      else await corporateService.rejectAccount(id, adminUserId, rejectReason.trim());
       closeReject();
       await fetchData();
       showToast('success', t('businesses.rejected_success', { defaultValue: 'Empresa rechazada' }));
@@ -124,10 +125,10 @@ export default function BusinessDetailPage() {
   }
 
   async function handleSuspend() {
-    if (!id || !adminUserId || actionLoading) return;
+    if (!id || !adminUserId || actionLoading || !isReasonValid(suspendReason)) return;
     setActionLoading(true);
     try {
-      await corporateService.suspendAccount(id, adminUserId, suspendReason);
+      await corporateService.suspendAccount(id, adminUserId, suspendReason.trim());
       closeSuspend();
       await fetchData();
       showToast('success', t('businesses.suspended_success', { defaultValue: 'Empresa suspendida' }));
@@ -431,7 +432,7 @@ export default function BusinessDetailPage() {
         actions={
           <>
             <DialogButton onClick={closeReject} disabled={actionLoading}>{t('common.cancel')}</DialogButton>
-            <DialogButton tone="danger" onClick={handleReject} disabled={actionLoading}>{t('businesses.reject')}</DialogButton>
+            <DialogButton tone="danger" onClick={handleReject} disabled={actionLoading || !isReasonValid(rejectReason)}>{t('businesses.reject')}</DialogButton>
           </>
         }
       >
@@ -458,7 +459,7 @@ export default function BusinessDetailPage() {
         actions={
           <>
             <DialogButton onClick={closeSuspend} disabled={actionLoading}>{t('common.cancel')}</DialogButton>
-            <DialogButton tone="danger" onClick={handleSuspend} disabled={actionLoading}>{t('businesses.suspend')}</DialogButton>
+            <DialogButton tone="danger" onClick={handleSuspend} disabled={actionLoading || !isReasonValid(suspendReason)}>{t('businesses.suspend')}</DialogButton>
           </>
         }
       >

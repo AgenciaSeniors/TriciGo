@@ -143,7 +143,7 @@ export default function BusinessesPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('businesses.page_eyebrow', { defaultValue: 'Crecimiento · aliados' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('businesses.title', { defaultValue: 'Empresas aliadas' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -172,6 +172,12 @@ export default function BusinessesPage() {
           icon: Building2,
           title: t('businesses.empty_title', { defaultValue: 'Sin empresas aliadas' }),
           body: t('businesses.empty_body', { defaultValue: 'Cuando se sume una cuenta corporativa, va a aparecer aquí.' }),
+        }}
+        // Each state is a filter: «Sin empresas aliadas» under «Suspendidas» would be false.
+        filtered={tab !== 'all'}
+        onClearFilters={() => {
+          setTab('all');
+          setPage(0);
         }}
         rowHref={(a) => `/businesses/${a.id}`}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore }}

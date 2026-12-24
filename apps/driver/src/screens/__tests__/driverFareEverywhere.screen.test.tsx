@@ -117,6 +117,10 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     const cash = c.ride.payment_method === 'cash' ? c.ride.final_fare_cup : c.ride.payment_method === 'mixed' ? c.ride.cash_amount_cup : null;
     if (cash) expect(screenText()).toContain(`Cobrar ${cash.toLocaleString('en-US')} CUP en efectivo`);
     else expect(screenText()).not.toContain('en efectivo');
+    const company = 'Lo paga la empresa. No cobres efectivo.';
+    const wallet = 'Ya se pagó con TriciCoin. No cobres efectivo.';
+    const said = [company, wallet].filter((text) => screenText().includes(text));
+    expect(said).toEqual(c.ride.payment_method === 'corporate' ? [company] : c.ride.payment_method === 'tricicoin' ? [wallet] : []);
 
     await press(getButton('Descargar recibo'));
     const html = vi.mocked(Print.printToFileAsync).mock.calls.at(-1)![0]!.html!;
@@ -166,6 +170,44 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     await waitFor(() => expect(screenText()).toContain(`${label}850 CUP`));
     expect(screenText()).toContain('+170 CUP');
     expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
+  });
+
+  // A ride that ends with no cash to ask for said nothing, and the driver could ask for it.
+  it.each([
+    ['es', 'Lo paga la empresa. No cobres efectivo.', 'Ya se pagó con TriciCoin. No cobres efectivo.'],
+    ['en', "The company pays for it. Don't collect cash.", "Already paid with TriciCoin. Don't collect cash."],
+    ['pt', 'A empresa paga. Não cobre em dinheiro.', 'Já foi pago com TriciCoin. Não cobre em dinheiro.'],
+  ] as const)('in %s, the end of the trip says when there is no cash to collect', async (language, company, wallet) => {
+    await i18n.changeLanguage(language);
+    for (const [name, text] of [['paid by a company with a lower commission', company], ['with a promotion, in TriciCoin', wallet]] as const) {
+      show(named(name));
+      const screen = await renderScreen(TripCompleteView);
+      await waitFor(() => getByText(text));
+      await screen.unmount();
+    }
+  });
+
+  const mixedRide = named('mixed payment with a promotion and a tip');
+  it.each([
+    ['the wallet paid a mixed ride whole', { wallet_amount_cup: mixedRide.ride.final_fare_cup, cash_amount_cup: 0 }, true],
+    // The two columns start at 0: until the charge writes them, nobody knows how much is cash.
+    ['a mixed ride whose parts are not written yet', { wallet_amount_cup: 0, cash_amount_cup: 0 }, false],
+    ['a TriciCoin ride the server has not charged yet', { payment_method: 'tricicoin', final_fare_cup: null, wallet_amount_cup: null, cash_amount_cup: null }, false],
+  ] as const)('%s', async (_, over, says) => {
+    show({ ...mixedRide, ride: { ...mixedRide.ride, ...over } } as FareRideCase);
+    await renderScreen(TripCompleteView);
+    await flush();
+    expect(screenText().includes('Ya se pagó con TriciCoin. No cobres efectivo.')).toBe(says);
+    expect(screenText()).not.toContain('Cobrar');
+  });
+
+  it('Ganancias: a long label gives way to its amount instead of pushing it off the card', async () => {
+    show(named('with a promotion, in TriciCoin'));
+    await renderScreen(EarningsScreen);
+    await waitFor(() => getByText('Subsidio de la promoción'));
+    // jsdom has no layout. On a phone a text without flexShrink keeps its whole width: at 360 dp
+    // this label and "No se pudo leer" did not fit side by side.
+    expect(getComputedStyle(getByText('Subsidio de la promoción')).flexShrink).toBe('1');
   });
 
   it('a canceled ride: nothing was charged, and there is no commission', async () => {

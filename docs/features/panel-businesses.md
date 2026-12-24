@@ -46,6 +46,10 @@ relationship to the account. The latter compares the invitation with
 the fields shown to the reviewer. Both require at least three trimmed
 characters for a rejection. On FLEET_MEMBER_CHANGED the component
 reloads the invitations and prompts the reviewer to check the changes.
+The panel asks the same of every company, fleet or not, to reject or to
+suspend it (`isReasonValid`): the button stays off without a reason, and
+the reason is sent without the spaces around it. A rejected company reads
+its reason in the app and on the web.
 
 For an offline check, compare a pending ordinary account and a linked
 fleet for both roles. Include a pending driver on an approved account,
