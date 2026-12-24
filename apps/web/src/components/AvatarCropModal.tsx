@@ -1,298 +1,218 @@
 'use client';
 
-/**
- * AvatarCropModal — web equivalent of mobile
- * `apps/client/src/components/AvatarCropModal.tsx`.
- *
- * Renders a fullscreen overlay with:
- *   - A 320×320 viewport showing the picked image
- *   - A circular guide overlay (the actual crop region)
- *   - Drag (mouse + touch) to reposition the image inside the viewport
- *   - A zoom slider (1.0 .. 3.0×)
- *   - Listo / Cancelar buttons in the top bar
- *
- * On confirm, draws the cropped square to a 384×384 canvas and produces
- * a JPEG blob at q=0.7 — identical output spec to mobile (~25-40 KB)
- * so the avatars bucket sees consistent file sizes regardless of the
- * upload source.
- */
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useTranslation } from '@tricigo/i18n/web';
+// The square of a photo that becomes the avatar. The same 384 × 384 JPEG as the
+// app (apps/client/src/components/AvatarCropModal.tsx), some 40 KB whatever the
+// size of the photo.
+//
+// It used to be a black screen for the mouse: no focus, no Escape, no way to
+// move the photo with a keyboard, two fingers made it jump, the zoom left the
+// face to one side, and a file the browser cannot open (an iPhone's HEIC) was
+// an empty square with a "Listo" that did nothing (TG-17).
 
-const FRAME_SIZE = 320;
-const FRAME_RADIUS = FRAME_SIZE / 2;
-// Output spec mirrors mobile (apps/client/src/components/AvatarCropModal.tsx:23-24).
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { useTranslation } from '@tricigo/i18n/web';
+import { FormMessage } from '@/components/FormField';
+import { Button } from '@/components/ui/Button';
+import styles from '@/components/ui/ui.module.css';
+import { cropSquare, insidePhoto, MAX_ZOOM, MIN_ZOOM, movePhoto, photoBox, WHOLE_PHOTO, type CropView, type PhotoSize } from '@/lib/photoCrop';
+import { useModalFocus } from '@/lib/useModalFocus';
+
 const OUTPUT_SIZE = 384;
 const OUTPUT_QUALITY = 0.7;
 
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 3;
+/** How much of the frame an arrow key moves the photo. */
+const KEY_STEP = 0.05;
+const ARROWS: Partial<Record<string, { x: number; y: number }>> = {
+  ArrowLeft: { x: -KEY_STEP, y: 0 },
+  ArrowRight: { x: KEY_STEP, y: 0 },
+  ArrowUp: { x: 0, y: -KEY_STEP },
+  ArrowDown: { x: 0, y: KEY_STEP },
+};
+/** A finger that moved less than this, in pixels, tapped. */
+const TAP_SLOP = 6;
 
-export interface AvatarCropModalProps {
-  /** Object URL of the picked image (e.g. `URL.createObjectURL(file)`). */
-  imageUrl: string | null;
-  visible: boolean;
+type Fingers = Map<number, { x: number; y: number }>;
+
+/** The middle of the fingers on the photo, and how far apart they are. */
+function grip(fingers: Fingers) {
+  const [a, b] = [...fingers.values()];
+  if (!a) return { x: 0, y: 0, spread: 0 };
+  if (!b) return { ...a, spread: 0 };
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
+interface AvatarCropModalProps {
+  /** Object URL of the picked file. */
+  imageUrl: string;
   onCancel: () => void;
-  /** Called with a JPEG Blob ready to upload to Supabase storage. */
-  onConfirm: (blob: Blob) => void | Promise<void>;
+  /** The file is not a photo this browser can open. */
+  onUnreadable: () => void;
+  /** Saves the JPEG. If it fails, the dialog stays open to try again. */
+  onConfirm: (blob: Blob) => Promise<void>;
 }
 
-function clamp(v: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, v));
-}
-
-export function AvatarCropModal({ imageUrl, visible, onCancel, onConfirm }: AvatarCropModalProps) {
+export function AvatarCropModal({ imageUrl, onCancel, onUnreadable, onConfirm }: AvatarCropModalProps) {
   const { t } = useTranslation('web');
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const [imgDims, setImgDims] = useState<{ w: number; h: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  const [processing, setProcessing] = useState(false);
+  const titleId = useId();
+  const hintId = useId();
+  const zoomId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [photo, setPhoto] = useState<PhotoSize | null>(null);
+  const [view, setView] = useState<CropView>(WHOLE_PHOTO);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fingers = useRef<Fingers>(new Map());
+  const travelled = useRef(0);
 
-  // Layout: shorter side fills the frame, longer side overflows. The
-  // user pans/zooms to choose the crop region. Zoom multiplies the
-  // base displayed size.
-  const layout = useMemo(() => {
-    if (!imgDims) return { displayW: FRAME_SIZE, displayH: FRAME_SIZE };
-    const ar = imgDims.w / imgDims.h;
-    let baseW: number, baseH: number;
-    if (ar >= 1) {
-      baseH = FRAME_SIZE;
-      baseW = FRAME_SIZE * ar;
-    } else {
-      baseW = FRAME_SIZE;
-      baseH = FRAME_SIZE / ar;
-    }
-    return { displayW: baseW * zoom, displayH: baseH * zoom };
-  }, [imgDims, zoom]);
+  function cancel() {
+    if (!saving) onCancel();
+  }
+  useModalFocus(panelRef, panelRef, cancel);
 
-  const maxOffsetX = Math.max(0, (layout.displayW - FRAME_SIZE) / 2);
-  const maxOffsetY = Math.max(0, (layout.displayH - FRAME_SIZE) / 2);
-
-  // Keep position inside bounds when zoom changes (zooming out from a
-  // panned-to-edge position would otherwise leave a gap inside the frame).
+  // A photo that was decoded before React attached onLoad.
   useEffect(() => {
-    setPos((p) => ({ x: clamp(p.x, -maxOffsetX, maxOffsetX), y: clamp(p.y, -maxOffsetY, maxOffsetY) }));
-  }, [maxOffsetX, maxOffsetY]);
-
-  // Reset whenever a new image arrives.
-  useEffect(() => {
-    if (visible && imageUrl) {
-      setZoom(1);
-      setPos({ x: 0, y: 0 });
-    }
-  }, [visible, imageUrl]);
-
-  // ── Drag (mouse + touch) ──
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; basePos: { x: number; y: number } }>({
-    active: false, startX: 0, startY: 0, basePos: { x: 0, y: 0 },
-  });
-
-  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (processing) return;
-    (e.target as HTMLDivElement).setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      basePos: { ...pos },
-    };
-  }, [pos, processing]);
-
-  const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    setPos({
-      x: clamp(dragRef.current.basePos.x + dx, -maxOffsetX, maxOffsetX),
-      y: clamp(dragRef.current.basePos.y + dy, -maxOffsetY, maxOffsetY),
-    });
-  }, [maxOffsetX, maxOffsetY]);
-
-  const onPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    dragRef.current.active = false;
-    try { (e.target as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* noop */ }
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0) setPhoto({ w: img.naturalWidth, h: img.naturalHeight });
   }, []);
 
-  // ── Confirm: draw cropped + resized to 384×384 JPEG ──
-  const handleConfirm = useCallback(async () => {
-    if (!imgRef.current || !imgDims || processing) return;
-    setProcessing(true);
+  function move(by: { x: number; y: number }, scale?: number, from?: { x: number; y: number }) {
+    if (!photo || saving) return;
+    setView((now) => movePhoto(photo, now, by, scale, from));
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    // The mouse's other buttons, and a third finger, do nothing.
+    if (event.button > 0 || fingers.current.size === 2) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    // A second finger is a pinch, not a tap.
+    travelled.current = fingers.current.size === 0 ? 0 : TAP_SLOP;
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (!fingers.current.has(event.pointerId)) return;
+    const from = grip(fingers.current);
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const to = grip(fingers.current);
+    travelled.current += Math.hypot(to.x - from.x, to.y - from.y);
+    const { left, top, width: side } = event.currentTarget.getBoundingClientRect();
+    if (!side) return;
+    move(
+      { x: (to.x - from.x) / side, y: (to.y - from.y) / side },
+      from.spread ? to.spread / from.spread : 1,
+      { x: (from.x - left) / side - 0.5, y: (from.y - top) / side - 0.5 },
+    );
+  }
+
+  function onPointerEnd(event: PointerEvent<HTMLDivElement>) {
+    if (!fingers.current.delete(event.pointerId) || event.type === 'pointercancel') return;
+    if (fingers.current.size > 0 || travelled.current >= TAP_SLOP) return;
+    // A tap brings that point to the middle: the way without dragging.
+    const { left, top, width: side } = event.currentTarget.getBoundingClientRect();
+    if (side) move({ x: 0.5 - (event.clientX - left) / side, y: 0.5 - (event.clientY - top) / side });
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const by = ARROWS[event.key];
+    if (!by) return;
+    // Not the scroll of the dialog.
+    event.preventDefault();
+    move(by);
+  }
+
+  async function confirm() {
+    if (!photo || !imgRef.current || saving) return;
+    setSaving(true);
+    setFailed(false);
     try {
-      // Frame center in display space, after pan.
-      const frameCenterDispX = layout.displayW / 2 - pos.x;
-      const frameCenterDispY = layout.displayH / 2 - pos.y;
-      const halfFrameDisp = FRAME_SIZE / 2;
-      const cropDispOriginX = frameCenterDispX - halfFrameDisp;
-      const cropDispOriginY = frameCenterDispY - halfFrameDisp;
-
-      // Convert displayed-pixel space → original-image-pixel space.
-      const scale = imgDims.w / layout.displayW;
-      const cropImagePx = FRAME_SIZE * scale;
-      const originX = clamp(cropDispOriginX * scale, 0, Math.max(0, imgDims.w - cropImagePx));
-      const originY = clamp(cropDispOriginY * scale, 0, Math.max(0, imgDims.h - cropImagePx));
-      const safeSize = Math.min(cropImagePx, imgDims.w - originX, imgDims.h - originY);
-
       const canvas = document.createElement('canvas');
       canvas.width = OUTPUT_SIZE;
       canvas.height = OUTPUT_SIZE;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Canvas 2D context unavailable');
-      ctx.drawImage(
-        imgRef.current,
-        originX, originY, safeSize, safeSize,    // source rect
-        0, 0, OUTPUT_SIZE, OUTPUT_SIZE,           // destination rect
-      );
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, 'image/jpeg', OUTPUT_QUALITY),
-      );
+      // JPEG has no transparency: without this, a logo in PNG comes out on black.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+      const { x, y, side } = cropSquare(photo, view);
+      ctx.drawImage(imgRef.current, x, y, side, side, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob(resolve, 'image/jpeg', OUTPUT_QUALITY);
+      });
       if (!blob) throw new Error('Failed to encode JPEG');
       await onConfirm(blob);
     } catch (err) {
-      // Surface to the caller via console — the modal stays open so the
-      // user can retry without re-picking.
-      // eslint-disable-next-line no-console
-      console.error('[AvatarCropModal] crop failed', err);
+      console.error('Error saving the photo:', err);
+      setFailed(true);
     } finally {
-      setProcessing(false);
+      setSaving(false);
     }
-  }, [imgDims, layout, pos, processing, onConfirm]);
+  }
 
-  if (!visible || !imageUrl) return null;
+  const box = photo ? photoBox(photo, view) : null;
+  const percent = (part: number) => `${part * 100}%`;
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('profile.crop_title', { defaultValue: 'Ajustar foto' })}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 9999,
-        background: 'rgba(0,0,0,0.96)',
-        display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center',
-        padding: '1rem',
-      }}
-    >
-      {/* Top bar */}
-      <div style={{
-        position: 'absolute', top: 0, left: 0, right: 0,
-        padding: '1rem',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      }}>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={processing}
-          aria-label={t('common.cancel', { defaultValue: 'Cancelar' })}
-          style={{
-            background: 'transparent', border: 0, color: '#fff',
-            fontSize: '1.5rem', cursor: processing ? 'default' : 'pointer',
-            padding: '0.5rem', lineHeight: 1,
-          }}
-        >
-          ✕
-        </button>
-        <span style={{ color: '#fff', fontWeight: 600, fontSize: '1rem' }}>
-          {t('profile.crop_title', { defaultValue: 'Ajustar foto' })}
-        </span>
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={processing}
-          aria-label={t('common.done', { defaultValue: 'Listo' })}
-          style={{
-            background: 'transparent', border: 0,
-            color: processing ? '#888' : '#FF4D00',
-            fontSize: '1rem', fontWeight: 700,
-            cursor: processing ? 'default' : 'pointer',
-            padding: '0.5rem',
-          }}
-        >
-          {processing
-            ? t('common.processing', { defaultValue: 'Procesando…' })
-            : t('common.done', { defaultValue: 'Listo' })}
-        </button>
-      </div>
-
-      {/* Crop viewport — fixed FRAME_SIZE square; image positioned absolute
-          and translated by `pos`. Pointer events are captured on the
-          viewport itself so dragging works regardless of which part of
-          the image (or even outside it) the user grabs. */}
-      <div
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        style={{
-          position: 'relative',
-          width: FRAME_SIZE,
-          height: FRAME_SIZE,
-          overflow: 'hidden',
-          touchAction: 'none', // disable scroll/refresh while dragging
-          cursor: 'grab',
-          userSelect: 'none',
-        }}
-      >
-        <img
-          ref={imgRef}
-          src={imageUrl}
-          alt=""
-          onLoad={(e) => {
-            const el = e.currentTarget;
-            setImgDims({ w: el.naturalWidth, h: el.naturalHeight });
-          }}
-          draggable={false}
-          style={{
-            position: 'absolute',
-            width: layout.displayW,
-            height: layout.displayH,
-            left: (FRAME_SIZE - layout.displayW) / 2 + pos.x,
-            top: (FRAME_SIZE - layout.displayH) / 2 + pos.y,
-            objectFit: 'cover',
-            pointerEvents: 'none',
-            userSelect: 'none',
-          }}
-        />
-
-        {/* Circular frame outline — non-interactive overlay. */}
+  return createPortal(
+    <div className={styles.overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) cancel(); }}>
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={styles.dialog}>
+        <h2 id={titleId} className={styles.dialogTitle}>{t('profile.crop_title')}</h2>
         <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute', inset: 0,
-            borderRadius: FRAME_RADIUS,
-            border: '3px solid rgba(255,255,255,0.95)',
-            pointerEvents: 'none',
-            boxShadow: '0 0 0 9999px rgba(0,0,0,0.5)',
-          }}
-        />
+          role="group"
+          tabIndex={0}
+          aria-label={t('account.crop_photo')}
+          aria-describedby={hintId}
+          className={styles.cropFrame}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          onKeyDown={onKeyDown}
+        >
+          <img
+            ref={imgRef}
+            src={imageUrl}
+            alt=""
+            draggable={false}
+            onLoad={(event) => {
+              const { naturalWidth: w, naturalHeight: h } = event.currentTarget;
+              // An SVG without a size has none.
+              if (w > 0 && h > 0) setPhoto({ w, h });
+              else onUnreadable();
+            }}
+            onError={onUnreadable}
+            style={box
+              ? { width: percent(box.width), height: percent(box.height), left: percent(box.left), top: percent(box.top) }
+              : { visibility: 'hidden' }}
+          />
+        </div>
+        <p id={hintId} className={styles.cropHint}>{t('profile.crop_hint')}</p>
+        <label htmlFor={zoomId} className={styles.cropZoom}>
+          <span>{t('profile.crop_zoom')}</span>
+          <input
+            id={zoomId}
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={0.05}
+            value={view.zoom}
+            aria-valuetext={`${view.zoom.toFixed(1)}×`}
+            disabled={!photo}
+            onChange={(event) => {
+              const zoom = Number(event.target.value);
+              if (photo && !saving) setView((now) => insidePhoto(photo, { ...now, zoom }));
+            }}
+          />
+        </label>
+        {failed && <FormMessage tone="error">{t('account.photo_failed')}</FormMessage>}
+        <div className={styles.dialogActions}>
+          <Button onClick={cancel} disabled={saving}>{t('common.cancel')}</Button>
+          <Button look="primary" busy={saving} disabled={!photo} onClick={() => { void confirm(); }}>
+            {saving ? t('account.photo_saving') : t('account.crop_use')}
+          </Button>
+        </div>
       </div>
-
-      {/* Zoom slider */}
-      <div style={{ marginTop: '1.5rem', width: FRAME_SIZE, display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-        <span style={{ color: 'rgba(255,255,255,0.75)', fontSize: '0.75rem' }} aria-hidden="true">−</span>
-        <input
-          type="range"
-          min={MIN_ZOOM}
-          max={MAX_ZOOM}
-          step={0.01}
-          value={zoom}
-          onChange={(e) => setZoom(parseFloat(e.target.value))}
-          aria-label={t('profile.crop_zoom', { defaultValue: 'Zoom' })}
-          style={{ flex: 1, accentColor: '#FF4D00' }}
-        />
-        <span style={{ color: 'rgba(255,255,255,0.75)', fontSize: '0.75rem' }} aria-hidden="true">+</span>
-      </div>
-
-      {/* Hint */}
-      <p style={{
-        color: 'rgba(255,255,255,0.75)',
-        marginTop: '1rem',
-        textAlign: 'center',
-        padding: '0 1rem',
-        fontSize: '0.875rem',
-      }}>
-        {t('profile.crop_hint', { defaultValue: 'Arrastra la imagen y usa el zoom para centrar tu cara en el círculo.' })}
-      </p>
-    </div>
+    </div>,
+    document.body,
   );
 }

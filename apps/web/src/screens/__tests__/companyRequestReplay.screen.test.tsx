@@ -37,7 +37,7 @@ beforeEach(() => {
 
 const routes = [
   { route: '/empresas/registro', Page: Registration as ComponentType, name: 'Ej: Hotel Habana Libre', showsResult: true },
-  { route: '/profile/corporate', Page: Corporate as ComponentType, name: 'Ej: Hotel Palmares S.A.', showsResult: false },
+  { route: '/profile/corporate', Page: Corporate as ComponentType, name: 'Ej: Hotel Habana Libre', showsResult: false },
 ];
 
 async function fillAndSend(name: string) {
@@ -281,7 +281,7 @@ describe('/empresas/registro confirms only what the server accepted', () => {
 
 // B4 of the review: the profile keeps the confirmation when the status read fails.
 describe('/profile/corporate after the status read fails', () => {
-  const field = 'Ej: Hotel Palmares S.A.';
+  const field = 'Ej: Hotel Habana Libre';
 
   it('keeps the confirmation after a replay, and drops the pointer only when the status shows it', async () => {
     const server = await companyRequestServer('after');
@@ -349,10 +349,27 @@ describe.each(routes)('Session change on $route', ({ Page, name, showsResult }) 
     expect(window.localStorage.getItem(storageKey)).toBe(key);
     server.holds.submit = null;
     // The first account recovers it when it signs in again and opens the page.
-    await switchTo(server, companyApplicant);
     await page.unmount();
+    await switchTo(server, companyApplicant);
     await renderScreen(Page);
     await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+    expect(server.committed).toHaveLength(1);
+  });
+
+  // #2063: they came back to the filled form, as if nothing had been sent.
+  it('shows the request that arrived meanwhile when its account comes back, without a new send', async () => {
+    const server = await companyRequestServer('none');
+    const held = gate();
+    server.holds.submit = held;
+    await renderScreen(Page);
+    await fillAndSend(name);
+    await waitFor(() => expect(server.backend.requests.filter(r => r.path.startsWith(companyKeyedRequestPath))).toHaveLength(1));
+    await switchTo(server, otherApplicant);
+    held.open();
+    await waitFor(() => expect(server.committed).toHaveLength(1));
+    await switchTo(server, companyApplicant);
+    await waitFor(() => expect(screenText()).toContain(tr('web:corporate_request.result_title_pending')));
+    expect(document.querySelector('form')).toBeNull();
     expect(server.committed).toHaveLength(1);
   });
 
@@ -374,7 +391,7 @@ describe.each(routes)('Session change on $route', ({ Page, name, showsResult }) 
 // empty. The confirmation stays (approved), the pointer stays, no new form,
 // and every retry keeps one account.
 describe.each(['replay', 'recover'] as const)('/profile/corporate, approved before the list has it (%s)', (path) => {
-  const field = 'Ej: Hotel Palmares S.A.';
+  const field = 'Ej: Hotel Habana Libre';
   it('keeps the confirmation and the pointer, never a new form', async () => {
     const server = await companyRequestServer('after');
     const first = await renderScreen(Corporate);
@@ -406,7 +423,7 @@ describe.each(['replay', 'recover'] as const)('/profile/corporate, approved befo
 // still empty. Another account (or no session) must never see A's approval or
 // company name, A's pointer stays, and A sees its own request again.
 describe.each(['other account', 'signed out'] as const)('/profile/corporate, approved for A, then %s', (change) => {
-  const field = 'Ej: Hotel Palmares S.A.';
+  const field = 'Ej: Hotel Habana Libre';
   it('hides the approval and the company name, keeps the key, and A recovers it', async () => {
     const server = await companyRequestServer('after');
     const first = await renderScreen(Corporate);
@@ -447,7 +464,7 @@ describe.each(['other account', 'signed out'] as const)('/profile/corporate, app
 
 function contactField() {
   const label = Array.from(document.querySelectorAll('label'))
-    .find(node => node.textContent === 'Nombre del responsable');
+    .find(node => node.textContent === tr('web:corporate_form.contact_name_label'));
   expect(label).toBeDefined();
   return document.getElementById(label!.htmlFor) as HTMLInputElement;
 }

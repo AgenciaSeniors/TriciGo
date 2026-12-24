@@ -33,4 +33,4 @@ In the app list you can change automatic sharing. To correct the name, the phone
 
 ## On the website
 
-Use **+ Add contact** and confirm with **Add**. Automatic sharing is turned on. From the list you can change **Share trip automatically** and **Emergency contact**.
+Use **Add contact** and confirm with **Add**. Automatic sharing is turned on. From the list you can change **Share trip automatically** and **Emergency contact**.

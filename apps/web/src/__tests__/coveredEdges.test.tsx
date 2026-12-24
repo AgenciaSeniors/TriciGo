@@ -206,8 +206,8 @@ describe('the top of the site', () => {
 // 6px) that added up to the scroll-padding of the whole site.
 describe('no page corrects the header on its own', () => {
   const SHARED = ['app/globals.css', 'lib/coveredEdges.ts'];
-  /** Air around their own messages and buttons, not the height of the header. */
-  const OWN_AIR = ['app/profile/saved-locations/page.tsx', 'components/ConfirmDialog.tsx'];
+  /** Air around its own buttons, not the height of the header. */
+  const OWN_AIR = ['components/ConfirmDialog.tsx'];
 
   it('only the shared rules have a scroll margin or padding', () => {
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
