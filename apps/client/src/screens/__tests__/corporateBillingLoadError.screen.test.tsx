@@ -9,9 +9,11 @@
 // ============================================================
 
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { AppState } from 'react-native';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const checkout = vi.hoisted(() => ({ present: vi.fn(async () => undefined), prewarm: vi.fn(async () => undefined) }));
@@ -151,6 +153,19 @@ describe('Facturación: a read that fails', { timeout: 30_000 }, () => {
     expect(screenText()).toMatch(amount('12[.,]?345'));
   });
 
+  it.each([
+    ['the month', () => { month[A.id] = () => new Promise<Response>(() => undefined); }, amount('12[.,]?345')],
+    ['the balance', () => { balance[A.id] = () => new Promise<Response>(() => undefined); }, amount('8[.,]?500')],
+  ])('%s takes long: what is read shows without waiting for it', async (_what, hold, other) => {
+    hold();
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await waitFor(() => expect(screenText()).toMatch(other));
+    expect(screenText()).toContain(tr('loading'));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
   it('a real 0 is shown as 0, and a company without a budget says so, not −1', async () => {
     companies = [B];
     month[B.id] = rides();
@@ -273,5 +288,93 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     balance[A.id] = available(27345);
     await press(getButton(RETRY()));
     await waitFor(() => expect(screenText()).toMatch(amount('27[.,]?345')));
+  });
+
+  it('a credited payment takes away the balance of every company that pays from that wallet', async () => {
+    companies = [A, B];
+    vi.spyOn(paymentService, 'createRechargeIntent').mockResolvedValue({ intentId: 'intent-1', redirectUrl: 'https://pay.test/1' } as never);
+    vi.spyOn(paymentService, 'pollIntentStatus').mockResolvedValue({ status: 'completed', corporate_account_id: A.id } as never);
+    await renderScreen(CorporateProfileScreen);
+    await openBilling(1);
+    await waitFor(() => expect(screenText()).toMatch(amount('777')));
+    await openBilling(0);
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    balance[A.id] = available(27345);
+    const sibling = gate();
+    balance[B.id] = sibling.after(available(27345));
+    await typeInto(getField(r('recharge_amount_usd')), '150');
+    await press(getButton(r('recharge_btn')));
+    await waitFor(() => expect(screenText()).toMatch(amount('27[.,]?345')), 5_000);
+    await openBilling(1);
+    await settle();
+    expect(screenText()).not.toMatch(amount('777'));
+    await sibling.open();
+    await waitFor(() => expect(screenText()).toMatch(amount('27[.,]?345')));
+  });
+
+  it('back from the payment page, the payment is asked about once the companies are read', async () => {
+    const list = gate();
+    backend.onPath('/rest/v1/corporate_employees', list.after((req) =>
+      restRowsResponse(req, companies.map((c) => ({ role: 'admin', corporate_account_id: c.id, corporate_accounts: c })))));
+    const poll = vi.spyOn(paymentService, 'pollIntentStatus').mockResolvedValue({ status: 'completed', corporate_account_id: A.id } as never);
+    poll.mockClear();
+    setSearchParams({ intent: 'intent-1' });
+    await renderScreen(CorporateProfileScreen);
+    await settle();
+    expect(poll).not.toHaveBeenCalled();
+    await list.open();
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')), 5_000);
+    expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it('back on the screen, an open section is read again', async () => {
+    const listeners: Array<(state: string) => void> = [];
+    const spy = vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, fn: (state: string) => void) => {
+      listeners.push(fn);
+      return { remove: () => undefined };
+    }) as never);
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
+    balance[A.id] = available(20000);
+    month[A.id] = rides(300, 200, 100);
+    await act(async () => { for (const fn of listeners) { fn('background'); fn('active'); } });
+    await waitFor(() => expect(screenText()).toMatch(amount('20[.,]?000')));
+    expect(screenText()).toMatch(amount('600'));
+    spy.mockRestore();
+  });
+});
+
+describe('Facturación: the month ends', { timeout: 30_000 }, () => {
+  const at = (iso: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)); };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a read that fails does not show the old month's figures as the last ones known", async () => {
+    at('2026-12-31T23:59:30');
+    await backend.signIn({ id: USER });
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await loaded();
+    await press(queryAllButtons(BILLING())[0]!);
+    at('2027-01-01T00:00:30');
+    month[A.id] = failure;
+    await press(queryAllButtons(BILLING())[0]!);
+    await waitFor(() => expect(screenText()).toContain(BILLING_ERROR()));
+    expect(screenText()).not.toMatch(amount('500'));
+    expect(screenText()).not.toContain(OLD_MONTH());
+  });
+
+  it('with the section open, the new month is read at the next change of the screen', async () => {
+    at('2026-12-31T23:59:30');
+    await backend.signIn({ id: USER });
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await loaded();
+    expect(screenText()).toMatch(amount('500'));
+    at('2027-01-01T00:00:30');
+    month[A.id] = rides(70);
+    await typeInto(getField(r('recharge_amount_usd')), '1');
+    await waitFor(() => expect(screenText()).toMatch(amount('70')));
+    expect(screenText()).not.toMatch(amount('500'));
   });
 });

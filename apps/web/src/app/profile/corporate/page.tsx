@@ -31,7 +31,13 @@ type AccountWithMeta = CorporateAccount & {
   role: CorporateEmployeeRole | null;
 };
 const NO_ACCOUNTS: AccountWithMeta[] = [];
-type CompanyMonth = { summary: CorporateBillingSummary; rides: CorporateRide[] };
+/** `of`: the month these figures were read for. They are not the ones of another month. */
+type CompanyMonth = { of: string; summary: CorporateBillingSummary; rides: CorporateRide[] };
+/** The month getBillingSummary reads, on this browser's clock. */
+const monthNow = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${now.getMonth()}`;
+};
 type RequestBranch = 'loading' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'form' | 'hidden';
 
 /** `lastKnown`: a newer read failed after this one, and the page says so. */
@@ -81,6 +87,8 @@ export default function CorporatePage() {
   // previous account is never shown as the current one's.
   const [accountsRead, setAccountsRead] = useState<{ ownerId: string; list: AccountWithMeta[] } | null>(null);
   const accounts = pageLive && accountsRead?.ownerId === sessionUserId ? accountsRead.list : NO_ACCOUNTS;
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
   const setAccounts = useCallback((update: (prev: AccountWithMeta[]) => AccountWithMeta[]) => {
     setAccountsRead((prev) => (prev ? { ...prev, list: update(prev.list) } : prev));
   }, []);
@@ -119,7 +127,7 @@ export default function CorporatePage() {
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
   // Per company, like the balances: a value of null when the read failed, undefined while it is
   // read, `lastKnown` when the newest read failed and these figures are from before it (TG-459).
-  const [companyMonths, setCompanyMonths] = useState<Record<string, { value: CompanyMonth | null; lastKnown: boolean } | undefined>>({});
+  const [companyMonths, setCompanyMonths] = useState<Record<string, { value: CompanyMonth | null; lastKnown: boolean; retrying?: boolean } | undefined>>({});
   const monthReadsRef = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
 
   // Opening the section again and "Reintentar" read while another read may be on
@@ -128,13 +136,15 @@ export default function CorporatePage() {
   const readMonth = async (accountId: string) => {
     const reads = (monthReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
     const mine = ++reads.started;
+    const of = monthNow();
     let value: CompanyMonth | null = null;
     try {
       const [summary, rides] = await Promise.all([
         corporateService.getBillingSummary(accountId),
         corporateService.getCorporateRides(accountId, 0, 10),
       ]);
-      value = { summary, rides };
+      // The month ended while it was read: these are not its figures.
+      if (of === monthNow()) value = { of, summary, rides };
     } catch (err) {
       console.warn('Failed to load company billing:', err);
     }
@@ -145,7 +155,8 @@ export default function CorporatePage() {
       setCompanyMonths((prev) => ({ ...prev, [accountId]: { value, lastKnown: mine < reads.failed } }));
     } else if (mine === reads.started) {
       setCompanyMonths((prev) => {
-        const kept = prev[accountId]?.value ?? null;
+        const before = prev[accountId]?.value;
+        const kept = before && before.of === monthNow() ? before : null;
         return { ...prev, [accountId]: { value: kept, lastKnown: kept !== null } };
       });
     }
@@ -157,10 +168,18 @@ export default function CorporatePage() {
     retryMonth(accountId);
   };
   const retryMonth = (accountId: string) => {
-    // A failed read says "loading" again; a month already read stays while it is read again.
-    setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId]?.value ? { value: prev[accountId].value, lastKnown: false } : undefined }));
+    // A failed read says "loading" again. A month already read stays while it is read again, and keeps
+    // saying that it is the last one known until a read answers.
+    setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId]?.value ? { ...prev[accountId], retrying: true } : undefined }));
     void readMonth(accountId);
   };
+  // The month ended with the section open: the new one is read.
+  const openMonth = billingAccountId ? companyMonths[billingAccountId]?.value : null;
+  const endedMonth = openMonth && openMonth.of !== monthNow() ? billingAccountId : null;
+  useEffect(() => {
+    if (endedMonth) retryMonth(endedMonth);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each month that ended
+  }, [endedMonth]);
 
   // Employee reports state
   const [reportsAccountId, setReportsAccountId] = useState<string | null>(null);
@@ -207,18 +226,17 @@ export default function CorporatePage() {
   // Every read of a company balance goes through here, because they overlap: the
   // list is read again when an approval arrives, "Reintentar", a credited
   // payment. An answer never replaces the one of a read that started later.
-  // `outdated`: the balance on screen is known to be old (a credit just came
-  // in), so a failure takes it away. Otherwise a failure keeps it as the last one known,
-  // and so does the answer of a read from before that failure.
-  const readBalance = useCallback(async (accountId: string, { outdated = false } = {}) => {
+  // A failure keeps the balance on screen as the last one known, and so does the answer of a read
+  // from before that failure.
+  const readBalance = useCallback(async (accountId: string) => {
     const reads = (balanceReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
     const mine = ++reads.started;
     const amount = await readCompanyBalance(accountId);
     if (amount === null) reads.failed = Math.max(reads.failed, mine);
-    if (mine < reads.shown) return;
-    if (amount !== null || outdated) {
+    if (mine <= reads.shown) return;
+    if (amount !== null) {
       reads.shown = mine;
-      setCorporateBalances((prev) => ({ ...prev, [accountId]: { amount, lastKnown: amount !== null && mine < reads.failed } }));
+      setCorporateBalances((prev) => ({ ...prev, [accountId]: { amount, lastKnown: mine < reads.failed } }));
     } else if (mine === reads.started) {
       setCorporateBalances((prev) => {
         const kept = prev[accountId]?.amount ?? null;
@@ -226,6 +244,16 @@ export default function CorporatePage() {
       });
     }
   }, []);
+
+  // A payment came in: what was read before it goes, also what is still on its way.
+  const readCredited = useCallback(async (accountIds: string[]) => {
+    for (const id of accountIds) {
+      const reads = (balanceReadsRef.current[id] ??= { started: 0, shown: 0, failed: 0 });
+      reads.shown = reads.started;
+    }
+    setCorporateBalances((prev) => ({ ...prev, ...Object.fromEntries(accountIds.map((id) => [id, undefined])) }));
+    await Promise.all(accountIds.map((id) => readBalance(id)));
+  }, [readBalance]);
 
   const loadAccounts = useCallback(async (uid: string) => {
     try {
@@ -251,9 +279,10 @@ export default function CorporatePage() {
     loadAccounts(userId);
   }, [userId, loadAccounts]);
 
-  // "Reintentar" under a company balance that could not be read.
+  // "Reintentar" under a company balance that could not be read, or is the last one known: that one
+  // stays, and says so, until a read answers.
   const retryBalance = (accountId: string) => {
-    setCorporateBalances((prev) => ({ ...prev, [accountId]: undefined }));
+    setCorporateBalances((prev) => ({ ...prev, [accountId]: prev[accountId]?.amount == null ? undefined : prev[accountId] }));
     void readBalance(accountId);
   };
 
@@ -474,7 +503,11 @@ export default function CorporatePage() {
       (async () => {
         const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
         if (!accountId) return;
-        await readBalance(accountId, { outdated: true });
+        // The companies of one creator share a wallet: this payment changed the balance of all.
+        const list = accountsRef.current;
+        const owner = list.find((a) => a.id === accountId)?.created_by;
+        const sharing = list.filter((a) => a.role === 'admin' && owner && a.created_by === owner).map((a) => a.id);
+        await readCredited(sharing.includes(accountId) ? sharing : [accountId, ...sharing]);
         if (cancelled) return;
         setRechargeSuccess(accountId);
         setRechargeAmount('');
@@ -758,7 +791,7 @@ export default function CorporatePage() {
             const isAdmin = acc.role === 'admin';
             const companyBalance = corporateBalances[acc.id];
             const monthRead = companyMonths[acc.id];
-            const month = monthRead && monthRead.value;
+            const month = monthRead?.value && monthRead.value.of !== monthNow() ? undefined : monthRead && monthRead.value;
             // The focus moves to the section: this button goes away while it reads.
             const monthRetry = (
               <button
@@ -767,6 +800,19 @@ export default function CorporatePage() {
                 onClick={(e) => {
                   e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
                   retryMonth(acc.id);
+                }}
+                style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+              >
+                {t('corporate_balance_retry')}
+              </button>
+            );
+            const balanceRetry = (
+              <button
+                type="button"
+                aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                  retryBalance(acc.id);
                 }}
                 style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
               >
@@ -841,17 +887,7 @@ export default function CorporatePage() {
                           <p role="alert" style={{ flexBasis: '100%', margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                             {t('corporate_balance_load_error')}
                           </p>
-                          <button
-                            type="button"
-                            aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
-                            onClick={(e) => {
-                              e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
-                              retryBalance(acc.id);
-                            }}
-                            style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
-                          >
-                            {t('corporate_balance_retry')}
-                          </button>
+                          {balanceRetry}
                         </>
                       ) : (
                         <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -868,12 +904,15 @@ export default function CorporatePage() {
                       >
                         {t('corporate_recharge_btn', { defaultValue: 'Recargar' })}
                       </button>
+                      {companyBalance?.lastKnown && (
+                        <>
+                          <p role="status" style={{ flexBasis: '100%', margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                            {t('rider:home.balance_last_known')}
+                          </p>
+                          {balanceRetry}
+                        </>
+                      )}
                     </div>
-                    {companyBalance?.lastKnown && (
-                      <p role="status" style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                        {t('rider:home.balance_last_known')}
-                      </p>
-                    )}
                     {rechargeAccountId === acc.id && (
                       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem', alignItems: 'center' }}>
                         <input
@@ -942,7 +981,7 @@ export default function CorporatePage() {
                                 <p role="status" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                                   {t('corporate_billing_last_known')}
                                 </p>
-                                {monthRetry}
+                                {!monthRead.retrying && monthRetry}
                               </>
                             )}
                             <div style={{ background: 'var(--bg-page)', border: '1px solid var(--border-light)', borderRadius: '0.6rem', padding: '0.85rem', marginBottom: '0.6rem' }}>

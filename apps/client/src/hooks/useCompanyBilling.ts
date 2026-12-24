@@ -11,22 +11,31 @@ type Part<T> = { value: T | null; lastKnown: boolean } | undefined;
 type Value<P extends PartName> = NonNullable<NonNullable<CompanyBilling[P]>['value']>;
 
 export interface CompanyBilling {
-  /** The month and the recent rides, read together. */
-  month: Part<{ summary: CorporateBillingSummary; rides: CorporateRide[] }>;
+  /** The month and the recent rides, read together. `of` is the month they were read for. */
+  month: Part<{ of: string; summary: CorporateBillingSummary; rides: CorporateRide[] }>;
   /** The company's available balance, in TriciCoin. */
   balance: Part<number>;
 }
 type PartName = keyof CompanyBilling;
 
+/** The month getBillingSummary reads, on this phone's clock. */
+const monthNow = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${now.getMonth()}`;
+};
+/** "Viajes este mes" of another month is not a figure of this one, not even as the last one known. */
+const isOld = (part: PartName, value: unknown) => part === 'month' && (value as { of: string }).of !== monthNow();
+
 const UNREAD: CompanyBilling = { month: undefined, balance: undefined };
 
 const READ: { [P in PartName]: (accountId: string) => Promise<Value<P>> } = {
   month: async (accountId) => {
+    const of = monthNow();
     const [summary, rides] = await Promise.all([
       corporateService.getBillingSummary(accountId),
       corporateService.getCorporateRides(accountId, 0, 10),
     ]);
-    return { summary, rides };
+    return { of, summary, rides };
   },
   balance: async (accountId) => (await walletService.getCorporateBalance(accountId)).available,
 };
@@ -42,33 +51,58 @@ export function useCompanyBilling() {
   const [billing, setBilling] = useState<Record<string, CompanyBilling>>({});
   // Reads per company and part: how many started, the newest one that decided what is shown and the newest one that failed.
   const reads = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
+  const countOf = (accountId: string, part: PartName) =>
+    (reads.current[`${accountId}:${part}`] ??= { started: 0, shown: 0, failed: 0 });
 
-  const readPart = useCallback(async <P extends PartName>(accountId: string, part: P, outdated: boolean) => {
-    const count = (reads.current[`${accountId}:${part}`] ??= { started: 0, shown: 0, failed: 0 });
+  const readPart = useCallback(async <P extends PartName>(accountId: string, part: P) => {
+    const count = countOf(accountId, part);
     const mine = ++count.started;
-    const value = await READ[part](accountId).catch((err: unknown) => {
+    let value = await READ[part](accountId).catch((err: unknown) => {
       logger.warn('company_billing_read_failed', { accountId, part, error: getErrorMessage(err) });
       return null;
     });
+    if (value !== null && isOld(part, value)) value = null;
     if (value === null) count.failed = Math.max(count.failed, mine);
-    if (mine < count.shown) return;
+    if (mine <= count.shown) return;
     const show = (next: (now: CompanyBilling[P]) => CompanyBilling[P]) => setBilling((prev) => {
       const now = prev[accountId] ?? UNREAD;
       return { ...prev, [accountId]: { ...now, [part]: next(now[part]) } };
     });
-    if (value !== null || outdated) {
+    if (value !== null) {
       count.shown = mine;
-      show(() => ({ value, lastKnown: value !== null && mine < count.failed }) as CompanyBilling[P]);
+      show(() => ({ value, lastKnown: mine < count.failed }) as CompanyBilling[P]);
     } else if (mine === count.started) {
       // A failure never takes away what was read before, but it says so.
-      show((now) => ({ value: now?.value ?? null, lastKnown: !!now && now.value !== null }) as CompanyBilling[P]);
+      show((now) => {
+        const kept = now && now.value !== null && !isOld(part, now.value) ? now.value : null;
+        return { value: kept, lastKnown: kept !== null } as CompanyBilling[P];
+      });
     }
   }, []);
 
-  /** `credited`: a payment just came in, so the balance on screen is old and a failed read takes it away. */
-  const read = useCallback(async (accountId: string, { credited = false } = {}) => {
-    await Promise.all([readPart(accountId, 'month', false), readPart(accountId, 'balance', credited)]);
+  const read = useCallback(async (accountId: string) => {
+    await Promise.all([readPart(accountId, 'month'), readPart(accountId, 'balance')]);
   }, [readPart]);
 
-  return { billingOf: (accountId: string): CompanyBilling => billing[accountId] ?? UNREAD, readBilling: read };
+  /**
+   * A payment to this company just came in. The companies of `sharing` pay from the same wallet: the
+   * balances read before the payment go, also the ones still on their way, and are read again.
+   */
+  const readCredited = useCallback(async (accountId: string, sharing: string[]) => {
+    const accountIds = [accountId, ...sharing.filter((id) => id !== accountId && reads.current[`${id}:balance`])];
+    for (const id of accountIds) {
+      const count = countOf(id, 'balance');
+      count.shown = count.started;
+    }
+    setBilling((prev) => ({ ...prev, ...Object.fromEntries(accountIds.map((id) => [id, { ...(prev[id] ?? UNREAD), balance: undefined }])) }));
+    await Promise.all(accountIds.map((id) => readPart(id, 'balance')));
+  }, [readPart]);
+
+  /** `monthEnded`: the figures read were of the month before, and this one has to be read. */
+  const billingOf = (accountId: string): CompanyBilling & { monthEnded: boolean } => {
+    const known = billing[accountId] ?? UNREAD;
+    const monthEnded = !!known.month?.value && isOld('month', known.month.value);
+    return { ...known, month: monthEnded ? undefined : known.month, monthEnded };
+  };
+  return { billingOf, readBilling: read, readCredited };
 }

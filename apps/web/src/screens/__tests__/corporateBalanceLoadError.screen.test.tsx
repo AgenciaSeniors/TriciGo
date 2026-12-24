@@ -336,6 +336,34 @@ describe('/profile/corporate: balance reads that overlap', { timeout: 30_000 }, 
     expect(balanceLine()).toMatch(NUMBER('15[.,]?000'));
   });
 
+  it('a credited payment takes away the balance of every company that pays from that wallet', async () => {
+    const credited = gate();
+    const sibling = gate();
+    let credit = false;
+    own = async () => json({ available: credit ? 15000 : 5000, held: 0 });
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [row(COMPANY), row(NEW)]));
+    backend.onPath('/rest/v1/rpc/get_corporate_balance', async (req) => {
+      ownReads += 1;
+      if ((req.body as { p_account_id: string }).p_account_id === COMPANY.id) return own(ownReads);
+      if (credit) await sibling.wait;
+      return json({ available: credit ? 15000 : 777, held: 0 });
+    });
+    backend.onPath('/rest/v1/rpc/get_recharge_result', async () => { await credited.wait; return json('credited'); });
+    backend.onPath('/rest/v1/payment_intents', (req) =>
+      restRowsResponse(req, [{ id: INTENT, status: 'completed', corporate_account_id: COMPANY.id }]));
+    window.history.replaceState({}, '', `/profile/corporate?intent=${INTENT}`);
+    nav.params = new URLSearchParams(window.location.search);
+    await renderScreen(CorporatePage);
+    await waitFor(() => expect(balanceLines()[1] ?? '').toMatch(NUMBER('777')), 5_000);
+
+    credit = true;
+    await credited.open();
+    await waitFor(() => expect(balanceLines()[0]).toMatch(NUMBER('15[.,]?000')), 5_000);
+    expect(balanceLines()[1]).toContain(LOADING());
+    await sibling.open();
+    await waitFor(() => expect(balanceLines()[1]).toMatch(NUMBER('15[.,]?000')));
+  });
+
   it('a balance that takes long does not hide the company', async () => {
     own = () => new Promise<Response>(() => undefined);
     await renderScreen(CorporatePage);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Alert, Pressable, TextInput } from 'react-native';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
@@ -120,9 +120,12 @@ export default function CorporateProfileScreen() {
   // Stale-on-mount: on focus / app foreground, re-check the request status (bump
   // the version) and re-fetch the accounts list, so an admin approval/denial
   // shows without a full restart.
+  // An open "Facturación" is read again too: its figures are as old as the rest.
+  const readOpenBillingRef = useRef<() => void>(() => {});
   const refetchCorporate = useCallback(() => {
     setRequestVersion((v) => v + 1);
     refetchAccounts();
+    readOpenBillingRef.current();
   }, [refetchAccounts]);
   useRefreshOnFocus(refetchCorporate);
 
@@ -165,8 +168,15 @@ export default function CorporateProfileScreen() {
 
   // Billing state
   const [billingExpanded, setBillingExpanded] = useState<string | null>(null);
-  const { billingOf, readBilling } = useCompanyBilling();
+  const { billingOf, readBilling, readCredited } = useCompanyBilling();
   const [retryingBilling, setRetryingBilling] = useState<string | null>(null);
+  // For what ends after a wait (a payment takes up to 40 s): the list and the section of now.
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  readOpenBillingRef.current = () => { if (billingExpanded) void readBilling(billingExpanded); };
+  // The month ended with the section open.
+  const openMonthEnded = billingExpanded !== null && billingOf(billingExpanded).monthEnded;
+  useEffect(() => { if (openMonthEnded) readOpenBillingRef.current(); }, [openMonthEnded]);
 
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
@@ -262,6 +272,12 @@ export default function CorporateProfileScreen() {
     }
     setBillingExpanded(accountId);
     void readBilling(accountId);
+  };
+
+  /** The companies of one creator share a wallet: a payment to one changes the balance of all. */
+  const readCreditedWallet = (accountId: string) => {
+    const owner = accountsRef.current.find((a) => a.id === accountId)?.created_by;
+    return readCredited(accountId, accountsRef.current.filter((a) => owner && a.created_by === owner).map((a) => a.id));
   };
 
   const retryBilling = async (accountId: string) => {
@@ -401,7 +417,7 @@ export default function CorporateProfileScreen() {
           text1: t('corporate.recharge_success', { defaultValue: 'Recarga exitosa' }),
         });
         setRechargeAmount('');
-        await readBilling(accountId, { credited: true });
+        await readCreditedWallet(accountId);
       } else if (final.status === 'failed') {
         Alert.alert(
           t('common:errors.generic_title', { defaultValue: 'Error' }),
@@ -424,9 +440,14 @@ export default function CorporateProfileScreen() {
   // present on mount, poll status and refresh balance. The bridge route
   // (apps/client/app/app/client/profile/corporate.tsx) forwards us here.
   const { intent: returnIntent } = useLocalSearchParams<{ intent?: string }>();
+  const hasAccounts = accounts.length > 0;
+  const handledIntent = useRef<string | null>(null);
   useEffect(() => {
-    if (!returnIntent || accounts.length === 0) return;
+    // The list can arrive after the screen: the payment waits for it, and is asked about once.
+    if (!returnIntent || !hasAccounts || handledIntent.current === returnIntent) return;
+    handledIntent.current = returnIntent;
     let cancelled = false;
+    let answered = false;
     (async () => {
       Toast.show({
         type: 'info',
@@ -435,6 +456,7 @@ export default function CorporateProfileScreen() {
       try {
         const final = await paymentService.pollIntentStatus(returnIntent, 20, 2000);
         if (cancelled) return;
+        answered = true;
         if (final.status === 'completed') {
           Toast.show({
             type: 'success',
@@ -444,16 +466,19 @@ export default function CorporateProfileScreen() {
           const intentCorpId = final.corporate_account_id;
           if (intentCorpId) {
             setBillingExpanded(intentCorpId);
-            await readBilling(intentCorpId, { credited: true });
+            await Promise.all([readBilling(intentCorpId), readCreditedWallet(intentCorpId)]);
           }
         }
       } catch {
         // silent on return-url poll failure
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (!answered) handledIntent.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntent]);
+  }, [returnIntent, hasAccounts]);
 
   const handleToggleReports = useCallback(async (accountId: string) => {
     if (reportsExpanded === accountId) {
@@ -968,7 +993,7 @@ export default function CorporateProfileScreen() {
 
               {billingExpanded === acc.id && (
                 <View className="mt-2">
-                  {month === undefined || balance === undefined ? (
+                  {month === undefined && balance === undefined ? (
                     <Text variant="bodySmall" color="secondary" className="text-center py-3">
                       {t('common:loading', { defaultValue: 'Cargando...' })}
                     </Text>
@@ -992,8 +1017,8 @@ export default function CorporateProfileScreen() {
                             </View>
                           </View>
                         ) : (
-                          <Text variant="body" className="mb-2" accessibilityRole="alert">
-                            {t('corporate.billing_load_error')}
+                          <Text variant="body" className="mb-2" accessibilityRole={month === null ? 'alert' : undefined}>
+                            {month === null ? t('corporate.billing_load_error') : t('common:loading')}
                           </Text>
                         )}
                         {monthRead?.lastKnown && (
@@ -1018,9 +1043,13 @@ export default function CorporateProfileScreen() {
                             <Text variant="caption" color="secondary">
                               {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
                             </Text>
-                            {balance === null ? (
-                              <Text variant="body" className={month ? 'text-right' : undefined} accessibilityRole="alert">
-                                {t('corporate.balance_load_error')}
+                            {typeof balance !== 'number' ? (
+                              <Text
+                                variant="body"
+                                className={month ? 'text-right' : undefined}
+                                accessibilityRole={balance === null ? 'alert' : undefined}
+                              >
+                                {balance === null ? t('corporate.balance_load_error') : t('common:loading')}
                               </Text>
                             ) : (
                               <Text variant="body" className="font-semibold">{formatTRC(balance)}</Text>
@@ -1032,7 +1061,7 @@ export default function CorporateProfileScreen() {
                             {t('home.balance_last_known')}
                           </Text>
                         )}
-                        {(!month || balance === null || monthRead?.lastKnown || balanceRead?.lastKnown) && (
+                        {(month === null || balance === null || monthRead?.lastKnown || balanceRead?.lastKnown) && (
                           <Button
                             title={t('common:retry')}
                             variant="outline"

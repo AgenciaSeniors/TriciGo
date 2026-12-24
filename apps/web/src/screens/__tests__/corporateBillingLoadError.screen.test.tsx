@@ -9,7 +9,7 @@
 // ============================================================
 
 import { act, type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -191,11 +191,63 @@ describe('/profile/corporate: the billing of the month', { timeout: 30_000 }, ()
     await open();
     await waitFor(() => expect(screenText()).toContain(OLD()));
     expect(screenText()).toMatch(amount('0'));
-    month[A.id] = rides(300, 200);
+    // While the retry is on its way they are still the last ones known.
+    const held = gate();
+    month[A.id] = held.after(rides(300, 200));
     await press(getButton(RETRY()));
+    await settle();
+    expect(screenText()).toContain(OLD());
+    expect(screenText()).toMatch(amount('0'));
+    await held.open();
     await waitFor(() => expect(screenText()).toMatch(amount('500')));
     expect(screenText()).not.toContain(OLD());
     expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
+  describe('when the month ends', () => {
+    const at = (iso: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)); };
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("a read that fails does not show the old month's figures as the last ones known", async () => {
+      at('2026-12-31T23:59:30');
+      await backend.signIn(RIDER);
+      await renderScreen(CorporatePage);
+      await open();
+      await waitFor(() => expect(screenText()).toMatch(amount('500')));
+      await press(getButton(HIDE()));
+      at('2027-01-01T00:00:30');
+      month[A.id] = failure;
+      await open();
+      await waitFor(() => expect(screenText()).toContain(ERROR()));
+      expect(screenText()).not.toMatch(amount('500'));
+      expect(screenText()).not.toContain(OLD());
+    });
+
+    it('an answer for the old month that arrives in the new one is not shown as its figures', async () => {
+      at('2026-12-31T23:59:30');
+      await backend.signIn(RIDER);
+      const late = gate();
+      month[A.id] = late.after(rides(300, 200));
+      await renderScreen(CorporatePage);
+      await open();
+      at('2027-01-01T00:00:30');
+      await late.open();
+      await waitFor(() => expect(screenText()).toContain(ERROR()));
+      expect(screenText()).not.toMatch(amount('500'));
+    });
+
+    it('with the section open, the new month is read at the next change of the page', async () => {
+      at('2026-12-31T23:59:30');
+      await backend.signIn(RIDER);
+      await renderScreen(CorporatePage);
+      await open();
+      await waitFor(() => expect(screenText()).toMatch(amount('500')));
+      at('2027-01-01T00:00:30');
+      month[A.id] = rides(70);
+      await press(getButton(w('corporate_recharge_btn')));
+      await waitFor(() => expect(screenText()).toMatch(amount('70')));
+      expect(screenText()).not.toMatch(amount('500'));
+    });
   });
 
   it('an older read that ends well after a newer one failed: its figures, said to be the last ones known', async () => {
