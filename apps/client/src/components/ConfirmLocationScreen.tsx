@@ -1,12 +1,12 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
+import { View, Pressable, Animated, ActivityIndicator, StatusBar, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, mapCredit, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
 import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
@@ -120,6 +120,8 @@ export function ConfirmLocationScreen({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
+  // Height of what is drawn above "Confirmar"'s bottom edge: the button, taller with large text or with a reason over it.
+  const [barHeight, setBarHeight] = useState(56);
   // The picker is drawn in place of the screen that opened it, so Android back
   // would skip it: it does what its arrow does instead.
   useAndroidBack(() => {
@@ -475,8 +477,11 @@ export function ConfirmLocationScreen({
             /* a missed tap is just a missed tap */
           }
         }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        {...mapCredit({
+          covered: buttonBottom + barHeight,
+          // This screen fills the phone: the map reaches the home bar.
+          safeBottom: Platform.OS === 'ios' ? insets.bottom : 0,
+        })}
         // Natural map orientation in the pin picker: let the user rotate AND
         // tilt the map with two fingers (was hard-disabled). The address is
         // derived from getCenter() (the screen-center pixel), which is
@@ -698,6 +703,8 @@ export function ConfirmLocationScreen({
 
       {/* Bottom confirm button */}
       <View
+        testID="confirm-bar"
+        onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
         style={{
           position: 'absolute',
           bottom: buttonBottom,

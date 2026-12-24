@@ -10,12 +10,13 @@
 
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Platform } from 'react-native';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { tr } from '@tricigo/screen-test/i18n';
 import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, over, parseColour } from './colour';
-import { finishStyle, hasLayer, mapStandIn, paintOf, reduceMotion, resetMapStandIn, shapeOf } from './mapStandIn';
+import { finishStyle, hasLayer, layOut, mapStandIn, paintOf, reduceMotion, resetMapStandIn, shapeOf } from './mapStandIn';
 
 vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
@@ -224,6 +225,37 @@ describe('the buttons', () => {
     await wait(100);
     process.off('unhandledRejection', lost);
     expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the logo and the credit of Mapbox', () => {
+  const realOS = Platform.OS;
+  afterEach(() => { (Platform as { OS: string }).OS = realOS; });
+
+  const credit = (bottom: number) => ({
+    logoEnabled: true,
+    attributionEnabled: true,
+    logoPosition: { bottom, left: 8 },
+    attributionPosition: { bottom, left: 96 },
+  });
+
+  it('the logo and the credit sit over "Confirmar"', async () => {
+    await open();
+    expect(mapStandIn.mapProps).toMatchObject(credit(88));
+  });
+
+  it('and over a taller one with large text', async () => {
+    await open();
+    expect(await layOut(document.querySelector('[data-testid="confirm-bar"]'), { width: 328, height: 92 })).toBe(true);
+    expect(mapStandIn.mapProps).toMatchObject(credit(124));
+  });
+
+  // iOS measures from the safe area, so the home bar comes off there and only there.
+  it.each([['android', 110], ['ios', 76]])('from the safe area on %s', async (os, bottom) => {
+    (Platform as { OS: string }).OS = os;
+    setSafeAreaInsets({ top: 0, bottom: 34, left: 0, right: 0 });
+    await open();
+    expect(mapStandIn.mapProps).toMatchObject(credit(bottom));
   });
 });
 
