@@ -4258,9 +4258,27 @@
     "manual_off_confirm": "Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio."
   },
   "pois": {
+    "result_one": "{{formatted}} resultado.",
+    "result_other": "{{formatted}} resultados.",
+    "result_many": "{{formatted}} resultados.",
+    "edit_hint": "Los lugares que edita el equipo no cambian con la actualización automática.",
+    "empty_filtered": "No hay lugares con estos filtros",
+    "empty": "No hay lugares activos",
+    "reset": "Limpiar filtros",
     "deactivate": "Desactivar"
   },
   "poi_submissions": {
+    "description": "Los conductores y pasajeros proponen lugares desde la app. Los lugares aprobados se agregan al mapa.",
+    "filter_label": "Estado de la sugerencia",
+    "filter_pending": "Pendientes",
+    "filter_approved": "Aprobadas",
+    "filter_rejected": "Rechazadas",
+    "filter_all": "Todas",
+    "empty_pending": "No hay sugerencias pendientes",
+    "empty_approved": "No hay sugerencias aprobadas",
+    "empty_rejected": "No hay sugerencias rechazadas",
+    "empty_all": "Todavía no hay sugerencias",
+    "view_all": "Ver todas las sugerencias",
     "approve": "Aprobar",
     "reject": "Rechazar",
     "approve_title": "Aprobar este lugar",
