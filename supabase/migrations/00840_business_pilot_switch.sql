@@ -27,12 +27,14 @@
 --   The installed apps show both messages as they are: their DETAIL starts with corporate_ and
 --   the message is a Spanish sentence (packages/api/src/services/_corporate-rides.ts).
 --
--- tg_rides_validate_corporate is patched in place on the live body, md5-guarded. A later
+-- Needs 00722 applied. tg_rides_validate_corporate is patched in place on the live body, md5-guarded. A later
 -- redefinition of it has to keep the "-- 00840" lines, or the old doors open again without any
 -- error. Rehearsal: supabase/tests/00840/run.sh.
 -- ============================================================
 
-SET lock_timeout = '5s';
+-- Half of production's deadlock_timeout (1 s): if this migration and the app wait for each other, the
+-- migration is the one that gives up, whole. On 55P03 or 40P01, run it again.
+SET lock_timeout = '500ms';
 
 -- 1. Which companies are in the pilot. ------------------------------------
 CREATE TABLE IF NOT EXISTS public.business_pilot_accounts (
@@ -78,6 +80,15 @@ END;
 $function$;
 
 -- 2. The switch. -----------------------------------------------------------
+DO $guard$
+BEGIN
+  -- 00841 adds a check to this function. Running this file again after it would take it out in silence.
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.admin_set_business_pilot(uuid,boolean,text)')
+               AND md5(prosrc) <> 'da4642215c2fedbdf82c18510060e9ae') THEN
+    RAISE EXCEPTION '00840: admin_set_business_pilot was changed by a later migration: do not run this one again';
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION public.admin_set_business_pilot(p_account_id uuid, p_enrolled boolean, p_reason text)
  RETURNS jsonb
  LANGUAGE plpgsql

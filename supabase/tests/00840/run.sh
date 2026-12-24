@@ -79,5 +79,11 @@ fresh
 db -c "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_rides_validate_corporate()'::regprocedure), 'corporate_not_found', 'corporate_not_there'); END \$m\$" >/dev/null || exit 2
 if apply "$MIG"; then echo "FAIL an unknown live body is patched"; bad=1
 elif grep -q "unknown body" "$TMP/apply.err"; then echo "PASS an unknown live body stops the migration"; else echo "FAIL $(grep -m1 ERROR "$TMP/apply.err")"; bad=1; fi
+
+# Running it again after a later migration changed its function does not undo that one.
+fresh; apply "$MIG" || exit 1
+db -c "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_set_business_pilot(uuid,boolean,text)'::regprocedure), 'reason_required', 'reason_needed'); END \$m\$" >/dev/null || exit 2
+if apply "$MIG"; then echo "FAIL a later change of its function is undone"; bad=1
+elif grep -q "do not run this one again" "$TMP/apply.err"; then echo "PASS a later change of its function is not undone"; else echo "FAIL $(grep -m1 ERROR "$TMP/apply.err")"; bad=1; fi
 [ "$bad" -eq 0 ] && echo PASS
 exit "$bad"
