@@ -59,6 +59,26 @@ function corporateRides(url: URL): Response {
   });
 }
 
+interface Person { id: string; user_id: string; full_name: string; phone: string; created_at: string; is_active: boolean }
+let people: Person[];
+/** Runs before the answer number n (from 1) to the employees. An answer of its own goes out instead. */
+let betweenPeople: (n: number) => Response | void;
+let peopleAsked: number;
+
+/** get_corporate_employees as PostgREST answers a function that returns rows: newest first, and it takes the same filters. */
+function employees(url: URL): Response {
+  const instead = betweenPeople(++peopleAsked);
+  if (instead) return instead;
+  let found = [...people].sort((a, b) => Number(micros(b.created_at) - micros(a.created_at)) || a.id.localeCompare(b.id));
+  const or = url.searchParams.get('or');
+  if (or) {
+    const [, at, beyond] = /^\(created_at\.lt\."([^"]+)",and\(created_at\.eq\."[^"]+",id\.gt\."([^"]+)"\)\)$/.exec(or)!;
+    found = found.filter((one) => micros(one.created_at) < micros(at!) || (micros(one.created_at) === micros(at!) && one.id > beyond!));
+  }
+  const page = found.slice(0, Math.min(Number(url.searchParams.get('limit') ?? Infinity), maxRows));
+  return Response.json(page, { headers: { 'content-range': page.length ? `0-${page.length - 1}/${found.length}` : `*/${found.length}` } });
+}
+
 const client = createClient('https://api.test', 'sb_publishable_test', {
   auth: { persistSession: false, autoRefreshToken: false },
   global: {
@@ -66,7 +86,7 @@ const client = createClient('https://api.test', 'sb_publishable_test', {
       const url = new URL(String(input instanceof Request ? input.url : input));
       if (url.pathname === '/rest/v1/corporate_rides') return corporateRides(url);
       if (url.pathname === '/rest/v1/rpc/get_corporate_employees') {
-        return Response.json([{ user_id: LUIS, full_name: 'Luis Díaz', phone: '+5350000003' }]);
+        return employees(url);
       }
       return Response.json({ id: COMPANY, name: 'Clínica Sol', monthly_budget_trc: 200_000, contact_phone: '+5350000001' });
     },
@@ -81,6 +101,9 @@ beforeEach(() => {
   maxRows = 1000;
   asked = [];
   between = () => {};
+  betweenPeople = () => {};
+  peopleAsked = 0;
+  people = [{ id: 'e-luis', user_id: LUIS, full_name: 'Luis Díaz', phone: '+5350000003', created_at: '2025-01-01T00:00:00+00:00', is_active: true }];
   countAs = (page, found) => ({ 'content-range': page.length ? `0-${page.length - 1}/${found.length}` : `*/${found.length}` });
   // Several at the same instant: the order needs more than the time.
   rides = Array.from({ length: 2501 }, (_, i) => ride(i, new Date(Date.UTC(2026, 11, 2) + Math.floor(i / 7) * 60_000).toISOString()));
@@ -161,5 +184,39 @@ describe('the end of the month', () => {
     expect([await totals(2026, 12), await totals(2027, 1)]).toEqual([70, 30]);
     const report = async (year: number, month: number) => (await corporateService.getEmployeeReport(COMPANY, year, month))[0]?.total_spent_trc;
     expect([await report(2026, 12), await report(2027, 1)]).toEqual([70, 30]);
+  });
+});
+
+// Cross-review of #2063: whoever came after the first 1,000 was "Sin nombre" in the invoice, with no phone.
+describe('the employees behind those rides, in a company with more than 1,000', () => {
+  beforeEach(() => {
+    rides = [ride(1, '2026-12-02T00:00:00+00:00')];
+    // Luis is the oldest one, so the last to be read. Many came at the same instant.
+    people.push(...Array.from({ length: 1000 }, (_, i) => ({
+      id: id(i), user_id: `u-${i}`, full_name: `Persona ${i}`, phone: `+53500${i}`, created_at: '2025-06-01T00:00:00+00:00', is_active: true,
+    })));
+  });
+
+  it('all have their name', async () => {
+    const invoice = await invoiceService.generateMonthlyInvoice(COMPANY, 2026, 12);
+    expect(invoice.items).toMatchObject([{ employee_name: 'Luis Díaz', employee_phone: '+5350000003' }]);
+    expect(peopleAsked).toBe(2);
+  });
+
+  it('are listed once each, newest first, also when the server gives fewer at once', async () => {
+    maxRows = 300;
+    const listed = await corporateService.getEmployees(COMPANY, 0, 2000);
+    expect(new Set(listed.map((one) => one.id)).size).toBe(1001);
+    expect(listed).toHaveLength(1001);
+    expect([listed[0]!.users.full_name, listed.at(-1)!.users.full_name]).toEqual(['Persona 0', 'Luis Díaz']);
+  });
+
+  it.each([
+    ['the server stops answering rows', () => { maxRows = 0; }],
+    // Another account signed in: the function refuses it.
+    ['the session changes between two parts', () => Response.json({ code: '42501', message: 'not_corporate_admin' }, { status: 403 })],
+  ])('or there is no invoice: %s', async (_when, breaks) => {
+    betweenPeople = (n) => (n === 2 ? breaks() : undefined);
+    await expect(invoiceService.generateMonthlyInvoice(COMPANY, 2026, 12)).rejects.toMatchObject({ code: expect.any(String) });
   });
 });

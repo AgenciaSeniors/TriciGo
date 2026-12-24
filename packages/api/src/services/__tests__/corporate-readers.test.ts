@@ -48,7 +48,13 @@ let db: { corporate_accounts: Row[]; corporate_employees: Row[]; wallet_accounts
 
 const admins = () => db.corporate_employees.filter((e) => e.role === 'admin' && e.is_active).map((e) => e.user_id);
 
-function rpc(fn: string, args: Row): Promise<Result> {
+// A query is built before it is sent: these few rows fit in one part whatever the order and the limit.
+function rpc(fn: string, args: Row) {
+  const query = Object.assign(answerRpc(fn, args), { order: () => query, limit: () => query, or: () => query });
+  return query;
+}
+
+function answerRpc(fn: string, args: Row): Promise<Result> {
   rpcCalls.push({ fn, args });
   const failure = rpcFailure[fn];
   if (failure) return Promise.resolve({ data: null, error: failure });

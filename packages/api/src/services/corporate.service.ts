@@ -94,6 +94,9 @@ export interface CorporateRequestReceipt {
   name: string | null;
 }
 
+/** Rows asked for at once: the server gives 1,000 at most and does not say when it cut the answer. */
+const ROWS_PAGE = 1000;
+
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
 }
@@ -102,23 +105,41 @@ function isMissingFunctionError(error: { code?: string; message?: string }): boo
  * Every employee row of the company, active and former, newest first, with
  * each user's name and phone, through get_corporate_employees (00624): users
  * is own-or-admin, so a direct users(...) embed hides everyone else's name
- * from a company admin. Returns null when the function is not there yet or
- * the caller is not an admin of the company; callers then read what RLS lets
- * them see.
+ * from a company admin. Read in parts until they are all here: with more than
+ * 1,000, the oldest ones had no name in the invoice. Returns null when the
+ * function is not there yet or the caller is not an admin of the company;
+ * callers then read what RLS lets them see.
  */
 async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('get_corporate_employees', { p_account_id: accountId });
-  if (error) {
-    if (isMissingFunctionError(error) || error.code === '42501') return null;
-    throw error;
+  const listed: Array<CorporateEmployee & { full_name: string | null; phone: string | null }> = [];
+  for (let last: (typeof listed)[number] | undefined; ;) {
+    let query = getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count: 'exact' });
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.lt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    // The order of the function: after the last one, not from a position.
+    const { data, count, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(ROWS_PAGE);
+    if (error) {
+      // Only before the first part: later it is another session, and what was read is not the whole list.
+      if (!last && (isMissingFunctionError(error) || error.code === '42501')) return null;
+      throw error;
+    }
+    const part = (data ?? []) as typeof listed;
+    listed.push(...part);
+    // Those left from here, this part included.
+    if (Number.isInteger(count) ? part.length >= count! : part.length < ROWS_PAGE) break;
+    // Without a name, a ride would say "Sin nombre" of somebody who has one.
+    if (part.length === 0) throw new AppError('No pudimos leer a todos los empleados. Inténtalo de nuevo.', 'CORPORATE_EMPLOYEES_INCOMPLETE', 400);
+    last = part.at(-1);
   }
-  return ((data ?? []) as Array<CorporateEmployee & { full_name: string | null; phone: string | null }>).map(
-    ({ full_name, phone, ...employee }) => ({
-      ...employee,
-      users: { full_name: full_name ?? '', phone: phone ?? '' },
-    }),
-  );
+  return listed.map(({ full_name, phone, ...employee }) => ({
+    ...employee,
+    users: { full_name: full_name ?? '', phone: phone ?? '' },
+  }));
 }
 
 /**
@@ -164,8 +185,6 @@ function cubaMonthNow(): [year: number, month: number] {
 
 /** One ride charged to a company. */
 type MonthRide = Pick<CorporateRide, 'id' | 'ride_id' | 'employee_user_id' | 'fare_trc' | 'created_at'>;
-/** Rides asked for at once: the server gives 1,000 rows at most and does not say when it cut the answer. */
-const RIDES_PAGE = 1000;
 
 /**
  * Every ride of a company in a month of Cuba, oldest first: what its report and
@@ -193,7 +212,7 @@ export async function readMonthRides(accountId: string, year: number, month: num
     const { data, count, error } = await query
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
-      .limit(RIDES_PAGE);
+      .limit(ROWS_PAGE);
     if (error) throw error;
     const part = (data ?? []) as MonthRide[];
     // Those left from here, this part included. -1: the server did not count them (null, or NaN for "0-9/*").
