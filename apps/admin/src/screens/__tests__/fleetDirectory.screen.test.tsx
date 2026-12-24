@@ -97,7 +97,9 @@ describe('fleet identification and review queue', () => {
     expectAccount('owner', true, 2);
     const start = backend.requests.length;
     await press(tab('pending'));
-    expect(screenText()).toContain(label('businesses.empty_title'));
+    // There is a company, in another tab: only the filter has nothing (TG-15).
+    expect(screenText()).toContain('Nada coincide con estos filtros');
+    expect(screenText()).not.toContain(label('businesses.empty_title'));
     expect(screenText()).not.toContain('Sample owner');
     expect(backend.requests.slice(start)).toHaveLength(1);
   });

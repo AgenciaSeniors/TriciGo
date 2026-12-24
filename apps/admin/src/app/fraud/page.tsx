@@ -248,7 +248,7 @@ export default function FraudAlertsPage() {
             : t('fraud.empty_all_title', { defaultValue: 'Sin alertas registradas' }),
           body:
             filter === 'unresolved'
-              ? t('fraud.empty_unresolved_body', { defaultValue: 'Nada pendiente de revisión. El sistema no detectó fraude reciente.' })
+              ? t('fraud.empty_unresolved_body', { defaultValue: 'Nada pendiente de revisión.' })
               : t('fraud.empty_all_body', { defaultValue: 'Todavía no hay alertas para mostrar en este alcance.' }),
           tone: 'success',
         }}

@@ -173,6 +173,12 @@ export default function BusinessesPage() {
           title: t('businesses.empty_title', { defaultValue: 'Sin empresas aliadas' }),
           body: t('businesses.empty_body', { defaultValue: 'Cuando se sume una cuenta corporativa, va a aparecer aquí.' }),
         }}
+        // Each state is a filter: «Sin empresas aliadas» under «Suspendidas» would be false.
+        filtered={tab !== 'all'}
+        onClearFilters={() => {
+          setTab('all');
+          setPage(0);
+        }}
         rowHref={(a) => `/businesses/${a.id}`}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         onPaginationChange={(next) => setPage(next.page)}

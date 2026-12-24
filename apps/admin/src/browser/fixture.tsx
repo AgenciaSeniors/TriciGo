@@ -1,6 +1,6 @@
-// The shared pieces of the panel, inside its real shell, with the longest texts they get
-// (commonComponents.browser.test.ts). ?show= picks what the page holds.
-import { useState } from 'react';
+// The shared pieces of the panel, inside its real shell, with the longest texts they get, and whole
+// pages drawn with them. ?show= picks what the page holds.
+import { useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
@@ -23,6 +23,10 @@ import { AdminEmptyState } from '@/components/ui/AdminEmptyState';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
+import PartnerPhotoCropper from '@/components/PartnerPhotoCropper';
+import { RecordPagination } from '@/components/panel/RecordRides';
+import ServiceTypesPage from '@/app/settings/service-types/page';
+import ZonesPage from '@/app/settings/zones/page';
 
 const LONG_NAME = 'María de los Ángeles Fernández-Villaverde Rodríguez de la Caridad';
 const LONG_MAIL = 'mariadelosangelesfernandezvillaverderodriguez@correoelectronico.example';
@@ -171,7 +175,34 @@ function Windows() {
   );
 }
 
+/** A photo of 1200 x 1200: the window of 340 x 128 leaves out more than half of its height. */
+function Crop() {
+  const [file, setFile] = useState<File>();
+  useEffect(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1200, height: 1200 });
+    canvas.toBlob((blob) => setFile(new File([blob!], 'foto.png', { type: 'image/png' })));
+  }, []);
+  return file ? <PartnerPhotoCropper file={file} aspectW={340} aspectH={128} onCancel={() => {}} onConfirm={() => {}} /> : null;
+}
+
+/** The history of a record: three pages, each one read from a server that takes a moment. */
+function History() {
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(false);
+  return (
+    <SectionCard title="Viajes recientes como pasajero">
+      <RecordPagination page={page} next={page < 2} loading={loading} onPage={(next) => {
+        setPage(next);
+        setLoading(true);
+        setTimeout(() => setLoading(false), 80);
+      }} />
+    </SectionCard>
+  );
+}
+
+const PAGES: Record<string, ComponentType> = {
+  windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
+};
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
-createRoot(document.getElementById('root')!).render(
-  <AdminShell>{show === 'windows' ? <Windows /> : <List state={show} />}</AdminShell>,
-);
+const Page = PAGES[show];
+createRoot(document.getElementById('root')!).render(<AdminShell>{Page ? <Page /> : <List state={show} />}</AdminShell>);
