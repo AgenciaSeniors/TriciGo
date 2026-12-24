@@ -81,7 +81,8 @@ SELECT rehearsal.move('13', 'admin_adjust', 'adjustment', 'admin_action', 'Nota 
 
 -- One movement of each place that writes in the ledger, with the text it writes (supabase/migrations),
 -- and whether the person reads it. All in R's other wallet, one minute after another.
-CREATE TABLE rehearsal.places (n integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, key text NOT NULL, type text, ref text, words text NOT NULL, meta jsonb, shown boolean NOT NULL);
+CREATE TABLE rehearsal.places (n integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, key text NOT NULL, type text, ref text, words text NOT NULL, meta jsonb, shown boolean NOT NULL, reads text);
+-- `reads`: what the person reads, when it is not the text as it is stored.
 INSERT INTO rehearsal.places (key, type, ref, words, meta, shown) VALUES
   -- the reference of a ride
   ('ride_payment:x', 'ride_payment', 'ride', 'Pago de viaje #e1000000', NULL, true),
@@ -119,6 +120,21 @@ INSERT INTO rehearsal.places (key, type, ref, words, meta, shown) VALUES
   ('admin_adjust:x-8', 'adjustment', 'admin_action', E' \n\treset BONO de prueba', NULL, false),
   ('admin_adjust:x-9', 'adjustment', 'admin_action', 'Revertir doble pago de bono de referido: duplicado manual (admin_adjust:11111111-2222)', NULL, false),
   ('admin_adjust:x-10', 'adjustment', 'admin_action', repeat('a', 600) || ' Admin_Adjust:1', NULL, false),
+  ('admin_adjust:x-11', 'adjustment', 'admin_action', 'Reset bono', NULL, false),
+  ('admin_adjust:x-12', 'adjustment', 'admin_action', 'Reset  bono: dos espacios', NULL, false),
+  ('admin_adjust:x-13', 'adjustment', 'admin_action', 'Reset' || chr(160) || 'bono inicial', NULL, false),
+  ('admin_adjust:x-14', 'adjustment', 'admin_action', 'Reconciliación: driver_cash a la billetera nueva', NULL, false),
+  ('admin_adjust:x-15', 'adjustment', 'admin_action', 'Revertir referral_bonus:9b1c, duplicado', NULL, false),
+  ('admin_adjust:x-16', 'adjustment', 'admin_action', 'Ajuste del viaje e1000000-0000-4000-8000-000000000001', NULL, false),
+  -- admin_refund_ride_commission (00211) writes through admin_adjust_wallet
+  ('admin_adjust:x-17', 'adjustment', 'admin_action', 'Refund ride 1: queja del pasajero, no insistir', NULL, false),
+  -- the same notes in a gift of the team
+  ('admin_gift:x-1', 'promo_credit', 'admin_action', 'Reset bono inicial de prueba', '{"kind": "gift", "admin": true}', false),
+  ('admin_gift:x-2', 'promo_credit', 'admin_action', 'Compensa admin_gift:11111111', '{"kind": "gift", "admin": true}', false),
+  ('admin_gift:x-3', 'promo_credit', 'admin_action', 'Ganadora de Sorteo', '{"kind": "gift", "admin": true}', true),
+  -- a gift between two people whose key says another place: send_gift stores the key of the caller (00518)
+  ('admin_adjust:x-18', 'transfer_out', 'wallet_transfer', 'Equipo TriciGo: tu cuenta', '{"kind": "gift"}', false),
+  ('dispute_refund:x-1', 'transfer_out', 'wallet_transfer', 'Regalo', '{"kind": "gift"}', false),
   -- technical
   ('cargo_bonus:x', 'adjustment', 'ride', 'Bonus cargo +5% (OTP validado + foto delivery)', '{"source": "cargo_completion_trigger"}', false),
   ('account_deletion_zero:x', 'adjustment', 'account_deletion', 'Saldo no reclamado movido a platform_revenue al borrar la cuenta', NULL, false),
@@ -152,6 +168,9 @@ INSERT INTO rehearsal.places (key, type, ref, words, meta, shown) VALUES
   (' admin_adjust:x', 'adjustment', 'admin_action', 'Con un espacio delante', NULL, false),
   ('ADMIN_ADJUST:x', 'adjustment', 'admin_action', 'En mayúsculas', NULL, false),
   ('x:admin_adjust', 'adjustment', 'admin_action', 'El nombre en otro lugar', NULL, false);
+-- The words of the team inside a text of the server are left out.
+UPDATE rehearsal.places SET reads = 'Pago mixto viaje #e1000000' WHERE key = 'mixed_wallet_debit:x';
+UPDATE rehearsal.places SET reads = 'Bono de referido - codigo ROSA12' WHERE key = 'referral_bonus_admin:x';
 CREATE FUNCTION rehearsal.place_id(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('80000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid $$;
 INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by, created_at)
 SELECT rehearsal.place_id(n), key, type::public.ledger_entry_type, 'posted', ref, NULL, words, meta, 'ad000000-0000-4000-8000-000000000001',

@@ -44,7 +44,7 @@ read_fails() {
 # The body, the owner, the grants and the settings of the function, and of the list of places that it reads.
 state() {
   local out
-  out=$(db -c "SELECT concat_ws('|', proname, md5(prosrc), length(prosrc), pg_get_function_result(oid), pg_get_userbyid(proowner), proacl, proconfig, prosecdef, provolatile) FROM pg_proc WHERE oid IN (to_regprocedure('public.$FN'), to_regprocedure('public._wallet_movement_text_shown(text, text)')) ORDER BY proname DESC") || { echo "could not read the function" >&2; exit 2; }
+  out=$(db -c "SELECT concat_ws('|', proname, md5(prosrc), length(prosrc), pg_get_function_result(oid), pg_get_userbyid(proowner), proacl, proconfig, prosecdef, provolatile) FROM pg_proc WHERE oid IN (to_regprocedure('public.$FN'), to_regprocedure('public._wallet_movement_text(text, text)')) ORDER BY proname DESC") || { echo "could not read the function" >&2; exit 2; }
   printf '%s' "${out//$'\r'/}"
 }
 
@@ -107,19 +107,34 @@ if [ "$MIG" != none ]; then
 
   # N7: a list of places that a client can run, or that shows a place it does not know, stops.
   fresh
-  sed '/^REVOKE ALL ON FUNCTION public._wallet_movement_text_shown/d' "$MIG" > "$tmp"
+  sed '/^REVOKE ALL ON FUNCTION public._wallet_movement_text(/d' "$MIG" > "$tmp"
   cmp -s "$MIG" "$tmp" && { echo "could not set up N7"; exit 2; }
   stops "N7 a list that a client can run stops the migration" "a client can run" "$before"
   fresh
-  sed "s/^  SELECT split_part(p_key, ':', 1) = ANY (ARRAY\\[/  SELECT split_part(p_key, ':', 1) IS NOT NULL OR p_key = ANY (ARRAY[/" "$MIG" > "$tmp"
+  sed "s/^   WHERE o.place = ANY (ARRAY\\[/   WHERE o.place IS NOT NULL OR p_key = ANY (ARRAY[/" "$MIG" > "$tmp"
   cmp -s "$MIG" "$tmp" && { echo "could not set up N8"; exit 2; }
   stops "N8 a list that shows every place stops the migration" "hide a place it does not know" "$before"
 
   # N9: a list that shows what the team wrote for itself stops.
   fresh
-  sed "s/'reset bono '/'resetbono '/" "$MIG" > "$tmp"
+  sed "s/(reset\\[\\[:space:\\]\\]+bono|/(/" "$MIG" > "$tmp"
   cmp -s "$MIG" "$tmp" && { echo "could not set up N9"; exit 2; }
   stops "N9 a list that shows the team's own notes stops the migration" "wrote for itself" "$before"
+
+  # N10: a slip of the copy that no sample call sees: one place more in the list.
+  fresh
+  sed "s/^     'admin_adjust', 'admin_gift'$/     'admin_adjust', 'admin_gift', 'cargo_bonus'/" "$MIG" > "$tmp"
+  cmp -s "$MIG" "$tmp" && { echo "could not set up N10"; exit 2; }
+  stops "N10 a list with one place more stops the migration" "has md5" "$before"
+
+  # N11: run again after a later migration added its place: it does not put the old list back.
+  fresh
+  apply "$MIG" >/dev/null || { echo "could not set up N11"; exit 2; }
+  db -c "SET SESSION AUTHORIZATION postgres" -c "DO \$n11\$ BEGIN EXECUTE replace(pg_get_functiondef('public._wallet_movement_text(text, text)'::regprocedure), '''admin_adjust'', ''admin_gift''' || chr(10), '''admin_adjust'', ''admin_gift'', ''a_later_place''' || chr(10)); END \$n11\$" >/dev/null || { echo "could not set up N11"; exit 2; }
+  later=$(state) || exit 2
+  [ "$later" != "$want" ] || { echo "could not set up N11"; exit 2; }
+  cp "$MIG" "$tmp"
+  stops "N11 a list that a later migration changed stops it" "a later migration changed it" "$later"
 
   # N5: without 00778 there is nothing to start from.
   fresh

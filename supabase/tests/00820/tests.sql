@@ -80,16 +80,16 @@ BEGIN
   -- and the unknown ones keep their title (kind, type, reference) and their amount: T6 compares them too.
   d := rehearsal.mv(c_r, '''ac000000-0000-4000-8000-000000000007'', ''all'', 100');
   SELECT count(*) INTO v_n FROM rehearsal.places;
-  PERFORM rehearsal.ok('T8 the wallet has one movement of each place', jsonb_array_length(d) = v_n AND v_n >= 60, d::text);
+  PERFORM rehearsal.ok('T8 the wallet has one movement of each place', jsonb_array_length(d) = v_n AND v_n >= 72, d::text);
   FOR v_place IN SELECT * FROM rehearsal.places ORDER BY n LOOP
     SELECT x INTO m FROM jsonb_array_elements(d) x WHERE (x ->> 'transaction_id')::uuid = rehearsal.place_id(v_place.n);
     PERFORM rehearsal.ok(CASE WHEN v_place.shown THEN 'T8a shows the text of ' ELSE 'T8b hides the text of ' END || v_place.key,
-      m ? 'description' AND (m ->> 'description') IS NOT DISTINCT FROM CASE WHEN v_place.shown THEN btrim(v_place.words) END, m::text);
+      m ? 'description' AND (m ->> 'description') IS NOT DISTINCT FROM CASE WHEN v_place.shown THEN coalesce(v_place.reads, btrim(v_place.words)) END, m::text);
     PERFORM rehearsal.ok('T8c with its title and its amount: ' || v_place.key,
       (m ->> 'net_amount')::integer = 1000 + v_place.n AND m ->> 'txn_type' = v_place.type AND m ->> 'kind' IS NOT NULL AND m ->> 'reference_category' IS NOT NULL, m::text);
   END LOOP;
   PERFORM rehearsal.ok('T8d the key never comes out', position(':x' IN d::text) = 0 AND position('admin_adjust' IN d::text) = 0, d::text);
-  d := rehearsal.as_user(c_r, 'authenticated', 'SELECT public._wallet_movement_text_shown(''admin_adjust:x'', ''Fundador'')');
+  d := rehearsal.as_user(c_r, 'authenticated', 'SELECT public._wallet_movement_text(''admin_adjust:x'', ''Fundador'')');
   PERFORM rehearsal.ok('T8e a person cannot run the list', d ->> 'error' = '42501', d::text);
 
   -- T5: the fields are the ones of 00778 and this one; what 00778 leaves out stays out.

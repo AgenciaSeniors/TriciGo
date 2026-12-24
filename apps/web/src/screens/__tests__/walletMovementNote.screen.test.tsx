@@ -20,7 +20,7 @@ vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...pr
 const RIDER = '11111111-1111-4111-8111-111111111111';
 const ACCOUNT = '22222222-2222-4222-8222-222222222222';
 const RIDE = '44444444-4444-4444-8444-444444444444';
-const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 52811234 o ver https://evil.example';
+const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 50000001 o ver https://evil.example';
 const REFERENCE = 'Pago de viaje #44444444';
 
 /** A row of get_my_wallet_movements (00778 and 00820). */

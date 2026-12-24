@@ -248,7 +248,7 @@ const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-
  * The second line of a movement in the history, under its title: the note of a gift, or the text the
  * server stores with the movement (00820; a gift from the team has only that one). Null when there is
  * none, or when it only repeats `title`. The server sends only the texts written for the person: which
- * ones is decided there (`_wallet_movement_text_shown`), never here.
+ * ones is decided there (`_wallet_movement_text`), never here.
  *
  * People write some of these texts: show it as plain text (never as HTML, never as a link), cut at
  * MOVEMENT_NOTE_LINES. It comes back in one line and without hidden characters: some turn the

@@ -27,7 +27,7 @@ const DRIVER = 'd0000000-0000-4000-8000-000000000001';
 const ACCOUNT = 'ac000000-0000-4000-8000-000000000001';
 const RIDE = 'e1000000-0000-4000-8000-000000000001';
 const AT = '2026-12-10T12:11:00Z';
-const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 52811234 o ver https://evil.example';
+const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 50000001 o ver https://evil.example';
 
 const row = (id: string, kind: WalletMovement['kind'], description: string | null | undefined, over: Partial<WalletMovement> = {}): WalletMovement => ({
   account_id: ACCOUNT, account_type: 'tricicoin', transaction_id: id, created_at: AT, txn_type: kind, txn_status: 'posted', reference_category: null,
@@ -172,7 +172,7 @@ describe('TriciCoin of the driver', { timeout: 30_000 }, () => {
   it('the exported file has it in "Descripción", and it cannot run as a formula', async () => {
     await open('TriciCoin', [
       row('1', 'adjustment', 'Error del 3/12, corregido'), row('2', 'adjustment', '=HYPERLINK("https://evil.example")'),
-      row('3', 'gift', 'texto del regalo', { gift_note: 'Para el café' }), row('4', 'fx', null), row('5', 'bonus', null),
+      row('3', 'gift', null, { gift_note: 'Para el café' }), row('6', 'gift', null, { gift_note: 'Gracias;=1+1' }), row('4', 'fx', null), row('5', 'bonus', null),
     ], 'corregido');
     await press(getButton('Exportar CSV'));
     await waitFor(() => expect(output.write).toHaveBeenCalledTimes(1));
@@ -182,6 +182,8 @@ describe('TriciCoin of the driver', { timeout: 30_000 }, () => {
       'Ajuste,"Error del 3/12, corregido",-100,',
       `Ajuste,"'=HYPERLINK(""https://evil.example"")",-100,`,
       'Regalo enviado,Para el café,-100,',
+      // A spreadsheet that splits on ";" starts a cell there.
+      `Regalo enviado,"Gracias;'=1+1",-100,`,
       'Ajuste por tipo de cambio,,-100,',
       'Bono,,-100,',
     ]);

@@ -29,14 +29,20 @@ anything internal: the panel says so next to the field.
 
 The server decides which texts are shown, by where the movement comes from: the
 first part of its idempotency key (`admin_adjust:…`), which each function that
-moves money sets with its own name. `_wallet_movement_text_shown` (00820) has
+moves money sets with its own name. `_wallet_movement_text` (00820) has
 the list. The technical ones (the cargo bonus, a recharge, what a migration
 moved) and any origin that is not in the list keep their title and their amount
 and show no text. A new function that writes for the person must add its origin
-to that list in its own migration; without it, its text never shows. Among the
-notes of an adjustment, it also hides the ones that start with «Reset bono » and
-the ones with an internal key inside (`admin_adjust:`): the team wrote them for
-itself before the panel said who reads them.
+to that list in its own migration, starting from the body that is running;
+without it, its text never shows. A gift between two people never shows it: its
+note is `gift_note`.
+
+Among the notes of the team, in an adjustment or in a gift from the panel, it
+hides the ones that start with «Reset bono» or «Refund ride», and the ones with
+a name of the code (`driver_cash`, `admin_adjust:…`) or a whole id inside: the
+team wrote them for itself. The person reads every other note, also of an
+adjustment made by SQL with `admin_adjust_wallet`, where no panel warns: write
+the reason for the person.
 
 The apps, the web and the exported file only format what arrives, with
 `movementNote` (`packages/utils/src/ledger.ts`): plain text, and nothing when it

@@ -34,7 +34,7 @@ const ACCOUNT_ID = '22222222-2222-4222-8222-222222222222';
 const RIDE_ID = '44444444-4444-4444-8444-444444444444';
 const MOVEMENTS = '/rest/v1/rpc/get_my_wallet_movements';
 
-const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 52811234 o ver https://evil.example';
+const TEAM_NOTE = 'Devolución del viaje del 12/12, escribir al 50000001 o ver https://evil.example';
 const REFERENCE = 'Pago de viaje #44444444';
 
 /** A row of get_my_wallet_movements (00778 and 00820). */
