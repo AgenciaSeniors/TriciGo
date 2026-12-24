@@ -3,6 +3,8 @@
 // mandao). Mirrors the province/city pattern: a shared <ServiceLanding> renderer
 // reads the unique copy from SERVICE_CONTENT (services-content.ts).
 
+import type { ServiceTypeSlug } from '@tricigo/types';
+
 export interface ServiceFaq {
   q: string;
   a: string;
@@ -19,6 +21,8 @@ export interface ServiceContent {
 
 export interface ServiceDef {
   slug: string;
+  /** Booking intent, independent of which vehicles the price table lists. */
+  bookingService: ServiceTypeSlug;
   label: string;
   /** Vehicle image in /public/images/vehicles. */
   img: string;
@@ -32,6 +36,7 @@ export interface ServiceDef {
 export const SERVICES: ServiceDef[] = [
   {
     slug: 'triciclo',
+    bookingService: 'triciclo_basico',
     label: 'Triciclo',
     img: '/images/vehicles/triciclo.png',
     blogSlug: 'triciclo-electrico-cuba',
@@ -40,6 +45,7 @@ export const SERVICES: ServiceDef[] = [
   },
   {
     slug: 'moto',
+    bookingService: 'moto_standard',
     label: 'Moto',
     img: '/images/vehicles/moto.png',
     blogSlug: 'motorina-cuba-conductor-mensajero',
@@ -48,6 +54,7 @@ export const SERVICES: ServiceDef[] = [
   },
   {
     slug: 'auto',
+    bookingService: 'auto_standard',
     label: 'Auto',
     img: '/images/vehicles/auto.png',
     blogSlug: 'tarifas-transporte-cuba-2026',
@@ -56,6 +63,7 @@ export const SERVICES: ServiceDef[] = [
   },
   {
     slug: 'mensajeria',
+    bookingService: 'mensajeria',
     label: 'Mensajería',
     img: '/images/vehicles/mensajeria.png',
     blogSlug: 'mensajeria-a-domicilio-la-habana',

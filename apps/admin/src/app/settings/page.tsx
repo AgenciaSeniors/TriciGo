@@ -11,7 +11,6 @@ import {
   CloudRain,
   DollarSign,
   Flag,
-  FlaskConical,
   Gift,
   Map,
   MapPin,
@@ -37,19 +36,17 @@ export default function SettingsPage() {
     { href: '/settings/cities', title: t('settings_hub.section_cities_title', { defaultValue: 'Ciudades activas' }), description: t('settings_hub.section_cities_desc', { defaultValue: 'En qué municipios opera TriciGo' }), icon: Building2, group: 'geografia' },
     { href: '/settings/zones', title: t('settings_hub.section_zones_title', { defaultValue: 'Zonas operativas' }), description: t('settings_hub.section_zones_desc', { defaultValue: 'Delimitaciones dentro de cada ciudad' }), icon: Map, group: 'geografia' },
     // Points at the real map. `/settings/live-map` was a second, mapbox-gl
-    // copy whose token (`NEXT_PUBLIC_MAPBOX_TOKEN`) the admin deploy workflow
-    // never passed, so it rendered an empty box in every deployed build —
-    // while `/live-map` (react-leaflet, no token) works and is already in the
-    // sidebar. Removed rather than resuscitated: #642 consolidated the maps
-    // there, and that copy was the leftover.
+    // copy that rendered an empty box in every deployed build, because the
+    // deploy passed no Mapbox token then, while `/live-map` (react-leaflet)
+    // worked and is already in the sidebar. Removed rather than resuscitated:
+    // #642 consolidated the maps there, and that copy was the leftover.
     { href: '/live-map', title: t('settings_hub.section_live_map_title', { defaultValue: 'Mapa en vivo' }), description: t('settings_hub.section_live_map_desc', { defaultValue: 'Visualización operativa en tiempo real' }), icon: MapPin, group: 'geografia' },
     { href: '/settings/pricing', title: t('settings_hub.section_pricing_title', { defaultValue: 'Reglas de tarifa' }), description: t('settings_hub.section_pricing_desc', { defaultValue: 'Base, por km, por minuto, mínimos y cargos' }), icon: DollarSign, group: 'dinero' },
     { href: '/settings/exchange-rate', title: t('settings_hub.section_exchange_title', { defaultValue: 'Tasa de cambio' }), description: t('settings_hub.section_exchange_desc', { defaultValue: 'CUP ↔ TriciCoin y reglas de conversión' }), icon: ArrowLeftRight, group: 'dinero' },
     { href: '/promotions', title: t('settings_hub.section_promotions_title', { defaultValue: 'Promociones' }), description: t('settings_hub.section_promotions_desc', { defaultValue: 'Códigos de descuento y cupones' }), icon: Gift, group: 'dinero' },
     { href: '/settings/weather', title: t('settings_hub.section_weather_title', { defaultValue: 'Clima (tarifa por mal tiempo)' }), description: t('settings_hub.section_weather_desc', { defaultValue: 'Recargo por lluvia, tormenta, ciclón o frío extremo' }), icon: CloudRain, group: 'dinero' },
-    { href: '/settings/automation', title: t('settings_hub.section_automation_title', { defaultValue: 'Automatización' }), description: t('settings_hub.section_automation_desc', { defaultValue: 'Aprobación de conductores, alertas de fraude e incidentes' }), icon: Bot, group: 'automatizacion' },
+    { href: '/settings/automation', title: t('settings_hub.section_automation_title', { defaultValue: 'Automatización' }), description: t('settings_hub.section_automation_desc', { defaultValue: 'Aprobación de conductores y alertas de fraude' }), icon: Bot, group: 'automatizacion' },
     { href: '/settings/feature-flags', title: t('settings_hub.section_feature_flags_title', { defaultValue: 'Feature flags' }), description: t('settings_hub.section_feature_flags_desc', { defaultValue: 'Activar o desactivar features en caliente' }), icon: Flag, group: 'experimentos' },
-    { href: '/settings/experiments', title: t('settings_hub.section_experiments_title', { defaultValue: 'Experimentos' }), description: t('settings_hub.section_experiments_desc', { defaultValue: 'A/B tests activos y resultados' }), icon: FlaskConical, group: 'experimentos' },
     { href: '/settings/platform-config', title: t('settings_hub.section_platform_config_title', { defaultValue: 'Configuración de plataforma' }), description: t('settings_hub.section_platform_config_desc', { defaultValue: 'Valores internos del sistema' }), icon: Sliders, group: 'automatizacion' },
   ];
 
@@ -57,7 +54,7 @@ export default function SettingsPage() {
   const groupLabel = (g: GroupKey): string => {
     const fallbacks: Record<GroupKey, string> = {
       catalogo: 'Catálogo', dinero: 'Dinero', geografia: 'Geografía',
-      automatizacion: 'Automatización', experimentos: 'Experimentos',
+      automatizacion: 'Automatización', experimentos: 'Funciones',
     };
     return t(`settings_hub.group_${g}`, { defaultValue: fallbacks[g] });
   };

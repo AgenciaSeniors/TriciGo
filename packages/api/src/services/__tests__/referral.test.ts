@@ -34,6 +34,27 @@ describe('referralService', () => {
     );
   });
 
+  describe('getReferralReview (00799)', () => {
+    const row = (id: string) => ({
+      referral_id: id, crossed_referral_id: null, crossed_status: null, pending_days: 3, referrer_cup: 1000, invitee_cup: 0,
+      phone_rewarded: false, invitee_rides: 0,
+    });
+
+    it('answers by referral, and asks nothing for an empty page', async () => {
+      mockRpc.mockResolvedValueOnce({ data: [row('r-2'), row('r-1')], error: null });
+      await expect(referralService.getReferralReview(['r-1', 'r-2'])).resolves.toEqual({ 'r-1': row('r-1'), 'r-2': row('r-2') });
+      expect(mockRpc).toHaveBeenCalledWith('admin_referral_review', { p_referral_ids: ['r-1', 'r-2'] });
+      mockRpc.mockClear();
+      await expect(referralService.getReferralReview([])).resolves.toEqual({});
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+
+    it('an error is an error, not a page without amounts', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'missing' } });
+      await expect(referralService.getReferralReview(['r-1'])).rejects.toMatchObject({ code: 'PGRST202' });
+    });
+  });
+
   describe('getInvitedNames', () => {
     it('asks for each person once, 50 ids per call', async () => {
       const ids = Array.from({ length: 51 }, (_, i) => `u-${i}`);
@@ -334,6 +355,19 @@ describe('referralService', () => {
   });
 
   describe('hasBeenReferred', () => {
+    it('propagates a failed status query instead of reporting no referral', async () => {
+      const error = { message: 'Unavailable', code: '503' };
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue({ data: null, error }),
+          }),
+        }),
+        insert: mockInsert,
+      });
+      await expect(referralService.hasBeenReferred('user-1')).rejects.toBe(error);
+    });
+
     it('returns true if user has a referral as referee', async () => {
       mockFrom.mockReturnValueOnce({
         select: vi.fn().mockReturnValue({

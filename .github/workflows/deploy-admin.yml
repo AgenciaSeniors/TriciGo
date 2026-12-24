@@ -47,6 +47,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          # The ground of the panel's maps, with the same public token as
+          # deploy-web.yml. Without it the maps say they are not configured.
+          NEXT_PUBLIC_MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}
+          # The brand's two styles in Mapbox Studio (repository variables, not
+          # secrets). Empty, the panel draws Mapbox's light-v11 and dark-v11.
+          NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT: ${{ vars.NEXT_PUBLIC_MAPBOX_PANEL_STYLE_LIGHT }}
+          NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK: ${{ vars.NEXT_PUBLIC_MAPBOX_PANEL_STYLE_DARK }}
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7

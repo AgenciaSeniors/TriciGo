@@ -76,7 +76,7 @@ export function mergeChannelResults(channel: ChannelResult['channel'], parts: Ch
 
 /**
  * 'failed' when the campaign could not be sent at all (`fatalError`: the recipients could not be
- * read, or the channel is unknown), or when every channel that was called failed. A channel that
+ * read, its code no longer applies, or the channel is unknown), or when every channel that was called failed. A channel that
  * failed, or that worked with some of its batches failing, while the campaign still reached
  * someone leaves 'sent' with its error in lastError. No channel called (nobody in the segment) is
  * 'sent' with zero.

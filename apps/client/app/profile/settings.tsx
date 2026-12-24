@@ -22,6 +22,7 @@ import {
   type ServerNotifPref,
 } from '@/hooks/useNotifications';
 import { useTranslation } from '@tricigo/i18n';
+import { saveEmailConsent, selectProfileLanguage } from '@/lib/profilePreferences';
 import { i18n } from '@tricigo/i18n';
 import { notificationService, authService, customerService, isAccountDeletionRefusal } from '@tricigo/api';
 import { triggerHaptic, logger } from '@tricigo/utils';
@@ -58,7 +59,6 @@ export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
   const userId = user?.id;
   const reset = useAuthStore((s) => s.reset);
-  const setUser = useAuthStore((s) => s.setUser);
   // What the rider chose. The phone can still block them: the switch shows both.
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const phonePermission = useNotificationPermission();
@@ -80,6 +80,12 @@ export default function SettingsScreen() {
   // Bumped on every category toggle; a load that started before the bump
   // discards its result instead of overwriting the user's choice.
   const prefsGenerationRef = useRef(0);
+  const categorySavesRef = useRef(new Map<ServerNotifPref, {
+    latest: number;
+    pending: Map<number, boolean>;
+    confirmed: number;
+    value: boolean;
+  }>());
 
   const loadSettings = useCallback(() => {
     // Load master toggle
@@ -120,6 +126,11 @@ export default function SettingsScreen() {
           payment_updates: prefs.payment_updates,
           promotions: prefs.promotions,
         };
+        for (const { key } of NOTIF_CATEGORIES) {
+          categorySavesRef.current.set(key, {
+            latest: 0, pending: new Map(), confirmed: 0, value: next[key] !== false,
+          });
+        }
         setCategoryPrefs(next);
         // The server is the cross-device source of truth, but the
         // handler only reads AsyncStorage — mirror it down, otherwise a
@@ -155,20 +166,7 @@ export default function SettingsScreen() {
     setLanguageSheetVisible(false);
     if (next === currentLang) return;
     triggerHaptic('light');
-    // Apply locally first so the UI reacts instantly even on slow networks.
-    i18n.changeLanguage(next);
-    // Persist locally so the choice survives an app restart — app-providers reads
-    // `tricigo_language` on boot (the server `preferred_language` below is for
-    // cross-device sync but was never read back, so the choice used to reset to
-    // the device locale on every relaunch).
-    AsyncStorage.setItem('tricigo_language', next).catch(() => {});
-    if (!user) return;
-    try {
-      const updated = await authService.updateProfile(user.id, { preferred_language: next });
-      setUser(updated);
-    } catch (err) {
-      logger.warn('[Settings] Failed to persist language:', { error: String(err) });
-    }
+    selectProfileLanguage(next, user?.id);
   };
 
   // QA R8-06: a tap used to switch to the next method, so a rider who only
@@ -270,8 +268,7 @@ export default function SettingsScreen() {
     if (!user) return;
     setMarketingPending(enabled);
     try {
-      const updated = await authService.setMarketingOptIn(user.id, enabled, 'settings');
-      if (updated) setUser(updated);
+      await saveEmailConsent(user.id, enabled);
     } catch (err) {
       // Same feedback as the SMS switch: it flips back. Clearing the
       // override below shows the stored value again.
@@ -284,6 +281,13 @@ export default function SettingsScreen() {
   const handleCategoryToggle = useCallback(async (key: ServerNotifPref, enabled: boolean) => {
     // Invalidate any load already in flight — its data predates this choice.
     prefsGenerationRef.current += 1;
+    const saves = categorySavesRef.current;
+    const save = saves.get(key) ?? {
+      latest: 0, pending: new Map<number, boolean>(), confirmed: 0, value: categoryPrefs[key] !== false,
+    };
+    saves.set(key, save);
+    const request = ++save.latest;
+    if (userId) save.pending.set(request, enabled);
     setCategoryPrefs((prev) => ({ ...prev, [key]: enabled }));
 
     // Write the on-device key first: it is the one the notification
@@ -292,16 +296,29 @@ export default function SettingsScreen() {
     // server-side filtering that will consume the same columns).
     await syncNotifPrefsToDevice({ [key]: enabled });
 
-    if (userId) {
-      try {
-        await notificationService.updatePreferences(userId, { [key]: enabled });
-      } catch {
-        // Revert both sides together so they can't disagree.
-        setCategoryPrefs((prev) => ({ ...prev, [key]: !enabled }));
-        await syncNotifPrefsToDevice({ [key]: !enabled });
+    if (!userId) return;
+    try {
+      await notificationService.updatePreferences(userId, { [key]: enabled });
+      if (request > save.confirmed) {
+        save.confirmed = request;
+        save.value = enabled;
       }
+    } catch {
+      // A failed request drops out of the choices below.
     }
-  }, [userId]);
+    save.pending.delete(request);
+    if (saves.get(key) !== save || request < save.confirmed) return;
+
+    // Map iterates in tap order. Only pending choices after the newest
+    // confirmation can still win, and a newer pending tap already owns the UI.
+    let value = save.value;
+    for (const [id, choice] of save.pending) {
+      if (id > request) return;
+      if (id > save.confirmed) value = choice;
+    }
+    setCategoryPrefs((prev) => ({ ...prev, [key]: value }));
+    await syncNotifPrefsToDevice({ [key]: value });
+  }, [categoryPrefs, userId]);
 
   const languageLabel =
     currentLang === 'es' ? t('profile.spanish') : currentLang === 'en' ? t('profile.english') : t('profile.portuguese', { defaultValue: 'Portugués' });

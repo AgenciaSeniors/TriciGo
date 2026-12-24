@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { walletService, type WalletTransactionRide } from '@tricigo/api/services/wallet';
-import type { LedgerTransaction } from '@tricigo/types';
-import { walletRideId } from '@tricigo/utils/walletRideLinks';
+import type { DriverMovement } from '@/utils/driverMovements';
 
 export function useDriverWalletRides(
   userId: string | undefined,
   accountId: string | null | undefined,
-  transactions: readonly LedgerTransaction[],
+  transactions: readonly DriverMovement[],
 ) {
   const scope = useMemo(() => ({ userId, accountId }), [userId, accountId]);
   const session = useRef<{ requested: Set<string> } | null>(null);
@@ -21,7 +20,7 @@ export function useDriverWalletRides(
     const active = session.current;
     if (!scope.userId || !scope.accountId || !active) return;
 
-    const ids = [...new Set(transactions.map(walletRideId))].filter(
+    const ids = [...new Set(transactions.map(tx => tx.ride_id))].filter(
       (id): id is string => !!id && !active.requested.has(id),
     );
     // A normal page fits in one request. An earnings refresh may restore many

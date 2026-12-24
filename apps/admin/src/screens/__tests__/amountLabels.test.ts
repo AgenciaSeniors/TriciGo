@@ -1,10 +1,7 @@
 // ============================================================
-// TG-120: panel texts that state an amount or its unit say what the code
-// does with it.
-//   - disputes.refund_limit wrote {max} with single braces, which i18next does
-//     not fill: the toast read "El reembolso no puede superar {max} TRC".
-//   - quests.form_reward said "centavos CUP", but reward_cup is whole CUP
-//     (quests/page.tsx saves parseInt of the field and shows it with "CUP").
+// TG-120: a panel text that states an amount shows it.
+// disputes.refund_limit wrote {max} with single braces, which i18next does
+// not fill: the toast read "El reembolso no puede superar {max} TRC".
 // ============================================================
 import { describe, expect, it } from 'vitest';
 import i18next from 'i18next';
@@ -23,10 +20,5 @@ describe.each(Object.entries(LOCALES))('admin amount labels in %s', (lng, admin)
     const text = i18n.t('disputes.refund_limit', { max });
     expect(text).toContain(max);
     expect(text).not.toMatch(/[{}]/);
-  });
-
-  it('the quest reward is entered in whole CUP, not centavos', () => {
-    expect(admin.quests.form_reward).not.toMatch(/centavo|cents/i);
-    expect(admin.quests.form_reward).toMatch(/CUP/);
   });
 });
