@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { StatusBar } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
+import { holdStatusBarIcons } from '@tricigo/ui/statusBarIcons';
 import NotFoundScreen from '../../../app/+not-found';
 import { borderRadius, cubanDark, cubanLight } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -94,4 +95,17 @@ it.each(['light', 'dark'] as const)('owns the %s page status icons only while fo
   appearance.focused = true;
   await act(async () => redraw());
   expect(styles()).toEqual([prior, expected]);
+});
+
+// This page has no Screen: it sets its own icons. The offline notice paints its navy behind the clock (TG-103).
+it('leaves the icons to a notice that holds them, and takes its own back', async () => {
+  appearance.scheme = 'light';
+  appearance.focused = true;
+  const { container } = await renderScreen(NotFoundScreen);
+  const icons = () => container.querySelector('[data-bar-style]')?.getAttribute('data-bar-style');
+  let release!: () => void;
+  await act(async () => { release = holdStatusBarIcons('light-content'); });
+  expect.soft(icons()).toBe('light-content');
+  await act(async () => release());
+  expect(icons()).toBe('dark-content');
 });
