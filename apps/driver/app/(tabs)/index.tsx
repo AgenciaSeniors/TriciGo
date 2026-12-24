@@ -1647,17 +1647,20 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
           <NotificationBell />
         )}
 
-        {/* Online status pill */}
+        {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
+            360 dp (TG-389). The screen reader still says them, and the sheet below shows them. */}
         {noSignal ? (
           <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
           <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-            <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-              {isOnline ? t('home.online') : t('home.offline')}
-            </RNText>
+            <View style={[styles.statusDot, !isOnline && styles.statusDotAlone, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
+            {isOnline && (
+              <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: '#4ade80' }]}>
+                {t('home.online')}
+              </RNText>
+            )}
           </View>
         )}
       </View>
@@ -1734,7 +1737,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  // The only part of the header that gives way: "Fuera de línea" goes in two lines on a narrow phone.
+  // The only part of the header that gives way: with large text "En línea" goes in two lines on a narrow phone.
   statusPill: {
     flexDirection: 'row',
     flexShrink: 1,
@@ -1766,6 +1769,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  // Off shift it is alone in the circle.
+  statusDotAlone: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   statusPillText: {
     flexShrink: 1,
