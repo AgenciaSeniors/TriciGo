@@ -32,6 +32,8 @@ function screens(dir: string): string[] {
 
 /** The elements of `code` that are one piece and hold something to touch: "line: element > what". */
 function hidden(code: string): string[] {
+  // Most screens never say it, and parsing them all took 7 seconds on a busy runner.
+  if (!/\baccessible\b/.test(code)) return [];
   const source = ts.createSourceFile('screen.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const attribute = (tag: ts.JsxOpeningLikeElement, name: string) =>
     tag.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(source) === name);
@@ -72,7 +74,7 @@ describe('what is read as one piece', () => {
     expect(hidden(`const x = ${jsx};`)).toEqual(expected);
   });
 
-  it('holds nothing to touch, in any screen', () => {
+  it('holds nothing to touch, in any screen', { timeout: 30_000 }, () => {
     const files = ROOTS.flatMap((root) => screens(join(REPO, root)));
     expect(files.length).toBeGreaterThan(300);
     expect(files.flatMap((file) => hidden(readFileSync(file, 'utf8')).map((where) => `${relative(REPO, file)}:${where}`))).toEqual([]);
