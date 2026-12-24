@@ -86,14 +86,15 @@ describe('<Button disabled>', () => {
     const plain = React.Children.toArray(
       pressableProps({ title: 'Enviar', loading: true, disabled: true }).children as React.ReactNode,
     ) as React.ReactElement<{ style?: unknown; color?: string }>[];
-    expect(plain[0]!.props.color).toBe(colors.brand.white);
+    // Black on the brand's orange since TG-399.
+    expect(plain[0]!.props.color).toBe(colors.neutral[950]);
     expect(plain.at(-1)!.props.style).toBeUndefined();
   });
 
   it('keeps the primary label class and has no inline override without labelColor', () => {
     const children = React.Children.toArray(pressableProps({ title: 'Enviar' }).children as React.ReactNode);
     const label = children.at(-1) as React.ReactElement<{ className: string; style?: unknown }>;
-    expect(label.props.className).toBe('text-base font-bold text-white text-center');
+    expect(label.props.className).toBe('text-base font-bold text-neutral-950 text-center');
     expect(label.props.style).toBeUndefined();
   });
 
