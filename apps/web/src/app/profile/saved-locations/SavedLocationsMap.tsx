@@ -95,7 +95,8 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     first.current = false;
     const padding = framePadding({ width: box.clientWidth, height: box.clientHeight }, { top: 0, bottom: 0 });
     const bounds = boundsOf(chosen ? [chosen] : places.map((p) => p.point));
-    if (padding && bounds) map.fitBounds(bounds, { padding, maxZoom: 15, duration });
+    // Kept, the padding would move the center of the map, the point of Enter, away from its cross.
+    if (padding && bounds) map.fitBounds(bounds, { padding, retainPadding: false, maxZoom: 15, duration });
   }, [map, places, chosen, containerRef]);
 
   /* ── Choosing a point ── */

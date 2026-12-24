@@ -93,4 +93,30 @@ describe('the saved places in the colours of the brand (TG-8)', () => {
     const [lat, lng] = onMapClick.mock.calls[0]!;
     expect(markersOf('map-dropoff').map(placeOf)).toEqual([[lng, lat]]);
   });
+
+  // The cross of .map-frame--pick is in the middle of the box. The padding the camera kept after
+  // framing the places left the center of the map 18 px under it (review of TG-8, B01).
+  it.each([
+    ['one place', PLACES.slice(0, 1), null],
+    ['several places', PLACES, null],
+    ['several places, with one chosen', PLACES, 1],
+  ])('after framing %s, Enter takes the point under the cross, also once the map is moved', async (_what, locations, selectedIndex) => {
+    Object.assign(mapSize, { width: 390, height: 280 });
+    const onMapClick = vi.fn();
+    await renderScreen(SavedLocationsMap, { locations, selectedIndex, selectMode: true, onMapClick });
+    await finishStyle();
+    expect(theMap().moves.map((m) => m.kind)).toContain('fitBounds');
+    const enter = async () => {
+      await act(async () => { theMap().getCanvas().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })); });
+      const [lat, lng] = onMapClick.mock.lastCall!;
+      return theMap().project([lng, lat]);
+    };
+    const underTheCross = ({ x, y }: { x: number; y: number }) => {
+      expect(x).toBeCloseTo(390 / 2, 3);
+      expect(y).toBeCloseTo(280 / 2, 3);
+    };
+    underTheCross(await enter());
+    await act(async () => theMap().moveByHand({ center: [-82.36, 23.12], zoom: 16 }));
+    underTheCross(await enter());
+  });
 });
