@@ -5548,6 +5548,14 @@ El recargo por paradas lo pone el servidor: `trg_recalc_fare_on_waypoint_change`
 - **Estado:** 00633 aplicada en prod el 2026-10-07 por MCP (`00633_preview_stops_surcharge`, md5 `a5ee2672…`). Probado en prod en un bloque revertido con un pasajero real: cotización 7.484 + 1.516 = 9.000, y el snapshot cobrado quedó en 9.000.
 - Ensayo: `supabase/tests/00633/run.sh` (13/13).
 
+### El máximo de 50 km cuenta las paradas (TG-397, 2026-12-23)
+
+Decisión de Eduardo del 23/12. El límite miraba solo recogida y destino: con dos paradas lejanas, un viaje pasaba de 200 km y el conductor no lo podía terminar, porque `tg_rides_validate_actuals` rechaza esa distancia.
+
+- **La regla:** recogida → paradas → destino, en línea recta entre puntos, no puede pasar de `RIDE_CONFIG.MAX_DISTANCE_M`. Está en un solo lugar, `rideTooFarCause` (`packages/utils/src/rideLength.ts`), que dice qué cambiar: `ends` (recogida o destino) o `stops` (una parada). El error es `RIDE_TOO_FAR` en los dos casos, con la causa en `details.cause`; `getErrorMessage` elige el texto.
+- **Dónde se aplica:** al cotizar (`getLocalFareEstimate`), en la hoja de reserva (`tooFarToRide`) y al agregar una parada durante el viaje, dos veces: en la vista previa (`estimateWaypointAddition`) y justo antes de guardarla (`addWaypointToActiveRide`), con las paradas que el viaje tiene en ese momento. La lista de la pantalla no alcanza: carga por su cuenta y puede llegar después de la vista previa. Si las paradas no se pueden leer, no se guarda nada; si la parada no entra, sigue en pantalla para cambiarla.
+- **El servidor no la aplica, a propósito.** La app 1.8.1 inserta el viaje y después sus paradas, e ignora el error del segundo pedido: un rechazo la dejaría reservar sin la parada y sin avisar, también a quien vuelva con ella meses después de la 2.0.0. Y medir bien obliga a bloquear el viaje antes que la tarifa, al revés de lo que hace el recálculo al llegar a una parada o al quitarla. A cambio protege poco: el recargo por paradas ya se cobra, y a un viaje así lo puede completar soporte desde `/rides/[id]/assist` (el límite de 200 km no corre para el equipo).
+
 ### Un viaje cambia de estado, tarifa y horas solo por sus RPC (00634, 2026-10-07)
 
 La política `r_update` deja al pasajero y al conductor asignado hacer UPDATE de su viaje por PostgREST, y los triggers de `rides` lo frenaban solo en parte. El trigger de transiciones no distingue un UPDATE crudo del de una RPC, porque las RPC conservan el JWT de quien llama. Medido en prod con cuentas de prueba, en bloques revertidos:
