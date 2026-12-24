@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, riderArrivalPrompt, rideWithArrivalAnswer } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, riderArrivalPrompt, rideWithArrivalAnswer, addedTripMinutes } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
@@ -470,8 +470,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   // Add-stop flow (parity con RideActiveView): pick address → estimate the
   // fare delta → confirm → addWaypointToActiveRide → refetch the list.
-  // Extra time matches the server trigger (00341): urban 25 km/h.
-  const extraMinFromKm = (km: number) => Math.max(0, Math.round((km / 25) * 60));
+  // TG-353: the minutes the stop adds as the trip will show them: the server sets the duration from
+  // the distance plus the detour with the booking's per-vehicle model (00795), not 25 km/h, and it
+  // changes from the minutes the trip shows now, which can be another vehicle's after a service change.
+  const extraMinFromKm = (km: number) =>
+    (ride ? addedTripMinutes(ride.estimated_distance_m, km * 1000, ride.service_type, ride.estimated_duration_s) : null) ?? 0;
 
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);

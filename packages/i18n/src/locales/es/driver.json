@@ -1323,7 +1323,16 @@
     "recenter": "Recentrar",
     "center_on_me": "Centrar en mi posición",
     "preparing": "Preparando mapa…",
-    "rider_location": "Ubicación del pasajero"
+    "rider_location": "Ubicación del pasajero",
+    "no_signal": "Sin señal para el mapa",
+    "no_signal_line": "Sigue la línea: tu posición está en vivo. El mapa vuelve solo cuando haya señal.",
+    "no_signal_position": "Tu posición está en vivo. El mapa vuelve solo cuando haya señal.",
+    "no_signal_home": "Sin señal no te llegan viajes. Muévete a donde haya datos y el mapa vuelve solo.",
+    "no_signal_no_gps": "Tampoco tenemos tu ubicación. Revisa que el GPS esté activado y sal a un lugar abierto. El mapa vuelve solo cuando haya señal.",
+    "no_gps": "No tenemos tu ubicación. Revisa que el GPS esté activado y sal a un lugar abierto.",
+    "not_loading": "El mapa no carga",
+    "not_loading_line": "Sigue la línea: tu posición está en vivo.",
+    "not_loading_body": "El resto de la app funciona igual."
   },
 
   "common": {

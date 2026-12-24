@@ -2,16 +2,15 @@
 // A disabled form button stays readable (TG-135, V08).
 //
 // "Enviar solicitud" of /empresas/registro was faded with opacity 0.7 over
-// --border-light, which left its white text at 1.10:1. FormButton draws a
-// disabled button with --text-secondary on --border, no opacity. This reads
-// both tokens from globals.css and checks 4.5:1 in the light theme, the dark
+// --border-light, which left its white text at 1.10:1. ui/Button, which
+// FormButton uses, draws a disabled button with --text-secondary on --border,
+// no opacity. This reads both tokens from globals.css and checks 4.5:1 in the light theme, the dark
 // theme and the system-dark fallback, like textContrast.test.ts.
 // ============================================================
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DISABLED_BUTTON_STYLE } from '../components/FormField';
 
 const CSS = readFileSync(join(__dirname, '..', 'app', 'globals.css'), 'utf8');
 
@@ -39,16 +38,18 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
-const varName = (value: unknown) => String(value).match(/^var\((--[a-z-]+)\)$/)?.[1];
+/** The rule of a disabled button in ui.module.css. */
+const DISABLED = readFileSync(join(__dirname, '../components/ui/ui.module.css'), 'utf8').match(/\.button:disabled \{([^}]*)\}/)?.[1] ?? '';
+const tokenOf = (property: string) => DISABLED.match(new RegExp(`(?:^|\\s)${property}: var\\((--[a-z-]+)\\);`))?.[1];
 
 describe('disabled form button (TG-135, V08)', () => {
-  const text = varName(DISABLED_BUTTON_STYLE.color);
-  const background = varName(DISABLED_BUTTON_STYLE.background);
+  const text = tokenOf('color');
+  const background = tokenOf('background');
 
   it('is drawn with theme variables and is never faded', () => {
     expect(text).toBeDefined();
     expect(background).toBeDefined();
-    expect(DISABLED_BUTTON_STYLE.opacity ?? 1).toBe(1);
+    expect(DISABLED).not.toContain('opacity');
   });
 
   it.each([
