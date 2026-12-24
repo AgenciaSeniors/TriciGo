@@ -8,6 +8,8 @@
 // - No connection is not a rejection: it never uses up the attempts.
 // - Work the server rejected MAX_RETRIES times stays as failed, also after a restart,
 //   until the person sends it again or discards it (getFailedMutations).
+// - One per subject (a rating per ride and account): the first one counts, as on the server.
+//   Only a failed one can be written again, and the new one takes its place.
 // - Nothing a deleted account wrote stays on the phone, or comes back to it.
 // - Each piece of work is its own entry in the storage, under its account. No list is ever read
 //   and written back, so a read or a write that fails takes nothing else with it. What the
@@ -75,16 +77,12 @@ const entries = new Map<string, QueuedMutation>();
 const entryKeys = new WeakMap<QueuedMutation, string>();
 // Written or taken out since the app started: a load that ends later does not bring back the old one.
 const touched = new Set<string>();
-// Attempts and failures the phone did not take. The entry itself is stored: the tick writes it again.
-const unsaved = new Set<string>();
-// Already sent, dropped or of a deleted account, and still on the phone: the tick takes them out.
-const leftovers = new Set<string>();
+// What the phone has here is behind this file: a change it did not take. The tick tries again.
+const behind = new Set<string>();
+// Going straight to the server, before anything is stored.
+const sending = new Set<string>();
 // The phone could not be read whole: something may be waiting that nobody sees yet.
 let loadFailed = false;
-// The list of earlier versions may still be on the phone. Until it is gone, what is sent or
-// discarded leaves a mark at its key (TAKEN_OUT), so that moving the list does not bring it back.
-let oldListLeft = true;
-const TAKEN_OUT = 'null';
 let isProcessing = false;
 let isOnline = true;
 // Last connectivity report from the device (NetInfo). isOnline also goes false
@@ -105,8 +103,10 @@ const deletedAccounts = new Set<string>();
 export type OfflineMutationOptions = {
   /** Whose work this is, read from its params. */
   owner?: (...params: unknown[]) => string | undefined;
-  /** What it is about: newer work with the same action and key replaces the one waiting. */
+  /** What it is about: while one waits, another with the same action and key is not taken. */
   key?: (...params: unknown[]) => string | undefined;
+  /** The params with what an earlier version left out of them, or undefined when nothing is missing. */
+  complete?: (...params: unknown[]) => unknown[] | undefined;
 };
 
 // Registry of mutation handlers
@@ -173,8 +173,7 @@ function notifyListeners() {
 export function initOfflineQueue(storageAdapter: StorageAdapter): Promise<void> {
   storage = storageAdapter;
   entries.clear();
-  for (const keys of [touched, unsaved, leftovers]) keys.clear();
-  oldListLeft = true;
+  for (const keys of [touched, behind]) keys.clear();
   initialization = loadQueue();
   void initialization.then(() => {
     notifyListeners();
@@ -227,10 +226,10 @@ async function dropWorkOf(userId: string): Promise<boolean> {
   const theirs = new Set([
     ...[...entries].filter(([key, mutation]) => ownerOf(mutation) === userId || isUnder(key, userId)).map(([key]) => key),
     // Already sent and still on the phone, or being written or taken out right now.
-    ...[...leftovers, ...turns.keys()].filter((key) => isUnder(key, userId)),
+    ...[...behind, ...turns.keys()].filter((key) => isUnder(key, userId)),
   ]);
   for (const key of theirs) entries.delete(key);
-  return (await Promise.all([...theirs].map(takeOut))).every(Boolean);
+  return (await Promise.all([...theirs].map(sync))).every(Boolean);
 }
 
 /** For the next start. If the phone does not take it either, the tick still tries in this one. */
@@ -272,7 +271,7 @@ function markRequestFailed() {
 }
 
 function syncRetryTimer() {
-  const needed = loadFailed || unsaved.size > 0 || leftovers.size > 0 || getPendingCount() > 0;
+  const needed = loadFailed || behind.size > 0 || getPendingCount() > 0;
   if (needed && !retryTimer) {
     retryTimer = setInterval(retryTick, RETRY_TICK_MS);
     // Node (tests): do not keep the process alive for this timer.
@@ -284,7 +283,7 @@ function syncRetryTimer() {
 }
 
 function retryTick() {
-  if (loadFailed || unsaved.size > 0 || leftovers.size > 0) void catchUpWithStorage();
+  if (loadFailed || behind.size > 0) void catchUpWithStorage();
   if (!deviceOnline) return;
   // Probe: if the network is still failing, the first request marks the queue
   // offline again until the next tick.
@@ -297,10 +296,7 @@ let catchingUp = false;
 async function catchUpWithStorage() {
   if (catchingUp) return;
   catchingUp = true;
-  await Promise.all([
-    ...[...unsaved].map((key) => save(entries.get(key))),
-    ...[...leftovers].map(takeOut),
-  ]);
+  await Promise.all([...behind].map(sync));
   const found = loadFailed;
   if (loadFailed) await loadQueue();
   catchingUp = false;
@@ -345,7 +341,7 @@ export async function retryFailedMutation(id: string): Promise<void> {
   delete mutation.failedAt;
   delete mutation.nextAttemptAt;
   mutation.retries = MAX_RETRIES - 1;
-  await save(mutation);
+  await sync(entryKeys.get(mutation)!);
   probeNow();
 }
 
@@ -359,9 +355,9 @@ export async function discardFailedMutation(id: string): Promise<boolean> {
   const key = entryKeys.get(mutation)!;
   const discarded = await inTurn(key, async () => {
     if (!isStored(mutation)) return true;
-    if (!await erase(key)) return false;
+    if (!await attempt(() => storage!.removeItem(key))) return false;
     touched.add(key);
-    unsaved.delete(key);
+    behind.delete(key);
     // Its account can be deleted meanwhile, and then it is not here any more.
     if (isStored(mutation)) entries.delete(key);
     return true;
@@ -396,14 +392,15 @@ export function onQueueChange(callback: QueueChangeCallback): () => void {
 
 /**
  * Execute a mutation, or queue it if offline.
- * Returns true if executed immediately, false if queued. Throws when the server
- * rejected it, and when it could not be kept on the phone: the caller still has
- * what the person wrote.
+ * Returns true if executed immediately, false if queued, and `already` when one about the same
+ * is waiting or on its way: that one counts, and this one is not kept. Throws when the server
+ * rejected it, and when it could not be kept on the phone: the caller still has what the person
+ * wrote.
  */
 export async function executeOrQueue(
   action: string,
   ...params: unknown[]
-): Promise<{ executed: boolean; result?: unknown }> {
+): Promise<{ executed: boolean; result?: unknown; already?: boolean }> {
   const handler = handlers[action];
   if (!handler) {
     throw new Error(`No handler registered for action: ${action}`);
@@ -413,56 +410,79 @@ export async function executeOrQueue(
   // Otherwise a late load can overwrite work enqueued during app startup.
   await initialization;
 
-  if (isOnline) {
-    try {
-      const result = await handler.run(...params);
-      return { executed: true, result };
-    } catch (err) {
-      // If it's a network error, queue it
-      if (isNetworkError(err) && await enqueue(action, params)) {
-        markRequestFailed();
-        return { executed: false };
-      }
-      throw err;
-    }
-  }
-  if (!await enqueue(action, params)) {
-    throw new AppError('Could not keep the action on this phone', 'OFFLINE_QUEUE_STORAGE_FAILED');
-  }
-  return { executed: false };
-}
-
-/** Keep work for later. False when the phone could not store it: then it is not in the queue. */
-async function enqueue(action: string, params: unknown[]): Promise<boolean> {
-  const mutation: QueuedMutation = {
+  const work: QueuedMutation = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     action,
     params,
     timestamp: Date.now(),
     retries: 0,
   };
+  const key = newEntryKey(work);
+  if (sending.has(key) || isKept(key)) return { executed: false, already: true };
+
+  sending.add(key);
+  try {
+    const outcome: Outcome = isOnline ? await send(work) : 'offline';
+    if (typeof outcome === 'object') {
+      // It takes the place of the one that had failed, and of its notice.
+      const failed = entries.get(key);
+      if (failed) await remove(failed);
+      return { executed: true, result: outcome.result };
+    }
+    if (!await enqueue(work, key)) {
+      throw new AppError('Could not keep the action on this phone', 'OFFLINE_QUEUE_STORAGE_FAILED');
+    }
+    if (outcome === 'offline') markRequestFailed();
+    return { executed: false };
+  } finally {
+    sending.delete(key);
+  }
+}
+
+/** One is waiting there. A failed one is not: it can be written again. */
+const isKept = (key: string) => entries.has(key) && !entries.get(key)!.failedAt;
+
+/** Keep work for later. False when the phone could not store it: then it is not in the queue. */
+async function enqueue(mutation: QueuedMutation, key: string): Promise<boolean> {
   if (isOfDeletedAccount(mutation)) return false;
-  // Newer work with the same key is written over the one waiting: one write, so the phone has
-  // the old one or the new one, never neither.
-  const key = newEntryKey(mutation);
+  // Over the failed one it replaces, if any: one write, so the phone has one of the two, never neither.
   const kept = await inTurn(key, async () => {
     if (!storage || !await attempt(() => storage!.setItem(key, JSON.stringify(mutation)))) return false;
     touched.add(key);
-    unsaved.delete(key);
-    leftovers.delete(key);
-    // The account can be deleted while the phone writes.
-    if (isOfDeletedAccount(mutation)) {
-      if (!await erase(key)) {
-        leftovers.add(key);
-        await leaveNote(ownerOf(mutation)!);
-      }
-      return false;
-    }
-    keep(key, mutation);
+    behind.delete(key);
+    if (!isOfDeletedAccount(mutation)) keep(key, mutation);
     return true;
   });
+  // The account was deleted while the phone was writing.
+  if (kept && isOfDeletedAccount(mutation) && !await sync(key)) await leaveNote(ownerOf(mutation)!);
   notifyListeners();
-  return kept;
+  return kept && !isOfDeletedAccount(mutation);
+}
+
+type Outcome = { result: unknown } | 'offline' | 'not its session';
+
+/**
+ * The only way out, for the first request and for every one after it. Throws when the server
+ * rejected the work; anything that says nothing about it is an outcome, and it waits.
+ */
+async function send(mutation: QueuedMutation): Promise<Outcome> {
+  if (!await hasItsSession(mutation)) return 'not its session';
+  try {
+    return { result: await handlers[mutation.action]!.run(...mutation.params) };
+  } catch (err) {
+    if (isNetworkError(err)) return 'offline';
+    // Its account left while the request was out: the server answered somebody else.
+    if (!await hasItsSession(mutation)) return 'not its session';
+    throw err;
+  }
+}
+
+/**
+ * The session is of whoever this work belongs to. The app can show an account whose session is not
+ * there yet (restored from its cache): sent like that, the server would reject it.
+ */
+async function hasItsSession(mutation: QueuedMutation): Promise<boolean> {
+  return !handlers[mutation.action]?.owner || await currentCallerId() === ownerOf(mutation);
 }
 
 async function processQueue() {
@@ -496,9 +516,21 @@ async function processQueue() {
     const backoff = (mutation.nextAttemptAt ?? 0) - Date.now();
     if (backoff > 0 && backoff <= MAX_BACKOFF_MS) continue;
 
-    // The app can show an account whose session is not there yet (restored from
-    // its cache). Sent like that, the server would reject it: wait instead.
-    if (!await canSend(mutation)) continue;
+    // Read after the wait: the account can change, or the person can discard it, meanwhile.
+    if (!await hasItsSession(mutation) || !isStored(mutation) || !isWaiting(mutation)) continue;
+
+    const key = entryKeys.get(mutation)!;
+    // Stored before the first request, so every later one goes out with the same.
+    const { params } = mutation;
+    const complete = handler.complete?.(...params);
+    if (complete) {
+      mutation.params = complete;
+      if (!await sync(key)) { mutation.params = params; continue; }
+    }
+    // The last attempt is stored as failed before it goes out. If the server rejects it and the
+    // phone takes no more writes, the next start does not send it again by itself.
+    const isLast = mutation.retries >= MAX_RETRIES - 1;
+    if (isLast && !await storeAsFailed(mutation, key)) continue;
 
     // Update processing status
     index++;
@@ -511,32 +543,33 @@ async function processQueue() {
     notifyListeners();
 
     try {
-      await handler.run(...mutation.params);
-      replayFailedAt = 0;
-      await remove(mutation);
-      deliveryListeners.get(mutation.action)?.forEach((notify) => notify());
-    } catch (err) {
-      if (isNetworkError(err)) {
+      const outcome = await send(mutation);
+      if (typeof outcome === 'object') {
+        replayFailedAt = 0;
+        await remove(mutation);
+        deliveryListeners.get(mutation.action)?.forEach((notify) => notify());
+        continue;
+      }
+      if (isLast) await sync(key);
+      if (outcome === 'offline') {
         // Still offline, stop processing
         replayFailedAt = Date.now();
         markRequestFailed();
         break;
       }
+    } catch {
       replayFailedAt = 0;
-      // Its account left while the request was out: the server answered somebody else.
-      if (!await canSend(mutation)) continue;
-
-      // Non-network error — retry up to MAX_RETRIES, spaced by a backoff so
-      // repeated online signals cannot exhaust the budget in one burst.
+      // Rejected. Retry up to MAX_RETRIES, spaced by a backoff so repeated online
+      // signals cannot exhaust the budget in one burst.
       mutation.retries += 1;
-      if (mutation.retries >= MAX_RETRIES) {
+      if (isLast) {
         console.warn(`[OfflineQueue] Giving up after ${MAX_RETRIES} rejections:`, mutation.action);
         mutation.failedAt = Date.now();
       } else {
         mutation.nextAttemptAt =
           Date.now() + RETRY_BACKOFF_MS * 2 ** (mutation.retries - 1);
       }
-      await save(mutation);
+      await sync(key);
       notifyListeners();
     }
   }
@@ -546,20 +579,16 @@ async function processQueue() {
   notifyListeners();
 }
 
-/** It is still in the queue, and its owner is who the app shows and who the session is for. */
-async function canSend(mutation: QueuedMutation): Promise<boolean> {
-  const caller = handlers[mutation.action]?.owner ? await currentCallerId() : account;
-  // Read after the wait: the account can change, or the person can discard it, meanwhile.
-  return caller === account && isStored(mutation) && isWaiting(mutation);
-}
+const storeAsFailed = (mutation: QueuedMutation, key: string) => inTurn(key, async () =>
+  isStored(mutation) && await attempt(() =>
+    storage!.setItem(key, JSON.stringify({ ...mutation, retries: MAX_RETRIES, failedAt: Date.now() }))));
 
 /** It went out, or nobody can send it: it is no longer waiting, also if the phone cannot take it out yet. */
 async function remove(mutation: QueuedMutation) {
-  // Replaced while it was out: what is stored there is the newer one.
   if (!isStored(mutation)) return;
   const key = entryKeys.get(mutation)!;
   entries.delete(key);
-  await takeOut(key);
+  await sync(key);
   notifyListeners();
 }
 
@@ -599,35 +628,15 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   return turn;
 }
 
-/** Write again an entry whose attempts changed. The phone keeps the one before when it cannot. */
-async function save(mutation: QueuedMutation | undefined) {
-  const key = mutation && entryKeys.get(mutation);
-  if (!key) return;
-  await inTurn(key, async () => {
-    if (!isStored(mutation)) return;
-    if (await attempt(() => storage!.setItem(key, JSON.stringify(mutation)))) unsaved.delete(key);
-    // Taken out while the phone was writing: there is nothing left to write.
-    else if (isStored(mutation)) unsaved.add(key);
-  });
-}
-
-/** With the old list still there, a deleted account needs no mark: the move drops all its work. */
-function erase(key: string): Promise<boolean> {
-  const mark = oldListLeft && ![...deletedAccounts].some((id) => isUnder(key, id));
-  return attempt(() => (mark ? storage!.setItem(key, TAKEN_OUT) : storage!.removeItem(key)));
-}
-
-/** Take out of the phone an entry that is no longer in the queue. False when it could not. */
-function takeOut(key: string): Promise<boolean> {
+/** Leave in the phone what this file has at that key: the entry, or nothing. False when it could not. */
+function sync(key: string): Promise<boolean> {
   touched.add(key);
-  unsaved.delete(key);
   return inTurn(key, async () => {
-    // Newer work was written there meanwhile.
-    if (entries.has(key)) return true;
-    const gone = await erase(key);
-    if (gone) leftovers.delete(key);
-    else leftovers.add(key);
-    return gone;
+    const mutation = entries.get(key);
+    const done = await attempt(() => (mutation ? storage!.setItem(key, JSON.stringify(mutation)) : storage!.removeItem(key)));
+    if (done) behind.delete(key);
+    else behind.add(key);
+    return done;
   });
 }
 
@@ -639,19 +648,19 @@ async function loadQueue() {
   if (!storage) return;
   const phone = storage;
   let notes: string[] = [];
-  const whole = [
-    await attempt(async () => {
-      notes = (await phone.getAllKeys()).filter((key) => key.startsWith(`${CLEANUP_KEY}:`));
-      for (const note of notes) deletedAccounts.add(note.slice(CLEANUP_KEY.length + 1));
-    }),
-    await attempt(() => moveOldList(phone)),
-    await attempt(() => readEntries(phone)),
-  ];
+  const whole = await attempt(async () => {
+    notes = (await phone.getAllKeys()).filter((key) => key.startsWith(`${CLEANUP_KEY}:`));
+    for (const note of notes) deletedAccounts.add(note.slice(CLEANUP_KEY.length + 1));
+    // Nothing is seen, or sent, until all of the old list has moved. So moving it again never
+    // brings back what somebody already sent or discarded.
+    await moveOldList(phone);
+    await readEntries(phone);
+  });
   // Read before the note was: nobody saw it, that account is not signed in.
   for (const id of deletedAccounts) await dropWorkOf(id);
-  loadFailed = whole.includes(false);
+  loadFailed = !whole;
   // Nothing of those accounts is left: neither is the note.
-  if (!loadFailed && leftovers.size === 0) await Promise.all(notes.map((note) => attempt(() => phone.removeItem(note))));
+  if (!loadFailed && behind.size === 0) await Promise.all(notes.map((note) => attempt(() => phone.removeItem(note))));
 }
 
 const isMutation = (value: unknown): value is QueuedMutation =>
@@ -665,15 +674,12 @@ function parse(raw: string): unknown {
 async function readEntries(phone: StorageAdapter) {
   const keys = (await phone.getAllKeys()).filter((key) => key.startsWith(`${QUEUE_KEY}:`) && !touched.has(key) && !entries.has(key));
   const read = await Promise.allSettled(keys.map(async (key) => ({ key, mutation: parse(await phone.getItem(key) ?? '') })));
-  // The list is gone, and with it what the marks were for.
-  const marks = oldListLeft ? [] : read.flatMap((r) => (r.status === 'fulfilled' && r.value.mutation === null ? [r.value.key] : []));
-  await Promise.all(marks.map((key) => attempt(() => phone.removeItem(key))));
   const found = read.flatMap((r) => (r.status === 'fulfilled' && isMutation(r.value.mutation)
     ? [{ key: r.value.key, mutation: r.value.mutation }] : []));
   for (const { key, mutation } of found.sort((a, b) => a.mutation.timestamp - b.mutation.timestamp)) {
     if (touched.has(key)) continue;
     // By the key: at the start, nobody may have said yet how to read the owner of an action.
-    if (isOfDeletedAccount(mutation) || [...deletedAccounts].some((id) => isUnder(key, id))) await takeOut(key);
+    if (isOfDeletedAccount(mutation) || [...deletedAccounts].some((id) => isUnder(key, id))) await sync(key);
     else keep(key, mutation);
   }
   if (read.some((r) => r.status === 'rejected')) throw new Error('Part of the offline queue could not be read');
@@ -681,8 +687,7 @@ async function readEntries(phone: StorageAdapter) {
 
 /**
  * Earlier versions kept everything in one list. It goes away only once each piece of work has its
- * own key. Cut halfway, the next load does it again and leaves alone every key already there: it is
- * the same work, a newer one, or the mark of one that was sent or discarded.
+ * own key. Cut halfway, the next load does it again and leaves alone every key already there.
  */
 async function moveOldList(phone: StorageAdapter) {
   const raw = await phone.getItem(QUEUE_KEY);
@@ -694,9 +699,9 @@ async function moveOldList(phone: StorageAdapter) {
       const key = newEntryKey(mutation);
       await inTurn(key, async () => {
         if (!there.has(key) && !touched.has(key)) await phone.setItem(key, JSON.stringify(mutation));
+        there.add(key);
       });
     }
     await phone.removeItem(QUEUE_KEY);
   }
-  oldListLeft = false;
 }

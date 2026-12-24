@@ -20,6 +20,7 @@ import {
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { getOfflineUnsentKey } from '@tricigo/utils/offlineLabels';
+import { formatTimestamp } from '@tricigo/utils/date';
 import { Text } from './Text';
 
 // The brand surface of the toasts and of the arrival banner (TG-103), in both themes: Trici Black
@@ -33,10 +34,10 @@ const QUIET = colors.neutral[200];
 // black: on #757575 they were 2.91:1 on the phone. No gray gives both inks more than this one, 3.45:1.
 const ANY_INK = '#8A8A8A';
 
-// Several failures scroll inside this much of the screen, and the page below stays usable. One never
-// needs to: with the largest letter it takes 122, and 160 when it also says it could not be discarded.
+// Several failures scroll inside this much of the screen, and the page below stays usable. One fits
+// whole here with the largest letter, unless it also says that it could not be discarded.
 const MAX_SCREEN_SHARE = 0.4;
-const ONE_NOTICE = 160;
+const ONE_NOTICE = 198;
 
 export interface UnsentNoticeProps {
   /** Room for the phone's status bar when nothing above the notice leaves it. */
@@ -85,6 +86,10 @@ export function UnsentNotice({ topInset = 0, insetColor = ANY_INK }: UnsentNotic
                 {t(getOfflineUnsentKey(mutation.action))}
               </Text>
             </View>
+            {/* Several can be of the same kind: this tells them apart without showing what was written. */}
+            <Text variant="bodySmall" style={{ color: QUIET, marginLeft: 26 }}>
+              {t('offline_banner.unsent_written', { date: formatTimestamp(new Date(mutation.timestamp), 'absolute') })}
+            </Text>
             {kept === mutation.id && (
               <Text variant="bodySmall" style={{ color: QUIET, marginLeft: 26 }}>{t('offline_banner.discard_failed')}</Text>
             )}

@@ -53,6 +53,8 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
       triggerHaptic('success');
       Toast.show(delivery === 'sent'
         ? { type: 'success', text1: t('ride.review_thanks') }
+        : delivery === 'already'
+        ? { type: 'info', text1: t('offline_banner.review_already', { ns: 'common' }) }
         : { type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
       onRated();
     } catch (err) {

@@ -274,16 +274,43 @@ describe('an answer that is lost', () => {
     expect(table === 'reviews' ? reviews : tickets).toHaveLength(1);
   });
 
-  it('keeps one rating per ride: the last one the person chose', async () => {
+  it('keeps one rating per ride, as the server does: the first one', async () => {
     const app = await start();
     app.setOnlineStatus(false);
-    await app.sendReviewOrQueue(RATING);
-    await app.sendReviewOrQueue({ ...RATING, rating: 2 });
+    expect(await app.sendReviewOrQueue(RATING)).toBe('queued');
+    expect(await app.sendReviewOrQueue({ ...RATING, rating: 2 })).toBe('already');
     expect(app.getPendingCount()).toBe(1);
 
     app.setOnlineStatus(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(reviews).toMatchObject([{ ride_id: RIDE, rating: 2 }]);
+    expect(reviews).toMatchObject([{ ride_id: RIDE, rating: 5 }]);
+  });
+
+  // Codex, offline-one-queue-v6, R1.
+  it('opens one ticket for one that an earlier version kept without an id', async () => {
+    const storage = phone();
+    await storage.setItem('@tricigo/offline-queue', JSON.stringify([
+      { id: 'old-1', action: 'support.createTicket', params: [TICKET], timestamp: Date.now(), retries: 0 },
+    ]));
+    answer = (request) => { save(request); return noNetwork(); };
+    await start(storage);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toHaveLength(1);
+
+    answer = save;
+    const app = await start(storage);
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(tickets).toHaveLength(1);
+    expect([app.getPendingCount(), app.getFailedMutations()]).toEqual([0, []]);
+  });
+
+  // R3: kept, it would never go out.
+  it('does not keep what the server will never take', async () => {
+    const app = await start();
+    app.setOnlineStatus(false);
+    await expect(app.sendReviewOrQueue({ ...RATING, comment: 'a'.repeat(1001) })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(app.sendTicketOrQueue({ ...TICKET, description: 'a'.repeat(5001) })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(app.getPendingCount()).toBe(0);
   });
 });
 
@@ -408,6 +435,54 @@ describe('two accounts on one phone', () => {
     expect(app.getPendingCount()).toBe(0);
     app.setOfflineQueueAccount(BETO);
     expect(app.getPendingCount()).toBe(1);
+  });
+
+  // Codex, offline-one-queue-v6, B3: only the later requests looked at the session.
+  it.each([
+    ['the session of the next account', BETO],
+    ['no session', null],
+  ])('sends nothing the first time either with %s, and keeps it for its account', async (_what, now) => {
+    const storage = phone();
+    let ready!: () => void;
+    const { getAllKeys } = storage;
+    storage.getAllKeys = async () => { await new Promise<void>((resolve) => { ready = resolve; }); return getAllKeys(); };
+    vi.resetModules();
+    const queue = await import('../offlineQueue');
+    const mutations = await import('../offlineMutations');
+    void queue.initOfflineQueue(storage);
+    mutations.registerAllOfflineMutations();
+    queue.setOfflineQueueAccount(ANA);
+    const delivery = mutations.sendTicketOrQueue(TICKET);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The account changes while the queue starts.
+    session = now;
+    queue.setOfflineQueueAccount(now);
+    storage.getAllKeys = getAllKeys;
+    ready();
+    expect(await delivery).toBe('queued');
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(requests).toEqual([]);
+
+    session = ANA;
+    queue.setOfflineQueueAccount(ANA);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toMatchObject([{ user_id: ANA, subject: TICKET.subject }]);
+  });
+
+  it('keeps for its account one rejected because the account had just left', async () => {
+    const app = await start();
+    answer = () => {
+      session = BETO;
+      app.setOfflineQueueAccount(BETO);
+      return json({ code: '42501', message: 'new row violates row-level security policy' }, 403);
+    };
+    expect(await app.sendTicketOrQueue(TICKET)).toBe('queued');
+    answer = save;
+    session = ANA;
+    app.setOfflineQueueAccount(ANA);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tickets).toHaveLength(1);
   });
 
   // Review of #2033, B3: the account can change while the queue waits for the session.

@@ -55,15 +55,13 @@ Now each piece of work has its own key, `@tricigo/offline-queue:<account>:<actio
   nothing, and new work is stored meanwhile.
 - The change goes to the phone first and to what the app shows after. Changes of one entry go one at
   a time; different entries do not wait for each other.
-- The account is part of the key. A new rating is written over the one before in a single write, so
-  the phone has one or the other.
+- The account is part of the key. A rating written again after a final failure goes over it in a
+  single write, so the phone has one or the other.
 - A full phone can still remove an entry, so deleting an account no longer needs room. If the phone
   removes nothing either, a note for each account (`@tricigo/offline-queue-cleanup:<account>`) is
   worked off at the next start. This replaces point 3 of the section above, with what was left there.
 - **The old list** is moved entry by entry and removed only at the end. Cut halfway, the next load
-  starts again and leaves alone every key already there. While the list may still be on the phone,
-  what is sent or discarded leaves a mark (`null`) at its key, so the move does not bring it back.
-  The marks go away once the list does. On a full phone the old list waits for room: it is not
+  starts again and leaves alone every key already there. On a full phone the old list waits for room: it is not
   shown or sent meanwhile, and not lost.
 - **The driver's storage** (`driverQueueStorage.ts`) keeps guarding the old payments in that list. It
   no longer writes when it only reads, which is what failed on a full phone. As before, each new
@@ -75,6 +73,33 @@ of the storage calls failing) ran 28,000 times without losing, repeating or mixi
 
 **R1.** Several notices scroll inside 40 % of the screen (at least 160, room for a whole one). Twelve
 on a 360 × 600 screen take 240: `docs/qa/tg334/many.png`, with normal letter and at 200 %.
+
+## After the review of 73fe5ece6 (offline-one-queue-v6): the first rating counts
+
+Half of its findings came from one rule: a new rating replaced the one that waited. With a connection
+a rating that was sent is not changed. Now it is the same without one (decided on the PR, 2026-12-24):
+
+- **One per account and ride, the first one** (B1, B2, R2). While it waits or is on its way, every
+  screen that rates says "Ya calificaste este viaje" and offers no other (`useKeptReview`). Only one
+  that failed for good can be written again, and that one takes the place of the failed one and of its
+  notice. What is lost: a rating kept on the phone can no longer be changed before it goes out.
+- **The marks (`null`) and their cleaning are gone.** Nothing of the old list is seen, or sent, until all
+  of it has moved, so moving it again cannot bring back what somebody sent or discarded.
+- **One way out** (B3): `send()` asks for the session of whoever the work belongs to, for the first
+  request and for every one after it.
+- **Help opened without a connection** (B4) keeps the form and the questions. The error is where the
+  list goes, in both apps. The driver's one said "No hay tickets".
+- **The last attempt is stored as failed before it goes out** (B5). If the phone takes no more writes,
+  the next start does not send it again by itself. If it does not take that one either, the attempt
+  waits for the phone.
+- **A ticket kept by an earlier version without an id** gets one, stored before its next request (R1).
+- **What the server will never take is said on the spot** (R3): both actions run their schema before
+  anything is kept, and the driver's comment stops at 1,000 characters, as the rider's.
+- **Each notice says when it was written** (R4).
+
+The random model was written again for this design: 24,000 runs, and it goes red when the session is not
+checked or when work is taken as kept without being stored. A deletion cut by a restart while the phone
+refuses every write can still leave that account's work on the phone, never sent or shown.
 
 ## The notice: options and look
 

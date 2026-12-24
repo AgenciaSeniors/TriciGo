@@ -113,8 +113,8 @@ export default function HelpScreen() {
   const [recentRides, setRecentRides] = useState<Ride[]>([]);
   const [rideId, setRideId] = useState<string | null>(null);
 
-  // Only a first read that fails takes the screen (TG-329). Later, without a connection, the tickets
-  // already read stay: covered by "Error", a ticket just written looked lost (TG-334).
+  // Only a first read that fails is told, in the place of the list (TG-329). Later, without a
+  // connection, the tickets already read stay: covered by "Error", one just written looked lost (TG-334).
   const readFor = useRef<string | null>(null);
   // Only the newest read writes the screen: one that ends later, with rows or
   // with a failure, is from before (TG-390).
@@ -251,18 +251,6 @@ export default function HelpScreen() {
       </Pressable>
     );
   };
-
-  // TG-329: a failed first read keeps the screen and its header, so Back stays.
-  if (error) {
-    return (
-      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
-          <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
-        </View>
-      </Screen>
-    );
-  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -408,6 +396,9 @@ export default function HelpScreen() {
                 <SkeletonListItem />
                 <SkeletonListItem />
               </View>
+            ) : error ? (
+              // The rest of Help stays: a ticket can be written without a connection.
+              <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
             ) : (
               <EmptyState
                 icon="chatbubble-ellipses-outline"

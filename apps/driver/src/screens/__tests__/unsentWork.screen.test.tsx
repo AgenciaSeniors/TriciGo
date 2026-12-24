@@ -118,6 +118,47 @@ describe('a driver without internet', () => {
   });
 });
 
+// With a connection a rating is not changed. Kept on the phone it is not either.
+it('does not offer the stars again while the rating waits on the phone', async () => {
+  setOnlineStatus(false);
+  await restartWith([{
+    id: 'kept-1', action: 'review.submit', timestamp: Date.now(), retries: 0,
+    params: [{ ride_id: RIDE_ID, reviewer_id: DRIVER.id, reviewee_id: RIDER_ID, rating: 4 }],
+  }]);
+  await renderScreen(() => (
+    <AppProviders>
+      <RiderRatingSheet
+        rideId={RIDE_ID} reviewerId={DRIVER.id} riderId={RIDER_ID} riderName="Carlos Díaz" riderAvatarUrl={null}
+        onComplete={vi.fn()} onSkip={vi.fn()}
+      />
+    </AppProviders>
+  ));
+  expect(screenText()).toContain('Ya calificaste este viaje');
+  expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
+});
+
+// Codex, offline-one-queue-v6, R3: a longer comment was kept and could never be sent.
+it('does not take a comment longer than the server does', async () => {
+  await rateTheRider();
+  const field = getField(tr('ride.your_comment', { ns: 'driver' })) as HTMLInputElement;
+  expect(field.maxLength).toBe(1000);
+});
+
+// Codex, offline-one-queue-v6, B4.
+it('can write a ticket when Help was opened without a connection', async () => {
+  goOffline();
+  await renderScreen(() => <AppProviders><HelpScreen /></AppProviders>);
+  await waitFor(() => expect(screenText()).toContain(tr('ui.error_state.no_connection')));
+  expect(screenText()).not.toContain(tr('profile.help_no_tickets'));
+  await press(getButton(tr('profile.help_create_ticket')));
+  await typeInto(getField(tr('profile.help_subject_placeholder')), 'Olvidó un bolso');
+  await press(getButton(tr('profile.help_submit_ticket')));
+  await waitFor(() => expect(getPendingCount()).toBe(1));
+  await reconnect();
+  await waitFor(() => expect(posts('support_tickets')).toHaveLength(1));
+  await waitFor(() => expect(screenText()).toContain('Olvidó un bolso'));
+});
+
 it('says the rating was not sent when the server rejects it', async () => {
   backend.onPath('/rest/v1/reviews', (req) =>
     (req.method === 'POST' ? json({ code: '42501', message: 'new row violates row-level security policy' }, { status: 403 }) : emptyRestResponse(req)));

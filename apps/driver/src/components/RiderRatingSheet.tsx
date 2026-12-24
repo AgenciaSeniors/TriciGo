@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { reviewService, sendReviewOrQueue, useFeatureFlag, blockService } from '@tricigo/api';
+import { reviewService, sendReviewOrQueue, useFeatureFlag, useKeptReview, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { noteRatingForStoreReview } from '@/lib/storeReview';
 
@@ -50,6 +50,8 @@ export function RiderRatingSheet({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // TG-334: rated without a connection. It counts, so the stars are not offered again.
+  const kept = useKeptReview(rideId, reviewerId);
   const [positiveTags, setPositiveTags] = useState<string[]>(FALLBACK_POSITIVE_TAGS);
   const [negativeTags, setNegativeTags] = useState<string[]>(FALLBACK_NEGATIVE_TAGS);
   const categorizedRatingsEnabled = useFeatureFlag('categorized_ratings_enabled');
@@ -87,6 +89,11 @@ export function RiderRatingSheet({
         tags: selectedTags.length > 0 ? selectedTags : undefined,
       });
       setSubmitted(true);
+      if (delivery === 'already') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_already', { ns: 'common' }) });
+        setTimeout(() => onComplete(), 1200);
+        return;
+      }
       if (delivery === 'queued') {
         Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
       }
@@ -133,14 +140,16 @@ export function RiderRatingSheet({
     );
   };
 
-  if (submitted) {
+  if (submitted || kept) {
     return (
       <View className="items-center py-8">
         <View className="w-16 h-16 rounded-full bg-success items-center justify-center mb-3">
           <Text variant="h2" color="inverse">✓</Text>
         </View>
         <Text variant="body" color="inverse">
-          {t('ride.review_thanks', { defaultValue: '¡Gracias por tu calificación!' })}
+          {submitted
+            ? t('ride.review_thanks', { defaultValue: '¡Gracias por tu calificación!' })
+            : t('offline_banner.review_already', { ns: 'common' })}
         </Text>
       </View>
     );
@@ -250,6 +259,8 @@ export function RiderRatingSheet({
             value={comment}
             onChangeText={setComment}
             multiline
+            // submitReviewSchema takes no more: the field must not accept what cannot be sent.
+            maxLength={1000}
             numberOfLines={2}
             style={{ minHeight: 60 }}
             variant="dark"

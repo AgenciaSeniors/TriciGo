@@ -59,7 +59,9 @@ async function start(storage: ReturnType<typeof phone>, account = 'ana') {
   return {
     ...queue,
     sent,
-    reject: () => { answer = async () => { throw new Error('Ese viaje no es tuyo.'); }; },
+    reject: (first = () => {}, error = new Error('Ese viaje no es tuyo.')) => { answer = async () => { first(); throw error; }; },
+    hold: (until: Promise<void>) => { answer = async (work) => { await until; sent.push(work.text); }; },
+    accept: () => { answer = async (work) => { sent.push(work.text); }; },
     ticket: (text: string, by = account) => queue.executeOrQueue('ticket', { by, text }),
     rating: (text: string, by = account) => queue.executeOrQueue('rating', { by, ride: 'r1', text }),
     waiting: () => texts(queue.getPendingMutations()).sort(),
@@ -167,54 +169,122 @@ describe('two things at once and a phone that refuses one', () => {
     expect([again.failed(), again.waiting()]).toEqual([['dos', 'uno'], ['tres']]);
   });
 
-  it('keeps the first rating when the phone refuses the second', async () => {
+  it('keeps the failed rating when the phone refuses the corrected one', async () => {
     const storage = phone();
+    await storage.setItem(LIST, JSON.stringify([listed('rating', { by: 'ana', ride: 'r1', text: 'cinco' }, { retries: 3, failedAt: 1 })]));
     const app = await start(storage);
-    await app.rating('cinco');
-    failNext(storage);
+    storage.fail('setItem', 1);
     await expect(app.rating('dos')).rejects.toMatchObject({ code: 'OFFLINE_QUEUE_STORAGE_FAILED' });
-    expect(app.waiting()).toEqual(['cinco']);
-    storage.heal();
-    expect((await start(storage)).waiting()).toEqual(['cinco']);
-  });
-
-  it('does not take away a rating written while the one before it goes out', async () => {
-    const storage = phone();
-    const app = await start(storage);
-    await app.rating('cinco');
-    app.setOnlineStatus(true);
-    app.setOnlineStatus(false);
-    await app.rating('dos');
-    await vi.advanceTimersByTimeAsync(0);
-    expect((await start(storage)).waiting()).toEqual(app.waiting());
-    expect(app.waiting()).toEqual(['dos']);
+    expect([app.waiting(), app.failed()]).toEqual([[], ['cinco']]);
+    expect((await start(storage)).failed()).toEqual(['cinco']);
   });
 });
 
-describe('two accounts that rate the same ride', () => {
-  it('keeps the rating of each one, also a rejected one, and replaces only its own', async () => {
+// Codex, offline-one-queue-v6: replacing a kept rating lost one of the two in four ways. As with a
+// connection, the first one counts.
+describe('a second rating of the same ride', () => {
+  it('is not taken while the first one waits, also after a restart', async () => {
     const storage = phone();
-    const ana = await start(storage);
-    await ana.rating('de Ana');
-    ana.reject();
-    ana.setOnlineStatus(true);
-    await vi.advanceTimersByTimeAsync(3 * TICK);
-    expect(ana.failed()).toEqual(['de Ana']);
-
-    const beto = await start(storage, 'beto');
-    await beto.rating('de Beto');
-    await beto.rating('de Beto, otra');
-    expect([beto.waiting(), beto.failed()]).toEqual([['de Beto, otra'], []]);
-
-    session.user = 'ana';
-    beto.setOfflineQueueAccount('ana');
-    expect([beto.waiting(), beto.failed()]).toEqual([[], ['de Ana']]);
-    expect((await start(storage)).failed()).toEqual(['de Ana']);
-    expect((await start(storage, 'beto')).waiting()).toEqual(['de Beto, otra']);
-
+    const app = await start(storage);
+    await app.rating('cinco');
+    expect(await app.rating('dos')).toMatchObject({ executed: false, already: true });
     const again = await start(storage);
-    await again.rating('de Ana, otra');
-    expect([again.waiting(), again.failed()]).toEqual([['de Ana, otra'], []]);
+    expect(await again.rating('dos')).toMatchObject({ executed: false, already: true });
+    expect(again.waiting()).toEqual(['cinco']);
+    again.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again.sent).toEqual(['cinco']);
+  });
+
+  it('is not taken while the first one goes out, from the queue or straight away', async () => {
+    const app = await start(phone());
+    await app.rating('cinco');
+    let arrive!: () => void;
+    app.hold(new Promise<void>((resolve) => { arrive = resolve; }));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await app.rating('dos')).toMatchObject({ already: true });
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([app.sent, app.waiting()]).toEqual([['cinco'], []]);
+
+    app.setOnlineStatus(true);
+    const answers = await Promise.all([app.rating('uno'), app.rating('dos')]);
+    expect(answers).toMatchObject([{ executed: true }, { executed: false, already: true }]);
+    expect(app.sent).toEqual(['cinco', 'uno']);
+  });
+
+  it.each([['with', true], ['without', false]])('takes the place of a failed one, and of its notice, %s a connection', async (_how, online) => {
+    const storage = phone();
+    const app = await start(storage);
+    await app.rating('cinco');
+    app.reject();
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(3 * TICK);
+    expect(app.failed()).toEqual(['cinco']);
+
+    app.accept();
+    app.setOnlineStatus(online);
+    await app.rating('dos');
+    expect([app.waiting(), app.failed(), app.sent]).toEqual(online ? [[], [], ['dos']] : [['dos'], [], []]);
+    const again = await start(storage);
+    expect([again.waiting(), again.failed()]).toEqual([online ? [] : ['dos'], []]);
+  });
+
+  it('is of each account: nobody replaces, or hides, the rating of another', async () => {
+    const storage = phone();
+    await (await start(storage)).rating('de Ana');
+    const beto = await start(storage, 'beto');
+    expect(await beto.rating('de Beto')).toEqual({ executed: false });
+    expect(beto.waiting()).toEqual(['de Beto']);
+    expect((await start(storage)).waiting()).toEqual(['de Ana']);
+  });
+});
+
+// B5: a phone that takes no more writes once the server has rejected the last attempt.
+describe('the last attempt', () => {
+  async function lastAttempt() {
+    const storage = phone();
+    await storage.setItem(LIST, JSON.stringify([listed('ticket', { by: 'ana', text: 'uno' }, { retries: 2 })]));
+    return { storage, app: await start(storage) };
+  }
+
+  it('is not made again by itself after a restart when its rejection could not be stored', async () => {
+    const { storage, app } = await lastAttempt();
+    app.reject(() => storage.fail('setItem'));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(app.failed()).toEqual(['uno']);
+
+    storage.heal();
+    const again = await start(storage);
+    again.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(10 * TICK);
+    expect([again.sent, again.waiting(), again.failed()]).toEqual([[], [], ['uno']]);
+    await again.retryFailedMutation(again.failedId('uno'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([again.sent, again.failed()]).toEqual([['uno'], []]);
+  });
+
+  it('waits when the phone cannot store that it is the last one', async () => {
+    const { storage, app } = await lastAttempt();
+    storage.fail('setItem');
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect([app.sent, app.waiting()]).toEqual([[], ['uno']]);
+    storage.heal();
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect([app.sent, app.waiting()]).toEqual([['uno'], []]);
+  });
+
+  it('is not spent by a connection that drops, also after a restart', async () => {
+    const { storage, app } = await lastAttempt();
+    app.reject(undefined, new Error('Network request failed'));
+    app.setOnlineStatus(true);
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(app.waiting()).toEqual(['uno']);
+    const again = await start(storage);
+    expect([again.waiting(), again.failed()]).toEqual([['uno'], []]);
   });
 });
 
@@ -252,17 +322,16 @@ describe('the list of earlier versions', () => {
     expect([again.waiting(), again.failed()]).toEqual([['sin uso', 'tres', 'uno'], ['dos']]);
   });
 
-  it('does not bring back what already went out while it could not be removed', async () => {
+  it('is not seen, or sent, while it cannot be removed, and then goes out once', async () => {
     const storage = await withList();
     storage.fail('removeItem', Infinity, (key) => key === LIST);
     const app = await start(storage);
     app.setOnlineStatus(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(app.sent).toEqual(['uno']);
     await vi.advanceTimersByTimeAsync(2 * TICK);
+    expect([app.sent, app.waiting(), app.failed()]).toEqual([[], [], []]);
     storage.heal();
-    await vi.advanceTimersByTimeAsync(TICK);
-    expect(app.sent).toEqual(['uno']);
+    await vi.advanceTimersByTimeAsync(2 * TICK);
+    expect([app.sent, app.failed()]).toEqual([['uno'], ['dos']]);
     expect((await start(storage)).waiting()).toEqual(['sin uso']);
   });
 
@@ -286,18 +355,9 @@ describe('the list of earlier versions', () => {
       expect((await start(storage)).waiting()).toEqual(['dos', 'nueva']);
     });
 
-    it('does not bring back an old rating whose newer one already went out', async () => {
-      const { storage, app } = await halfway();
-      await app.rating('nueva');
-      app.setOnlineStatus(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(app.sent).toContain('nueva');
-      expect((await start(storage)).waiting()).not.toContain('vieja');
-    });
-
     it('does not bring back what was discarded or sent, now or two starts later', async () => {
       const { storage, app } = await halfway();
-      if (method === 'getItem') return; // Nothing of the list is seen yet: there is nothing to discard.
+      await vi.advanceTimersByTimeAsync(TICK);
       expect(await app.discardFailedMutation(app.failedId('uno'))).toBe(true);
       app.setOnlineStatus(true);
       await vi.advanceTimersByTimeAsync(0);

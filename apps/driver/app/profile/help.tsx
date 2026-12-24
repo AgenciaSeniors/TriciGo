@@ -10,6 +10,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
@@ -20,7 +21,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
-import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, readErrorKey, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
@@ -60,6 +61,9 @@ export default function DriverHelpScreen() {
   // Tickets state
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  // The key of why the list could not be read. The rest of Help stays: a ticket can be written
+  // without a connection (TG-334).
+  const [readError, setReadError] = useState<string | null>(null);
 
   // Create ticket state
   const [sheetVisible, setSheetVisible] = useState(false);
@@ -79,8 +83,9 @@ export default function DriverHelpScreen() {
     try {
       const data = await supportService.getUserTickets(userId);
       setTickets(data);
+      setReadError(null);
     } catch (err) {
-      console.warn('[Help] Failed to load tickets:', err);
+      setReadError(readErrorKey(err, 'driver/help tickets'));
     } finally {
       setLoadingTickets(false);
     }
@@ -274,7 +279,9 @@ export default function DriverHelpScreen() {
             </Text>
           }
           ListEmptyComponent={
-            !loadingTickets ? (
+            readError ? (
+              <ErrorState description={t(readError)} onRetry={fetchTickets} retrying={loadingTickets} />
+            ) : !loadingTickets ? (
               <View className="items-center py-6">
                 <Text variant="bodySmall" color="primary" className="opacity-50">
                   {t('profile.help_no_tickets')}

@@ -16,23 +16,28 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { getOnlineStatus, getPendingCount, initOfflineQueue, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 
 vi.mock('posthog-react-native', () => ({ PostHogProvider: () => null, usePostHog: () => null }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'es' }] }));
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/hooks/useAuth', () => ({ useAuthInit: vi.fn() }));
 vi.mock('@/hooks/useNotifications', () => ({ useNotificationSetup: vi.fn() }));
 vi.mock('@/hooks/useDeepLinkHandler', () => ({ useDeepLinkHandler: vi.fn() }));
 
 import { AppProviders } from '@/providers/app-providers';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { RideCompleteView } from '@/components/RideCompleteView';
+import { useRideStore } from '@/stores/ride.store';
 import { setThemeMode, themeStore } from '@/stores/theme.store';
 import HelpScreen from '../../../app/profile/help';
+import RideDetailScreen from '../../../app/ride/[id]';
 import { contrast, over, sameColour } from './colour';
 
 const RIDER = {
@@ -118,6 +123,26 @@ describe('a rider without internet', () => {
     await waitFor(() => expect(screenText()).toContain('Olvidé un paraguas'));
   });
 
+  // Codex, offline-one-queue-v6, B4: Help opened with no connection was only the error, without the form.
+  it('can write a ticket when Help was opened without a connection', async () => {
+    goOffline();
+    await renderScreen(() => <AppProviders><HelpScreen /></AppProviders>);
+    await waitFor(() => expect(screenText()).toContain(tr('ui.error_state.no_connection')));
+    expect(getButton(tr('retry'))).toBeTruthy();
+    expect(screenText()).toContain(tr('profile.help_faq_title'));
+
+    await press(getButton(tr('profile.help_create_ticket')));
+    await typeInto(getField(tr('profile.help_subject_placeholder')), 'Olvidé un paraguas');
+    await press(getButton(tr('profile.help_submit_ticket')));
+    await waitFor(() => expect(getPendingCount()).toBe(1));
+
+    await reconnect();
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+    expect(posts('support_tickets')).toHaveLength(1);
+    await waitFor(() => expect(screenText()).toContain('Olvidé un paraguas'));
+    expect(screenText()).not.toContain(tr('ui.error_state.no_connection'));
+  });
+
   it('keeps the tickets it already read when the app comes back without a connection', async () => {
     backend.onPath('/rest/v1/support_tickets', () => json([SAVED_TICKET]));
     const listeners = vi.spyOn(AppState, 'addEventListener');
@@ -170,6 +195,74 @@ describe('a rider without internet', () => {
   });
 });
 
+// With a connection a rating is not changed. Kept on the phone it is not either (Codex, v6: B1, B2, R2, R3).
+describe('a rating that waits on the phone', () => {
+  const RATE = tr('ride.rate_driver_cta', { ns: 'rider' });
+  const ALREADY = 'Ya calificaste este viaje';
+  const stars = () => document.querySelectorAll<HTMLElement>('[role="radio"]');
+  const ride = {
+    id: RIDE_ID, customer_id: RIDER.id, driver_id: '55555555-5555-4555-8555-555555555555', driver_user_id: DRIVER_ID,
+    status: 'completed', ride_mode: 'passenger', service_type: 'triciclo_basico', payment_method: 'cash',
+    pickup_address: 'Origen', dropoff_address: 'Destino', estimated_fare_cup: 2240, final_fare_cup: 2240,
+    estimated_distance_m: 3200, estimated_duration_s: 900, created_at: '2026-01-06T14:30:00Z', completed_at: '2026-01-06T14:55:00Z',
+  };
+  const kept = (extra = {}) => ({
+    id: 'kept-3', action: 'review.submit', timestamp: Date.now(), retries: 0,
+    params: [{ ride_id: RIDE_ID, reviewer_id: RIDER.id, reviewee_id: DRIVER_ID, rating: 5 }], ...extra,
+  });
+  /** The ride of the detail, and what the server has of its rating. */
+  function server(rated = false) {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+    backend.onPath('/rest/v1/rpc/get_finished_ride_driver', () => json([{ driver_user_id: DRIVER_ID, driver_display_name: 'Driver T.' }]));
+    backend.onPath('/rest/v1/reviews', (req) => (req.method === 'POST'
+      ? json({ ...(req.body as object) }, { status: 201 })
+      : restRowsResponse(req, rated || posts('reviews').length ? [{ id: 'r', rating: 5 }] : [])));
+  }
+  const openDetail = async () => {
+    setSearchParams({ id: RIDE_ID });
+    await renderScreen(() => <AppProviders><RideDetailScreen /></AppProviders>);
+  };
+
+  it('says so in the ride detail, offers no other, and stays rated once it goes out', async () => {
+    server();
+    setOnlineStatus(false);
+    await restartWith([kept()]);
+    await openDetail();
+    await waitFor(() => expect(screenText()).toContain(ALREADY));
+    expect(screenText()).not.toContain(RATE);
+
+    await act(async () => { setOnlineStatus(true); });
+    await waitFor(() => expect(posts('reviews')).toHaveLength(1));
+    await waitFor(() => expect(screenText()).not.toContain(ALREADY));
+    expect(screenText()).not.toContain(RATE);
+  });
+
+  it('can be corrected only once it failed for good, and that one takes the place of the notice', async () => {
+    server();
+    await restartWith([kept({ retries: 3, failedAt: Date.now() })]);
+    await openDetail();
+    expect(screenText()).toContain('No pudimos enviar tu calificación del viaje');
+    await waitFor(() => expect(screenText()).toContain(RATE));
+    await press(stars()[1]!);
+    await press(getButton(tr('ride.submit_review', { ns: 'rider' })));
+    await waitFor(() => expect(posts('reviews')).toHaveLength(1));
+    expect(posts('reviews')[0]!.body).toMatchObject({ rating: 2 });
+    await waitFor(() => expect(screenText()).not.toContain('No pudimos enviar'));
+    expect(screenText()).not.toContain(RATE);
+  });
+
+  it('is not offered again on the end-of-ride screen either', async () => {
+    setOnlineStatus(false);
+    await restartWith([kept()]);
+    useRideStore.getState().setActiveRide(ride as never);
+    useRideStore.getState().setRideWithDriver(ride as never);
+    await renderScreen(() => <AppProviders><RideCompleteView /></AppProviders>);
+    expect(screenText()).toContain(ALREADY);
+    expect(stars()).toHaveLength(0);
+    expect(getButton(tr('ride.done', { ns: 'rider' }))).toBeTruthy();
+  });
+});
+
 describe('a ticket the server rejected for good', () => {
   const NOTICE = 'No pudimos enviar tu ticket de soporte';
 
@@ -185,6 +278,18 @@ describe('a ticket the server rejected for good', () => {
     await press(getButton(tr('retry')));
     await waitFor(() => expect(screenText()).not.toContain(NOTICE));
     expect(posts('support_tickets')).toHaveLength(1);
+  });
+
+  // Codex, offline-one-queue-v6, R4: two of the same kind looked the same.
+  it('says when each one was written, so they can be told apart', async () => {
+    const at = (iso: string) => Date.parse(iso);
+    await restartWith([
+      { ...failedTicket, id: 'one', timestamp: at('2026-12-20T15:05:00Z') },
+      { ...failedTicket, id: 'two', timestamp: at('2026-12-21T01:30:00Z') },
+    ]);
+    await renderScreen(() => <AppProviders><></></AppProviders>);
+    expect(getByText('Escrito el 20 dic 2026, 11:05')).toBeTruthy();
+    expect(getByText('Escrito el 20 dic 2026, 21:30')).toBeTruthy();
   });
 
   it('leaves the pages their own measure, so no strip the height of the clock opens under it', async () => {
@@ -257,7 +362,7 @@ describe('many failures at once', () => {
 
   it('leave room for a whole notice on a phone held sideways', async () => {
     await drawAt(320);
-    expect(getComputedStyle(box()).maxHeight).toBe('160px');
+    expect(getComputedStyle(box()).maxHeight).toBe('198px');
   });
 });
 

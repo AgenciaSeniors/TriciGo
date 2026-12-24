@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reviewService } from '../services/review.service';
+import { useKeptReview } from './useKeptReview';
 
 /**
  * - unknown: not asked yet, or the first answer is on its way.
  * - failed: the question got no answer. Not the same as rated: ask again.
  * - rated: there is a rating already, and it cannot be changed.
+ * - kept: rated on this phone, waiting for a connection (TG-334). It cannot be changed either.
  * - open: the ride can be rated.
  */
-export type RideReviewState = 'unknown' | 'failed' | 'rated' | 'open';
+export type RideReviewState = 'unknown' | 'failed' | 'rated' | 'kept' | 'open';
 
 /**
  * Whether a ride can still be rated by this person, once per ride. The web and
@@ -23,6 +25,7 @@ export function useRideReviewCheck(rideId: string | null | undefined, reviewerId
   const stateRef = useRef<RideReviewState>('unknown');
   // Only the last read counts: an older one must not reopen a rated ride.
   const lastRead = useRef(0);
+  const kept = useKeptReview(rideId, reviewerId);
 
   const settle = useCallback((next: RideReviewState) => {
     stateRef.current = next;
@@ -45,9 +48,10 @@ export function useRideReviewCheck(rideId: string | null | undefined, reviewerId
 
   useEffect(() => {
     settle('unknown');
-    void check();
+    // Once it went out, or the server rejected it for good, the server says which.
+    if (!kept) void check();
     return () => { lastRead.current += 1; };
-  }, [check, settle]);
+  }, [check, settle, kept]);
 
   const checkAgain = useCallback(() => {
     if (stateRef.current === 'failed') void check();
@@ -58,5 +62,5 @@ export function useRideReviewCheck(rideId: string | null | undefined, reviewerId
     settle('rated');
   }, [settle]);
 
-  return { state, checking, checkAgain, markRated };
+  return { state: kept ? 'kept' as const : state, checking, checkAgain, markRated };
 }

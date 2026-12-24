@@ -19,6 +19,7 @@ import { reviewService } from '@tricigo/api/services/review';
 import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
 import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -114,6 +115,8 @@ export function RideCompleteView() {
     else state.resetAll();
   };
   const userId = useAuthStore((s) => s.user?.id);
+  // TG-334: rated without a connection. It counts, so the stars are not offered again.
+  const reviewKept = useKeptReview(activeRide?.id, userId);
 
   // QA R9-05: a delivery ends with who received the package, not like a ride.
   const isDelivery = isDeliveryRide(activeRide);
@@ -377,6 +380,10 @@ export function RideCompleteView() {
       });
       setHasSubmitted(true);
       setSubmitted(true);
+      if (delivery === 'already') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_already', { ns: 'common' }) });
+        return;
+      }
       if (delivery === 'queued') {
         Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
       }
@@ -514,7 +521,7 @@ export function RideCompleteView() {
 
   // TG-107: the way out sits under the list, always in view. Inside the list, the comment box
   // that opens after the stars pushed "Listo" below the bottom edge.
-  const primaryAction = hasDriver ? (
+  const primaryAction = hasDriver && !reviewKept ? (
     <Button
       title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
       size="lg"
@@ -559,7 +566,7 @@ export function RideCompleteView() {
   // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
   // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
   // would discard real feedback, so it asks first.
-  const skipAction = hasDriver && !!selectedRating && !hasSubmitted ? (
+  const skipAction = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted ? (
     <Pressable
       onPress={() => {
         Toast.show({
@@ -848,6 +855,11 @@ export function RideCompleteView() {
       {/* Rating + Tip */}
       {hasDriver ? (
         <>
+          {reviewKept ? (
+            <Text variant="bodySmall" color="secondary" className="text-center mb-6">
+              {t('offline_banner.review_already', { ns: 'common' })}
+            </Text>
+          ) : (<>
           {/* U3.2: Stars with cascade fill animation */}
           <View
             className="flex-row gap-2 mb-2"
@@ -885,6 +897,7 @@ export function RideCompleteView() {
                 })
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
+          </>)}
 
           {/* "Omitir" moved under the main button, in the fixed actions (TG-107). */}
           <View className="mb-4" />
@@ -1010,7 +1023,7 @@ export function RideCompleteView() {
           )}
 
           {/* Tag chips */}
-          {categorizedRatingsEnabled && selectedRating && (
+          {categorizedRatingsEnabled && selectedRating && !reviewKept && (
             <View className="w-full mb-4">
               <Text variant="bodySmall" color="secondary" className="mb-2">
                 {t('ride.rating_tags_title')}
@@ -1051,7 +1064,7 @@ export function RideCompleteView() {
             </View>
           )}
 
-          {selectedRating && (
+          {selectedRating && !reviewKept && (
             <View
               className="w-full"
               testID="rating-comment"
