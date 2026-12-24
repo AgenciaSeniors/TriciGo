@@ -6,8 +6,8 @@
 #   supabase/tests/00828/run.sh none                                            -> must FAIL (exit 1)
 #   supabase/tests/00828/run.sh supabase/migrations/00828_gift_key_per_sender.sql -> must PASS, with
 #     negative proofs on a fresh database: P1 an unknown body of either function stops the whole
-#     migration; P2 a wrong grant, a second signature or a lost SECURITY DEFINER stops it; P3 a CRLF
-#     copy (pasted from Windows into the SQL Editor) leaves the same bodies.
+#     migration; P2 a wrong grant, a second signature, another search_path or a lost SECURITY
+#     DEFINER stops it; P3 a CRLF copy (pasted from Windows into the SQL Editor) leaves the same bodies.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -50,7 +50,8 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 
-ONE="SELECT rehearsal.gift('ana', 'carla', 500, 'k-race')"
+# All she has: the second call has to find the gift before it looks at a balance that is now 0.
+ONE="SELECT rehearsal.gift('ana', 'carla', 10000, 'k-race')"
 PAID="SELECT rehearsal.balance('ana') || '/' || rehearsal.balance('carla') || '/' || count(*) FROM public.wallet_transfers"
 # two_sessions NAME RUNNER [FILE]: a first session makes the gift and holds it open until the second
 # one, with the same key, is seen waiting for it; then it commits. FILE is a migration applied in
@@ -76,7 +77,7 @@ two_sessions() {
   fi
   second=$(PGAPPNAME=second "$run" -c "$ONE") || { echo "could not run the second session of $name"; exit 2; }
   wait "$first" || { echo "could not run the first session of $name: $(cat "$TMP")"; exit 2; }
-  [ "$("$run" -c "$PAID")" = 9500/500/1 ] || ko "$name: it is paid once"
+  [ "$("$run" -c "$PAID")" = 0/10000/1 ] || ko "$name: it is paid once"
   [ "$second" = "$("$run" -c "SELECT min(id::text) FROM public.wallet_transfers")" ] || ko "$name: the second call returns the gift of the first"
 }
 two_sessions "R1 two calls at once with the same key" db
@@ -114,6 +115,12 @@ if [ "$MIG" != none ]; then
     "CREATE FUNCTION public.send_gift(uuid) RETURNS uuid LANGUAGE sql AS 'SELECT \$1'" "00828 check: another signature exists"
   refuses "P2 a send_gift that is not SECURITY DEFINER any more" \
     "ALTER FUNCTION public.send_gift(uuid, uuid, integer, text, public.wallet_account_type, text) SECURITY INVOKER" "00828 check: unexpected function"
+  refuses "P2 a server that can no longer call send_gift" \
+    "REVOKE EXECUTE ON FUNCTION public.send_gift(uuid, uuid, integer, text, public.wallet_account_type, text) FROM service_role" "00828 check: wrong grants"
+  refuses "P2 a client that can call recharge_driver_quota without a session" \
+    "GRANT EXECUTE ON FUNCTION public.recharge_driver_quota(uuid, integer, text) TO anon" "00828 check: wrong grants"
+  refuses "P2 a send_gift with another search_path" \
+    "ALTER FUNCTION public.send_gift(uuid, uuid, integer, text, public.wallet_account_type, text) SET search_path TO public" "00828 check: unexpected function"
   if [ "$applied" = 0 ]; then
     # P3 and R2 together: the copy with carriage returns is what lands while the first gift is open.
     neg -c "CREATE SCHEMA rehearsal; GRANT USAGE ON SCHEMA rehearsal TO PUBLIC" -f "$DIR/helpers.sql" >/dev/null || { echo "could not prepare R2"; exit 2; }
