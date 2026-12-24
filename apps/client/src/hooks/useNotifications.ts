@@ -23,6 +23,7 @@ import { clearAppBadge, ensureAndroidRidesChannel } from '@/lib/appNotifications
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { walletNotificationRoute } from '@/utils/walletPush';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
 
@@ -296,7 +297,7 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     case 'wallet_debit':
       // wallet_credit/debit are sent by gifts/tips/payments (e.g. 00393).
       // Without these cases a tapped wallet push was a dead no-op.
-      router.push('/(tabs)/wallet');
+      router.push(walletNotificationRoute(data));
       break;
     case 'announcement':
     case 'blog':

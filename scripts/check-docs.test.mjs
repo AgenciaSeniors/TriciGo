@@ -66,6 +66,14 @@ test('untracked Expo and Next pages count, including groups, dynamic paths and t
   check(1, /profile\/\[id\]/, /story.jsx/, /terms\/page/, /admin\/src\/app\/page.js/);
 });
 
+test('the index of the guides is not a guide', (t) => {
+  const { check, file } = fixture(t);
+  file('docs/help/README.md', '# Help guides');
+  check(0);
+  file('docs/help/pasajero/README.md', '# Notes');
+  check(1, /pasajero\/README.md: expected .es.md/);
+});
+
 test('exceptions require a current route and an explanation', (t) => {
   const { check, file, registry } = fixture(t);
   const route = 'apps/web/src/app/redirect/page.tsx';

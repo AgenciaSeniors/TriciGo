@@ -202,7 +202,7 @@ describe('startRideWatcher', () => {
 
     stop = startRideWatcher('rider-1');
     await settle();
-    useRideStore.getState().setFlowStep('reviewing');
+    useRideStore.getState().setFlowStep('selecting');
     useRideStore.getState().setLoading(true);
 
     await vi.advanceTimersByTimeAsync(60_000);

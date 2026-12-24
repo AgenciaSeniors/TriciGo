@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getButton, isDisabled, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { act } from 'react';
+import { flush, getButton, isDisabled, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
@@ -48,6 +50,35 @@ beforeEach(() => {
 });
 
 describe('driver referrals', () => {
+  it('retries the code on focus and enables sharing after a 503 (TG-196)', async () => {
+    const backend = await fixture({});
+    backend.onPath(codePath, () => json({ message: 'Unavailable' }, { status: 503 }));
+    await renderScreen(DriverReferralScreen);
+    expect(isDisabled(getButton(label('share')))).toBe(true);
+    const reads = () => backend.requests.filter(req => req.path === codePath).length;
+    const initial = reads();
+    expect(initial).toBe(1);
+    backend.onPath(codePath, () => json(code));
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(reads()).toBe(initial + 1);
+    expect(screenText()).toContain(code);
+    expect(isDisabled(getButton(label('share')))).toBe(false);
+  });
+
+  it('withholds Apply until focus recovers the status (TG-196)', async () => {
+    const backend = await fixture({});
+    backend.onPath('/rest/v1/referrals', req => req.path.includes('referee_id=')
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json([]));
+    await renderScreen(DriverReferralScreen);
+    expect(queryAllButtons(label('apply'))).toHaveLength(0);
+    expect(screenText()).not.toContain(label('already_applied'));
+    backend.onPath('/rest/v1/referrals', () => json([]));
+    await act(async () => { refocusScreens(); });
+    await flush();
+    expect(getButton(label('apply'))).toBeDefined();
+  });
+
   it('keeps the two invitation rewards distinct and shows the code', async () => {
     await fixture({ driverReward: 950 });
     await renderScreen(DriverReferralScreen);

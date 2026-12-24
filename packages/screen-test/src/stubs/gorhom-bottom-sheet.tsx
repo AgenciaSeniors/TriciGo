@@ -53,6 +53,8 @@ export const BottomSheetBackdrop = () => null;
 export const BottomSheetFooter = ({ children }: Partial<BottomSheetFooterProps> & { children?: React.ReactNode }) => (
   <View>{children}</View>
 );
+// The sheet above does not draw its handle; the wrapper only needs the name to exist.
+export const BottomSheetHandle = () => null;
 export const BottomSheetTextInput = View;
 export type BottomSheetBackdropProps = Record<string, unknown>;
 export const useBottomSheet = () => ({ expand: noop, collapse: noop, close: noop, snapToIndex: noop });

@@ -20,7 +20,7 @@
 //   768 px. The phone menu stays until the longest nav fits.
 //
 // jsdom has no layout: the CSS checks below read the real globals.css. The
-// sizes were measured in Chrome with Montserrat (see the PR).
+// sizes were measured in Chrome (see the PR).
 // ============================================================
 
 import { readFileSync } from 'node:fs';
@@ -144,9 +144,9 @@ function maxWidthBlocks(css: string): { maxWidth: number; body: string }[] {
 }
 
 /**
- * Measured in Chrome with Montserrat: in Portuguese, with «Recarregar» and the
- * «9+» bubble, the signed-in links and the theme button reach the bar's
- * padding below 850 px. A classic scrollbar (Windows) takes up to 17 px of the
+ * Measured in Chrome with the previous font: in Portuguese, with «Recarregar»
+ * and the «9+» bubble, the signed-in links and the theme button reach the bar's
+ * padding below 850 px. In Inter they take 21 px less, so the limit holds. A classic scrollbar (Windows) takes up to 17 px of the
  * page but not of the width the media query sees.
  */
 const SIGNED_IN_NAV_NEEDS_PX = 850;
@@ -517,5 +517,30 @@ describe('phone menu: Escape and route changes (TG-309)', () => {
     expect(document.querySelector('a[href="/login"]')).not.toBeNull();
     await navigate('/login');
     expect(document.querySelector('a[href="/login"]')).toBeNull();
+  });
+});
+
+describe('phone menu: leaving it with the keyboard (TG-14)', () => {
+  it('closes when the focus goes to the page, and stays while it moves inside the header', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      await renderSignedOutAt('/moto');
+      const rows = Array.from((await openMenu()).querySelectorAll('a'));
+      await act(async () => rows[0]!.focus());
+      await act(async () => rows.at(-1)!.focus());
+      await act(async () => menuButton().focus());
+      expect(menu()).not.toBeNull();
+      // A tap on something that takes no focus, or another window: there is no new target.
+      await act(async () => menuButton().blur());
+      expect(menu()).not.toBeNull();
+
+      await act(async () => rows.at(-1)!.focus());
+      await act(async () => outside.focus());
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
   });
 });
