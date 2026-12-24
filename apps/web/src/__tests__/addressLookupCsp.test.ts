@@ -1,12 +1,11 @@
 // The services the web asks for the address of a point, against the site's own
 // Content-Security-Policy (next.config.ts). The browser blocks whatever
 // connect-src does not name, and the lookup takes the block for "no answer".
-// The public Overpass servers were asked that way: they never got the question,
-// and only the console said so.
+// It happened with the public Overpass servers, until the lookup stopped asking
+// them: the web's question never went out, and only the console said so.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reverseGeocodeStructured } from '@tricigo/utils';
 import nextConfig from '../../next.config';
-import '@/app/providers';
 
 let asked: URL[];
 /** What every service answers. */
