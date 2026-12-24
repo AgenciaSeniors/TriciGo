@@ -66,7 +66,7 @@ describe('R8-02: the wallet history scrolls with the whole screen', () => {
     expect(lists).toHaveLength(1);
     const header = attr(lists[0]!, 'ListHeaderComponent') ?? '';
     expect(header).toContain("t('wallet.balance_label'");
-    expect(header).toContain('filterOptions.map');
+    expect(header).toContain('FILTERS.map');
     expect(header).toContain("t('wallet.history'");
   });
 
