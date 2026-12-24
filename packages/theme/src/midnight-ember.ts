@@ -276,18 +276,19 @@ export const driverText = {
   },
 
   // ── Buttons ───────────────────────────────
+  // The line is taller than the letters: at 1.0 Android cut the j, the g and the p.
   buttonLg: {
     fontFamily: 'Inter',
     fontSize: 16,
     fontWeight: '600' as const,
-    lineHeight: 16, // 16 × 1.0
+    lineHeight: 21, // 16 × 1.3
     letterSpacing: 0.2,
   },
   buttonMd: {
     fontFamily: 'Inter',
     fontSize: 14,
     fontWeight: '600' as const,
-    lineHeight: 14, // 14 × 1.0
+    lineHeight: 18, // 14 × 1.3
     letterSpacing: 0.2,
   },
 } as const;

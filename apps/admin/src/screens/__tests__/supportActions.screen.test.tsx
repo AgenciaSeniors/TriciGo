@@ -59,6 +59,24 @@ beforeEach(async () => {
   await backend.signIn({ id: '99999999-9999-4999-8999-999999999999', phone: '+5350000009' });
 });
 
+/** Adjusts the balance with the record's next read still on its way, and opens the window again. */
+async function adjustTwice(open: () => Promise<void>, table: string) {
+  rpc('admin_adjust_wallet', () => ({ new_balance: 1500 }));
+  await open();
+  await press(getButton(/Ajustar saldo TC$/));
+  backend.onPath(`/rest/v1/${table}`, () => new Promise<Response>(() => {}));
+  await typeInto(document.querySelector<HTMLInputElement>('[role=dialog] input[type=number]')!, '1500');
+  await typeInto(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!, 'cobro repetido');
+  await press(getButton('Confirmar ajuste'));
+  await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
+  expect(sent('admin_adjust_wallet')).toHaveLength(1);
+  await press(getButton(/Ajustar saldo TC$/));
+  // The slow read belongs to the first adjustment: it does not hold the second one.
+  expect(isDisabled(getButton('Cancelar'))).toBe(false);
+  await press(getButton('Cancelar'));
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+}
+
 // ── /drivers/[id] ─────────────────────────────────────────────
 describe('driver page', () => {
   const driver = (extra: Record<string, unknown>) => ({
@@ -76,6 +94,11 @@ describe('driver page', () => {
     await renderScreen(withToasts(DriverDetailPage));
     await waitFor(() => expect(screenText()).toContain('Pedro Chofer'));
   };
+
+  it('a balance adjusted does not hold the window while the record is read again', async () => {
+    serve();
+    await adjustTwice(open, 'driver_profiles');
+  });
 
   it('approves a suspended driver again without the five documents, and says they are missing', async () => {
     serve({ status: 'suspended', is_online: false });
@@ -196,6 +219,11 @@ describe('user page', () => {
     await press(getButton('Más acciones'));
     await press(getButton('Bloquear usuario'));
   };
+
+  it('a balance adjusted does not hold the window while the record is read again', async () => {
+    serve(true);
+    await adjustTwice(open, 'users');
+  });
 
   it('shows a blocked account in those words, with who, why, and asks for a reason to unblock', async () => {
     serve(false);

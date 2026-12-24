@@ -85,8 +85,7 @@ const ELEV1 = parseColor(cubanDark.bg.elev1)!;
 const ELEV2 = parseColor(cubanDark.bg.elev2)!;
 const PAPER = parseColor(cubanDark.bg.paper)!;
 const BORDER = parseColor(cubanDark.border)!;
-// What the components sit on: the passenger's navy page, and #171717, the dark
-// page of the few screens still on Screen bg="white".
+// Screen defaults to navy paper. Keep the old gray as an extra contrast check.
 const PAGES: Rgba[] = [parseColor(cubanDark.bg.paper)!, parseColor('#171717')!];
 
 // The text colors of @tricigo/ui's Text. `inverse` is white for dark-on-light

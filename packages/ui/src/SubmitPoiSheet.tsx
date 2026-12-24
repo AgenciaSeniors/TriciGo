@@ -207,7 +207,7 @@ export function SubmitPoiSheet({
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} avoidKeyboard>
       <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text className="text-xl font-bold mb-4 text-neutral-900 dark:text-white">
           {labels.title}
