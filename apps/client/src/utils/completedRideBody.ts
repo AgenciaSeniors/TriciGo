@@ -4,7 +4,7 @@ import { formatCUP, formatTriciCoin } from '@tricigo/utils';
  * TG-102: the body of a "Viaje completado" notification, with the amount written as the app writes
  * it, from the notification's own data. No request per row.
  *
- * The server wrote two shapes:
+ * The server wrote two shapes that need it:
  * - before 00699: "Pago: $2.974 CUP. …" for every ride. Its data took the payment method before
  *   complete_ride_and_pay turned a ride the wallet did not cover into mixed (00637; case A6 of
  *   supabase/tests/00699), so a "tricicoin" there may have been paid partly in cash. The body keeps
@@ -12,6 +12,8 @@ import { formatCUP, formatTriciCoin } from '@tricigo/utils';
  * - since 00699: "Pago: 2,974 TRC. …" on a ride paid with TriciCoin and "… CUP. …" on any other,
  *   with the method read when the ride was settled, also in the data. Only this shape can say
  *   TriciCoin (1 TriciCoin = 1 CUP).
+ * Since 00815 (TG-469) the server writes "Pago: 2,974 TriciCoin. …" itself, and that body needs
+ * nothing. The rows already saved keep "TRC", so they still need the second shape.
  *
  * Only a notification of category "ride" with a ride id and status "completed", a positive fare and
  * a payment method is rewritten, and only when the whole amount and unit match one of the two shapes

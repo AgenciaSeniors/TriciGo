@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { View, Image, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
@@ -52,6 +53,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
 };
 
 export default function ReviewScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
@@ -226,8 +228,9 @@ export default function ReviewScreen() {
     </Pressable>
   );
 
+  // TG-99: the scroll runs to the bottom edge, and its content ends with the inset.
   return (
-    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right']} scroll bg="dark" statusBarStyle="light-content" padded style={{ paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <StatusStepper steps={STEPS} currentStep="review" variant="dark" className="mb-6" />
 

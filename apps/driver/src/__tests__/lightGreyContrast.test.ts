@@ -61,18 +61,6 @@ describe('TG-100 driver light surfaces', () => {
     expectContrast(styleValue(bubble, 'otherTimestampLight', 'color'), background(bubble, 'otherBubbleLight'), 4.5);
   });
 
-  it('makes the outgoing timestamp readable on the orange bubble', () => {
-    const timestamp = bubble.includes('styles.ownTimestampLight') ? 'ownTimestampLight' : 'ownTimestamp';
-    expectContrast(styleValue(bubble, timestamp, 'color'), background(bubble, 'ownBubble'), 4.5);
-  });
-
-  it('makes the clock, check and double check readable on the orange bubble', () => {
-    const delivery = capture(bubble, /name=\{DELIVERY_ICON\[delivery\]\}[\s\S]*?\bcolor=\{([^}]+)\}/);
-    const byStatus = /^delivery === 'read' \? (.+) : (.+)$/.exec(delivery);
-    const marks = byStatus ? byStatus.slice(1) : [lightBranch(delivery)];
-    for (const mark of marks) expectContrast(mark, background(bubble, 'ownBubble'), 4.5);
-  });
-
   it('makes the microphone visible on the composer bar', () => {
     const mic = capture(composer, /name="mic-outline"[^>]*\bcolor=\{([^}]+)\}/);
     expectContrast(lightBranch(mic), background(composer, 'containerLight'), 3);

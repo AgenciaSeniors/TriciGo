@@ -487,6 +487,10 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
     const far = bannerRemaining();
     expect(far.distance).toBe('1.2 km');
     expect(screenText()).toContain(`${tr('trip.eta_driver_to_pickup', { ...D, minutes: far.minutes })} · ${far.distance}`);
+    // Whole, in as many lines as it needs: at 360 wide it ended in «2.…», without the distance.
+    const title = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].find((el) => el.textContent?.endsWith(` · ${far.distance}`));
+    expect(title).toBeDefined();
+    expect(getComputedStyle(title!).whiteSpace).not.toBe('nowrap');
     // The route turns halfway: ≈ 600 m are left of the first step.
     expect(meters(stepDistance())).toBeCloseTo(600, -1);
 
@@ -1658,5 +1662,20 @@ describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 3
     await waitFor(() => expect(earned()).toMatch(new RegExp(`^[\\d,]+ ${unit}$`)));
     expect(screenText()).not.toMatch(/~[\d,]+ TriciCoin/);
     expect(screenText()).not.toMatch(/\b396\b/);
+  });
+});
+
+// TG-36: the estimate has the passenger's discounts in it. The platform pays the driver back a
+// promotion (00481) but not the shared-ride discount (00347), and the screen promised that one too.
+describe('what the trip should leave the driver', () => {
+  it.each([
+    ['no discount', {}, '2,125'],
+    ['a promotion', { discount_amount_cup: 500 }, '2,125'],
+    ['a shared ride', { discount_amount_cup: 500, shared_ride_discount_cup: 500 }, '1,700'],
+  ])('with %s', async (_, fields, keeps) => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted', fields as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    const label = `${tr('trip.earned', D)}: ${keeps} CUP`;
+    await waitFor(() => expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull(), WAIT_MS);
   });
 });

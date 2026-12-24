@@ -11,7 +11,8 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getButton, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { router } from 'expo-router';
+import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -227,5 +228,21 @@ describe('the amount of a completed ride (TG-102)', () => {
     await renderScreen(NotificationsScreen);
     await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+  });
+});
+
+// TG-122: the history moves on (the daily exchange rate adjustment adds rows), so the tab opens on the gift.
+describe('a gift notification', { timeout: 30_000 }, () => {
+  it.each([
+    [{ type: 'wallet_credit', transfer_id: 'a0000000-0000-4000-8000-000000000001' }, /^\/\(tabs\)\/wallet\?gift=a0000000-0000-4000-8000-000000000001&opened=\d+$/],
+    // A credit that is not a gift (00393 also announces tips).
+    [{ type: 'wallet_credit' }, /^\/\(tabs\)\/wallet$/],
+  ])('with %j opens the TriciCoin tab on what it announces', async (data, route) => {
+    backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, [{
+      id: 'n-gift', user_id: RIDER.id, type: 'wallet_credit', title: 'Te regalaron TriciCoin', body: '600 TriciCoin', data, read: true, created_at: new Date().toISOString(),
+    }]));
+    await renderScreen(NotificationsScreen);
+    await press(await waitFor(() => getButton(/Te regalaron TriciCoin/)));
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(route));
   });
 });

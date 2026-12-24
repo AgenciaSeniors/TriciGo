@@ -83,12 +83,17 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
   const other = OTHER(unit);
   const amounts = () => withoutCommission(screenText());
 
-  it('the trip summary: total fare and tip in one unit', async () => {
+  it('the trip summary: total fare, tip and what is kept in one unit', async () => {
     useDriverRideStore.setState({ activeTrip: ride as never });
+    // The commission is the one the server charged (useDriverFareMoney, TG-36).
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 640 }]),
+    );
     await renderScreen(TripCompleteView);
-    await waitFor(() => expect(screenText()).toContain(`Tarifa total4,268 ${unit}`));
+    await waitFor(() => expect(screenText()).toContain(commissionText(unit, '640')));
+    expect(screenText()).toContain(`Tarifa total4,268 ${unit}`);
     expect(screenText()).toContain(`+40 ${unit}`);
-    expect(screenText()).toContain(commissionText(unit, '640'));
+    expect(screenText()).toContain(`Te quedas con3,668 ${unit}`);
     if (unit === 'TriciCoin') expect(screenText()).not.toContain('(= 640 TriciCoin)');
     expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(amounts()).not.toMatch(LEGACY_NUMBERS);
@@ -103,6 +108,7 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     await renderScreen(TripDetailScreen);
     await waitFor(() => expect(screenText()).toContain(`Tarifa total4,268 ${unit}`));
     expect(screenText()).toContain(`Propina+40 ${unit}`);
+    expect(screenText()).toContain(`Te quedas con3,668 ${unit}`);
     expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(amounts()).not.toMatch(LEGACY_NUMBERS);
     expect(screenText()).toContain(commissionText(unit, '640'));

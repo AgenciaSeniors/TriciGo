@@ -1,7 +1,8 @@
-// The offer card says what TriciGo adds when it pays a promo back to the driver (TG-102,
-// Eduardo 23/12): "+500 CUP de promoción, los paga TriciGo" under the fare. Only when
-// complete_ride_and_pay pays it back (00481, 00560): a promo code, never the shared-ride discount.
-// The same rule as the offer push (migration 00819, _offer_paid_back_discount_cup).
+// The offer card says what TriciGo adds when it pays the passenger's discount back to the driver
+// (TG-102), in the ride's unit and in Eduardo's words of 23/12: "+500 CUP de promoción, los paga
+// TriciGo". The line and the amount are TG-36's (home.offer_discount_covered, driverExpectedFare):
+// a promo code's or a partner place's discount, never the shared-ride one, as complete_ride_and_pay
+// does (00481, 00560, 00347).
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -24,45 +25,48 @@ beforeEach(() => {
   installFakeSupabase().onPath('/rest/v1/', (req) => emptyRestResponse(req));
 });
 
+const paidByTriciGo = (amount: string) => `+${amount} de promoción, los paga TriciGo`;
+
 async function show(ride: Partial<Ride> & Record<string, unknown>) {
   await renderScreen(IncomingRideCard, { ...props, ride: { ...RIDE, ...ride } as Ride });
   await waitFor(() => expect(screenText()).toContain('Hotel Nacional'), 3000);
 }
 
 describe('the offer card of a ride with a promo', () => {
-  it('says what TriciGo pays under the fare, and the screen reader says it with the fare', async () => {
+  it('says what TriciGo pays under the fare', async () => {
     await show({});
-    expect(screenText()).toContain('2,000 CUP');
-    expect(screenText()).toContain('+500 CUP de promoción, los paga TriciGo');
-    expect(fareLabel()).toBe('Tarifa total: 2,000 CUP. +500 CUP de promoción, los paga TriciGo');
+    expect(fareLabel()).toBe('Tarifa total: 2,000 CUP');
+    expect(screenText()).toContain(paidByTriciGo('500 CUP'));
   });
 
   it('names TriciCoin on a ride paid with TriciCoin', async () => {
     await show({ payment_method: 'tricicoin' });
-    expect(screenText()).toContain('+500 TriciCoin de promoción, los paga TriciGo');
+    expect(fareLabel()).toBe('Tarifa total: 2,000 TriciCoin');
+    expect(screenText()).toContain(paidByTriciGo('500 TriciCoin'));
+    expect(screenText()).not.toMatch(/\d CUP/);
   });
 
   it('counts only the promo on a shared ride with a promo', async () => {
     await show({ discount_amount_cup: 800, shared_ride_discount_cup: 300 });
-    expect(screenText()).toContain('1,700 CUP');
-    expect(screenText()).toContain('+500 CUP de promoción, los paga TriciGo');
+    expect(fareLabel()).toBe('Tarifa total: 1,700 CUP');
+    expect(screenText()).toContain(paidByTriciGo('500 CUP'));
   });
 
   it('counts a partner place discount, which TriciGo also pays back', async () => {
-    await show({ promo_code_id: null, discount_amount_cup: 250, partner_discount_cup: 250 });
-    expect(screenText()).toContain('+250 CUP de promoción, los paga TriciGo');
+    // The ride read has no column of its own for it: it is in discount_amount_cup, without a promo.
+    await show({ promo_code_id: null, discount_amount_cup: 250 });
+    expect(screenText()).toContain(paidByTriciGo('250 CUP'));
   });
 
   it('promises nothing for the shared-ride discount alone', async () => {
     await show({ promo_code_id: null, discount_amount_cup: 300, shared_ride_discount_cup: 300 });
-    expect(screenText()).toContain('2,200 CUP');
-    expect(screenText()).not.toContain('los paga TriciGo');
+    expect(screenText()).not.toContain('paga TriciGo');
     expect(fareLabel()).toBe('Tarifa total: 2,200 CUP');
   });
 
   it('promises nothing without a discount', async () => {
     await show({ discount_amount_cup: 0 });
-    expect(screenText()).not.toContain('los paga TriciGo');
+    expect(screenText()).not.toContain('paga TriciGo');
     expect(fareLabel()).toBe('Tarifa total: 2,500 CUP');
   });
 });

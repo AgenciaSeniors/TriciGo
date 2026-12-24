@@ -9,9 +9,9 @@
 // pr1376-tg64-r3, B1).
 // ============================================================
 
-import { createElement, type ReactNode } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 import {
   advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
@@ -19,14 +19,21 @@ import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import { rideService } from '@tricigo/api';
 import { CancelTripSheet, PREVIEW_TIMEOUT_MS } from '@/components/trip/CancelTripSheet';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import type { CancellationReasonCode } from '@tricigo/types';
 
 // What each KeyboardAvoidingView was given (react-native-web's does nothing with it).
 const avoiding = vi.hoisted(() => [] as Record<string, unknown>[]);
+/** The style that the panel of each BottomSheet was given, as it was written. */
+const panelStyles = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock('react-native', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
     ...original,
+    View: (props: Record<string, unknown>) => {
+      if (props.testID === 'bottom-sheet-panel') panelStyles.push(props.style as Record<string, unknown>);
+      return createElement(original.View as string, props);
+    },
     KeyboardAvoidingView: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) => {
       avoiding.push(props);
       return createElement('div', null, children);
@@ -196,6 +203,7 @@ describe('driver cancel sheet', () => {
   });
 
   it('asks again when the verdict changes by itself (the grace runs out)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T16:00:00Z') });
     let calls = 0;
     backend.onPath('/rest/v1/rpc/preview_driver_cancellation', () => {
       calls += 1;
@@ -203,8 +211,12 @@ describe('driver cancel sheet', () => {
     });
     await open();
     await press(getButton(tr('trip.cancel_reason_too_far', D)));
-    await waitFor(() => expect(screenText()).toContain(tr('trip.cancel_effect_grace', D)));
-    await waitFor(() => expect(screenText()).toContain('no recibirás ofertas durante 15 minutos'), 5000);
+    // The 200 ms hint is shorter than the sheet's 250 ms minimum recheck.
+    await advance(249);
+    expect(calls).toBe(1);
+    expect(screenText()).toContain(tr('trip.cancel_effect_grace', D));
+    await advance(1);
+    expect(screenText()).toContain('no recibirás ofertas durante 15 minutos');
     expect(screenText()).not.toContain(tr('trip.cancel_effect_grace', D));
     expect(calls).toBe(2);
   });
@@ -413,6 +425,8 @@ describe('driver cancel sheet', () => {
 // TG-150: on an iPhone the keyboard covered the text and "Cancelar viaje", which "Otro motivo" needs
 // to enable. The sheet is a full-screen modal, where KeyboardAvoidingView measures right (the shared
 // BottomSheet uses it too). jsdom has no keyboard: the lift was checked on the simulator.
+// TG-12: on Android nothing lifted it. In the emulator (360 × 800) the keyboard began at 501, with the
+// text from 542 to 614 and the button from 666 to 715. The room comes from the shared BottomSheet.
 describe('keyboard', () => {
   it('the sheet is inside a view that rises with the keyboard on iOS and stays as it was on Android', async () => {
     avoiding.length = 0;
@@ -426,5 +440,37 @@ describe('keyboard', () => {
     }
     await open('other');
     expect(avoiding.at(-1)?.behavior).toBeUndefined();
+  });
+
+  it('on Android the panel leaves the room of the keyboard, with the text and the button in what scrolls', async () => {
+    const shown: Array<(event: unknown) => void> = [];
+    vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
+      if (name === 'keyboardDidShow') shown.push(listener);
+      return { remove: () => {} };
+    }) as never);
+    await open('other');
+    const note = getField(tr('trip.cancel_note_label', D));
+    const panel = note.closest<HTMLElement>('[data-testid="bottom-sheet-panel"]')!;
+    expect(panel.contains(getButton(tr('trip.cancel_submit', D)))).toBe(true);
+    const room = () => Number.parseFloat(getComputedStyle(panel).paddingBottom);
+    const closed = room();
+    await act(async () => shown.forEach((listener) => listener({ endCoordinates: { screenX: 0, screenY: 501, width: 360, height: 299 } })));
+    expect(room() - closed).toBeGreaterThan(250);
+    vi.restoreAllMocks();
+  });
+
+  it('is dark in the light theme too, as the trip under it', async () => {
+    await open('other');
+    const panel = getField(tr('trip.cancel_note_label', D)).closest<HTMLElement>('[data-testid="bottom-sheet-panel"]')!;
+    expect(getComputedStyle(panel).backgroundColor).toBe('rgb(24, 32, 58)');
+  });
+
+  // Seen in the emulator: with `backgroundColor: undefined`, "Crear ticket" had no background and could not be
+  // read. A browser ignores that key, so what is checked is that it is not written.
+  it('a sheet with no color of its own keeps the one of its class', async () => {
+    panelStyles.length = 0;
+    await renderScreen(BottomSheet, { visible: true, onClose: vi.fn(), children: null });
+    expect(panelStyles.length).toBeGreaterThan(0);
+    for (const style of panelStyles) expect(style).not.toHaveProperty('backgroundColor');
   });
 });

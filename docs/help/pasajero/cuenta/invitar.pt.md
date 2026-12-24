@@ -1,7 +1,7 @@
 ---
 {
   "title": "Convidar alguém e acompanhar a indicação",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "referral"
@@ -17,14 +17,18 @@
 }
 ---
 
-1. No seu perfil, entre em **Indicações**. Na web, procure **Programa de indicação**.
-2. No app, toque em **Compartilhar código** e escolha como enviar. Peça à pessoa que use o código antes de fazer a primeira corrida.
-3. Volte a **Minhas indicações** para ver o andamento. Se aparecer **Pendente**, ainda não conte com o bônus no seu saldo.
+1. No seu perfil, entre em **Indicações**. No site, chama-se **Programa de indicação**.
+2. No app, toque em **Compartilhar código** e escolha como enviá-lo. No site, toque em **Copiar** abaixo de **Link para compartilhar** e envie o link. Peça à pessoa que o use antes de fazer a primeira viagem. Se ela for nova, também pode digitá-lo ao se cadastrar, em **Código de convite (opcional)**.
+3. Para acompanhar, veja **Minhas indicações** no app ou **Quem você convidou** no site. Enquanto aparecer **Pendente**, o bônus ainda não está no seu saldo.
 
-Se a pessoa se cadastrar com seu código e cancelar a primeira corrida, a indicação pode continuar pendente. Ela precisa concluir a primeira corrida que atenda às condições do programa.
+O convite conta quando essa pessoa conclui a primeira viagem. Não conta uma viagem dirigida por você, nem um telefone que já foi usado em outro convite.
 
-Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código.
+O valor que aparece no convite pode mudar. Para saber quanto recebeu, confira as movimentações da sua carteira.
 
-Se o app mostrar um erro, confira sua conexão e toque em **Tentar novamente**. Se já viu a confirmação ao digitar o código ou abrir um link, não envie o código de novo, mesmo que o formulário reapareça.
+## Se você foi convidado
 
-O valor do convite pode estar desatualizado. Consulte o extrato da carteira para saber quanto recebeu.
+Confirme seu telefone e digite o código que enviaram a você. No app, em **Tem um código de indicação?**, e depois toque em **Aplicar código**. No site, em **Convidaram você? Aplique um código**, e depois toque em **Aplicar**. Você não pode usar o seu.
+
+O bônus é para quem convida. Se também houver um bônus de boas-vindas para você, ele aparece nessa mesma tela antes de aplicar o código.
+
+Se você já viu a confirmação, não envie o código de novo mesmo que o formulário apareça outra vez. Se o app mostrar um erro, confira sua conexão e toque em **Tentar novamente**.

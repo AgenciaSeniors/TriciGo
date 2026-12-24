@@ -112,7 +112,8 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
   }, 30000);
 
-  it('the completion: the total, the discount and the method', async () => {
+  // The lines are the ones of every other place that shows this price (FareLines, TG-36).
+  it('the completion: the total, its lines and the method', async () => {
     useRideStore.setState({
       activeRide: ride as never,
       rideWithDriver: {
@@ -123,8 +124,8 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     });
     await renderScreen(RideCompleteView);
     await waitFor(() => expect(screenText()).toContain(`4,308 ${unit}`));
-    expect(screenText()).toContain(`Descuento aplicado: -300 ${unit}`);
-    expect(screenText()).not.toContain(`Descuento aplicado: -300 ${other}`);
+    expect(screenText()).toContain(`Tarifa del viaje4,568 ${unit}Descuento-300 ${unit}Propina+40 ${unit}`);
+    expect(screenText()).not.toContain(`-300 ${other}`);
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
     if (ride.payment_method === 'tricicoin') {
       expect(screenText()).toContain('Pagado con TriciCoin');
@@ -170,6 +171,20 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     expect(screenText()).toContain(`+40 ${unit}`);
     expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
+  }, 30000);
+
+  it('an old cancellation fee: the list and the detail in one unit', async () => {
+    const canceled = { ...ride, status: 'canceled', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
+      completed_at: null, canceled_at: '2026-12-08T12:20:00Z', cancellation_fee_cup: 200 };
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [canceled]));
+    const list = await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain(`200 ${unit}`));
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    await list.unmount();
+    setSearchParams({ id: RIDE_ID });
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => expect(document.querySelector('[data-testid="ride-detail-total"]')?.textContent).toBe(`200 ${unit}`));
+    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   it('the detail: fare, discount, tip and total in one unit, the method named', async () => {

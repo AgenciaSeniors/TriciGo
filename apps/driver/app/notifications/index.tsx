@@ -1,12 +1,15 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
+import { Button } from '@tricigo/ui/Button';
 import { Skeleton } from '@tricigo/ui/Skeleton';
+import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
@@ -21,41 +24,6 @@ import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
-// Keyed by the real notification categories send-push writes to
-// notifications.type (ride, ride_offer, announcement, blog, promo…), NOT
-// the legacy NotificationType enum — otherwise every real notification fell
-// back to the generic 'system' icon. Unknown types still fall back below.
-const ICON_MAP: Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
-  ride: { name: 'car', color: colors.brand.orange },
-  ride_offer: { name: 'car', color: colors.brand.orange },
-  ride_matching: { name: 'search', color: colors.brand.orange },
-  proximity: { name: 'navigate', color: '#2563eb' },
-  chat: { name: 'chatbubble', color: '#2563eb' },
-  payment: { name: 'card', color: '#16a34a' },
-  wallet_recharge: { name: 'arrow-down-circle', color: '#16a34a' },
-  wallet_recharge_refund: { name: 'arrow-undo', color: colors.brand.orange },
-  wallet_credit: { name: 'arrow-down-circle', color: '#16a34a' },
-  wallet_debit: { name: 'arrow-up-circle', color: '#dc2626' },
-  lost_item: { name: 'search', color: colors.brand.orange },
-  dispute_update: { name: 'alert-circle', color: '#ea580c' },
-  scheduled_ride: { name: 'calendar', color: '#2563eb' },
-  sos: { name: 'warning', color: '#dc2626' },
-  delivery: { name: 'cube', color: colors.brand.orange },
-  announcement: { name: 'megaphone', color: '#7c3aed' },
-  blog: { name: 'newspaper', color: '#2563eb' },
-  news: { name: 'newspaper', color: '#2563eb' },
-  promo: { name: 'gift', color: '#7c3aed' },
-  campaign: { name: 'megaphone', color: '#7c3aed' },
-  system: { name: 'information-circle', color: '#6b7280' },
-};
-
-// Defensive fallback for any category not in the map above. The driver
-// tsconfig has noUncheckedIndexedAccess, so the lookup is T | undefined.
-const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
-  name: 'information-circle',
-  color: '#6b7280',
-};
-
 // The day headers follow the calendar day in Cuba, not the phone's (TG-102).
 function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
   const group = notificationDayGroup(dateStr);
@@ -65,6 +33,35 @@ function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, un
 }
 
 type GroupedNotification = { type: 'header'; title: string } | { type: 'item'; data: AppNotification };
+
+type InboxFilter = 'all' | 'unread';
+
+/** What a page is read for: one account and one filter. Its rows never show for another (TG-223). */
+function inboxView(userId: string, filter: InboxFilter): string {
+  return `${userId}:${filter}`;
+}
+
+/** A read of this screen that failed, for a view and store session: it shows only while both hold. */
+interface ReadFailure {
+  view: string;
+  session: number;
+}
+
+/** A failed refresh or next page, under rows that stay: what failed and a retry. */
+function ListNotice({ message, retryLabel, onRetry }: { message: string; retryLabel: string; onRetry: () => void }) {
+  return (
+    <View
+      className="flex-row items-center mx-4 mb-3 px-3 py-2 rounded-xl"
+      style={{ backgroundColor: colors.error.light }}
+    >
+      <Ionicons name="alert-circle-outline" size={18} color={colors.error.dark} />
+      <Text variant="caption" className="mx-2" style={{ flex: 1, color: colors.error.dark }}>
+        {message}
+      </Text>
+      <Button title={retryLabel} variant="outline" size="sm" onPress={onRetry} />
+    </View>
+  );
+}
 
 function SkeletonNotification() {
   return (
@@ -81,29 +78,70 @@ function SkeletonNotification() {
   );
 }
 
+// Only the latest read of the shared inbox can release its loading indicator.
+let loadingRead: ReturnType<typeof startInboxRequest> | null = null;
+
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
-  const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.user);
+  const sessionId = useAuthStore((s) => s.sessionUserId);
+  const user = sessionId === undefined || sessionId === profile?.id ? profile : null;
+  const pending = useRef<ReturnType<typeof startInboxRequest> | null>(null);
   // A new session generation (another account, or the same one back: A → B pending → A) empties
   // the inbox; it reloads without leaving the screen (TG-164, B2).
   const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
   const {
-    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
+    notifications, listView, ownerSession, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [filter, setFilter] = useState<InboxFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  // The first page and the next one fail apart: a failed next page keeps the refresh notice.
+  const [firstFailure, setFirstFailure] = useState<ReadFailure | null>(null);
+  const [nextFailure, setNextFailure] = useState<ReadFailure | null>(null);
 
-  const fetchNotifications = useCallback(async (reset = false) => {
+  // TG-223: every first-page read (mount, focus, filter, session, pull to refresh, Reintentar)
+  // takes a new generation, and only a read of the current generation writes the rows, the
+  // failure and the loading flag: a slower, older read (another filter, an earlier focus) never
+  // replaces a newer result. A next page shares the generation of the first page it continues.
+  const generationRef = useRef(0);
+  const firstPagePendingRef = useRef(false);
+  const appendingRef = useRef(false);
+  // Only the inbox the driver is looking at reads and writes the shared list. Another inbox can stay
+  // mounted under this one (a notification that opens home pushes a new route), and its reads would
+  // land under this one's filter. A new screen mounts focused.
+  const focusedRef = useRef(true);
+
+  const fetchNotifications = useCallback(async (reset = false, pull = false) => {
+    if (!focusedRef.current) return;
+    if (reset) {
+      generationRef.current += 1;
+      setRefreshing(pull);
+      firstPagePendingRef.current = false;
+      appendingRef.current = false;
+    } else if (firstPagePendingRef.current || appendingRef.current) {
+      // No next page while the first one is on its way (no offset yet) or another one is.
+      return;
+    }
     if (!user?.id) return;
     // The session is another account's whose row still loads: nothing of this user is asked.
     const { sessionUserId } = useAuthStore.getState();
     if (sessionUserId !== undefined && sessionUserId !== user.id) return;
+    const generation = generationRef.current;
+    const view = inboxView(user.id, filter);
     // Every result below is tied to this account's session: the store drops it after a switch.
     const inbox = startInboxRequest(user.id);
+    pending.current = inbox;
+    loadingRead = inbox;
+    const isCurrent = () => generationRef.current === generation && loadingRead === inbox;
+    if (reset) firstPagePendingRef.current = true;
+    else appendingRef.current = true;
+    // Reading a page again hides its earlier failure until the new answer.
+    if (reset) setFirstFailure(null);
+    setNextFailure(null);
     setLoading(true, inbox);
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest(user.id);
@@ -111,35 +149,60 @@ export default function NotificationsScreen() {
       .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
-      const offset = reset ? 0 : notifications.length;
+      const offset = reset ? 0 : useNotificationStore.getState().notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
         unreadOnly: filter === 'unread',
         limit: 20,
         offset,
       });
-      const applied = reset ? setNotifications(data, inbox) : appendNotifications(data, inbox);
+      if (!isCurrent()) return;
+      const applied = reset ? setNotifications(data, inbox, view) : appendNotifications(data, inbox);
       if (applied) setHasMore(data.length === 20);
     } catch (err) {
       console.error('Error fetching notifications:', err);
+      // Shown only while this read is the newest one and its account's session holds.
+      if (isCurrent() && inboxRequestCurrent(inbox)) {
+        (reset ? setFirstFailure : setNextFailure)({ view, session: inbox.session });
+      }
     } finally {
-      setLoading(false, inbox);
+      if (isCurrent()) {
+        if (reset) firstPagePendingRef.current = false;
+        else appendingRef.current = false;
+        if (reset) setRefreshing(false);
+        loadingRead = null;
+        pending.current = null;
+        setLoading(false, inbox);
+      }
     }
-  }, [user?.id, filter, notifications.length]);
+  }, [user?.id, filter, appendNotifications, setLoading, setNotifications, setUnreadCount]);
 
   useEffect(() => {
     fetchNotifications(true);
-  }, [user?.id, filter, sessionGeneration]);
+  }, [fetchNotifications, sessionGeneration]);
+
+  // Before useRefreshOnFocus: its read on focus needs the screen already marked focused. The
+  // cleanup runs when another screen covers this one and when this one closes.
+  useFocusEffect(useCallback(() => {
+    focusedRef.current = true;
+    return () => {
+      focusedRef.current = false;
+      // What this inbox asked for no longer writes: the screen on top, or the next visit, owns the
+      // list, and a page of this filter would land under theirs.
+      generationRef.current += 1;
+      if (pending.current && pending.current === loadingRead) {
+        loadingRead = null;
+        setLoading(false, pending.current);
+      }
+      pending.current = null;
+    };
+  }, [setLoading]));
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
   const refetchInbox = useCallback(() => { fetchNotifications(true); }, [fetchNotifications]);
   useRefreshOnFocus(refetchInbox);
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await fetchNotifications(true);
-    setRefreshing(false);
-  };
+  const handleRefresh = () => { void fetchNotifications(true, true); };
 
   const handleMarkAllRead = async () => {
     if (!user?.id) return;
@@ -205,15 +268,30 @@ export default function NotificationsScreen() {
     }
   };
 
+  const view = user?.id ? inboxView(user.id, filter) : null;
+  // The rows in the store are this view's: a first page read for it loaded. Another filter's or
+  // another account's stay hidden until this view's own page loads (TG-223).
+  const failedHere = (f: ReadFailure | null) => f !== null && f.view === view && f.session === ownerSession;
+  const confirmed = view !== null && listView === view && (notifications.length > 0 || unreadCount === 0 || !failedHere(firstFailure));
+  const rows = useMemo(() => (confirmed ? notifications : []), [confirmed, notifications]);
+  // Nothing of this view loaded and its first page failed: an error, never «Sin notificaciones».
+  // The unread count says nothing here: zero unread can still mean read notifications.
+  const firstPageFailed = !confirmed && failedHere(firstFailure);
+  // A refresh of rows already shown failed: they stay, with a notice.
+  const refreshFailed = confirmed && failedHere(firstFailure);
+  const nextPageFailed = confirmed && failedHere(nextFailure);
+  const retryFirstPage = () => { void fetchNotifications(true); };
+
   const handleLoadMore = () => {
-    if (!isLoading && hasMore) {
+    // A failed next page waits for its Reintentar: reaching the end again does not ask again.
+    if (confirmed && rows.length > 0 && hasMore && !nextPageFailed) {
       fetchNotifications(false);
     }
   };
 
   // Group notifications by date
   const groupedData = useMemo((): GroupedNotification[] => {
-    const filtered = notifications;
+    const filtered = rows;
     if (filtered.length === 0) return [];
 
     const groups: GroupedNotification[] = [];
@@ -229,13 +307,14 @@ export default function NotificationsScreen() {
     }
 
     return groups;
-  }, [notifications, t]);
+  }, [rows, t]);
 
   // The bell and this badge use the account total, not just the loaded page.
-  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  const remainingUnread = Math.max(0, unreadCount - rows.filter((n) => !n.read).length);
   // A failed count leaves the total at zero: an unread notification on the page still offers the
   // action (review v5, R2).
-  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
+  const hasUnread = !!user?.id && (unreadCount > 0 ||
+    (listView?.startsWith(user.id + ':') && notifications.some((n) => !n.read)));
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -249,7 +328,6 @@ export default function NotificationsScreen() {
     }
 
     const notif = item.data;
-    const icon = ICON_MAP[notif.type] ?? FALLBACK_ICON;
 
     return (
       <Pressable
@@ -262,12 +340,12 @@ export default function NotificationsScreen() {
         }}
         accessibilityRole="button"
         accessibilityLabel={`${notif.title}: ${notif.body}`}
+        // Empty and not undefined: without the text, Android keeps saying «No leída» on a row that was read.
+        aria-valuetext={notif.read ? '' : t('notifications.unread_mark')}
       >
-        <View
-          className="w-10 h-10 rounded-xl items-center justify-center mr-3"
-          style={{ backgroundColor: icon.color + '18' }}
-        >
-          <Ionicons name={icon.name} size={20} color={icon.color} />
+        <View className="mr-3">
+          {/* This page is light whatever the phone's theme is. */}
+          <NotificationIcon notification={notif} scheme="light" />
         </View>
         <View className="flex-1 mr-2">
           <Text
@@ -291,6 +369,7 @@ export default function NotificationsScreen() {
           </Text>
           {!notif.read && (
             <View
+              testID="unread-dot"
               className="w-2 h-2 rounded-full mt-2"
               style={{ backgroundColor: colors.brand.orange }}
             />
@@ -299,23 +378,6 @@ export default function NotificationsScreen() {
       </Pressable>
     );
   };
-
-  // Skeleton loading state
-  if (isLoading && notifications.length === 0) {
-    return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
-        <ScreenHeader
-          title={t('notifications.title')}
-          onBack={() => router.back()}
-        />
-        <View className="px-4 pt-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <SkeletonNotification key={i} />
-          ))}
-        </View>
-      </Screen>
-    );
-  }
 
   return (
     <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -369,10 +431,19 @@ export default function NotificationsScreen() {
         })}
       </View>
 
-      {!isLoading && remainingUnread > 0 && (
+      {/* The hint needs a page that loaded: without one the count says nothing about the list. */}
+      {confirmed && !isLoading && remainingUnread > 0 && (
         <Text variant="caption" color="secondary" className="px-4 pb-3">
           {t('notifications.more_unread', { count: remainingUnread })}
         </Text>
+      )}
+
+      {refreshFailed && (
+        <ListNotice
+          message={t('notifications.refresh_error', { defaultValue: 'No se pudieron actualizar las notificaciones.' })}
+          retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
+          onRetry={retryFirstPage}
+        />
       )}
 
       <FlatList
@@ -381,11 +452,34 @@ export default function NotificationsScreen() {
           item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
         }
         renderItem={renderItem}
-        ListEmptyComponent={!isLoading ? (
+        ListEmptyComponent={firstPageFailed ? (
+          // Inside the list, so pull to refresh still works.
+          <ErrorState
+            icon="cloud-offline-outline"
+            title={t('notifications.load_error_title', { defaultValue: 'No se pudieron cargar las notificaciones' })}
+            description={t('notifications.load_error_desc', { defaultValue: 'Revisa tu conexión y vuelve a intentarlo.' })}
+            onRetry={retryFirstPage}
+          />
+        ) : confirmed ? (
           <EmptyState
             icon="notifications-off-outline"
             title={t('notifications.empty')}
             description={t('notifications.empty_desc')}
+          />
+        ) : (
+          // Nothing of this view yet and no failure: its first page is on its way. The skeleton is
+          // inside the list, so the filter tabs and pull to refresh stay while it loads.
+          <View className="px-4 pt-2">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <SkeletonNotification key={i} />
+            ))}
+          </View>
+        )}
+        ListFooterComponent={nextPageFailed ? (
+          <ListNotice
+            message={t('notifications.load_more_error', { defaultValue: 'No se pudieron cargar más notificaciones.' })}
+            retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
+            onRetry={() => { void fetchNotifications(false); }}
           />
         ) : null}
         refreshControl={

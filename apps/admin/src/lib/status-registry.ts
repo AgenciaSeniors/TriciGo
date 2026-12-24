@@ -44,7 +44,8 @@ type Domain =
   | 'corporate'
   | 'campaign'
   | 'quest'
-  | 'referral';
+  | 'referral'
+  | 'promotion';
 
 type TFunction = (key: string, options?: { defaultValue?: string }) => string;
 
@@ -160,6 +161,16 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
     pending: { label: 'Pendiente', i18nKey: 'status_registry.referral.pending', tone: 'warning', icon: Clock },
     rewarded: { label: 'Premiado', i18nKey: 'status_registry.referral.rewarded', tone: 'success', icon: CheckCircle2 },
     invalidated: { label: 'Invalidado', i18nKey: 'status_registry.referral.invalidated', tone: 'danger', icon: XCircle },
+  },
+  // Not a stored value: promotionLinkStatus (@tricigo/utils) works it out from the switch, the
+  // dates and the uses left.
+  promotion: {
+    active: { label: 'Activa', i18nKey: 'status_registry.promotion.active', tone: 'success', icon: Radio },
+    scheduled: { label: 'Programada', i18nKey: 'status_registry.promotion.scheduled', tone: 'info', icon: Clock },
+    expired: { label: 'Vencida', i18nKey: 'status_registry.promotion.expired', tone: 'default', icon: XCircle },
+    exhausted: { label: 'Sin usos', i18nKey: 'status_registry.promotion.exhausted', tone: 'warning', icon: Ban },
+    paused: { label: 'Inactiva', i18nKey: 'status_registry.promotion.paused', tone: 'default', icon: XCircle },
+    pending: { label: 'Pendiente de aprobación', i18nKey: 'status_registry.promotion.pending', tone: 'warning', icon: Clock },
   },
 };
 

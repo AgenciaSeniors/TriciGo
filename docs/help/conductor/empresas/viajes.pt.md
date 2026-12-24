@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir de quais frotas você faz parte",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "corporate"
@@ -12,9 +12,11 @@
 }
 ---
 
-1. No aplicativo do motorista, abra **Perfil** → **Corporativo**. Procure **Sua frota** ou **Suas frotas** se você participar de várias.
-2. Confira o nome da frota, quem a administra e o nome usado no seu cadastro, quando esses dados aparecerem. Cada cartão mostra seu vínculo com aquela frota. Se aparecer **Pendente**, confira de novo mais tarde. **Ativo** indica que você já está vinculado à frota.
-3. Deslize para baixo para atualizar. Se os dados não carregarem, selecione **Tentar novamente**. Se faltar o nome de uma frota, confirme de qual se trata com quem a administra antes de fazer alterações.
-4. Se decidir sair, procure **Sair da frota** no cartão correspondente. Confira a frota antes de confirmar. Cancele a saída para manter seu vínculo.
+1. No app de motorista, abra **Perfil** → **Corporativo**. Procure **Sua frota**, ou **Suas frotas** se você estiver em várias. Se no lugar aparecer o formulário para cadastrar uma frota, você ainda não está em nenhuma. Não o preencha.
+2. Confira o nome da frota, quem a administra e o nome com que cadastraram você. Se o cartão mostrar **Pendente**, olhe de novo mais tarde. **Ativo** indica que você já está vinculado.
+3. Puxe para baixo para atualizar. Se os dados não carregarem, toque em **Tentar novamente**.
+4. Se quiser deixar uma frota, toque em **Sair da frota** no cartão dela e confirme.
 
-Se você dirige para outra frota e quer cadastrar a sua, procure **Montar minha própria frota** abaixo dos cartões. Você pode iniciar a solicitação sem sair da frota atual.
+Se você esperava estar em uma frota e não a vê, peça a quem a administra que confira se adicionou você com o mesmo número que usa para entrar no app.
+
+Para cadastrar a sua, toque em **Montar minha própria frota** abaixo dos cartões. Você não precisa sair da atual, mas, quando enviar a solicitação, esta tela mostrará só a sua frota. Se quiser sair da outra, faça isso antes.

@@ -128,6 +128,9 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
 
   it('a finished TriciCoin trip: the commission in TriciCoin', async () => {
     useDriverRideStore.setState({ activeTrip: RIDE as never });
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
+    );
     await renderScreen(TripCompleteView);
     // A TriciCoin trip writes its commission in TriciCoin alone (Eduardo, 23/12).
     await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));

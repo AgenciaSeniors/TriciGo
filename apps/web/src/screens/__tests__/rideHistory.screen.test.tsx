@@ -75,6 +75,27 @@ const offsetOf = (req: FakeRequest) => Number(query(req).get('offset') ?? 0);
 const focusTab = () => act(async () => { window.dispatchEvent(new Event('focus')); });
 
 describe('web /rides', () => {
+  it('shows one loading status during a delayed read, clears it on failure and recovers on retry', async () => {
+    history = [ride(1)];
+    let finish: (result?: 'down') => void;
+    const pending = new Promise<'down' | void>((resolve) => { finish = resolve; });
+    hold = () => pending;
+    const { container } = await renderScreen(RidesPage);
+    const statuses = () => container.querySelectorAll('[role="status"]');
+    await waitFor(() => expect(backend.requests.some(isHistory)).toBe(true));
+    expect(statuses()).toHaveLength(1);
+    expect(statuses()[0].textContent).toBe(tr('loading'));
+
+    await act(async () => { finish('down'); });
+    const retry = await waitFor(() => getButton(tr('rides.retry', { ns: 'web' })));
+    expect(statuses()).toHaveLength(0);
+
+    hold = () => undefined;
+    await press(retry);
+    await waitFor(() => expect(shown()).toEqual([1]));
+    expect(statuses()).toHaveLength(0);
+  });
+
   it('does not repeat a ride when another one ended between two pages', async () => {
     history = Array.from({ length: 50 }, (_, n) => ride(n));
     await renderScreen(RidesPage);

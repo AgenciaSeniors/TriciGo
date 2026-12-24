@@ -20,11 +20,16 @@ describe('FilterBar search', () => {
     const destination = getField('Destino');
     expect(destination.type).toBe('search');
     expect(destination.classList.contains('[&::-webkit-search-cancel-button]:hidden')).toBe(true);
-    expect(destination.classList.contains('px-8')).toBe(true);
+    // As wide as the button that clears it: 44 px on a phone, 32 px from lg up.
+    for (const room of ['pr-[44px]', 'lg:pr-[32px]']) expect(destination.classList.contains(room)).toBe(true);
+    for (const size of ['w-[44px]', 'lg:w-[32px]']) expect(getButton('Limpiar búsqueda').classList.contains(size)).toBe(true);
     const clear = getButton('Limpiar búsqueda');
     await press(clear);
     expect(destination.value).toBe('');
     expect(queryAllButtons('Limpiar búsqueda')).toHaveLength(0);
+    // With nothing to clear the room is for the placeholder, which was cut.
+    expect(destination.classList.contains('pr-[12px]')).toBe(true);
+    expect(destination.classList.contains('lg:pr-[32px]')).toBe(false);
   });
 
   it('returns focus to the search being cleared even after a second query', async () => {

@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, rideAmountFormatter, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, rideAmountFormatter, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -332,16 +332,14 @@ function WebRidesScreen() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    // BUG-fare-display-parity: incluir tip en "Total cobrado".
-                    // El RPC no suma tip al final_fare_cup pero el wallet sí
-                    // debita final + tip. Sin esto, la lista muestra menos
-                    // de lo que el rider pagó cuando hay propina.
-                    // TG-102: the number comes from the CUP field (legacy rides hold USD cents in
-                    // final_fare_trc); R1-02: shown in TriciCoin for a ride paid with TriciCoin, as
-                    // every other screen of the ride (1 TriciCoin = 1 CUP).
-                    const rCup = riderChargedTotal(ride);
+                    // TG-123: the status decides what was charged (with the tip).
+                    const rCharge = rideCharge(ride);
+                    // TG-102: the CUP number in the ride's unit, as on every other screen of the
+                    // ride: TriciCoin when it was paid with TriciCoin (1 TriciCoin = 1 CUP).
                     const rFmt = rideAmountFormatter(ride);
-                    const fareLabel = rFmt(rCup ?? 0);
+                    const fareLabel = rCharge.kind === 'not_charged'
+                      ? t('common:ride_charge.not_charged')
+                      : rFmt(rCharge.cup);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -712,24 +710,16 @@ function NativeRidesScreen() {
   }, [userId, refreshUsdCupRate]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
-    // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
-    // suma tip al final_fare_cup pero el wallet sí debita final + tip.
+    // TG-123: the status decides what was charged (with the tip), as in the detail.
     const charge = rideCharge(item);
-    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
+    const iCup = charge.cup;
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    // TG-102: ride amounts are in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP),
-    // read from the CUP field the server keeps. final_fare_trc equals it since 00379 restored
-    // 1:1, but legacy rides completed before it hold USD cents there (466 for 4,568 CUP), so
-    // formatTRC(final_fare_trc) printed "466 TriciCoin" for them.
-    // R1-02: in TriciCoin for a ride paid with TriciCoin, as every other screen of the ride.
+    // TG-102: the CUP number in the ride's unit, as on every other screen of the ride. Never
+    // final_fare_trc: rides completed before 00379 hold USD cents there (466 for 4,568 CUP).
     const iFmt = rideAmountFormatter(item);
-    const fareLabel = isCanceled ? formatCUP(charge.cup) : iFmt(iCup ?? 0);
-    // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Los viajes
-    // legados (antes de 00379) tienen `rides.final_fare_trc` en USD-cents →
-    // dividirlo por la rate daba ~5.5× chico. La helper
-    // `riderChargedTotal(item)` ya retorna CUP (incluye tip).
-    const fareUsd = isUsableUsdCupRate(usdCupRate) ? cupToUsd(iCup ?? 0, usdCupRate) : null;
+    const fareLabel = iFmt(iCup);
+    const fareUsd = isUsableUsdCupRate(usdCupRate) ? cupToUsd(iCup, usdCupRate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);

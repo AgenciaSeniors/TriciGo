@@ -49,10 +49,10 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
+import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatRideAmount, riderExpectedFareCup, riderExpectedFareTrc, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -209,13 +209,9 @@ function IncomingRideCardInner({
   // `commissionRate` arriba); el hardcode 0.85 anterior mostraba un
   // número falso cuando la rate real no era 15%, y discrepaba con
   // TripCompleteView/Detail/Receipt que sí leen la rate real.
-  // Eduardo, 23/12: the server's estimate is the gross fare; the card shows
-  // what the rider will pay, the estimate minus the discount
-  // (riderExpectedFareCup), as the local fallback below already did.
-  const driverFare = useMemo(() => {
-    if ((ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) || !serviceConfig) {
-      return { cup: riderExpectedFareCup(ride), trc: riderExpectedFareTrc(ride) };
-    }
+  const quotedCup = useMemo(() => {
+    if (ride.estimated_fare_cup != null && ride.estimated_fare_cup > 0) return ride.estimated_fare_cup;
+    if (!serviceConfig) return ride.estimated_fare_cup;
     const effectiveRate = driverCustomRateCup ?? serviceConfig.per_km_rate_cup;
     const distKm = (ride.estimated_distance_m ?? 0) / 1000;
     const neutralDurMin = (distKm * 60) / 40;
@@ -226,22 +222,15 @@ function IncomingRideCardInner({
       neutralDurMin * serviceConfig.per_minute_rate_cup,
     );
     const baseFare = Math.max(rawFare, serviceConfig.min_fare_cup);
-    const surgedFare = Math.round(baseFare * (ride.surge_multiplier ?? 1));
-    const discount = ride.discount_amount_cup ?? 0;
-    const fareCup = Math.max(surgedFare - discount, 0);
-    const fareTrc = ride.exchange_rate_usd_cup
-      ? cupToTrcCentavos(fareCup, ride.exchange_rate_usd_cup)
-      : null;
-    return { cup: fareCup, trc: fareTrc };
+    return Math.round(baseFare * (ride.surge_multiplier ?? 1));
   }, [ride, driverCustomRateCup, serviceConfig]);
 
-  // What the driver earns, for the profit tier and the offer events. It hangs off
-  // the server's estimate before the discount: the platform pays a promo's discount
-  // back to the driver when the trip ends (00481), so a promo does not lower it.
-  const netEarnings = useMemo(() => {
-    const fare = ride.estimated_fare_cup || driverFare.cup || 0;
-    return Math.round(fare * (1 - commissionRate));
-  }, [ride.estimated_fare_cup, driverFare.cup, commissionRate]);
+  // TG-36: the headline is what the passenger pays, with the discount taken off: what this driver
+  // charges, and reads as "Tarifa total" at the end. The estimate alone said more than the cash.
+  const { fareCup: fare, keepsCup: netEarnings, coveredCup } = useMemo(
+    () => driverExpectedFare({ ...ride, estimated_fare_cup: quotedCup }, commissionRate),
+    [ride, quotedCup, commissionRate],
+  );
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
@@ -436,6 +425,8 @@ function IncomingRideCardInner({
     }
   }, [onAccept, ride.id, deadlineMs, notice]);
 
+  const acceptLabelWidth = useRef(0);
+
   // ── Derived display values ────────────────────────────
   const tripDistanceKm = ride.estimated_distance_m
     ? (ride.estimated_distance_m / 1000).toFixed(1)
@@ -447,17 +438,6 @@ function IncomingRideCardInner({
   const surgePercent = surgeMultiplier > 1
     ? Math.round((surgeMultiplier - 1) * 100)
     : 0;
-
-  const fare = driverFare.cup || 0;
-
-  // TG-102: what TriciGo adds to the driver's pay for the passenger's discount when the trip
-  // ends (00481, 00560): a promo code's or a partner place's, never the shared-ride one. The
-  // offer push says the same (migration 00819, _offer_paid_back_discount_cup).
-  const promoDiscountCup = Math.max((ride.discount_amount_cup ?? 0) - (ride.shared_ride_discount_cup ?? 0), 0);
-  const partnerDiscountCup = (ride as { partner_discount_cup?: number | null }).partner_discount_cup ?? 0;
-  const paidBackText = promoDiscountCup > 0 && (ride.promo_code_id != null || partnerDiscountCup > 0)
-    ? t('home.offer_promo_paid_back', { amount: formatRideAmount(ride, promoDiscountCup) })
-    : null;
 
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
@@ -485,9 +465,10 @@ function IncomingRideCardInner({
   });
 
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+    <View style={{ flexShrink: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
       <View
         style={{
+          flexShrink: 1,
           backgroundColor: midnightEmber.map.bg.elevated,
           borderRadius: midnightEmber.radius.hero,
           borderWidth: 1,
@@ -514,15 +495,18 @@ function IncomingRideCardInner({
           }} />
         </View>
 
+        {/* With large text the card can be taller than the screen: the offer scrolls and the two
+             buttons stay in view. */}
+        <ScrollView testID="offer-details" style={{ flexGrow: 0 }} alwaysBounceVertical={false}>
         {/* ── HERO: total fare label + número + surge inline ──
-             The headline is the gross fare, so the label must say so.
-             It used to read "GANAS" over the net figure; leaving that
-             wording on a gross number would overstate what the driver
-             keeps. Reuses trip.total_fare (already in es/en/pt), which
-             text.meta upper-cases on its own. */}
+             The headline is the fare the passenger pays, before the
+             commission, so the label must say so. It used to read "GANAS"
+             over the net figure; leaving that wording here would overstate
+             what the driver keeps. Reuses trip.total_fare (already in
+             es/en/pt), which text.meta upper-cases on its own. */}
         <RNText style={{
           ...midnightEmber.text.meta,
-          color: midnightEmber.map.text.tertiary,
+          color: midnightEmber.map.text.secondary,
           marginBottom: 4,
         }}>
           {t('trip.total_fare')}
@@ -535,7 +519,7 @@ function IncomingRideCardInner({
           marginBottom: 10,
         }}
           accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatRideAmount(ride, fare)}${paidBackText ? `. ${paidBackText}` : ''}`}
+          accessibilityLabel={`${t('trip.total_fare')}: ${formatRideAmount(ride, fare)}`}
         >
           <RNText style={{
             ...midnightEmber.text.hero,
@@ -580,20 +564,13 @@ function IncomingRideCardInner({
               </RNText>
             </View>
           )}
-          {paidBackText && (
-            // On its own line under the fare, inside the fare's group so it is read with it.
-            <RNText
-              numberOfLines={2}
-              style={{
-                ...midnightEmber.text.caption,
-                width: '100%',
-                color: midnightEmber.map.text.secondary,
-              }}
-            >
-              {paidBackText}
-            </RNText>
-          )}
         </View>
+
+        {coveredCup > 0 && (
+          <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
+            {t('home.offer_discount_covered', { amount: formatRideAmount(ride, coveredCup) })}
+          </RNText>
+        )}
 
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
         <RNText style={{
@@ -805,16 +782,23 @@ function IncomingRideCardInner({
           </View>
         )}
 
-        {/* ── CTA asimétrico 28/72 ── */}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
+        </ScrollView>
+
+        {/* ── CTA asimétrico 28/72 ──
+             Side by side while both labels fit in one line. With large text (or a longer
+             language) they do not: each takes a whole row, and the reversed wrap puts the
+             accept, which comes second, on top. */}
+        <View testID="offer-actions" style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', gap: 10 }}>
           {/* Reject discreto */}
           <Pressable
             style={{
-              flex: 0,
+              // Next to the accept it takes nothing of the room left (1 to 1000); alone, the row.
+              flexGrow: 1,
+              flexShrink: 1,
               minWidth: 96,
               paddingHorizontal: 14,
-              height: 52,
-              minHeight: 48,
+              paddingVertical: 8,
+              minHeight: 52,
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: midnightEmber.radius.card,
@@ -832,20 +816,22 @@ function IncomingRideCardInner({
           >
             <RNText style={{
               ...midnightEmber.text.buttonMd,
-              color: midnightEmber.map.text.tertiary,
+              textAlign: 'center',
+              color: midnightEmber.map.text.secondary,
             }}>
               {t('home.reject_soft', { defaultValue: 'No me sirve' })}
             </RNText>
           </Pressable>
 
-          {/* Accept primary con glow */}
+          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1. */}
           <Pressable
             style={{
-              flex: 1,
+              flexGrow: 1000,
+              flexShrink: 1,
               backgroundColor: midnightEmber.accent[500],
               borderRadius: midnightEmber.radius.card,
-              height: 52,
-              minHeight: 48,
+              paddingVertical: 8,
+              minHeight: 52,
               alignItems: 'center',
               justifyContent: 'center',
               flexDirection: 'row',
@@ -864,12 +850,19 @@ function IncomingRideCardInner({
             }
           >
             {accepting
-              ? <ActivityIndicator size="small" color={midnightEmber.map.text.onAccent} />
-              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.onAccent} />}
-            <RNText style={{
-              ...midnightEmber.text.buttonLg,
-              color: midnightEmber.map.text.onAccent,
-            }}>
+              ? <ActivityIndicator size="small" color={midnightEmber.map.text.inverse} style={{ flexShrink: 0, marginHorizontal: -1 }} />
+              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
+            <RNText
+              // While it accepts, the shorter label keeps the width of the one tapped, so the buttons stay where they were.
+              onLayout={(e) => { if (!accepting) acceptLabelWidth.current = e.nativeEvent.layout.width; }}
+              style={{
+                ...midnightEmber.text.buttonLg,
+                color: midnightEmber.map.text.inverse,
+                flexShrink: 1,
+                minWidth: accepting ? acceptLabelWidth.current : 0,
+                textAlign: 'center',
+              }}
+            >
               {accepting
                 ? t('home.accepting_full', { defaultValue: 'Aceptando…' })
                 : t('home.accept_full', { defaultValue: 'Aceptar viaje' })}
@@ -890,11 +883,11 @@ function IncomingRideCardInner({
           <Ionicons
             name="timer-outline"
             size={13}
-            color={midnightEmber.map.text.tertiary}
+            color={midnightEmber.map.text.secondary}
           />
           <RNText style={{
             ...midnightEmber.text.caption,
-            color: midnightEmber.map.text.tertiary,
+            color: midnightEmber.map.text.secondary,
           }}>
             {secondsLeft > 0
               ? t('home.offer_expires_in', {

@@ -3,7 +3,7 @@ import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
+import { AppError, chatService, createChatQueue, isFinalChatSendError, type ChatQueueObserver } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useChatStore } from '@/stores/chat.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -12,32 +12,14 @@ import { useAuthStore } from '@/stores/auth.store';
 // offline (Cuban networks drop frequently), the message stays in queue
 // with a visible 'pending' or 'failed' flag. On reconnect, we drain.
 const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
-type QueuedMessage = {
-  localId: string;
-  rideId: string;
-  senderId: string;
-  body: string;
-  attemptCount: number;
-  queuedAt: number;
-};
-async function readQueue(): Promise<QueuedMessage[]> {
-  try {
-    const raw = await AsyncStorage.getItem(QUEUE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-async function writeQueue(items: QueuedMessage[]): Promise<void> {
-  try { await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch { /* best effort */ }
-}
-async function enqueue(msg: QueuedMessage): Promise<void> {
-  const q = await readQueue();
-  q.push(msg);
-  await writeQueue(q);
-}
-async function removeFromQueue(localId: string): Promise<void> {
-  const q = await readQueue();
-  await writeQueue(q.filter((m) => m.localId !== localId));
-}
+// The rules (one entry per message, one drain for all mounted hooks, only the
+// signed-in account's messages) live in createChatQueue, shared with the other app and the web.
+const chatQueue = createChatQueue(QUEUE_KEY, {
+  keys: () => AsyncStorage.getAllKeys(),
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: (key) => AsyncStorage.removeItem(key),
+});
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
@@ -149,7 +131,7 @@ export function useChatActions(rideId: string) {
       } as any);
 
       try {
-        const msg = await chatService.sendMessage(rideId, user.id, trimmed);
+        const msg = await chatService.sendMessage(rideId, user.id, trimmed, localId);
         // Replace local pending with server message
         useChatStore.getState().messages
           .filter((m) => m.id === localId)
@@ -161,7 +143,7 @@ export function useChatActions(rideId: string) {
       } catch (err) {
         // The server gives the same answer on every retry (the ride's chat
         // closed, or the message is too long): drop the bubble, say why.
-        if (isFinalChatSendError(err)) {
+        if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(user.id))) {
           const cur = useChatStore.getState().messages;
           useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
           Toast.show({
@@ -171,12 +153,11 @@ export function useChatActions(rideId: string) {
           return;
         }
         // Mark as queued in AsyncStorage and update bubble to "pending"
-        await enqueue({
+        await chatQueue.enqueue({
           localId,
           rideId,
           senderId: user.id,
           body: trimmed,
-          attemptCount: 1,
           queuedAt: Date.now(),
         });
         // Update local store: still pending, will retry on reconnect
@@ -196,45 +177,21 @@ export function useChatActions(rideId: string) {
 
   // BUG-243: drain queue when network comes back
   useEffect(() => {
+    const observer: ChatQueueObserver = (item, msg) => {
+      // The queue is global; echo only into this mounted ride's thread.
+      if (item.rideId !== rideId) return;
+      const cur = useChatStore.getState().messages;
+      useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
+      if (msg) addMessage(msg);
+    };
+    const stopObserving = chatQueue.observe(observer);
     const unsubscribe = NetInfo.addEventListener(async (state) => {
-      if (!state.isConnected) return;
-      const q = await readQueue();
-      if (q.length === 0) return;
-      // eslint-disable-next-line no-console
-      console.log('[Chat] draining queue', { count: q.length });
-      for (const item of q) {
-        try {
-          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
-          await removeFromQueue(item.localId);
-          // The queue is GLOBAL but the store holds a single thread with no
-          // ride id. Without this guard, a message queued on ride A while
-          // offline lands in whatever chat happens to be open when the network
-          // returns — the other party's conversation shows a bubble that was
-          // never meant for it. The message itself goes to the right ride
-          // (sendMessage uses item.rideId); it is the local echo that leaks.
-          // The web hook has carried this guard for a while; the mobile ones
-          // never got it.
-          if (item.rideId !== rideId) continue;
-          const cur = useChatStore.getState().messages;
-          useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
-          addMessage(msg);
-        } catch (err) {
-          if (isFinalChatSendError(err)) {
-            // Retrying would get the same answer: forget it.
-            await removeFromQueue(item.localId);
-            if (item.rideId === rideId) {
-              const cur = useChatStore.getState().messages;
-              useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
-            }
-            continue;
-          }
-          // still failing; leave in queue, increment attempt count
-          const all = await readQueue();
-          await writeQueue(all.map((m) => m.localId === item.localId ? { ...m, attemptCount: m.attemptCount + 1 } : m));
-        }
-      }
+      if (state.isConnected) await chatQueue.drain();
     });
-    return () => unsubscribe();
+    return () => {
+      stopObserving();
+      unsubscribe();
+    };
   }, [addMessage, rideId]);
 
   /** Call on every keystroke — internally debounces broadcasts */

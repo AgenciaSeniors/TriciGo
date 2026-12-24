@@ -34,8 +34,9 @@ const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const initialOS = Platform.OS;
 const account = { id: ACCOUNT, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
   balance_usd_cents: 0, held_balance_usd_cents: 0, migration_rate: null, anchor_usd_cents: null, unbacked_cup: 2251 };
-const movement = { id: 'payment', type: 'ride_payment', status: 'posted', reference_id: null, metadata: {},
-  description: 'Test payment', created_at: new Date().toISOString(), ledger_entries: [{ account_id: ACCOUNT, amount: -2463 }] };
+const movement = { account_id: ACCOUNT, account_type: 'customer_cash', transaction_id: 'payment', created_at: new Date().toISOString(),
+  txn_type: 'ride_payment', txn_status: 'posted', reference_category: 'ride', kind: 'ride', net_amount: -2463, leg_amounts: [-2463],
+  ride_id: null, payment_intent_id: null, gift_note: null, gift_reversed: null, has_more: false };
 const ride = { id: RIDE_ID, customer_id: RIDER.id, status: 'completed', service_type: 'triciclo_basico', payment_method: 'cash',
   ride_mode: 'passenger', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', driver_id: null,
   pickup_location: 'POINT(-82.3599 23.1352)', dropoff_location: 'POINT(-82.3964 23.1375)',
@@ -52,7 +53,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([movement]));
   backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
   backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
   await AsyncStorage.setItem('@tricigo/wallet_v2_banner_dismissed', '1');

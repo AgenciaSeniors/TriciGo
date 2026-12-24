@@ -84,6 +84,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
     scrollMarginBottom: '4rem',
     padding: '0.75rem min(1rem, 4vw)',
     borderRadius: '0.75rem',
+    fontFamily: 'inherit',
     fontSize: '0.95rem',
     fontWeight: 600,
     cursor: 'pointer',
