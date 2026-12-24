@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -3768,6 +3768,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
     ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
     ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
+    // The service was turned off between the quote and the request (00816).
+    ['service_type_inactive', 'SERVICE_TYPE_INACTIVE', 'Este servicio no está disponible en este momento. Elige otro.'],
     // The two booking functions, when the ride cannot be read back (00805).
     ['ride_not_readable', 'RIDE_NOT_READABLE', 'No pudimos crear tu viaje. Inténtalo de nuevo y, si vuelve a pasar, escribe a Soporte.'],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
@@ -3786,6 +3788,39 @@ describe('createRide — other rides the server refuses (00655)', () => {
     expect((err as AppError).message).toBe(message);
     expect((err as AppError).code).toBe(code);
     expect((err as AppError).statusCode).toBe(400);
+  });
+});
+
+describe('estimateWaypointAddition — the local estimate, when the server preview fails', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('prices the detour of a ride whose service was turned off (00816)', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+    const ride = { service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1415, dropoff_lng: -82.383 };
+    // The row is there with is_active = false: a read that asks for active services gets nothing.
+    const rows: Record<string, Record<string, unknown>> = {
+      rides: ride,
+      service_type_configs: { slug: 'moto_standard', is_active: false, per_km_rate_cup: 120 },
+    };
+    mockFrom.mockImplementation((table?: string) => {
+      let row: Record<string, unknown> | null = rows[table ?? ''] ?? null;
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => {
+          if (row && column in row && row[column] !== value) row = null;
+          return chain;
+        },
+        maybeSingle: async () => ({ data: row, error: null }),
+      };
+      return chain;
+    });
+
+    const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition('ride-1', 23.12, -82.41);
+
+    expect(extraDistanceKm).toBeGreaterThan(1);
+    expect(Math.abs(extraFareCup - extraDistanceKm * 120)).toBeLessThan(2);
   });
 });
 
@@ -3880,6 +3915,31 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
       p_stops: [{ lat: PLAZA.lat, lng: PLAZA.lng }],
       p_surge: 1,
     });
+  });
+
+  // TG-353 (cross-review B2): without a router the distance left the stop out,
+  // and since 00795 the server keeps the booked distance: a far stop stayed a
+  // short ride for the search, the trip and the long-trip dispatch filter.
+  it('without a router, the distance of a ride with stops goes through them; the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    mockFetchRoute.mockImplementation(() => Promise.resolve(null));
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve(null));
+    // Its own points: routes are deduped by their points for 20 s.
+    const pickup = { lat: 23.1, lng: -82.38 };
+    const dropoff = { lat: 23.11, lng: -82.38 };
+    const far = { lat: 23.16, lng: -82.38, address: 'Lejos' };
+    const trip = { ...base, pickup_lat: pickup.lat, pickup_lng: pickup.lng, dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng };
+    const direct = await rideService.getLocalFareEstimate(trip);
+    const withStop = await rideService.getLocalFareEstimate({ ...trip, waypoints: [far] });
+
+    const legs = haversineDistance({ latitude: pickup.lat, longitude: pickup.lng }, { latitude: far.lat, longitude: far.lng })
+      + haversineDistance({ latitude: far.lat, longitude: far.lng }, { latitude: dropoff.lat, longitude: dropoff.lng });
+    expect(withStop.estimated_distance_m).toBe(Math.round(estimateRoadDistance(legs)));
+    expect(withStop.estimated_distance_m).toBeGreaterThan(10_000);
+    expect(withStop.estimated_duration_s).toBe(calculateTripDuration(estimateRoadDistance(legs), 'triciclo_basico'));
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
 
   // Cross-review TG106-03: a route through the stop shorter than its straight

@@ -1094,6 +1094,7 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "older": "Older",
+    "unread_mark": "Unread",
     "time_now": "now",
     "time_minutes": "{{minutes}} min ago",
     "time_hours": "{{hours}} h ago",
@@ -1322,7 +1323,16 @@
     "recenter": "Recenter",
     "center_on_me": "Center on my location",
     "preparing": "Preparing map…",
-    "rider_location": "Rider location"
+    "rider_location": "Rider location",
+    "no_signal": "No signal for the map",
+    "no_signal_line": "Follow the line: your position is live. The map comes back by itself when there is signal.",
+    "no_signal_position": "Your position is live. The map comes back by itself when there is signal.",
+    "no_signal_home": "Without signal you get no rides. Move to where there is data and the map comes back by itself.",
+    "no_signal_no_gps": "We don't have your location either. Check that the GPS is on and go out in the open. The map comes back by itself when there is signal.",
+    "no_gps": "We don't have your location. Check that the GPS is on and go out in the open.",
+    "not_loading": "The map is not loading",
+    "not_loading_line": "Follow the line: your position is live.",
+    "not_loading_body": "The rest of the app works as usual."
   },
 
   "common": {

@@ -93,15 +93,35 @@ it('keeps a caller-owned form scroller without an extra vertical parent', async 
   expect(scrolls[0]?.dataset.testid).toBe('existing-form');
 });
 
-it.each(['ios', 'android'])('leaves %s layout alone without Android keyboard handling', async os => {
+it.each(['ios', 'android'])('leaves the layout of a sheet with no form alone on %s', async os => {
   (Platform as { OS: string }).OS = os;
   await renderScreen(() => (
-    <BottomSheet visible avoidKeyboard={os === 'ios'}>
+    <BottomSheet visible>
       <TextInput placeholder="Notes" />
     </BottomSheet>
   ));
   await keyboard(true);
   expect(scrollers(getField('Notes'))).toHaveLength(0);
+});
+
+// Review of #2096: three rows of categories and three trips put "Enviar" below the panel of a small iPhone.
+it('scrolls a form on iOS too, with the same field before and after the keyboard', async () => {
+  (Platform as { OS: string }).OS = 'ios';
+  await renderScreen(() => (
+    <BottomSheet visible avoidKeyboard>
+      <View>
+        <TextInput placeholder="Notes" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Save"><Text>Save</Text></Pressable>
+      </View>
+    </BottomSheet>
+  ));
+  const field = getField('Notes');
+  const scrolls = scrollers(getButton('Save'));
+  expect(scrolls).toHaveLength(1);
+  expect(scrolls[0]!.contains(field)).toBe(true);
+  expect(getComputedStyle(scrolls[0]!).flexShrink).toBe('1');
+  await keyboard(true);
+  expect(getField('Notes')).toBe(field);
 });
 
 it('still supplies vertical scrolling when the direct scroll view is horizontal', async () => {
