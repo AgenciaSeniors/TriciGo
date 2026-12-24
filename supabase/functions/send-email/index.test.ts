@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real send-email handler. Two things are replaced:
@@ -192,5 +194,23 @@ describe('send-email driver templates', () => {
     const mail = sent();
     expect(subject(mail.subject)).toBe('¡Tu cuenta TriciGo Conductor fue aprobada!');
     expect(mail.html).toContain('1,000 CUP');
+  });
+});
+
+describe('send-email: the automatic ride receipt (00817)', () => {
+  it('turns what the database recorded into the lines of the price, in the language of the rider', async () => {
+    const payloads = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../tests/00817/payloads.json', import.meta.url)), 'utf8'),
+    ) as Record<string, unknown>;
+    const res = await handler(new Request('https://example.supabase.co/functions/v1/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SERVICE_KEY },
+      body: JSON.stringify(payloads['stops, raise, discounts, waiting, rain and a wallet that falls short, en']),
+    }));
+    expect(res.status).toBe(200);
+    const sent = JSON.parse(String((resend.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { subject: string; html: string };
+    expect(sent.subject).toBe('Your TriciGo ride receipt');
+    expect(sent.html).toContain('Stops surcharge');
+    expect(sent.html).toContain('9,837 CUP');
   });
 });
