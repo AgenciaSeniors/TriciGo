@@ -20,6 +20,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, ZoomIn } from 'lucide-react';
+import { useTranslation } from '@tricigo/i18n';
 import { clampCropOffset, computeCropRect, computeDisplayRect } from '@tricigo/utils';
 import { AdminDialog, DialogButton } from './ui/AdminDialog';
 
@@ -43,6 +44,7 @@ interface Props {
 }
 
 export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, onConfirm }: Props) {
+  const { t } = useTranslation('admin');
   const [url, setUrl] = useState<string | null>(null);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
@@ -121,7 +123,7 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       img.decoding = 'async';
       await new Promise<void>((res, rej) => {
         img.onload = () => res();
-        img.onerror = () => rej(new Error('No se pudo leer la imagen.'));
+        img.onerror = () => rej(new Error(t('photo_crop.error_read')));
         img.src = url;
       });
 
@@ -135,20 +137,20 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
       canvas.width = outW;
       canvas.height = outH;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('El navegador no permitió procesar la imagen.');
+      if (!ctx) throw new Error(t('photo_crop.error_browser'));
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, outW, outH);
 
       const blob = await new Promise<Blob | null>((res) =>
         canvas.toBlob(res, 'image/jpeg', JPEG_QUALITY),
       );
-      if (!blob) throw new Error('No se pudo generar la imagen recortada.');
+      if (!blob) throw new Error(t('photo_crop.error_crop'));
       onConfirm(blob);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo recortar la imagen.');
+      setError(err instanceof Error ? err.message : t('photo_crop.error_crop'));
       setBusy(false);
     }
-  }, [geom, url, zoom, offset, aspectW, aspectH, onConfirm]);
+  }, [geom, url, zoom, offset, aspectW, aspectH, onConfirm, t]);
 
   // The preview is placed by the SAME function whose inverse cuts the file
   // (asserted in @tricigo/utils tests), so the frame on screen cannot drift
@@ -172,17 +174,17 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
     <AdminDialog
       open
       size="lg"
-      title="Encuadra la foto"
-      description="Arrastra la foto o muévela con las flechas del teclado, y usa el control para acercar. Lo que quede dentro del marco es exactamente lo que verá el pasajero."
+      title={t('photo_crop.title')}
+      description={t('photo_crop.description')}
       onClose={onCancel}
       busy={busy}
       initialFocus={boxRef}
       actions={
         <>
-          <DialogButton onClick={onCancel} disabled={busy}>Cancelar</DialogButton>
+          <DialogButton onClick={onCancel} disabled={busy}>{t('common.cancel')}</DialogButton>
           <DialogButton tone="primary" onClick={() => void confirm()} disabled={busy || !geom}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {busy ? 'Procesando…' : 'Usar esta foto'}
+            {busy ? t('common.processing') : t('photo_crop.use')}
           </DialogButton>
         </>
       }
@@ -192,7 +194,7 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
         // `application`: a screen reader passes the arrows on instead of reading with them.
         role="application"
         tabIndex={0}
-        aria-label="Encuadre de la foto: muévela con las flechas"
+        aria-label={t('photo_crop.frame')}
         onKeyDown={onKeyDown}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -227,7 +229,7 @@ export default function PartnerPhotoCropper({ file, aspectW, aspectH, onCancel, 
           value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
           className="w-full accent-primary-500"
-          aria-label="Acercar"
+          aria-label={t('photo_crop.zoom')}
         />
       </label>
 

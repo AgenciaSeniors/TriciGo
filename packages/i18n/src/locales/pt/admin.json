@@ -138,7 +138,8 @@
     "more_actions": "Mais ações",
     "activate": "Ativar",
     "deactivate": "Desativar",
-    "changes_saved": "Alterações salvas"
+    "changes_saved": "Alterações salvas",
+    "nothing_written": "Não foi salvo: sua conta não pode mais alterar isto ou a linha não existe mais. Recarregue a página."
   },
   "header": {
     "panel_label": "Cabeçalho do painel",
@@ -4367,5 +4368,15 @@
     "csv_yes": "Sim",
     "csv_no": "Não",
     "csv_unknown": "sem dado"
+  },
+  "photo_crop": {
+    "title": "Enquadre a foto",
+    "description": "Arraste a foto ou mova-a com as setas do teclado, e use o controle para aproximar. O que ficar dentro da moldura é exatamente o que o passageiro verá.",
+    "frame": "Enquadramento da foto: mova-a com as setas",
+    "zoom": "Aproximar",
+    "use": "Usar esta foto",
+    "error_read": "Não foi possível ler a imagem.",
+    "error_browser": "O navegador não permitiu processar a imagem.",
+    "error_crop": "Não foi possível recortar a imagem."
   }
 }

@@ -10,7 +10,8 @@ Reading the current rate requires no changes.
 
 `/settings/service-types` calls `adminService.getServiceTypeConfigs`.
 It edits one service at a time in a window that sends only the fields
-that changed. A price must be a whole number from 0: an empty field is
+the person changed: a stored name with a space at its end is not a
+change. A price must be a whole number from 0: an empty field is
 refused, never saved as 0. An answer without the saved row is an error:
 RLS filters the update of somebody without permission to 0 rows.
 Turning a service off asks first, because `accept_ride_v2` and

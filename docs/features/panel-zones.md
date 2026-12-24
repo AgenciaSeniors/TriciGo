@@ -22,7 +22,8 @@ every city at zero without a separate warning.
 ## Zones and state changes
 
 The zone page calls `adminService.getZones`, which omits the polygon.
-The edit form passes only the name to `updateZone`. Type is read-only.
+The edit form passes only the name to `updateZone`, and only when the
+person changed it. Type is read-only.
 This page has no fare controls. City edits save name and time zone.
 Both screens request a fresh list after saving an edit.
 

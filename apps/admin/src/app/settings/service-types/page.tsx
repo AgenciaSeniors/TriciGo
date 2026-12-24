@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Car } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
-import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { ServiceTypeConfig } from '@tricigo/types';
@@ -16,6 +15,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DialogField } from '@/components/ui/DialogField';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { notSavedText } from '@/lib/notSaved';
 
 /** The server writes the bicycle's prices from the moto's (00780). */
 const followsMoto = (config: ServiceTypeConfig) => config.slug === 'bicicleta_envio';
@@ -102,7 +102,8 @@ export default function ServiceTypesPage() {
 
     const name = draft.name_es.trim();
     if (!name) errors.name_es = t('service_types.error_name');
-    else if (name !== editing.name_es) updates.name_es = name;
+    // Two questions: did the person touch it (a stored «Moto » is not a change), and does it say anything new.
+    else if (draft.name_es !== editing.name_es && name !== editing.name_es) updates.name_es = name;
 
     for (const field of followsMoto(editing) ? [] : FARES) {
       const value = wholeNumber(draft[field]);
@@ -134,8 +135,7 @@ export default function ServiceTypesPage() {
       showToast('success', t('common.changes_saved'));
       void fetchConfigs();
     } catch (err) {
-      setSaveError(err instanceof AppError && err.code === 'FX_UNAVAILABLE'
-        ? t('pricing.rate_unavailable') : getErrorMessage(err));
+      setSaveError(notSavedText(err, t));
     } finally {
       setSaving(false);
     }
@@ -148,7 +148,7 @@ export default function ServiceTypesPage() {
       setPendingToggle(null);
     } catch (err) {
       // The question stays open: the same button tries again.
-      showToast('error', getErrorMessage(err));
+      showToast('error', notSavedText(err, t));
     }
   }
 

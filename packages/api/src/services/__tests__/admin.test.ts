@@ -1422,7 +1422,7 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
 
       await expect(adminService.updateServiceTypeConfig('stc-1', { is_active: false }))
-        .rejects.toMatchObject({ code: 'NOTHING_WRITTEN', message: expect.stringContaining('No se guardó') });
+        .rejects.toMatchObject({ code: 'NOTHING_WRITTEN' });
     });
 
     it('throws on supabase error', async () => {
