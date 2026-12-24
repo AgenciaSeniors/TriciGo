@@ -7,8 +7,8 @@
  * HOME_HEADER_ITEM_H tall on the same background, 8 pt apart, and the label is one line next to
  * the logo. The language lives in Settings (Perfil → Configuración).
  */
-import React from 'react';
-import { View, Image, StyleSheet, Platform, Text as RNText, useWindowDimensions } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { AccessibilityInfo, View, Image, StyleSheet, Platform, Text as RNText, useWindowDimensions } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Ionicons } from '@expo/vector-icons';
 import { midnightEmber } from '@tricigo/theme';
@@ -77,8 +77,19 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
   const reachable = useOnlineStatus();
   const live = isOnline && reachable;
   const noSignal = isOnline && !reachable;
+  // TG-406: a screen reader is told when the state changes, not when the header appears. Android
+  // reads the live region of the pill (a new one for each state, by its key); iOS has none.
+  const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
+  const connectionLabel = noSignal ? t('home.reconnecting') : isOnline ? t('home.online') : t('home.offline');
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
+      AccessibilityInfo.announceForAccessibility(connectionLabel);
+    }
+    previousConnectionState.current = connectionState;
+  }, [connectionState, connectionLabel]);
   const { width } = useWindowDimensions();
-  const fullStatus = noSignal ? NO_SIGNAL_STATUS : isOnline ? t('home.online') : t('home.offline');
+  const fullStatus = noSignal ? NO_SIGNAL_STATUS : connectionLabel;
   const layout = homeHeaderLayout({
     width,
     bell: notifEnabled,
@@ -111,12 +122,13 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
           <NotificationBell testID="home-header-bell" />
         )}
         {noSignal ? (
-          <View testID="home-header-status" accessible accessibilityRole="text" accessibilityLabel={t('home.reconnecting')}
+          <View key={connectionState} testID="home-header-status" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel}
             style={[styles.pill, styles.status, layout.compact && styles.compactPill]}>
             <Ionicons name="cloud-offline-outline" size={NO_SIGNAL_ICON} color={midnightEmber.state.warning} />
           </View>
         ) : (
-          <View testID="home-header-status" style={[styles.pill, styles.status, layout.compact && styles.compactPill]}>
+          <View key={connectionState} testID="home-header-status" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel}
+            style={[styles.pill, styles.status, layout.compact && styles.compactPill]}>
             <View style={[styles.dot, { backgroundColor: live ? '#22c55e' : '#737373' }]} />
             <RNText numberOfLines={1} style={[styles.statusText, { color: live ? '#4ade80' : '#C9CDD4' }]}>
               {layout.status}

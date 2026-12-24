@@ -249,10 +249,10 @@ function NativeDriverHomeScreen() {
   // shown only for the profile the session owns now (a late answer of another account never is).
   // m3 B3: with each ride's figure (by id) and the last-ride write it started after (lastRideSeq).
   // The figure also carries the Havana day it was read for. null until a read of this driver and this
-  // day answers: "0 CUP" is only said when the server said it.
-  const [todayRead, setTodayEarnings] = useState<
-    { driverId: string; day: string; amount: number; trips: number; since: number; nets: Record<string, number | null> } | null
-  >(null);
+  // day answers, and `amount` null when it could not be read (TG-36): neither is "0 CUP".
+  const [todayRead, setTodayEarnings] = useState<{
+    driverId: string; day: string; amount: number | null; trips: number | null; since: number; nets: Record<string, number | null>;
+  } | null>(null);
   const [earningsDay, setEarningsDay] = useState(() => havanaMidnightUtc().toISOString());
   const todayEarnings = useMemo(
     () => (todayRead && todayRead.driverId === homeProfileId && todayRead.day === earningsDay
@@ -260,10 +260,12 @@ function NativeDriverHomeScreen() {
       : null),
     [todayRead, homeProfileId, earningsDay],
   );
+  const [earningsAttempt, setEarningsAttempt] = useState(0);
+  const retryEarnings = useCallback(() => setEarningsAttempt((n) => n + 1), []);
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
   const [yesterdayRead, setYesterdayEarnings] = useState<
-    { driverId: string; day: string; amount: number; trips: number } | null
+    { driverId: string; day: string; amount: number | null; trips: number } | null
   >(null);
   const yesterdayEarnings = useMemo(
     () => (yesterdayRead && yesterdayRead.driverId === homeProfileId && yesterdayRead.day === earningsDay
@@ -477,6 +479,14 @@ function NativeDriverHomeScreen() {
       const day = havanaMidnightUtc().toISOString();
       // Before the read, not with its answer: past midnight, a read that fails must not leave the day before as "Hoy".
       setEarningsDay(day);
+      // TG-36: a read that failed keeps what this driver's day already says; with nothing read yet it
+      // says so, and can be asked again. `since` -1: it never decides the last ride's figure.
+      const notRead = () => {
+        if (!todayGate.isCurrent(ticket)) return;
+        setTodayEarnings((shown) => (shown && shown.driverId === driverId && shown.day === day
+          ? shown
+          : { driverId, day, amount: null, trips: null, since: -1, nets: {} }));
+      };
       try {
         const supabase = getSupabaseClient();
         // The live rate is only the legacy fallback when a trip has no final snapshot.
@@ -488,7 +498,7 @@ function NativeDriverHomeScreen() {
         } catch { /* keep 0.15 */ }
         const { data, error } = await supabase
           .from('rides')
-          .select('id, status, final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, status, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', driverId)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -497,11 +507,14 @@ function NativeDriverHomeScreen() {
         if (!todayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings] query error', error.message);
+          notRead();
           return;
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
-        const rows = (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!todayGate.isCurrent(ticket)) return;
+        const rows = paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
           ...trip,
           commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
         }));
@@ -519,13 +532,14 @@ function NativeDriverHomeScreen() {
         setTodayEarnings({ driverId, day, amount, trips, since, nets });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
+        notRead();
       }
     };
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
     return () => { clearInterval(interval); todayGate.end(); };
-  }, [homeProfileId, activeTrip?.id, todayGate]);
+  }, [homeProfileId, activeTrip?.id, todayGate, earningsAttempt]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -570,7 +584,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', driverId)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -580,8 +594,10 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!yesterdayGate.isCurrent(ticket)) return;
         const { amount, trips } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -1658,6 +1674,7 @@ function NativeDriverHomeScreen() {
         locationMissing={positionMissing}
         onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
+        onRetryEarnings={retryEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
         navCountdown={navCountdown}
@@ -1721,7 +1738,8 @@ function NativeDriverHomeScreen() {
       {firstRide && !activeTrip && (
         <View style={styles.incomingOverlay} pointerEvents="box-none">
           <View style={styles.incomingOverlayDim} />
-          <View style={styles.incomingCardContainer}>
+          {/* The same margin on both sides keeps the card centered; a tall one stops at the status bar. */}
+          <View style={[styles.incomingCardContainer, { marginVertical: insets.top }]}>
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
@@ -2082,6 +2100,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.8)',
   },
   incomingCardContainer: {
+    flexShrink: 1,
     position: 'relative',
     zIndex: 101,
   },

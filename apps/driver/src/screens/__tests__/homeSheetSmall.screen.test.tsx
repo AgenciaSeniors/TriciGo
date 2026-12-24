@@ -15,6 +15,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Animated } from 'react-native';
 import { renderScreen } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 import { HOME_SHEET_CONTENT_TOP, HOME_SHEET_MIN_MAP_H, homeFooterHeight } from '@/utils/homeSheet';
 
@@ -70,6 +71,28 @@ describe('m3 B4: the lowest sheet shows the whole summary and the action at 320�
     if (props.lastRideEarning != null) expect(summary().textContent).toContain('2,210');
     // Online the map's round buttons end at the map reserve: the sheet stays below it.
     if (mapButtons) expect(416 - 84 - lowest()).toBeGreaterThanOrEqual(HOME_SHEET_MIN_MAP_H);
+  });
+
+  // TG-36: the day could not be read, with or without its trips. «Reintentar» is never under the action.
+  it.each([
+    ['off shift', {}],
+    ['online', { isOnline: true }],
+    ['on a break', { isOnline: true, isOnBreak: true }],
+  ].flatMap(([name, extra]) => [
+    [`${name}, nothing read`, { ...(extra as object), todayEarnings: { amount: null, trips: null } }],
+    [`${name}, the trips but not the amount`, { ...(extra as object), todayEarnings: { amount: null, trips: 2 }, lastRideEarning: 2210 }],
+  ] as const))('%s: what could not be read and «Reintentar» fit too', async (_, extra) => {
+    const props = { ...base, ...extra } as HomeBottomSheetProps;
+    for (const containerHeight of [416, 736]) {
+      const view = await renderScreen(Sheet, { ...props, containerHeight });
+      expect(summary().textContent).toContain(tr('earnings.amount_unread', { ns: 'driver' }));
+      expect(summary().textContent).toContain(tr('common.retry', { ns: 'driver' }));
+      const variant = summary().getAttribute('data-variant');
+      const footer = homeFooterHeight({ isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: true, compact: variant === 'compact' });
+      const room = lowest() - HOME_SHEET_CONTENT_TOP - footer;
+      expect(room, `room the lowest snap leaves the summary at ${containerHeight}`).toBeGreaterThanOrEqual(blockHeight(summary()));
+      await view.unmount();
+    }
   });
 
   it('a big phone keeps the full summary', async () => {

@@ -52,6 +52,8 @@ export default function SupportPage() {
   // Unsent text per ticket id, only in memory for this mounted page (TG-204). Never in browser storage.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Only a confirmed status change on this ticket supersedes a pending reply.
+  const statusRevision = useRef(new Map<string, number>());
   const sendingRef = useRef(new Set<string>());
   // Which ticket is on screen, and a revision that changes on every selection, filter change,
   // deselection and unmount. A late answer checks it before it touches the detail.
@@ -180,6 +182,7 @@ export default function SupportPage() {
     const text = drafts[ticketId] ?? '';
     if (!text.trim() || sendingRef.current.has(ticketId)) return;
     const rev = selectionRef.current.rev;
+    const revision = statusRevision.current.get(ticketId);
     sendingRef.current.add(ticketId);
     setSendingIds(new Set(sendingRef.current));
     try {
@@ -192,7 +195,7 @@ export default function SupportPage() {
         delete next[ticketId];
         return next;
       });
-      setTicketStatus(ticketId, status);
+      if (statusRevision.current.get(ticketId) === revision) setTicketStatus(ticketId, status);
       confirmedRef.current.set(ticketId, withMessage(confirmedRef.current.get(ticketId) ?? [], msg));
       if (selectionRef.current.id === ticketId) {
         if (selectionRef.current.rev === rev) {
@@ -221,6 +224,7 @@ export default function SupportPage() {
     if (!shown) return;
     try {
       await caseOpsService.updateTicket(ticketId, newStatus, shown);
+      statusRevision.current.set(ticketId, (statusRevision.current.get(ticketId) ?? 0) + 1);
       setTicketStatus(ticketId, newStatus);
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {
@@ -284,18 +288,19 @@ export default function SupportPage() {
                 type="button"
                 onClick={() => openTicketDetail(ticket)}
                 aria-current={active ? 'true' : undefined}
-                className="flex w-full items-start gap-3 px-4 pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
+                className="flex w-full items-start gap-[12px] px-[16px] pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Headphones className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {ticket.subject}
                     </span>
                     <StatusBadge domain="support" status={ticket.status} />
@@ -313,7 +318,7 @@ export default function SupportPage() {
                   </span>
                 </span>
               </button>
-              <div className="px-4 pb-3 pl-16">
+              <div className="pb-3 pl-[64px] pr-[16px]">
                 <PersonCell id={ticket.user_id} person={ticket.requester} />
               </div>
             </li>

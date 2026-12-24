@@ -23,13 +23,14 @@ import type {
   SelfieCheck,
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
+import { isVehicleDocument, logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { callOpsRpc } from './_ops-rpc';
+import { withPromoSubsidy } from './_promo-subsidy';
 import { notificationService } from './notification.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
@@ -1242,23 +1243,6 @@ export const driverService = {
   },
 
   /**
-   * The commission complete_ride_and_pay snapshotted for a completed ride (its final pricing
-   * snapshot), or null when there is none (TG-110 B1). A failed read throws.
-   */
-  async getFinalCommission(rideId: string): Promise<number | null> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('ride_pricing_snapshots')
-      .select('snapshot_type, commission_amount')
-      .eq('ride_id', rideId)
-      .eq('snapshot_type', 'final')
-      .limit(1);
-    if (error) throw error;
-    const commission = (data as Array<{ commission_amount?: number | null }> | null)?.[0]?.commission_amount;
-    return typeof commission === 'number' && Number.isFinite(commission) ? commission : null;
-  },
-
-  /**
    * BUG-222: driver justifies why their route exceeded 1.3× the estimate.
    * Called from the post-completion modal when excess_distance_uncharged_m > 0.
    */
@@ -1355,7 +1339,7 @@ export const driverService = {
     // never rewrites final_fare_cup, so tripNetEarnings adds it on top.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, discount_amount_cup, shared_ride_discount_cup, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
       // A disputed trip was paid when it completed, and a dispute refund comes
       // out of platform_revenue (process_dispute_refund), never out of the
@@ -1371,7 +1355,7 @@ export const driverService = {
     // `commission_amount` field so callers don't need to deal with the
     // array. `ride_pricing_snapshots` is 1:N (estimate + final), so
     // pick the `final` row.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const snaps = (r as Record<string, unknown>).ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
         | null
@@ -1382,8 +1366,11 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
+
+  /** TG-36: what TriciGo paid the driver for the discounts of these trips (the home screen's Hoy and Ayer). */
+  withPromoSubsidy,
 
   /**
    * Get filtered trip history for the driver.
@@ -1444,7 +1431,7 @@ export const driverService = {
     if (error) throw error;
     // Flatten the nested final-snapshot into a top-level `commission_amount`
     // field so `tripNetEarnings()` can prefer the snapshot over a recalc.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const row = r as Record<string, unknown>;
       const snaps = row.ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
@@ -1456,7 +1443,7 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
 
   // ==================== AUTO-ACCEPT ====================
@@ -1930,9 +1917,8 @@ export const driverService = {
    * dedup, "Mis documentos" in the driver app would render the old
    * rejected tile *and* the new pending tile side by side — confusing.
    *
-   * We keep only the most recent row per `document_type`, mirroring
-   * the dedup the admin already does in
-   * `adminService.getDriverById` (admin.service.ts:253-263).
+   * Vehicle history is independent per vehicle. Legacy unassigned rows
+   * have their own group. Identity documents still belong to the driver.
    */
   async getDocumentVerificationStatus(
     driverId: string,
@@ -1946,12 +1932,13 @@ export const driverService = {
     if (error) throw error;
 
     // Rows come back ordered by uploaded_at DESC, so the first
-    // occurrence per type is the latest.
+    // occurrence in each group is the latest.
     const latestByType = new Map<string, DriverDocument>();
     for (const doc of ((data ?? []) as DriverDocument[])) {
-      if (!latestByType.has(doc.document_type)) {
-        latestByType.set(doc.document_type, doc);
-      }
+      const key = isVehicleDocument(doc.document_type)
+        ? doc.document_type + ':' + (doc.vehicle_id ?? '')
+        : doc.document_type;
+      if (!latestByType.has(key)) latestByType.set(key, doc);
     }
     return Array.from(latestByType.values());
   },

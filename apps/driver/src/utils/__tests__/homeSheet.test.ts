@@ -62,6 +62,16 @@ describe('the last ride on the home (TG-110 point 2)', () => {
     expect(reliableRideNet({ ...paid, commission_amount: null })).toBeNull();
     expect(reliableRideNet({ ...paid, commission_amount: undefined })).toBeNull();
   });
+  // TG-36: the same sum as «Hoy», so the ride never shows two nets.
+  it('has what TriciGo paid for a promotion, and is nothing while that is not known', () => {
+    const promo = { ...paid, discount_amount_cup: 500, shared_ride_discount_cup: 0 };
+    expect(reliableRideNet({ ...promo, promo_subsidy_cup: 425 })).toBe(2635);
+    expect(reliableRideNet({ ...promo, promo_subsidy_cup: 0 })).toBe(2210);
+    expect(reliableRideNet({ ...promo, promo_subsidy_cup: null })).toBeNull();
+    expect(reliableRideNet(promo)).toBeNull();
+    // Nothing is paid back for the shared-ride discount: there is nothing to ask.
+    expect(reliableRideNet({ ...paid, discount_amount_cup: 140, shared_ride_discount_cup: 140 })).toBe(2210);
+  });
   it('is nothing for a ride that was not charged', () => {
     expect(reliableRideNet({ ...paid, status: 'canceled' })).toBeNull();
     expect(reliableRideNet(null)).toBeNull();
@@ -124,6 +134,7 @@ import {
   homeSheetMustShow,
   homeSummaryHeight,
   homeSummaryVariant,
+  homeTodayUnread,
 } from '../homeSheet';
 
 describe('m3 B4: the auto-navigation countdown counts every spacing', () => {
@@ -178,6 +189,20 @@ describe('m3 B4: the lowest snap holds the summary and the action', () => {
     expect(at(84 + HOME_SHEET_MIN_MAP_H + 184, false)).toBe('full');
     expect(at(84 + HOME_SHEET_MIN_MAP_H + 201, true)).toBe('compact');
     expect(at(84 + HOME_SHEET_MIN_MAP_H + 202, true)).toBe('full');
+  });
+
+  it('a day that could not be read takes two lines, in place of the trips when there are none to say', () => {
+    const line = { full: 18, compact: 14 } as const;
+    for (const variant of ['full', 'compact'] as const) {
+      expect(homeSummaryHeight(variant, false, false, 'day') - homeSummaryHeight(variant, false)).toBe(line[variant]);
+    }
+    // Only the amount is missing: the trips keep their line in the full form.
+    expect(homeSummaryHeight('full', false, false, 'amount') - homeSummaryHeight('full', false)).toBe(2 * line.full);
+    expect(homeSummaryHeight('compact', false, false, 'amount')).toBe(homeSummaryHeight('compact', false, false, 'day'));
+    expect(homeTodayUnread(null)).toBeNull();
+    expect(homeTodayUnread({ amount: 0, trips: 0 })).toBeNull();
+    expect(homeTodayUnread({ amount: null, trips: null })).toBe('day');
+    expect(homeTodayUnread({ amount: null, trips: 3 })).toBe('amount');
   });
 
   it('a big phone keeps the full summary', () => {

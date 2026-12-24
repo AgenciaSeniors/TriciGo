@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, isMapVehicle, vehicleMarkerImage, useAnimatedCoordinate, mapLabelLocale } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
 import { HotspotPulseMarker } from './HotspotPulseMarker';
 import { PopularLocationPin } from './PopularLocationPin';
+import { MAP_MARKER_IMAGES } from './mapMarkerImages';
 import { useMapboxReady } from '../hooks/useMapboxReady';
 import { mapLogger } from '@tricigo/utils';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -147,19 +148,6 @@ interface RideMapViewProps {
    */
   popularLocations?: PopularLocation[];
 }
-
-const vehicleMarkerImages: Record<string, any> = {
-  triciclo: require('../../assets/vehicles/markers/triciclo.png'),
-  moto: require('../../assets/vehicles/markers/moto.png'),
-  // BUG-218: "auto" service is the Cuban classic almendrón, NOT the modern
-  // comfort sedan. The previous auto.png was a generic modern car which
-  // looked identical to confort.png on the map. auto_clasico.png is the
-  // 1950s vintage car that visually identifies the standard auto service.
-  auto: require('../../assets/vehicles/markers/auto_clasico.png'),
-  confort: require('../../assets/vehicles/markers/confort.png'),
-  mensajeria: require('../../assets/vehicles/markers/mensajeria.png'),
-  bicicleta: require('../../assets/vehicles/markers/bicicleta.png'),
-};
 
 // Cargo box marker has no inherent "front" direction — keep rotation 0
 // instead of spinning a square around its center as the bearing changes.
@@ -383,9 +371,9 @@ function WebMapboxView({
 
     // Resolve vehicle image URL from Expo asset
     let imgSrc = '';
-    if (vehicleType && vehicleMarkerImages[vehicleType]) {
-      const asset = vehicleMarkerImages[vehicleType];
+    if (isMapVehicle(vehicleType)) {
       // Expo web: require() returns a number (asset ID) or { uri: string }
+      const asset = MAP_MARKER_IMAGES[vehicleMarkerImage(vehicleType)] as number | { uri?: string };
       if (typeof asset === 'number') {
         // For Expo web, we need to resolve the asset URI
         try {
@@ -898,7 +886,7 @@ function RideMapViewInner(
         },
         properties: {
           id: v.driver_profile_id,
-          icon: `marker-${v.vehicle_type || 'auto'}`,
+          icon: vehicleMarkerImage(isMapVehicle(v.vehicle_type) ? v.vehicle_type : 'auto'),
           heading: v.heading ?? 0,
         },
       })),
@@ -1462,16 +1450,7 @@ function RideMapViewInner(
             root ensures the icon is available as soon as the driver marker
             renders (peers GeoJSON may be empty at the moment of first
             render). */}
-        <MapboxGL.Images
-          images={{
-            'marker-triciclo': vehicleMarkerImages.triciclo,
-            'marker-moto': vehicleMarkerImages.moto,
-            'marker-auto': vehicleMarkerImages.auto,
-            'marker-confort': vehicleMarkerImages.confort,
-            'marker-mensajeria': vehicleMarkerImages.mensajeria,
-            'marker-bicicleta': vehicleMarkerImages.bicicleta,
-          }}
-        />
+        <MapboxGL.Images images={MAP_MARKER_IMAGES} />
 
         {driverLocation && renderedDriverCoord && (
           // BUG-marker-position-lag (2026-05-24): switched from MarkerView
@@ -1535,8 +1514,9 @@ function RideMapViewInner(
                 known. BUG-vehicle-type-mismatch: when it's unknown (e.g. the
                 driver has no verified vehicle yet, getVehicle → null) render a
                 NEUTRAL puck instead of falling back to 'marker-auto', which
-                mislabeled motos/triciclos as a car. */}
-            {vehicleType ? (
+                mislabeled motos/triciclos as a car. The same for a type with no
+                registered image: by its name it would not be drawn at all. */}
+            {isMapVehicle(vehicleType) ? (
               <MapboxGL.ShapeSource
                 id="driver-marker-src"
                 shape={{
@@ -1546,7 +1526,7 @@ function RideMapViewInner(
                     coordinates: [renderedDriverCoord.longitude, renderedDriverCoord.latitude],
                   },
                   properties: {
-                    icon: `marker-${vehicleType}`,
+                    icon: vehicleMarkerImage(vehicleType),
                     heading:
                       NON_ROTATING_MARKERS.has(vehicleType)
                         ? 0

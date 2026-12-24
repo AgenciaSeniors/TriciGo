@@ -182,11 +182,33 @@ export const HOME_SUMMARY_LINES = {
 } as const;
 export type HomeSummaryVariant = keyof typeof HOME_SUMMARY_LINES;
 
-/** The summary's height (its 1 pt border included, its bottom margin not). */
-export function homeSummaryHeight(variant: HomeSummaryVariant, withLastRide: boolean, withComparison = false): number {
+/**
+ * What could not be read of the day (TG-36): nothing of it ('day'), or only the amount, because what
+ * TriciGo paid for a trip's promotion is missing ('amount'). null: it was read, or it is on its way.
+ */
+export type HomeUnread = 'day' | 'amount' | null;
+export function homeTodayUnread(today: { amount: number | null; trips: number | null } | null): HomeUnread {
+  if (!today || today.amount !== null) return null;
+  return today.trips === null ? 'day' : 'amount';
+}
+
+/** Whether the summary has the line of the trip count: not for a day that was not read, nor beside «Reintentar» in the compact form. */
+export function homeSummaryHasTrips(variant: HomeSummaryVariant, unread: HomeUnread): boolean {
+  return unread === null || (unread === 'amount' && variant === 'full');
+}
+
+/**
+ * The summary's height (its 1 pt border included, its bottom margin not). With an unread amount two
+ * lines say so and offer «Reintentar», and there is no comparison with yesterday.
+ */
+export function homeSummaryHeight(
+  variant: HomeSummaryVariant, withLastRide: boolean, withComparison = false, unread: HomeUnread = null,
+): number {
   const l = HOME_SUMMARY_LINES[variant];
-  // The trip count, the last ride's figure and, only in the full form, the comparison with yesterday.
-  const lines = 1 + (withLastRide ? 1 : 0) + (withComparison && variant === 'full' ? 1 : 0);
+  // The trip count, what could not be read, the last ride's figure and, only in the full form, the
+  // comparison with yesterday.
+  const lines = (homeSummaryHasTrips(variant, unread) ? 1 : 0) + (unread ? 2 : 0) + (withLastRide ? 1 : 0)
+    + (withComparison && variant === 'full' ? 1 : 0);
   return 2 + 2 * l.padV + l.label + l.labelGap + l.amount + lines * (l.line + l.lineGap);
 }
 
@@ -214,14 +236,14 @@ export function homeFooterHeight({
  * covered. An unknown window height (0) keeps the full form.
  */
 export function homeSummaryVariant({
-  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false,
+  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false, unread = null,
 }: {
   containerH: number; topInset: number; isOnline: boolean; isOnBreak: boolean; reachable: boolean; withLastRide: boolean;
-  withComparison?: boolean;
+  withComparison?: boolean; unread?: HomeUnread;
 }): HomeSummaryVariant {
   if (containerH <= 0) return 'full';
   const cap = Math.max(0, containerH - topInset) - HOME_SHEET_MIN_MAP_H;
-  const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide, withComparison)
+  const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide, withComparison, unread)
     + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false });
   return full <= cap ? 'full' : 'compact';
 }

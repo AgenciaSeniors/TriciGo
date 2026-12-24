@@ -2,7 +2,7 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -28,7 +28,7 @@ export default function TabLayout() {
         tabBarStyle: tabBarHidden(flowStep, route.name)
           ? { display: 'none' }
           : {
-              backgroundColor: isDark ? darkColors.background.primary : colors.background.primary,
+              backgroundColor: isDark ? cubanDark.bg.paper : colors.background.primary,
               borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,

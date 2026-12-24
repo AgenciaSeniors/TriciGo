@@ -94,7 +94,7 @@ describe('m3 B3: a tip after closing the summary reaches the last ride\'s figure
 // that started after the close: the read has the tip left later, and it keeps deciding.
 // ============================================================
 import { act } from 'react';
-import { driverService } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverRideStore } from '@/stores/ride.store';
 
@@ -124,7 +124,9 @@ describe('m3 B3 round 2: a late commission never hides a later tip', { timeout: 
       }] : []);
     });
     let release: (c: number) => void = () => {};
-    vi.spyOn(driverService, 'getFinalCommission').mockImplementation(() => new Promise((r) => { release = r; }));
+    vi.spyOn(rideService, 'getDriverFareMoney').mockImplementation(() => new Promise((r) => {
+      release = (commissionCup) => r({ commissionCup, commissionRate: 0.15, subsidyCup: 0 });
+    }));
     useAuthStore.setState({ sessionUserId: undefined, sessionGeneration: 0 });
     useAuthStore.getState().setUser(USER as never);
     await backend.signIn(USER);

@@ -170,6 +170,46 @@ describe('the real close keeps the commission the server confirmed (TG-110 B1)',
 });
 
 // ============================================================
+// TG-36: what TriciGo paid for the passenger's promotion is not on the ride nor in the answer of
+// complete_ride_and_pay. Closing the summary asks for it once; without it the home shows nothing
+// rather than the ride's net without the subsidy.
+// ============================================================
+describe('a ride with a promotion closes with its subsidy (TG-36)', { timeout: 30_000 }, () => {
+  const PROMO = { ...TRIP, final_fare_cup: 1500, estimated_fare_cup: 2000, discount_amount_cup: 500, shared_ride_discount_cup: 0 };
+
+  it.each([
+    ['with the commission on the row', 225, true, 1700],
+    ['with the commission in the final snapshot', null, true, 1700],
+    ['when the subsidy cannot be read, nothing', 225, false, null],
+  ] as const)('%s', async (_, commission, ledger, expected) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/ride_pricing_snapshots', (req) => restRowsResponse(req, [{ snapshot_type: 'final', commission_amount: 225 }]));
+    let asked = 0;
+    backend.onPath('/rest/v1/ledger_transactions', () => {
+      asked += 1;
+      return ledger ? json([{ id: 't1', ledger_entries: [{ amount: 425 }] }]) : json({ code: '57014', message: 'timeout' }, { status: 500 });
+    });
+    useDriverStore.setState({ profile: { id: PROFILE_ID, user_id: 'u' } as never });
+    useLastRideStore.setState({ last: null });
+    useDriverRideStore.setState({ activeTrip: { ...PROMO, commission_amount: commission } as never });
+    const shown: (number | null | undefined)[] = [];
+    const stop = useLastRideStore.subscribe(({ last }) => { shown.push(last?.netCup); });
+    await renderScreen(Probe);
+    await act(async () => close());
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await waitFor(() => expect(useLastRideStore.getState().last?.netCup ?? null).toBe(expected));
+    await new Promise((r) => setTimeout(r, 50));
+    stop();
+    // Never 1,275 (the net without the subsidy), not even while it is asked.
+    expect(shown).toEqual(expected === null ? [null] : [null, expected]);
+    expect(asked).toBe(1);
+    vi.restoreAllMocks();
+  });
+});
+
+// ============================================================
 // TG-110 m3 B1: closing a ride of the previous account never credits the account on screen now.
 // A's completed ride is still on screen when the session moves to B (profile B in the store);
 // closing that summary must not record A's earning as B's, neither with the commission on the row

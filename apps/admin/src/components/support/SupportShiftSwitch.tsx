@@ -23,6 +23,7 @@ import {
 import { parseSupportPhone } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { usePopover } from '@/components/ui/usePopover';
 import { assistErrorKey } from './assistErrors';
 
 const POLL_MS = 30_000;
@@ -33,11 +34,10 @@ export function SupportShiftSwitch() {
   const [status, setStatus] = useState<SupportShiftStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const details = usePopover();
   const [dialog, setDialog] = useState<'on' | 'change' | null>(null);
   const [number, setNumber] = useState('');
   const [numberError, setNumberError] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   // The last on_shift the server told us, and whether this tab caused the latest change: a switch
   // that turns off on its own (missed rides in a row) is told to her; her own click is not.
@@ -78,22 +78,6 @@ export function SupportShiftSwitch() {
       clearInterval(id);
     };
   }, [load, unavailable]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [menuOpen]);
 
   const me = status?.me ?? null;
   const on = me?.on_shift ?? false;
@@ -164,7 +148,7 @@ export function SupportShiftSwitch() {
   const openDialog = (mode: 'on' | 'change') => {
     setNumber(me?.whatsapp_phone ?? status?.suggested_whatsapp ?? '');
     setNumberError(null);
-    setMenuOpen(false);
+    details.close();
     setDialog(mode);
   };
 
@@ -197,9 +181,10 @@ export function SupportShiftSwitch() {
 
   return (
     // Not positioned below sm: the popover then anchors to the (sticky, full-width) header.
-    <div ref={rootRef} className="sm:relative">
+    <div ref={details.rootRef} className="sm:relative">
+      {/* Sizes in px, like the header's other buttons: only the words grow with the text. */}
       <div
-        className={`flex h-9 items-center rounded-full border transition-colors ${
+        className={`flex min-h-[46px] items-stretch rounded-full border transition-colors lg:min-h-[36px] ${
           on ? 'border-green-600/50 bg-green-500/10' : 'border-line bg-surface'
         }`}
       >
@@ -210,62 +195,65 @@ export function SupportShiftSwitch() {
           aria-label={t('ride_assist.shift_switch_aria', { defaultValue: 'Ponerme en turno de soporte' })}
           disabled={busy}
           onClick={toggle}
-          className="flex h-9 items-center gap-2 rounded-l-full pl-2 pr-1.5 disabled:opacity-60 sm:pr-2"
+          className="flex items-center gap-[8px] rounded-l-full pl-[8px] pr-[6px] disabled:opacity-60"
         >
           <span
             aria-hidden="true"
-            className={`relative inline-block h-5 w-9 shrink-0 rounded-full transition-colors ${
+            className={`relative inline-block h-[20px] w-[36px] shrink-0 rounded-full transition-colors ${
               on ? 'bg-green-600' : 'bg-line-strong'
             }`}
           >
             {/* eslint-disable-next-line tricigo/require-dark-variant -- the knob is white on both track colors, in both themes */}
-            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+            <span className={`absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-[2px]'}`} />
           </span>
           {/* On a phone the words take two short lines, so that the header's buttons still fit in one row. */}
-          <span className={`max-w-[4rem] text-left text-[11px] font-semibold leading-tight sm:max-w-none sm:text-[12px] ${on ? 'text-green-700 dark:text-green-400' : 'text-ink-muted'}`}>
+          <span className={`max-w-[4rem] text-left text-[0.6875rem] font-semibold leading-tight sm:max-w-none sm:text-xs ${on ? 'text-green-700 dark:text-green-400' : 'text-ink-muted'}`}>
             {on
               ? t('ride_assist.shift_label', { defaultValue: 'En turno' })
               : t('ride_assist.shift_label_off', { defaultValue: 'Ponerme en turno' })}
           </span>
         </button>
         <button
-          type="button"
-          aria-haspopup="true"
-          aria-expanded={menuOpen}
+          {...details.buttonProps}
           aria-label={t('ride_assist.shift_details_aria', { defaultValue: 'Detalles del turno' })}
           onClick={() => {
-            setMenuOpen((v) => !v);
-            if (!menuOpen) void load();
+            details.toggle();
+            if (!details.open) void load();
           }}
-          className="relative flex h-9 w-7 items-center justify-center rounded-r-full text-ink-muted hover:text-ink"
+          className="relative flex w-[36px] items-center justify-center rounded-r-full text-ink-muted hover:text-ink lg:w-[28px]"
         >
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronDown className="h-[14px] w-[14px]" aria-hidden="true" />
           {others.length > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-primary-700 px-1 text-[9px] font-bold leading-none text-white">
+            <span className="absolute -right-[2px] -top-[4px] flex h-[min(1rem,18px)] min-w-[min(1rem,18px)] items-center justify-center rounded-full bg-primary-700 px-[4px] text-[length:min(0.625rem,12px)] font-bold leading-none text-white">
               {others.length}
             </span>
           )}
         </button>
       </div>
 
-      {menuOpen && (
+      {details.open && (
         // Phones: 12 px inside both edges of the header (as wide as the viewport), so it never
         // spills off-screen whatever sits to the right of the switch. sm and up: 288 px under the switch.
-        <div className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden sm:inset-x-auto sm:right-0 sm:w-72 rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in">
+        <div
+          id={details.panelId}
+          role="group"
+          aria-label={t('ride_assist.shift_details_aria', { defaultValue: 'Detalles del turno' })}
+          className="absolute inset-x-3 top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in sm:inset-x-auto sm:right-0 sm:w-72"
+        >
           <div className="border-b border-line px-3 py-2.5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <p className="font-mono text-[0.625rem] uppercase tracking-[0.14em] text-ink-subtle">
               {t('ride_assist.shift_label', { defaultValue: 'En turno' })}
             </p>
             {me?.whatsapp_phone ? (
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span className="truncate text-sm text-ink">
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
+                <span className="min-w-0 text-sm text-ink [overflow-wrap:anywhere]">
                   {t('ride_assist.shift_my_number', { phone: me.whatsapp_phone, defaultValue: 'Tu WhatsApp: {{phone}}' })}
                 </span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => openDialog('change')}
-                  className="shrink-0 text-xs font-semibold text-primary-700 underline hover:text-primary-800 disabled:opacity-60 dark:text-primary-400"
+                  className="min-h-11 text-xs font-semibold text-primary-700 underline hover:text-primary-800 disabled:opacity-60 dark:text-primary-400 lg:min-h-8"
                 >
                   {t('ride_assist.shift_change_number', { defaultValue: 'Cambiar número' })}
                 </button>

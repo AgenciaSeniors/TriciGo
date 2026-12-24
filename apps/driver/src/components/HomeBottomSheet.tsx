@@ -59,7 +59,9 @@ import {
   homeSheetMustShow,
   homeSheetSnapPoints,
   homeSummaryHeight,
+  homeSummaryHasTrips,
   homeSummaryVariant,
+  homeTodayUnread,
   type HomeAutoNavLayout,
   type HomeSummaryVariant,
 } from '@/utils/homeSheet';
@@ -107,9 +109,11 @@ export interface HomeBottomSheetProps {
   tripFeedback?: React.ReactNode;
 
   // ── Data ──
-  /** null while today's rides are not read: the card says "—", never 0. */
-  todayEarnings: { amount: number; trips: number } | null;
-  yesterdayEarnings: { amount: number; trips: number } | null;
+  /** null until today's rides are read; `amount` null when it could not be read. Neither is 0 CUP. */
+  todayEarnings: { amount: number | null; trips: number | null } | null;
+  yesterdayEarnings: { amount: number | null; trips: number } | null;
+  /** Read today's rides again (offered while the day's amount could not be read). */
+  onRetryEarnings?: () => void;
   userName?: string;
 
   // ── Auto-nav ──
@@ -244,10 +248,11 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const withLastRide = props.lastRideEarning != null;
   const compare = props.isOnline ? compareEarnings(props.todayEarnings?.amount ?? null, props.yesterdayEarnings?.amount ?? null) : null;
   const withComparison = compare?.symbol != null;
+  const unread = homeTodayUnread(props.todayEarnings);
   const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
-    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison,
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread,
   });
-  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison);
+  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread);
   const mustShowH = homeSheetMustShow({
     summaryH: summaryShownH,
     footerH: footerH || homeFooterHeight({
@@ -509,6 +514,7 @@ function SheetContent({
   tripFeedback,
   todayEarnings,
   yesterdayEarnings,
+  onRetryEarnings,
   userName,
   navCountdown,
   nearestHotZone,
@@ -832,6 +838,7 @@ function SheetContent({
           credit={credit ?? null}
           creditStale={!!creditStale}
           today={todayEarnings}
+          onRetryToday={onRetryEarnings}
           lastRideEarning={lastRideEarning ?? null}
           compare={isOnline ? cmp : null}
           dimmed={isOnline && isOnBreak}
@@ -893,7 +900,7 @@ function SheetContent({
         {deliverySwitch}
 
         {/* Yesterday recap */}
-        {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
+        {yesterdayEarnings?.amount != null && yesterdayEarnings.amount > 0 && (
           <RNText
             style={{
               fontSize: 13,
@@ -1316,12 +1323,14 @@ function SheetStateAction({
  * The day's numbers, first on the sheet online and offline (TG-110 point 2): the TriciCoin
  * balance (without it the driver cannot accept rides) and today's earnings, plus "+2.210 CUP"
  * for the ride just closed when the server stands behind that figure (utils/lastRideEarning).
+ * A day whose amount could not be read says so and can be asked again (TG-36): never 0 CUP.
  */
 function HomeSummary({
   variant,
   credit,
   creditStale,
   today,
+  onRetryToday,
   lastRideEarning,
   compare,
   dimmed,
@@ -1331,7 +1340,8 @@ function HomeSummary({
   variant: HomeSummaryVariant;
   credit: number | null;
   creditStale: boolean;
-  today: { amount: number; trips: number } | null;
+  today: { amount: number | null; trips: number | null } | null;
+  onRetryToday?: () => void;
   lastRideEarning: number | null;
   compare: ReturnType<typeof compareEarnings> | null;
   dimmed: boolean;
@@ -1343,6 +1353,7 @@ function HomeSummary({
   // knows before laying it out how tall each form is.
   const m = HOME_SUMMARY_LINES[variant];
   const compact = variant === 'compact';
+  const unread = homeTodayUnread(today);
   const label = {
     fontSize: compact ? 11 : 12, lineHeight: m.label, fontWeight: '600' as const,
     color: palette.ink.secondary, marginBottom: m.labelGap,
@@ -1389,12 +1400,33 @@ function HomeSummary({
       <View style={{ flex: 1 }}>
         <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
-          {today ? formatCUP(today.amount) : '—'}
+          {today?.amount == null ? '—' : formatCUP(today.amount)}
         </RNText>
-        <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
-          {/* Not read: the line stays, empty, because the sheet counts its height (HOME_SUMMARY_LINES). */}
-          {today ? t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' }) : '\u00A0'}
-        </RNText>
+        {homeSummaryHasTrips(variant, unread) && (
+          <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+            {/* On its way: the line stays, empty, because the sheet counts its height (HOME_SUMMARY_LINES). */}
+            {today?.trips == null ? '\u00A0' : t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
+          </RNText>
+        )}
+        {unread && (
+          <>
+            <RNText accessibilityRole="alert" style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+              {t('earnings.amount_unread')}
+            </RNText>
+            {/* 44 pt to the finger: the slop covers the lines above, inside the card (a touch does not
+                reach past the parent's edge). */}
+            <Pressable
+              onPress={onRetryToday}
+              hitSlop={{ top: 44 - m.line, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.retry')}
+            >
+              <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }} numberOfLines={1}>
+                {t('common.retry')}
+              </RNText>
+            </Pressable>
+          </>
+        )}
         {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it. */}
         {!compact && compare?.symbol && compare.delta !== null && (
           <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
@@ -1644,6 +1676,8 @@ interface StatusPillProps {
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
   const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
+  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
   return (
     <View
       style={{
@@ -1673,7 +1707,7 @@ function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
         style={{
           fontSize: 12,
           fontWeight: '700',
-          color: dotColor,
+          color: labelColor,
           textTransform: 'uppercase',
           letterSpacing: 0.5,
         }}
