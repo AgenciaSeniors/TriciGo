@@ -132,10 +132,15 @@ SELECT rehearsal.door('P12 another problem does not take its place', (SELECT wro
 INSERT INTO rehearsal.w SELECT 5, public.assistant_set_provider(NULL, 1000, 0, true);
 SELECT rehearsal.door('P13 nor an answer from before the refusal', (SELECT wrote FROM rehearsal.w WHERE n = 5), false, 'provider');
 SELECT rehearsal.fail('P13 it is still a refusal', count(*) = 1 AND bool_and(problem = 'refused' AND refusals = 1)) FROM public.assistant_provider;
+-- Two checks that began at the same time: the one that was refused is news for the other.
+INSERT INTO rehearsal.w SELECT 7, public.assistant_set_provider('refused', 1000, 1);
+SELECT rehearsal.door('P13 a check that is refused is one more refusal', (SELECT wrote FROM rehearsal.w WHERE n = 7), true, 'provider');
+INSERT INTO rehearsal.w SELECT 8, public.assistant_set_provider(NULL, 1000, 1, true);
+SELECT rehearsal.door('P13 and the answer of the other one is old', (SELECT wrote FROM rehearsal.w WHERE n = 8), false, 'provider');
 DELETE FROM net.sent;
 SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P14 the check is told which refusal it looks at', bool_and(body @> '{"problem": "refused", "refusals": 1}'), max(body::text)) FROM net.sent;
-INSERT INTO rehearsal.w SELECT 6, public.assistant_set_provider(NULL, 1000, 1, true);
+SELECT rehearsal.fail('P14 the check is told which refusal it looks at', bool_and(body @> '{"problem": "refused", "refusals": 2}'), max(body::text)) FROM net.sent;
+INSERT INTO rehearsal.w SELECT 6, public.assistant_set_provider(NULL, 1000, 2, true);
 SELECT rehearsal.door('P15 an answer opens it', (SELECT wrote FROM rehearsal.w WHERE n = 6), true, 'open');
 SELECT rehearsal.clean();
 
@@ -190,8 +195,13 @@ SELECT rehearsal.fail('O2 another question meanwhile is busy', rehearsal.start(1
 SELECT rehearsal.fail('O3 another driver is not', rehearsal.start(102, 'one') ->> 'status' = 'ok');
 SELECT rehearsal.done(v, 'Mira tu saldo') FROM rehearsal.b;
 SELECT rehearsal.fail('O4 the same question again is the stored answer',
-    r ->> 'status' = 'replay' AND r -> 'answer' ->> 'text' = 'Mira tu saldo' AND r ->> 'turnId' = b.v ->> 'turnId', r::text)
+    r ->> 'status' = 'replay' AND r -> 'answer' ->> 'text' = 'Mira tu saldo' AND r ->> 'turnId' = b.v ->> 'turnId' AND r ->> 'closed' = 'false', r::text)
   FROM rehearsal.b b, LATERAL rehearsal.start(101, 'one', 'otra cosa') r;
+CREATE TABLE rehearsal.provider AS SELECT * FROM public.assistant_provider;
+SELECT public.assistant_set_provider('refused');
+SELECT rehearsal.fail('O4 and it says when it is the last one', r ->> 'status' = 'replay' AND r ->> 'closed' = 'true', r::text) FROM rehearsal.start(101, 'one') r;
+DELETE FROM public.assistant_provider;
+INSERT INTO public.assistant_provider SELECT * FROM rehearsal.provider;
 SELECT rehearsal.fail('O5 closing it twice changes nothing',
     rehearsal.done(v, 'Pisar', 900) = '{"status": "late"}' AND rehearsal.spent() = 1200, rehearsal.spent()::text) FROM rehearsal.b;
 SELECT rehearsal.fail('O5 nor its words', answer ->> 'text' = 'Mira tu saldo') FROM public.assistant_turns WHERE user_id = rehearsal.id(101);

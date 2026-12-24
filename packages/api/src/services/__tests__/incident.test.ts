@@ -111,7 +111,7 @@ describe('incidentService', () => {
       const eq = vi.fn(() => ({ single: async () => ({ data: { id: 'inc-9', status: 'open' }, error: null }) }));
       mockFrom.mockReturnValueOnce({ insert }).mockReturnValueOnce({ select: () => ({ eq }) });
       await expect(incidentService.createSafetyReport({ id: 'inc-9', ride_id: 'r-1', reported_by: 'u-1', type: 'payment_dispute', description: 'x' }))
-        .resolves.toMatchObject({ id: 'inc-9' });
+        .resolves.toMatchObject({ id: 'inc-9', repeated: true });
       expect(insert).toHaveBeenCalledWith(expect.objectContaining({ id: 'inc-9' }));
       expect(eq).toHaveBeenCalledWith('id', 'inc-9');
     });

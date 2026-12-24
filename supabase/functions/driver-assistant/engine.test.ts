@@ -5,7 +5,7 @@ import { cases } from '../../../scripts/qa/driver-assistant-cases.mjs';
 import { runTurn, type TurnInput } from './engine.ts';
 import { GUIDES } from './guides.ts';
 import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, type Completion, type CompletionRequest } from './provider.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, scaleway, type Completion, type CompletionRequest } from './provider.ts';
 import { TOOLS } from './prompt.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
 
@@ -273,6 +273,31 @@ describe('what the model can and cannot do', () => {
         expect(Boolean(told.frases?.length), guide.id).toBe(ids.includes(guide.id));
         expect((told.frases ?? []).filter((line) => sends(line, locale).length), guide.id).toEqual([]);
         expect(sends(`${result.answer!.text} ${result.answer!.source?.text ?? ''}`, locale), guide.id).toEqual([]);
+      }
+    });
+    // The team edits these, and nobody makes them name a screen as the app does.
+    it.each<[Locale, string, string]>([
+      ['es', 'topup', 'Abre la pantalla de recarga y elige el monto.'], ['es', 'vehicles', 'Abre mis vehículos y selecciona el tuyo.'], ['es', 'topup', 'ENTRA EN BILLETERA.'],
+      ['es', 'payment', 'Ve a tu saldo y mira el último movimiento.'], ['es', 'trips', 'En la sección de viajes están todos.'], ['es', 'credits', 'Toca el botón de invitar.'], ['es', 'credits', 'Abra los referidos.'],
+      ['es', 'approval', 'Abre la pantalla de recarga y elige el monto.'], ['es', 'documents', 'Entra en tus viajes.'],
+      ['es', 'payment', 'Consulta tu saldo antes de salir.'], ['es', 'documents', 'Con la foto lista, abre tus vehículos.'], ['en', 'payment', 'Check your balance.'], ['pt', 'payment', 'Confira o seu saldo.'],
+      ['en', 'topup', 'Open the top-up screen and choose the amount.'], ['en', 'vehicles', 'Open my vehicles and select yours.'], ['en', 'payment', 'Go to your balance.'], ['en', 'approval', 'Open the wallet screen.'],
+      ['pt', 'topup', 'Abra a tela de recarga e escolha o valor.'], ['pt', 'vehicles', 'Abra meus veículos e selecione o seu.'], ['pt', 'payment', 'Vá até o seu saldo.'], ['pt', 'approval', 'Abra a tela de recarga.'],
+    ])('nor one that the team wrote in its own words (%s, %s: %s)', async (locale, topic, closed) => {
+      const faqs = [{ topic, question: '¿Q?', answer: `Uno. ${closed} Tres.` }];
+      const { requests, result } = await run([answer({ frases: [`${topic}.2`, `${topic}.1`] })], {}, { approved: false, locale, faqs });
+      expect(requests[0]!.messages[0]!.content).not.toContain(closed);
+      expect(result.answer).toMatchObject({ text: 'Uno.', source: null });
+      const { result: driver } = await run([answer({ frases: [`${topic}.2`] })], {}, { locale, faqs });
+      expect(driver.answer).toMatchObject({ text: closed, source: { text: faqs[0]!.answer } });
+    });
+    it('and of our own sentences, only the ones they can use', async () => {
+      for (const locale of LOCALES) {
+        const { requests, result } = await run([answer({ frases: ['zonas', 'cerrado'] })], {}, { approved: false, locale });
+        expect(requests[0]!.messages[0]!.content).not.toContain(phrase('zonas', locale));
+        expect(result.answer!.text).toBe(phrase('cerrado', locale));
+        const { result: driver } = await run([answer({ frases: ['zonas'] })], {}, { locale });
+        expect(driver.answer!.text).toBe(phrase('zonas', locale));
       }
     });
     it('whoever asks for one of those screens is told when it opens', async () => {
@@ -552,7 +577,7 @@ describe('limits', () => {
   ])('the biggest question there can be stays under what was reserved: the model %s', async (_what, outcome, asked, replies, letter) => {
     const { result, requests } = await run(replies, account as Record<AccountTool, unknown>, full(letter));
     expect([result.outcome, requests.length]).toEqual([outcome, asked]);
-    const sizes = requests.map((request) => requestSize(request.messages, TOOLS));
+    const sizes = requests.map((request) => requestSize(request.messages, TOOLS, 'deepseek-v4.1-flash-1214'));
     expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_INPUT_CHARS);
     const model = MODELS['deepseek-v4.1-flash-1214']!;
     expect(sizes.reduce((total, size) => total + costMicroUsd(model, size, MAX_OUTPUT_TOKENS), 0)).toBeLessThanOrEqual(RESERVE_MICRO_USD);
@@ -565,7 +590,7 @@ describe('limits', () => {
     const longest = [...GUIDES].sort((a, b) => b.text[locale].length - a.text[locale].length).slice(0, 2).map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
     const { result, requests } = await run([{ toolCalls: [...everything, ...longest] }, chatter, answer()], account as Record<AccountTool, unknown>, { ...full(), locale });
     expect(result.outcome).toBe('ok');
-    expect(Math.max(...requests.map((request) => requestSize(request.messages, TOOLS)))).toBeLessThanOrEqual(MAX_INPUT_CHARS);
+    expect(Math.max(...requests.map((request) => requestSize(request.messages, TOOLS, 'deepseek-v4.1-flash-1214')))).toBeLessThanOrEqual(MAX_INPUT_CHARS);
   });
   it('a call that was cut in the middle goes back as JSON', async () => {
     const cut = (name: string) => ({ id: name, name, arguments: '{"frases": ["comisi' });
@@ -590,6 +615,29 @@ describe('limits', () => {
     const { result: four } = await run([dear(MAX_INPUT_CHARS), dear(MAX_INPUT_CHARS), dear(MAX_INPUT_CHARS), { ...(answer() as object), inputTokens: MAX_INPUT_CHARS, outputTokens: MAX_OUTPUT_TOKENS }], {}, { model });
     expect(four).toMatchObject({ outcome: 'ok', calls: 4 });
     expect(four.costMicroUsd).toBeLessThanOrEqual(RESERVE_MICRO_USD);
+  });
+  it('the last call is covered whole, also when their server does not say what it counted', async () => {
+    // The second round of the review: what was asked did not count the name of the model, nor the settings.
+    const model = 'deepseek-v4.1-flash-1214';
+    const served = (usage: object | null) => new Response(JSON.stringify({ usage, choices: [{ message: { content: '', tool_calls: [{ id: 'g', function: { name: 'leer_guia', arguments: JSON.stringify({ id: GUIDES[0]!.id }) } }] } }] }));
+    const turn = async (spent: number[]) => {
+      const usages: Array<object | null> = [...spent.map((prompt_tokens) => ({ prompt_tokens, completion_tokens: MAX_OUTPUT_TOKENS })), null];
+      let asked = 0;
+      const complete = scaleway('k', model, (async () => served(usages[asked++] ?? null)) as unknown as typeof fetch);
+      const result = await runTurn({ character: 'yani', locale: 'es', question: '¿Me alcanza?', model, approved: true, faqs: FAQS, history: [] }, { complete, readAccount: async () => null, timeLeft: () => 20_000 });
+      return { result, asked };
+    };
+    // The most that three answers can have cost for a fourth one to be asked.
+    let fits = 1;
+    let over = 100_000;
+    while (over - fits > 1) {
+      const middle = Math.floor((fits + over) / 2);
+      if ((await turn(Array(3).fill(middle))).result.calls === 4) fits = middle; else over = middle;
+    }
+    expect(fits).toBeGreaterThan(10_000);
+    const { result, asked } = await turn(Array(3).fill(fits));
+    expect(asked).toBe(4);
+    expect(result.costMicroUsd).toBeLessThanOrEqual(RESERVE_MICRO_USD);
   });
   it.each([
     ['an object that is not text', { frases: [{ toString: null }] }], ['a list inside a list', { frases: [[{ valueOf: null, toString: null }]] }],
@@ -617,7 +665,7 @@ describe('limits', () => {
     const long = Array.from({ length: 30 }, (_, index) => ({ topic: `t${index}`, question: 'q'.repeat(100), answer: 'a'.repeat(700) }));
     const { requests } = await run([answer()], {}, { history, faqs: long });
     const text = JSON.stringify(requests[0].messages);
-    expect(requestSize(requests[0].messages, TOOLS)).toBeLessThan(MAX_INPUT_CHARS);
+    expect(requestSize(requests[0].messages, TOOLS, 'mistral-small-3.2-24b-instruct-2506')).toBeLessThan(MAX_INPUT_CHARS);
     expect(text).not.toContain('pregunta 0 ');
     expect(text).toContain('pregunta 9 ');
     expect(requests[0].messages.at(-1)!.content).toBe('¿Cómo va mi solicitud?');

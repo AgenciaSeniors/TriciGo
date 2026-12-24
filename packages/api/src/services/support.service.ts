@@ -29,7 +29,7 @@ export const supportService = {
    * as unknown in the admin filters and label map.
    *
    * With an `id` chosen by the caller, sending the same ticket again (its answer
-   * was lost) returns the one that was already there instead of opening another.
+   * was lost) returns the one that was already there, `repeated`, instead of opening another.
    */
   async createTicket(params: {
     id?: string;
@@ -38,7 +38,7 @@ export const supportService = {
     category: TicketCategory;
     subject: string;
     description?: string;
-  }): Promise<SupportTicket> {
+  }): Promise<SupportTicket & { repeated?: true }> {
     const validParams = validate(createTicketSchema, params);
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -56,7 +56,7 @@ export const supportService = {
     if (error?.code === '23505' && validParams.id) {
       const { data: sent, error: readError } = await supabase.from('support_tickets').select('*').eq('id', validParams.id).single();
       if (readError) throw readError;
-      return sent as SupportTicket;
+      return { ...(sent as SupportTicket), repeated: true };
     }
     if (error) throw error;
     return data as SupportTicket;

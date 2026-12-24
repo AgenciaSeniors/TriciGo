@@ -84,7 +84,7 @@ describe('supportService', () => {
         const insert = insertThatFails('23505');
         const eq = vi.fn(() => ({ single: async () => ({ data: { ...ticket, status: 'open' }, error: null }) }));
         mockFrom.mockReturnValueOnce({ select: () => ({ eq }) });
-        await expect(supportService.createTicket(ticket)).resolves.toMatchObject({ id: ticket.id, status: 'open' });
+        await expect(supportService.createTicket(ticket)).resolves.toMatchObject({ id: ticket.id, status: 'open', repeated: true });
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({ id: ticket.id }));
         expect(eq).toHaveBeenCalledWith('id', ticket.id);
       });

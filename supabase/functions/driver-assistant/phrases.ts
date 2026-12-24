@@ -65,6 +65,8 @@ export interface Needs {
   unread?: true;
   /** Only for who is registering, or suspended. */
   registering?: true;
+  /** Only for who can open the whole app. */
+  approved?: true;
 }
 /** `outside` is how it is said to who has no profile to open yet: registering, or suspended. */
 export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
@@ -91,7 +93,7 @@ export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
   otro_tema: { text: text('De eso no sé: estoy para ayudarte con la app del conductor.', "I don't know about that: I'm here to help you with the driver app.", 'Disso eu não sei: estou aqui para ajudar com o app do motorista.') },
   cerrado: { text: text('Esa parte de la app se abre cuando tu cuenta esté aprobada.', 'That part of the app opens once your account is approved.', 'Essa parte do app abre quando a sua conta for aprovada.'), registering: true },
   en_linea: { text: text('Las ofertas llegan solo mientras estás en línea.', 'Offers only arrive while you are online.', 'As ofertas só chegam enquanto você está online.') },
-  zonas: { text: text('Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda, cuando las hay.', 'While you are online, the map on the home screen marks the nearby areas with more demand, when there are any.', 'Enquanto você está online, o mapa da tela inicial marca as zonas próximas com mais demanda, quando há.') },
+  zonas: { text: text('Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda, cuando las hay.', 'While you are online, the map on the home screen marks the nearby areas with more demand, when there are any.', 'Enquanto você está online, o mapa da tela inicial marca as zonas próximas com mais demanda, quando há.'), approved: true },
   mixto: { text: text('Un viaje puede pagarse una parte en efectivo y otra en TriciCoin: al terminar, la app te dice cuánto cobrar en efectivo.', 'A trip can be paid partly in cash and partly in TriciCoin: when it ends, the app tells you how much cash to collect.', 'Uma viagem pode ser paga parte em dinheiro e parte em TriciCoin: ao terminar, o app mostra quanto cobrar em dinheiro.') },
   // What drivers ask most and no published question answers.
   segundo_plano: { text: text('No tienes que estar mirando la app: si estás en línea y permitiste los avisos, la oferta te llega al teléfono.', "You don't have to be looking at the app: if you are online and allowed notifications, the offer reaches your phone.", 'Você não precisa ficar olhando o app: se estiver online e permitiu os avisos, a oferta chega ao telefone.') },
@@ -110,6 +112,11 @@ export const PHRASES: Record<string, { text: Text; outside?: Text } & Needs> = {
   abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
 };
 
+/** What can be said to this driver, in their language. */
+export const phrasesFor = (approved: boolean, locale: Locale): Array<[id: string, text: string, needs: Needs]> =>
+  Object.entries(PHRASES).filter(([, phrase]) => !(approved ? phrase.registering : phrase.approved))
+    .map(([id, { text, outside, ...needs }]) => [id, ((!approved && outside) || text)[locale], needs]);
+
 /** The two that say what to do in danger come from the safety guide, which sends the driver to their
  *  profile. This is what it says to who does not have one yet. */
 export const EMERGENCY_OUTSIDE: Text = text(
@@ -125,16 +132,45 @@ const CLOSED: Record<Locale, RegExp> = {
   pt: /\b(?:[Pp]erfil|Ajuda|Configurações|[Cc]arteira(?! de motorista)|Ganhos|[Tt]ransaç|Indicações|Recarregar|[Oo](?:n|ff)line|Meus (?:veículos|tickets)|Minhas (?:viagens|indicações)|[Cc]ontatos de confiança|Centro de Segurança|Notificações|sino|(?:tela|mapa) inicial|abra TriciCoin|Carga|[Tt]icket|dispositivos|painel da viagem)/,
 };
 export const needsApproval = (said: string, locale: Locale): boolean => CLOSED[locale].test(said);
+/** The team writes the published questions in its own words, and changes them without a deploy: no list
+ *  of names has them all. So who cannot open the app yet reads what explains something, and of what
+ *  says how to do it in the app, only what is about the registration and nothing else. */
+const words = (list: string): RegExp => new RegExp(`(?<!\\p{L})(?:${list})(?!\\p{L})`, 'iu');
+const STEP: Record<Locale, RegExp> = {
+  es: words('abr(?:e|a|ir)|entr(?:a|e|ar) (?:en|a|al)|v(?:e|é|aya|as|ete) (?:a|al|hasta)|toc(?:a|ar)|toque|(?:puls|presion|seleccion|ingres)(?:a|e|ar)|haz clic|eli(?:ge|ja)|elegir|escog(?:e|er)|escoja|busc(?:a|ar)|busque|acced(?:e|a|er)|pantalla|men[uú]|pestaña|secci[oó]n|bot[oó]n|[ií]cono'),
+  en: words('open|tap|press|click|enter|go (?:to|into)|head to|visit|choose|select|find|screen|menu|tab|section|button|icon'),
+  pt: words('abr(?:a|ir)|entr(?:e|ar) (?:em|no|na|nos|nas)|v(?:á|ai) (?:a|ao|à|até|em|para)|toque|tocar|aperte|pressione|clique|escolha|selecione|procure|busque|acesse|tela|menu|aba|seção|botão|ícone'),
+};
+const LOOK: Record<Locale, RegExp> = {
+  es: words('mir(?:a|e|ar)|revis(?:a|e|ar)|consult(?:a|e|ar)|compr(?:ueba|uebe|obar)|verifi(?:ca|que|car)'),
+  en: words('check|see|review|view|consult|look at'),
+  pt: words('confira|conferir|consulte|veja|ver|verifique|olhe'),
+};
+const REGISTRATION: Record<Locale, RegExp> = {
+  es: words('solicitud|documentos?|archivos?|fotos?|motivo|soporte|registro|datos personales|Abrir Ajustes'),
+  en: words('application|documents?|files?|photos?|reason|support|registration|personal (?:data|details)'),
+  pt: words('solicitação|documentos?|arquivos?|fotos?|motivo|suporte|cadastro|dados pessoais|Abrir Ajustes'),
+};
+const DOORS: Record<Locale, RegExp> = {
+  es: words('recarg\\p{L}*|billetera|saldo|viajes|veh[ií]culos|env[ií]os|ganancias|referid\\p{L}*|perfil|configuraci[oó]n|historial|movimientos?|transacci\\p{L}*|estrellas'),
+  en: words('top.?ups?|recharg\\p{L}*|wallet|balance|trips|vehicles|deliveries|earnings|referrals?|profile|settings|history|transactions?|stars'),
+  pt: words('recarg\\p{L}*|recarreg\\p{L}*|carteira(?! de motorista)|saldo|viagens|ve[ií]culos|entregas|ganhos|indicações|perfil|configuraç\\p{L}*|histórico|transaç\\p{L}*|estrelas'),
+};
+/** Of what the team publishes, whether it sends to a part of the app that is still closed. */
+export function leadsNowhere(said: string, locale: Locale): boolean {
+  const step = STEP[locale].test(said);
+  return needsApproval(said, locale) || (step && !REGISTRATION[locale].test(said)) || ((step || LOOK[locale].test(said)) && DOORS[locale].test(said));
+}
 /** A guide is about the screens of the app. These have something for who is registering, or suspended. */
 export const GUIDES_OUTSIDE: readonly string[] = [
   'ayuda/asistente', 'cuenta/registro', 'cuenta/documentos-del-conductor', 'cuenta/entrar', 'cuenta/invitar', 'inicio/presentacion', 'saldo/recargar',
 ];
 /** What somebody who is registering, or suspended, can follow. The steps go in order: after one they
  *  cannot take, nothing else under the same heading makes sense. */
-export function reachable<Line extends readonly [string, string, string | null]>(lines: readonly Line[], locale: Locale): Line[] {
+export function reachable<Line extends readonly [string, string, string | null]>(lines: readonly Line[], locale: Locale, closed = needsApproval): Line[] {
   const shut = new Set<string | null>();
   return lines.filter(([, sentence, heading]) => {
-    if (needsApproval(sentence, locale) || (heading && needsApproval(heading, locale))) shut.add(heading);
+    if (closed(sentence, locale) || (heading && closed(heading, locale))) shut.add(heading);
     return !shut.has(heading);
   });
 }

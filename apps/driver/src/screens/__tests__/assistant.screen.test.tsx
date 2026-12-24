@@ -22,7 +22,7 @@ import { tr as text } from '@tricigo/screen-test/i18n';
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
-import { messageId } from '@/components/assistant/sentMessages';
+import { sendOnce } from '@/components/assistant/sentMessages';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -443,6 +443,22 @@ it('also when nothing in the question says it, and the model saw it', async () =
   expect(byId('assistant-emergency')).toBeNull();
 });
 
+describe('somebody in danger when their provider turns the key away', () => {
+  it('reads the answer, has the police one tap away, and is not offered another question', async () => {
+    backend.onFunction('driver-assistant', () => json({
+      status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 4, closed: true,
+      answer: { ...ANSWER, text: 'Lo primero es que te pongas a salvo.', mood: 'serious', facts: [], source: { id: 'guia/seguridad/ayuda', title: 'Pedir ayuda', text: 'Pide ayuda.' }, action: { type: 'ticket' } },
+    }));
+    await open();
+    expect(useAssistantStore.getState().open).toBe(true);
+    await ask('Me van a disparar');
+    expect((await see('assistant-answer')).textContent).toContain('a salvo');
+    await see('assistant-police');
+    expect(byId('assistant-field')).toBeNull();
+    expect(useAssistantStore.getState().open).toBe(false);
+  });
+});
+
 describe('somebody in danger', () => {
   const police = async () => {
     const button = await see('assistant-police');
@@ -585,7 +601,7 @@ describe('the cards', () => {
       const stored = new Map<string, { description: string }>();
       let lost = false;
       backend.onPath('/rest/v1/support_tickets', (request) => {
-        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
+        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row, created_at: new Date().toISOString() })));
         const { id, ...row } = request.body as { id: string; description: string };
         if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
         stored.set(id, row);
@@ -699,18 +715,6 @@ describe('the cards', () => {
       expect(Toast.show).not.toHaveBeenCalled();
     });
   });
-  it('the same words about another thing, or an hour later, are another message', async () => {
-    const id = await messageId(USER, ['ticket', null, null, 'Hola'], 0);
-    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 9 * 60_000)).toBe(id);
-    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 60 * 60_000)).not.toBe(id);
-    // A clock that was moved back an hour does not keep it for ever.
-    const moved = await messageId(USER, ['ticket', null, null, 'Hola'], 0);
-    expect(await messageId(USER, ['ticket', null, null, 'Hola'], 0)).toBe(moved);
-    expect(await messageId(RIDE, ['ticket', null, null, 'Hola'], 0)).not.toBe(moved);
-    for (const other of [['incident', null, null, 'Hola'], ['ticket', RIDE, null, 'Hola'], ['ticket', null, 'payment_dispute', 'Hola'], ['ticket', null, null, 'Hola.']]) {
-      expect(await messageId(USER, other, 0)).not.toBe(moved);
-    }
-  });
   it('the same words about another trip are another report', async () => {
     backend.onPath('/rest/v1/incident_reports', (request) => json({ id: (request.body as { id: string }).id }));
     for (const rideId of [RIDE, 'aaaaaaaa-0000-4000-8000-000000000002']) {
@@ -724,57 +728,97 @@ describe('the cards', () => {
     expect(sent.map((one) => one.description)).toEqual(Array(2).fill('Me quitaron 450 y no sé por qué'));
     expect(sent[0]!.id).not.toBe(sent[1]!.id);
   });
-  describe('the app that was closed after one that nobody answered', () => {
-    const restarted = async () => { vi.resetModules(); return (await import('@/components/assistant/sentMessages')).messageId; };
-    const parts = ['ticket', null, null, 'Me quitaron 450'];
-    it('sends the same words with the same id when it opens again', async () => {
-      const id = await messageId(USER, parts);
-      const again = await restarted();
-      expect(again).not.toBe(messageId);
-      expect(await again(USER, parts)).toBe(id);
-      expect(await again(USER, [...parts.slice(0, 3), 'Otra cosa'])).not.toBe(id);
-      expect(await (await restarted())(RIDE, parts)).not.toBe(id);
-      expect(await (await restarted())(USER, parts, Date.now() + 11 * 60_000)).not.toBe(id);
+  describe('nobody knows whether one that failed arrived', () => {
+    const MINUTE = 60_000;
+    /** The table: an id is written once, and who sends it again gets the one that was there. */
+    const table = () => {
+      const rows = new Map<string, { id: string; created_at: string; repeated?: true }>();
+      let now = Date.now();
+      const write = async (id: string) => {
+        const there = rows.get(id);
+        if (there) return { ...there, repeated: true as const };
+        rows.set(id, { id, created_at: new Date(now).toISOString() });
+        return rows.get(id)!;
+      };
+      return { rows, write, pass: (ms: number) => { now += ms; }, since: () => now - 10 * MINUTE };
+    };
+    const parts = [USER, 'ticket', null, null, 'Me quitaron 450'];
+
+    it('the same words within ten minutes are the same one, and later they are another', async () => {
+      const { rows, write, pass, since } = table();
+      const first = await sendOnce(parts, since(), write);
+      pass(9 * MINUTE);
+      expect((await sendOnce(parts, since(), write)).id).toBe(first.id);
+      pass(2 * MINUTE);
+      const second = await sendOnce(parts, since(), write);
+      expect(second.id).not.toBe(first.id);
+      pass(MINUTE);
+      expect((await sendOnce(parts, since(), write)).id).toBe(second.id);
+      expect(rows.size).toBe(2);
+      // However many times they have written it: one that was sent is never sent again.
+      for (let month = 0; month < 40; month++) { pass(30 * 24 * 60 * MINUTE); await sendOnce(parts, since(), write); }
+      expect(rows.size).toBe(42);
     });
-    it('keeps none of the words, and only for ten minutes', async () => {
-      await messageId(USER, parts, 0);
-      const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map((key) => AsyncStorage.getItem(key)))).join(' ');
-      expect(await kept()).not.toMatch(/quitaron|450/);
-      const before = await kept();
-      await messageId(USER, ['ticket', null, null, 'Hola'], 11 * 60_000);
-      const id = /[0-9a-f-]{36}/.exec(before)![0];
-      expect(await kept()).not.toContain(id);
+    it('other words, another trip, another matter or another driver are another one', async () => {
+      const { rows, write, since } = table();
+      const others = [parts, [USER, 'ticket', null, null, 'Me quitaron 450.'], [USER, 'incident', null, null, 'Me quitaron 450'], [USER, 'ticket', RIDE, null, 'Me quitaron 450'],
+        [USER, 'ticket', null, 'payment_dispute', 'Me quitaron 450'], [RIDE, 'ticket', null, null, 'Me quitaron 450']];
+      for (const one of others) await sendOnce(one, since(), write);
+      expect(rows.size).toBe(others.length);
+      for (const id of rows.keys()) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
-    it('and a phone that cannot write it down sends it all the same', async () => {
-      vi.spyOn(AsyncStorage, 'setItem').mockRejectedValue(new Error('disk full'));
-      vi.spyOn(AsyncStorage, 'getItem').mockRejectedValue(new Error('broken'));
-      const id = await messageId(USER, ['ticket', null, null, 'Sin disco']);
-      expect(id).toMatch(/^[0-9a-f-]{36}$/);
-      expect(await messageId(USER, ['ticket', null, null, 'Sin disco'])).toBe(id);
-      vi.mocked(AsyncStorage.setItem).mockRestore(); vi.mocked(AsyncStorage.getItem).mockRestore();
-    });
-    it('nor does one that never answers keep it waiting', async () => {
-      vi.useFakeTimers();
-      try {
-        const never = () => new Promise<never>(() => {});
-        vi.spyOn(AsyncStorage, 'getItem').mockImplementation(never); vi.spyOn(AsyncStorage, 'setItem').mockImplementation(never);
-        const id = messageId(USER, ['ticket', null, null, 'Disco colgado']);
-        await vi.advanceTimersByTimeAsync(3_100);
-        await expect(Promise.race([id, Promise.resolve('waiting')])).resolves.toMatch(/^[0-9a-f-]{36}$/);
-      } finally {
-        vi.useRealTimers(); vi.mocked(AsyncStorage.setItem).mockRestore(); vi.mocked(AsyncStorage.getItem).mockRestore();
-      }
-    });
-    it('writes it down before it sends anything', async () => {
-      let keptWhenSent = '';
-      backend.onPath('/rest/v1/support_tickets', async (request) => {
-        keptWhenSent = (await Promise.all((await AsyncStorage.getAllKeys()).map((key) => AsyncStorage.getItem(key)))).join(' ');
-        return json({ id: (request.body as { id: string }).id });
+    it.each([['ticket', '/rest/v1/support_tickets', { type: 'ticket' }], ['report', '/rest/v1/incident_reports', { type: 'incident', rideId: RIDE }]] as const)(
+      'the app is closed, the disk of the phone is broken, and the same words are the same %s', async (_what, path, action) => {
+        const rows = new Map<string, object>();
+        backend.onPath(path, (request) => {
+          if (request.method === 'GET') return restRowsResponse(request, [...rows].filter(([id]) => request.path.includes(id)).map(([, row]) => row));
+          const row = { ...(request.body as { id: string }), created_at: new Date().toISOString() };
+          if (rows.has(row.id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+          rows.set(row.id, row);
+          throw new TypeError('Network request failed');
+        });
+        const confirm = async () => {
+          const screen = await answered(action as AssistantAction);
+          if (action.type === 'incident') await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr('assistant.problem_payment'))!);
+          await press(byId('assistant-card-confirm')!);
+          return screen;
+        };
+        const screen = await confirm();
+        await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+        await screen.unmount();
+        // Nothing of it is on the phone, so nothing that the phone does can lose it.
+        expect((await AsyncStorage.getAllKeys()).filter((key) => !key.startsWith('@tricigo/assistant_character'))).toEqual([]);
+        await confirm();
+        await see('assistant-card-sent');
+        expect(rows.size).toBe(1);
       });
+    it('whose it is goes in the id: two drivers who write the same do not find each other', async () => {
+      backend.onPath('/rest/v1/support_tickets', (request) => json({ ...(request.body as object), created_at: new Date().toISOString() }));
       await answered({ type: 'ticket' });
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
-      expect(keptWhenSent).toContain((written()[0]!.body as { id: string }).id);
+      const { id, description } = written()[0]!.body as { id: string; description: string };
+      const idFor = (user: string) => sendOnce([user, 'ticket', null, null, description], 0, async (one) => ({ id: one, created_at: '' }));
+      expect((await idFor(USER)).id).toBe(id);
+      expect((await idFor(RIDE)).id).not.toBe(id);
+    });
+    it('a card that stayed open for hours still knows that it is the same one', async () => {
+      const rows = new Map<string, { created_at: string }>();
+      backend.onPath('/rest/v1/support_tickets', (request) => {
+        if (request.method === 'GET') return restRowsResponse(request, [...rows].filter(([id]) => request.path.includes(id)).map(([, row]) => row));
+        const row = { ...(request.body as { id: string }), created_at: new Date().toISOString() };
+        if (rows.has(row.id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+        rows.set(row.id, row);
+        throw new TypeError('Network request failed');
+      });
+      await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+      const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60 * MINUTE);
+      await press(byId('assistant-card-confirm')!);
+      await see('assistant-card-sent');
+      later.mockRestore();
+      expect(rows.size).toBe(1);
     });
   });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
@@ -820,7 +864,7 @@ describe('the cards', () => {
     const lost = async () => {
       stored.clear();
       backend.onPath(table, (request) => {
-        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
+        if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row, created_at: new Date().toISOString() })));
         const { id, ...row } = request.body as { id: string; description: string };
         if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
         stored.set(id, row);

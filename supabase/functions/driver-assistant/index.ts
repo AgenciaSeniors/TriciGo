@@ -64,10 +64,15 @@ interface Begun {
   remaining?: number;
   model?: string;
   answer?: unknown;
+  /** With a stored answer: whether another question would be turned away. */
+  closed?: boolean;
   history?: PastTurn[];
   approved?: boolean;
   faqs?: PublishedQuestion[];
 }
+
+/** For the answer after which the app closes: the next question would be turned away. */
+const last = (closed: boolean | undefined) => (closed ? { closed: true } : null);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (value: unknown): string | null => (typeof value === 'string' && UUID.test(value) ? value : null);
@@ -165,7 +170,7 @@ Deno.serve(async (req: Request) => {
   });
   switch (begun?.status) {
     case 'ok': break;
-    case 'replay': return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: null, answer: begun.answer });
+    case 'replay': return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: null, answer: begun.answer, ...last(begun.closed) });
     case 'not_driver': return json({ error: 'not_driver' }, 403);
     case 'busy': return json({ status: 'busy' });
     case 'daily_limit': return json({ status: 'daily_limit', limit: begun.limit });
@@ -205,5 +210,6 @@ Deno.serve(async (req: Request) => {
     console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
     return json({ status: result?.keyRefused || !MODELS[model] ? 'off' : 'unavailable' });
   }
-  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer });
+  // Somebody in danger is answered also when the key was turned away.
+  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused) });
 });

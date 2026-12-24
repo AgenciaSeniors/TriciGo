@@ -654,7 +654,8 @@ BEGIN
   SELECT * INTO v_turn FROM public.assistant_turns WHERE user_id = p_user_id AND client_message_id = p_client_message_id;
   IF FOUND THEN
     RETURN CASE v_turn.state
-      WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer)
+      WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer,
+                                                  'closed', NOT public._assistant_provider_ready())
       WHEN 'open' THEN jsonb_build_object('status', 'busy')
       ELSE jsonb_build_object('status', 'closed') END;
   END IF;
@@ -745,7 +746,7 @@ $function$;
 
 -- What the function found: NULL, a question would be answered; if not, what is wrong. True when it was
 -- written down. A question that was refused always is. A check says how many refusals there were when it
--- began (p_refusals): if there was another one meanwhile, what it saw is old. And from a refusal only an
+-- began (p_refusals): if there was another one meanwhile, of a question or of a check, what it saw is old. And from a refusal only an
 -- answer gets out (p_answered), because the list of models answers even for an account without a card.
 CREATE OR REPLACE FUNCTION public.assistant_set_provider(
   p_problem text, p_reserve_micro_usd bigint DEFAULT NULL, p_refusals bigint DEFAULT NULL, p_answered boolean DEFAULT false)
@@ -759,7 +760,7 @@ BEGIN
   UPDATE public.assistant_provider p
      SET ready_at = CASE WHEN p_problem IS NULL THEN now() END, problem = left(p_problem, 60),
          reserve_micro_usd = COALESCE(p_reserve_micro_usd, p.reserve_micro_usd),
-         refusals = p.refusals + CASE WHEN p_problem = 'refused' AND p_refusals IS NULL THEN 1 ELSE 0 END
+         refusals = p.refusals + CASE WHEN p_problem = 'refused' THEN 1 ELSE 0 END
    WHERE (p_refusals IS NULL OR p_refusals = p.refusals)
      AND (p.problem IS DISTINCT FROM 'refused' OR p_problem = 'refused' OR (p_problem IS NULL AND p_answered));
   RETURN FOUND;

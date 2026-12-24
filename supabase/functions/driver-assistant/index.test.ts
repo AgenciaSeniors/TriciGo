@@ -220,6 +220,20 @@ describe('when it does not answer', () => {
     const { body: reply } = await ask(body({ text: 'Me están golpeando' }));
     expect(reply).toMatchObject({ status: 'ok', answer: { text: expect.stringContaining('106') } });
   });
+  it('and also when the answer was lost on the way and is asked for again', async () => {
+    const again = { status: 'replay', turnId: TURN, conversationId: CONVERSATION, answer: { text: 'Antes' } };
+    db.replies.assistant_begin_turn = { data: { ...again, closed: true } };
+    expect((await ask()).body).toEqual({ status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: null, answer: { text: 'Antes' }, closed: true });
+    db.replies.assistant_begin_turn = { data: { ...again, closed: false } };
+    expect((await ask()).body).not.toHaveProperty('closed');
+  });
+  it.each([401, 402, 403, 423])('and is told that it is the last answer, as anybody else would be (%i)', async (status) => {
+    model.mockReset().mockImplementation(async () => new Response('{}', { status }));
+    expect((await ask(body({ text: 'Me van a disparar' }))).body).toMatchObject({ status: 'ok', closed: true });
+    // One that failed and can be tried again does not close anything.
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask(body({ text: 'Me van a disparar' }))).body).not.toHaveProperty('closed');
+  });
   it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
     vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));
     vi.resetModules();
@@ -296,7 +310,7 @@ describe('whether a question would be answered', () => {
     model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}', { status: 423 })));
     db.replies.assistant_reserve = { data: true };
     expect(await check(refused)).toMatchObject({ status: 503, body: { provider: 'refused' } });
-    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}')));
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response(JSON.stringify({ choices: [{ message: { content: 'O' } }] }))));
     db.calls = [];
     expect(await check(refused)).toMatchObject({ status: 200, body: { provider: 'ready' } });
     // It is paid like any other question, before it is asked.

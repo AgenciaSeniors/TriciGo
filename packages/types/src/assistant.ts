@@ -113,7 +113,8 @@ export type MyAssistant =
 
 /** What driver-assistant answers. */
 export type AssistantReply =
-  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer }
+  /** `closed`: it is the last answer. The provider turned the key away, and somebody in danger is answered all the same. */
+  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer; closed?: true }
   | { status: 'daily_limit'; limit: number }
   | { status: 'busy' }
   | { status: 'off' }

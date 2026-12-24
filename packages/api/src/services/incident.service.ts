@@ -42,7 +42,7 @@ export const incidentService = {
   /**
    * Create a safety report (non-emergency). For post-trip or general safety concerns.
    * With an `id` chosen by the caller, sending it again (its answer was lost) returns
-   * the one that was already there.
+   * the one that was already there, `repeated`.
    */
   async createSafetyReport(params: {
     id?: string;
@@ -51,7 +51,7 @@ export const incidentService = {
     against_user_id?: string;
     type: IncidentType;
     description: string;
-  }): Promise<IncidentReport> {
+  }): Promise<IncidentReport & { repeated?: true }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('incident_reports')
@@ -70,7 +70,7 @@ export const incidentService = {
     if (error?.code === '23505' && params.id) {
       const { data: sent, error: readError } = await supabase.from('incident_reports').select('*').eq('id', params.id).single();
       if (readError) throw readError;
-      return sent as IncidentReport;
+      return { ...(sent as IncidentReport), repeated: true };
     }
     if (error) throw error;
     return data as IncidentReport;

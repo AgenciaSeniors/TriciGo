@@ -1,12 +1,12 @@
 // What the model is told, in Spanish, the language of the product. It understands the question, reads
 // the account and chooses: the sentences are ours and go in the driver's language.
 import type { Guide } from './guides.ts';
-import { numbered, OPENINGS, PHRASES, reachable, shown } from './phrases.ts';
+import { leadsNowhere, numbered, OPENINGS, phrasesFor, reachable, shown } from './phrases.ts';
 import type { Character, Locale, PastTurn, PublishedQuestion } from './types.ts';
 
 /** The sentences of a published question that this driver can follow, each with the id that the model answers with. */
 export const answerOf = (faq: PublishedQuestion, approved: boolean, locale: Locale) =>
-  (approved ? numbered(faq.topic, faq.answer) : reachable(numbered(faq.topic, faq.answer), locale));
+  (approved ? numbered(faq.topic, faq.answer) : reachable(numbered(faq.topic, faq.answer), locale, leadsNowhere));
 /** As the model reads it, with the other ways to ask it that the team wrote. '' when nothing of it can be followed. */
 export function published(faq: PublishedQuestion, approved: boolean, locale: Locale): string {
   const lines = answerOf(faq, approved, locale);
@@ -58,7 +58,7 @@ APERTURA (una como mucho, la primera)
 ${Object.entries(OPENINGS).map(([id, by]) => `${id} ${by[character][locale]}`).join('\n')}
 
 FRASES
-${Object.entries(PHRASES).filter(([, phrase]) => !phrase.registering || !approved).map(([id, phrase]) => `${id} ${((!approved && phrase.outside) || phrase.text)[locale]}`).join('\n')}
+${phrasesFor(approved, locale).map(([id, said]) => `${id} ${said}`).join('\n')}
 
 PREGUNTAS PUBLICADAS
 ${faqs.map((faq) => published(faq, approved, locale)).filter(Boolean).join('\n\n') || '(ninguna)'}

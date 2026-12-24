@@ -101,9 +101,9 @@ describe('the cost', () => {
     const fetchImpl = ok({ content: 'Hola' });
     await ask(fetchImpl as unknown as typeof fetch);
     const sent = String(fetchImpl.mock.calls[0][1]!.body);
-    const size = requestSize([{ role: 'user', content: 'Hola' }], TOOLS);
-    expect(size).toBeLessThan(sent.length);
-    expect(size).toBeGreaterThan(sent.length - 120);        // the model, the temperature and the like
+    const size = requestSize([{ role: 'user', content: 'Hola' }], TOOLS, 'mistral-small-3.2-24b-instruct-2506');
+    expect(size).toBeGreaterThan(sent.length);
+    expect(size).toBeLessThan(sent.length + 60);        // forcing the answer takes some more letters
     expect([weight('hola'), weight('¿Qué pasó…?'), weight('🛺'), weight('你好')]).toEqual([4, 16, 12, 12]);
     // Never less than its bytes, in any alphabet: that is what makes the reserve enough.
     for (const text of ['¿Cuánto me queda?', 'Então não é possível', '“Deliveries” — «a» … •', '€ № ﬁ', 'Привет', 'שלום', '🇨🇺👩🏽‍🚀', '\u0000\u07ff\uffff', '\ud800']) {
@@ -117,6 +117,14 @@ describe('an account that the provider turns away', () => {
     // 423 is what Scaleway answered for the four models before there was a card.
     expect([401, 402, 403, 423, 400, 404, 429, 500].filter((status) => new ProviderError('http', status).refusesKey)).toEqual([401, 402, 403, 423]);
   });
+  it.each(Object.keys(MODELS))('what is set aside is the size of all that is sent (%s)', async (model) => {
+    const messages = [{ role: 'user' as const, content: 'ñandú 🛺' }];
+    for (const force of [undefined, 'responder'] as const) {
+      const fetchImpl = ok({ content: 'Hola' });
+      await ask(fetchImpl as unknown as typeof fetch, { messages, force }, model);
+      expect(requestSize(messages, TOOLS, model)).toBeGreaterThanOrEqual(weight(String(fetchImpl.mock.calls[0]![1]!.body)));
+    }
+  });
   it('a count of zero is not a count: the worst case', async () => {
     const reply = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: 'Hola' } }], usage: { prompt_tokens: 0, completion_tokens: 0 } })));
     const completion = await scaleway(KEY, 'mistral-small-3.2-24b-instruct-2506', reply as unknown as typeof fetch)({ messages: [{ role: 'user', content: 'ñandú 🛺' }], tools: TOOLS, timeoutMs: 1_000 });
@@ -128,7 +136,8 @@ describe('an account that the provider turns away', () => {
   });
   it('after a question was refused, only an answer says that it works: one word, and what it costs', async () => {
     const model = 'mistral-small-3.2-24b-instruct-2506';
-    const server = (status: number) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response('{}', { status }));
+    const word = JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'O' } }] });
+    const server = (status: number, body: string | null = word) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(body, { status }));
     const check = (fetchImpl: unknown) => oneWord(KEY, model, 1_000, fetchImpl as typeof fetch);
     const locked = server(423);
     expect(await check(locked)).toBe('refused');
@@ -138,6 +147,10 @@ describe('an account that the provider turns away', () => {
     for (const [id, prices] of Object.entries(MODELS)) expect(ONE_WORD_MICRO_USD).toBeGreaterThanOrEqual(costMicroUsd(prices, sent.length - model.length + id.length, 1));
     expect(ONE_WORD_MICRO_USD).toBeLessThan(1_000);
     expect([await check(server(200)), await check(server(500)), await check(server(429)), await check(async () => { throw new TypeError('down'); })]).toEqual(['ready', null, null, null]);
+    // An answer with nothing in it is not one.
+    for (const [status, body] of [[204, null], [200, ''], [200, '{}'], [200, '{"choices":[]}'], [200, '{"choices":[{}]}'], [200, 'null'], [200, '<html>']] as const) {
+      expect(await check(server(status, body)), `${status} ${body}`).toBeNull();
+    }
   });
 });
 

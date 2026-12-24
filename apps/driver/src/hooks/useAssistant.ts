@@ -121,6 +121,11 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
       waiting.current = false;
       setExchange({ id, question, ...next });
     };
+    /** It would say the same to anybody. What was asked before does not open it again. */
+    const close = () => {
+      loads.current++;
+      setAccess('closed');
+    };
     assistantService.ask({ character, locale, text: question, conversationId: conversation.current, clientMessageId: id })
       .then((reply) => {
         if (turn !== asking.current) return;
@@ -129,16 +134,15 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
             conversation.current = reply.conversationId;
             if (reply.remaining !== null) setRemaining(reply.remaining);
             settle({ status: 'answered', turnId: reply.turnId, answer: reply.answer });
+            if (reply.closed) close();
             break;
           case 'daily_limit':
             setRemaining(0);
             settle({ status: 'limit', limit: reply.limit });
             break;
           case 'off':
-            // It would say the same to anybody. What was asked before does not open it again.
-            loads.current++;
             settle({ status: 'failed' });
-            setAccess('closed');
+            close();
             break;
           default:
             settle({ status: reply.status === 'busy' ? 'busy' : 'failed' });

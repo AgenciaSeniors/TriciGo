@@ -5,7 +5,7 @@
 import { soundsLikeDanger } from './danger.ts';
 import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
-import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, type Needs, numbered, OPENINGS, PHRASES, reachable, shown } from './phrases.ts';
+import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, type Needs, numbered, OPENINGS, PHRASES, phrasesFor, reachable, shown } from './phrases.ts';
 import { answerOf, published, systemPrompt, TOOLS } from './prompt.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, weight, worstCost, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
@@ -86,7 +86,6 @@ const parse = (json: string): Record<string, unknown> => {
   }
 };
 const isAccountTool = (name: string): name is AccountTool => (ACCOUNT_TOOLS as readonly string[]).includes(name);
-const size = (messages: ChatMessage[]): number => requestSize(messages, TOOLS);
 /** The names in it. The model can write anything there, and what is not text names nothing. */
 const list = (value: unknown): string[] => (Array.isArray(value) ? value : [value])
   .flatMap((item) => (typeof item === 'string' ? item.split(/[,;]/) : [])).map((item) => item.trim()).filter(Boolean);
@@ -110,6 +109,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
   const guides = new Map<string, Guide>();
+  const size = (all: ChatMessage[]): number => requestSize(all, TOOLS, input.model);
   /** In danger, those two always go first. The model sees what this does not. */
   const danger = soundsLikeDanger(input.question);
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
@@ -120,14 +120,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const sentences = new Map<string, Sentence>();
   const offer = (sentence: Sentence): void => { sentences.set(sentence.id.toLowerCase(), sentence); };
   for (const [id, by] of Object.entries(OPENINGS)) offer({ id, text: by[character][locale] });
-  for (const [id, { text, outside, ...needs }] of Object.entries(PHRASES)) if (!needs.registering || !approved) offer({ id, text: ((!approved && outside) || text)[locale], ...needs });
+  for (const [id, text, needs] of phrasesFor(approved, locale)) offer({ id, text, ...needs });
   for (const faq of faqs) {
     const source = { id: `faq/${faq.topic}`, title: faq.question, text: faq.answer };
     publish(answerOf(faq, approved, locale), source);
   }
   function publish(lines: ReturnType<typeof numbered>, whole: Source): void {
-    // The official text can be opened under the answer: not one that sends them where they cannot go.
-    const source = approved || !needsApproval(whole.text, locale) ? whole : undefined;
+    // The official text can be opened under the answer: only the ones that they can follow to the end.
+    const source = lines.length === numbered('', whole.text).length ? whole : undefined;
     for (const [id, text, heading] of lines) offer({ id, text, source, from: whole.id, condition: heading && isCondition(heading) ? heading : undefined });
   }
   let said = 0;       // sentences about the account: C1, C2…

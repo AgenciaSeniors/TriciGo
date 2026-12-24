@@ -86,8 +86,18 @@ export const weight = (text: string): number => {
   const count = (kind: RegExp): number => text.match(kind)?.length ?? 0;
   return text.length + count(/[\u0080-\u024F]/g) + 2 * count(/[\u2010-\u2027]/g) + 5 * count(/[^\u0000-\u024F\u2010-\u2027]/g);
 };
-/** What a request weighs as it is sent: the sentences, the functions and everything around them. */
-export const requestSize = (messages: ChatMessage[], tools: readonly object[]): number => weight(JSON.stringify({ messages: messages.map(toWire), tools }));
+/** What is sent. In one place: its size is what is set aside for it. */
+const bodyOf = (modelId: string, messages: ChatMessage[], tools: readonly object[], force?: string): string => JSON.stringify({
+  model: modelId,
+  messages: messages.map(toWire),
+  tools,
+  tool_choice: force ? { type: 'function', function: { name: force } } : 'auto',
+  max_tokens: MAX_OUTPUT_TOKENS,
+  temperature: 0.3,
+  ...MODELS[modelId]?.extra,
+});
+/** What a request weighs, all of it. As if it forced the answer, which is the longest way to send it. */
+export const requestSize = (messages: ChatMessage[], tools: readonly object[], modelId: string): number => weight(bodyOf(modelId, messages, tools, 'responder'));
 
 const toWire = (message: ChatMessage): object => {
   if (message.role === 'tool') return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
@@ -103,20 +113,11 @@ const toWire = (message: ChatMessage): object => {
 
 /** The errors of this function carry a status and a code, never what was said. */
 export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch = fetch): Complete {
-  const model = MODELS[modelId];
-  if (!model) throw new ProviderError('invalid');
+  if (!MODELS[modelId]) throw new ProviderError('invalid');
   return async ({ messages, tools, force, timeoutMs }) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-    const body = JSON.stringify({
-      model: modelId,
-      messages: messages.map(toWire),
-      tools,
-      tool_choice: force ? { type: 'function', function: { name: force } } : 'auto',
-      max_tokens: MAX_OUTPUT_TOKENS,
-      temperature: 0.3,
-      ...model.extra,
-    });
+    const body = bodyOf(modelId, messages, tools, force);
     try {
       let response: Response;
       try {
@@ -193,8 +194,10 @@ export async function oneWord(key: string, modelId: string, timeoutMs: number, f
     const word = await fetchImpl(API_URL, {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs), body: oneWordBody(modelId),
     });
-    await word.body?.cancel().catch(() => {});
-    return word.ok ? 'ready' : REFUSALS.includes(word.status) ? 'refused' : null;
+    if (REFUSALS.includes(word.status)) return 'refused';
+    // Being polite is not answering: there has to be a message in it.
+    const answered = word.ok && typeof (await word.json())?.choices?.[0]?.message === 'object';
+    return answered ? 'ready' : null;
   } catch {
     return null;
   }

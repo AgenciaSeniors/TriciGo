@@ -273,7 +273,7 @@ model.
 - An answer shows the sentence, the facts, at most one card with an action and the official text it
   used (closed, one tap to read it). "It didn't help" changes the card for a ticket, unless the driver
   already sent something to the team. A card that is left while it is being sent tells how it ended in a
-  notice, and the same words keep their id for ten minutes (`sentMessages.ts`), so they are one ticket.
+  notice, and the same words within ten minutes are one ticket: their id comes from them (`sentMessages.ts`).
 - Entry points, only when the assistant is available and never during a trip: Help, home (a button
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
@@ -470,11 +470,22 @@ four reservations. What changed:
 | F08 a check that began before a refusal opened the doors again when it came back | each refusal has a number, and only an answer undoes one |
 | F09 who is registering or suspended was sent to screens that are closed for them | only the steps and the figures they can use reach the model and the answer |
 | F10 a driver without a signal yet was told that no offers would come | the same rule as `find_best_drivers` |
-| F11 closing the app and sending the same words again wrote them twice | the id is kept on the phone, without the words |
+| F11 closing the app and sending the same words again wrote them twice | the id comes from the words, and the server remembers which ones it has |
 | R01 "too far" for a request that was inside the radius, because the distance shown is rounded | only when it is, whatever the rounding hides |
 | R02 the other ways to ask a question (`alternates`) never reached the model | they do |
 | R03 the ticket of an answer that did not help was recorded as what the answer offered | only the original offer is |
 | R04 the questions left on the screen were not the ones that were admitted | one function for both |
+
+**Second round (2026-12-24): FIX_NAO_CONFIRMADO.** Six confirmed (F02, F03, F04, F05, F07, F10), and a case of each of
+the other five that could still be reproduced. They are fixed too, each with its test, and nobody has reviewed that:
+
+| What was left | Now |
+| --- | --- |
+| F01 the size of a request did not count the name of the model nor the settings: some 130 bytes, one ten-thousandth of a dollar | the size of what is sent, all of it |
+| F06 somebody in danger is answered also when the key is refused, and the app did not know that it was the last answer | `closed` in the answer, also when it is asked for again |
+| F08 an empty answer counted as one, and of two checks at the same time the older one could open the doors | there has to be a message in it, and a check that is refused is one more refusal |
+| F09 a published question can be edited, and "Abre la pantalla de recarga" named no screen of the list | of what the team writes, who is not approved reads what explains and the steps of the registration, nothing else |
+| F11 with the disk of the phone broken, the same words went twice | nothing is kept on the phone |
 
 And the first questions to the real model (10, 0.0104 USD): seven good, one wrong and two "no lo sé". In
 those three nobody had written the answer. `evaluation.test.ts` now checks that each of the 60 questions

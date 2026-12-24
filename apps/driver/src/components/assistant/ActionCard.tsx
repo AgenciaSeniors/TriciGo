@@ -8,7 +8,7 @@ import { assistantService, incidentService, supportService, type ReviewRequestRe
 import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType, TicketCategory } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { Choice, Line, SoftBox, usePalette } from './parts';
-import { messageId } from './sentMessages';
+import { sameSince, sendOnce } from './sentMessages';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
 
@@ -71,9 +71,9 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const sending = useRef(false);
-  // Nobody knows whether one that failed arrived. The same words go again with the same id, however
+  // Nobody knows whether one that failed arrived. The same words go again as the same message, however
   // long this card stays open, and the server does not write them twice; other words are another one.
-  const last = useRef<{ sent: string; id: string } | null>(null);
+  const last = useRef<{ sent: string; since: number } | null>(null);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -91,16 +91,18 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onProgr
     sending.current = true;
     setState('sending');
     onProgress?.('out');
-    const parts = [action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
+    const parts = [userId, action.type, action.type === 'incident' ? action.rideId : null, problem, message.trim()];
     const sent = JSON.stringify(parts);
+    if (last.current?.sent !== sent) last.current = { sent, since: sameSince() };
+    const { since } = last.current;
     try {
-      if (last.current?.sent !== sent) last.current = { sent, id: await messageId(userId, parts) };
-      const { id } = last.current;
       if (action.type === 'ticket') {
-        const ticket = await supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() });
+        const ticket = await sendOnce(parts, since, (id) =>
+          supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() }));
         setTicketId(ticket.id);
       } else if (action.type === 'incident') {
-        await incidentService.createSafetyReport({ id, ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() });
+        await sendOnce(parts, since, (id) =>
+          incidentService.createSafetyReport({ id, ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() }));
       } else {
         const result = await assistantService.requestReview();
         if ('refused' in result) {
