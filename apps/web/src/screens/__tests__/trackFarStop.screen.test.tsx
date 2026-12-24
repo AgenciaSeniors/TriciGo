@@ -156,3 +156,54 @@ describe('a stop the ride already had, unknown to the page when the new one was 
     expect(window.alert).not.toHaveBeenCalled();
   });
 });
+
+// Review of #2065: a stop is charged, so it is added once.
+describe('a stop is added once', () => {
+  const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  const FAILED = 'No se pudo agregar la parada. Intenta de nuevo.';
+  let saved: Array<Record<string, unknown>>;
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  const save = (body: unknown) => {
+    const row = { ...(body as Record<string, unknown>), id: `aaaaaaaa-0000-4000-8000-00000000001${saved.length}`, arrived_at: null, departed_at: null, latitude: TRILLO.latitude, longitude: TRILLO.longitude };
+    saved.push(row);
+    return row;
+  };
+  // The ride reads its stops on this path too.
+  const onInsert = (answer: (body: unknown) => Response) =>
+    backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? answer(req.body) : json(saved)));
+  beforeEach(() => {
+    saved = [];
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(saved));
+    onInsert((body) => json(save(body), { status: 201 }));
+  });
+
+  it('with two taps before the button is drawn as busy', async () => {
+    await choose(TRILLO);
+    const confirm = await waitFor(() => getButton('Confirmar parada'));
+    await act(async () => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('when the answer of the first try is lost and the person tries again', async () => {
+    onInsert((body) => { save(body); throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+  });
+
+  it('and one that never arrived is sent again', async () => {
+    onInsert(() => { throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    onInsert((body) => json(save(body), { status: 201 }));
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(saved).toHaveLength(1);
+  });
+});

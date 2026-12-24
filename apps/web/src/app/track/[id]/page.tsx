@@ -49,6 +49,7 @@ import { useRideOfferStats } from './useRideOfferStats';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, rideShareText, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
 import { useShareAction, wasShared } from '../../../lib/useShareAction';
+import { useOneAtATime } from '@/lib/useOneAtATime';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -435,10 +436,17 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // Extra time matches the server trigger (00341): urban 25 km/h.
   const extraMinFromKm = (km: number) => Math.max(0, Math.round((km / 25) * 60));
 
+  // A stop is charged: one at a time, also with two taps before the button is drawn as busy.
+  const oneStopAtATime = useOneAtATime();
+  // The stops of the ride before the first try to add the pending one. That try can have arrived with its
+  // answer lost, so the next one looks first for a stop that was not here.
+  const stopsBeforeRef = useRef<Set<string> | null>(null);
+
   const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
     setStopTooFar(null);
+    stopsBeforeRef.current = null;
     setEstimatingStop(true);
     let chooseAnother = false;
     try {
@@ -467,15 +475,22 @@ function TrackedRide({ rideId, userId, authLoading }: {
     }
   };
 
-  const confirmAddStop = async () => {
-    if (!pendingStop || !ride || addingStop) return;
+  const confirmAddStop = () => oneStopAtATime(async () => {
+    if (!pendingStop || !ride) return;
     setAddingStop(true);
     setAddStopFailure(null);
     try {
-      await rideService.addWaypointToActiveRide(
-        rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
-        { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
-      );
+      const before = stopsBeforeRef.current;
+      const arrived = before && (await rideService.getRideWaypoints(rideId)).some((stop) => !before.has(stop.id)
+        && Math.abs(stop.location.latitude - pendingStop.latitude) < 1e-6
+        && Math.abs(stop.location.longitude - pendingStop.longitude) < 1e-6);
+      stopsBeforeRef.current ??= new Set(waypoints.map((stop) => stop.id));
+      if (!arrived) {
+        await rideService.addWaypointToActiveRide(
+          rideId, pendingStop.address, pendingStop.latitude, pendingStop.longitude,
+          { pickup: ride.pickup_location, dropoff: ride.dropoff_location },
+        );
+      }
       setPendingStop(null);
       refetchWaypoints();
       // The 00341 trigger recomputed rides.estimated_distance_m/duration_s/fare
@@ -499,7 +514,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     } finally {
       setAddingStop(false);
     }
-  };
+  });
 
   // Receipt download — fetch the receipt data, render the shared HTML5
   // template and open it in a new tab to print/save as PDF (parity con
