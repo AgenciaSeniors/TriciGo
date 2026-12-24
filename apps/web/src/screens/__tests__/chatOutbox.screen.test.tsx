@@ -63,6 +63,8 @@ const notice = () => document.querySelector('[data-testid="chat-not-sent"]');
 let backend: FakeSupabase;
 let sent: string[];
 let answer: (req: FakeRequest) => Response | Promise<Response>;
+/** What the server says of the ride: its status, or null when it is not this person's. */
+let rideStatus: string | null;
 let online: boolean;
 
 const saved = (req: FakeRequest) => json({
@@ -80,6 +82,7 @@ beforeEach(async () => {
   localStorage.clear();
   sent = [];
   answer = saved;
+  rideStatus = 'completed';
   online = true;
   Element.prototype.scrollIntoView ??= () => undefined;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
@@ -88,6 +91,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rides', (req) =>
     restRowsResponse(req, [{ id: RIDE_ID, customer_id: ME.id, driver_id: null, status: 'accepted', service_type: 'triciclo_basico' }]));
+  backend.onPath('/rest/v1/rpc/_ride_context_for_caller', () => json(rideStatus ? [{ caller_role: 'customer', ride_status: rideStatus, other_user_id: OTHER.id }] : []));
   backend.onPath('/rest/v1/ride_messages', (req) => {
     if (req.method !== 'POST') return restRowsResponse(req, []);
     sent.push((req.body as { body: string }).body);
@@ -188,6 +192,23 @@ describe('web: the chat shows what waits', () => {
 });
 
 describe('web: a message the server will never take', () => {
+  it('a chat closed only while the ride looks for another driver keeps the message until it opens', async () => {
+    answer = chatClosed;
+    rideStatus = 'searching';
+    store(waiting('a', 'Ya llego'));
+    await renderScreen(ChatOutbox);
+    await vi.waitFor(() => expect(backend.requests.some((r) => r.path.includes('_ride_context_for_caller'))).toBe(true));
+    await flush();
+    expect(stored()).toHaveLength(1);
+    expect(notice()).toBeNull();
+
+    answer = saved;
+    connect();
+    await vi.waitFor(async () => expect(stored()).toEqual([]));
+    expect(sent).toEqual(['Ya llego', 'Ya llego']);
+    expect(notice()).toBeNull();
+  });
+
   it('with the chat closed, says it and leads to the chat', async () => {
     answer = chatClosed;
     store(waiting('a', 'Ya llego'));

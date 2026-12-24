@@ -20,6 +20,16 @@ export function isFinalChatSendError(err: unknown): boolean {
   return err instanceof Error && err.message.startsWith('Validation error');
 }
 
+/**
+ * A ride's chat for the signed-in person. `open`: it takes messages. `paused`:
+ * the ride is looking for a driver, so it can open again. `over`: the ride
+ * ended. `not_mine`: they are not the rider or the driver of that ride now.
+ */
+export type ChatState = 'open' | 'paused' | 'over' | 'not_mine';
+
+const OPEN_CHAT_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
+const ENDED_CHAT_STATUSES = ['completed', 'canceled', 'disputed'];
+
 /** The unique index of 00811: one message per sender and client key. */
 const CLIENT_KEY_INDEX = 'ride_messages_sender_client_key';
 
@@ -159,6 +169,20 @@ export const chatService = {
       throw error;
     }
     return data as ChatMessage;
+  },
+
+  /**
+   * What the server knows of a ride's chat, from the function its own guard uses
+   * to refuse a message (00653). Throws when it did not say.
+   */
+  async getChatState(rideId: string): Promise<ChatState> {
+    const { data, error } = await getSupabaseClient().rpc('_ride_context_for_caller', { p_ride_id: rideId });
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Unexpected answer about the ride of a chat');
+    const status = (data[0] as { ride_status?: string } | undefined)?.ride_status;
+    if (!status) return 'not_mine';
+    if (ENDED_CHAT_STATUSES.includes(status)) return 'over';
+    return OPEN_CHAT_STATUSES.includes(status) ? 'open' : 'paused';
   },
 
   subscribeToMessages(

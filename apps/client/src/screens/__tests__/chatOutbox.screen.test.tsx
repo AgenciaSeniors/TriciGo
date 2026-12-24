@@ -59,6 +59,8 @@ const stored = async () => (await AsyncStorage.getAllKeys()).filter((k) => k.sta
 let backend: FakeSupabase;
 let sent: string[];
 let answer: (req: FakeRequest) => Response | Promise<Response>;
+/** What the server says of the ride: its status, or null when it is not this person's. */
+let rideStatus: string | null;
 let foreground: ((state: string) => void)[];
 
 const saved = (req: FakeRequest) => json({
@@ -80,6 +82,7 @@ function App() {
 beforeEach(async () => {
   sent = [];
   answer = saved;
+  rideStatus = 'completed';
   foreground = [];
   network(true);
   vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (state: string) => void) => {
@@ -89,6 +92,7 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
   backend.onPath('/rest/v1/rpc/', () => json(0));
+  backend.onPath('/rest/v1/rpc/_ride_context_for_caller', () => json(rideStatus ? [{ caller_role: 'customer', ride_status: rideStatus, other_user_id: OTHER.id }] : []));
   backend.onPath('/rest/v1/ride_messages', (req) => {
     if (req.method !== 'POST') return restRowsResponse(req, []);
     sent.push((req.body as { body: string }).body);
@@ -183,6 +187,24 @@ describe('Rider app: the chat shows what waits', () => {
 });
 
 describe('Rider app: a message the server will never take', () => {
+  it('a chat closed only while the ride looks for another driver keeps the message until it opens', async () => {
+    answer = chatClosed;
+    rideStatus = 'searching';
+    await store(waiting('a', 'Ya llego'));
+    await renderScreen(App);
+    await vi.waitFor(() => expect(backend.requests.some((r) => r.path.includes('_ride_context_for_caller'))).toBe(true));
+    await flush();
+    expect(await stored()).toHaveLength(1);
+    expect(Toast.show).not.toHaveBeenCalled();
+
+    answer = saved;
+    network(false);
+    network(true);
+    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    expect(sent).toEqual(['Ya llego', 'Ya llego']);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
   it('with the chat closed, says it and leads to the chat', async () => {
     answer = chatClosed;
     await store(waiting('a', 'Ya llego'));

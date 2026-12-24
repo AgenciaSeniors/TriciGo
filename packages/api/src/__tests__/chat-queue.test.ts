@@ -53,11 +53,14 @@ function deferred() {
 }
 
 const send = vi.spyOn(chatService, 'sendMessage');
+const chat = vi.spyOn(chatService, 'getChatState');
 const sentKeys = () => send.mock.calls.map((call) => call[3]);
 
 beforeEach(() => {
   session.userId = ME;
   web.locks = undefined;
+  chat.mockReset();
+  chat.mockResolvedValue('over');
   send.mockReset();
   send.mockImplementation(async (ride_id, sender_id, body, client_key) =>
     ({ id: `row-${client_key}`, ride_id, sender_id, body, client_key, created_at: '' }) as ChatMessage);
@@ -470,21 +473,119 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     await vi.waitFor(() => expect(sentKeys()).toEqual(['mine', 'theirs']));
   });
 
-  it('a refused message gets one more try when the app did something about it', async () => {
-    const closed = () => new AppError('closed', 'CHAT_CLOSED');
+  const closed = () => new AppError('closed', 'CHAT_CLOSED');
+
+  it('entries that cannot be read, twice, are not an empty queue: it tries again by itself', async () => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    d.fail.getItem = 3; // the old list's, the drain's and the timer's
+    stop = queueOn(d).start(ME);
+    expect(await tries(1)).toBe(0);
+    expect(await tries(5)).toBe(1);
+    expect(d.ids()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an old list that cannot be moved yet keeps the timer too', async () => {
+    vi.useFakeTimers();
     const d = device();
-    const asked: string[] = [];
-    const queue = createChatQueue(NAME, d.storage, async (m) => { asked.push(m.localId); if (m.body === 'no') throw new Error('x'); return true; });
+    d.items.set(NAME, JSON.stringify([item('old')]));
+    d.fail.setItem = 1;
+    stop = queueOn(d).start(ME);
+    expect(await tries(1)).toBe(0);
+    expect(await tries(5)).toBe(1);
+    expect(d.items.size).toBe(0);
+  });
+
+  it('with the old list half moved, a refused message is said once and not sent again', async () => {
+    vi.useFakeTimers();
+    const d = device();
+    d.items.set(NAME, JSON.stringify([item('refused'), item('stuck')]));
+    const setItem = d.storage.setItem;
+    d.storage.setItem = async (key, value) => { if (key.endsWith('stuck')) throw new Error('full'); await setItem(key, value); };
+    const heard: string[] = [];
+    const queue = queueOn(d);
+    queue.observe((m) => heard.push(m.localId));
+    send.mockRejectedValueOnce(closed());
+    stop = queue.start(ME);
+    expect(await tries(120)).toBe(1);
+    expect(heard).toEqual(['refused']);
+    d.storage.setItem = setItem;
+    expect(await tries(60)).toBe(2);
+    expect(heard).toEqual(['refused', 'stuck']);
+    expect(d.items.size).toBe(0);
+  });
+
+  it.each([
+    ['the ride looks for a driver again', async () => 'paused' as const],
+    ['the server does not say', async () => { throw new Error('503'); }],
+  ])('"chat closed" while %s keeps the message, and it goes out once when the chat opens', async (_, state) => {
+    vi.useFakeTimers();
+    const d = device(item('first'));
+    const heard: unknown[] = [];
+    const queue = queueOn(d);
+    queue.observe((m, message) => heard.push([m.localId, message?.id ?? null]));
+    chat.mockImplementation(state);
+    send.mockRejectedValue(closed());
+    stop = queue.start(ME);
+    expect(await tries(60)).toBe(4); // at once and after 5, 15 and 30 seconds
+    expect(d.ids()).toEqual(['first']);
+    expect(heard).toEqual([]);
+    send.mockResolvedValue({ id: 'row' } as ChatMessage);
+    expect(await tries(60)).toBe(5);
+    expect(d.ids()).toEqual([]);
+    expect(heard).toEqual([['first', 'row']]);
+    expect(new Set(sentKeys())).toEqual(new Set(['first']));
+  });
+
+  it('"chat closed" with the ride going on is tried once more, and waits if it says it again', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    chat.mockResolvedValue('open');
     send.mockRejectedValueOnce(closed());
     expect(await queue.send(item('again'))).toBe('sent');
     send.mockRejectedValueOnce(closed()).mockRejectedValueOnce(closed());
-    expect(await queue.send(item('really-closed'))).toBe('rejected');
+    expect(await queue.send(item('twice'))).toBe('waiting');
+    expect(d.ids()).toEqual(['twice']);
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['over', 'not_mine'] as const)('"chat closed" drops the message when the ride is %s', async (state) => {
+    const d = device();
+    chat.mockResolvedValue(state);
+    send.mockRejectedValue(closed());
+    expect(await queueOn(d).send(item('first'))).toBe('rejected');
+    await vi.waitFor(() => expect(d.ids()).toEqual([]));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a ride that is not theirs now is asked for, and only then the chat counts as over', async () => {
+    const d = device();
+    let ask: () => Promise<void> = async () => { chat.mockResolvedValue('open'); };
+    const queue = createChatQueue(NAME, d.storage, () => ask());
+    chat.mockResolvedValue('not_mine');
     send.mockRejectedValueOnce(closed());
-    expect(await queue.send(item('no'))).toBe('rejected');
-    send.mockRejectedValueOnce(new Error('offline'));
-    expect(await queue.send(item('offline'))).toBe('waiting');
-    expect(asked).toEqual(['again', 'really-closed', 'no']);
-    expect(send).toHaveBeenCalledTimes(6);
+    expect(await queue.send(item('given-back'))).toBe('sent');
+
+    chat.mockResolvedValue('not_mine');
+    ask = async () => { throw new Error('heartbeat: failed'); };
+    send.mockRejectedValueOnce(closed());
+    expect(await queue.send(item('not-asked'))).toBe('waiting');
+    expect(d.ids()).toEqual(['not-asked']);
+
+    ask = async () => {};
+    send.mockRejectedValue(closed());
+    expect(await queue.send(item('gone'))).toBe('rejected');
+    await queue.drain(); // the one that waited was asked for too
+    await vi.waitFor(() => expect(d.ids()).toEqual([]));
+  });
+
+  it('a message the server can never save is dropped without asking about the ride', async () => {
+    const d = device();
+    send.mockRejectedValueOnce(new AppError('too long', 'CHAT_MESSAGE_LENGTH'));
+    expect(await queueOn(d).send(item('long'))).toBe('rejected');
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('the open chat hears only about its ride and its account', async () => {

@@ -37,9 +37,20 @@ layout. It tries when the app opens with a session, when the connection
 returns, when the app comes back to the front, and by itself after 5, 15, 30
 and then every 60 seconds while something waits. The open chat only watches
 the queue: it shows what waits for that ride and account as pending bubbles.
-A pending bubble does not imply server acceptance. A closed chat or invalid
-message is a final error and is not retried. The open chat says it; with the
-chat closed, a notice says it and leads to the chat.
+A pending bubble does not imply server acceptance.
+
+A message leaves the device only when the server saved it or can never take
+it: an invalid message, or a chat that is over. "Chat closed" alone does not
+say the second one, so `chatService.getChatState` asks what the ride is for
+this person (`_ride_context_for_caller`, the function the guard itself uses).
+Over is a ride that ended or that is no longer theirs. While the ride looks for
+a driver again, or the server does not answer, the message waits. The driver
+app first sends a heartbeat for a ride that is not his now, because that gives
+back a ride released by silence (00686); a heartbeat that failed says nothing.
+A stored message that could not be read also waits and is tried again.
+
+What was dropped is said by the open chat; with the chat closed, a notice says
+it and leads to the chat.
 
 For QA use a synthetic ride. Check each party's pickup suggestions before
 and after starting it. Switch the browser to English and compare a preset

@@ -41,16 +41,38 @@ The open chat owned the queue. Seen on the emulator:
 - A message that was saved but could not be read back keeps its bubble until the
   row comes; it disappeared.
 - Driver: after 12 minutes without data the server releases the ride, its chat
-  answers "closed", and the next heartbeat gives the ride back (00686). With
-  that ride still on the phone, the app sends the heartbeat and tries once more
-  before dropping the message.
+  answers "closed", and the next heartbeat gives the ride back (00686). The app
+  sends that heartbeat before dropping the message (see the next section).
 - While the account changes, the next one's messages wait for its own start,
   and a notice never quotes another account's message.
 - A listing that failed is not an empty queue: the timer stays.
 - Messages of two rides refused together are both counted in the notice.
 - A message saved while an older copy of the thread was loading stays on screen.
 
+## After the first cross-review
+
+Three ways to lose or hold a message, one rule: it goes only when the server
+saved it or the chat is known to be over. Not knowing is waiting.
+
+- "Chat closed" no longer drops anything by itself. The queue asks the server
+  what the ride is for this person: ended, going on, looking for a driver
+  again, or not theirs. Only the first and the last drop the message; an
+  unanswered question keeps it.
+- The driver's ride given back by a heartbeat needs nothing loaded on the phone:
+  the driver is read from the server, so it works while the app is opening. A
+  heartbeat that did not reach the server keeps the message, and so does a read
+  of the driver that failed or came back empty (sent without a session, it does).
+- The same for the rider and the web: a ride released or cancelled by its
+  driver looks for another one, and the message goes out when the chat opens.
+- An entry, or the old list, that could not be read keeps the timer.
+- With the old list half moved, a message already sent or refused is not written
+  again from it: its notice came back on every try.
+
 ## Limits
+
+- If the heartbeat reaches the server but giving the ride back fails inside it,
+  the ride looks like somebody else's and the message is dropped, with its
+  notice. The server logs it as `reclaim_failed`.
 
 - One request at a time, oldest first, so messages arrive in order. A new one
   waits for the request that is on its way (30 s at most each).

@@ -61,6 +61,8 @@ const stored = async () => (await AsyncStorage.getAllKeys()).filter((k) => k.sta
 let backend: FakeSupabase;
 let sent: string[];
 let answer: (req: FakeRequest) => Response | Promise<Response>;
+/** What the server says of the ride: its status, or null when it is not this person's. */
+let rideStatus: string | null;
 let foreground: ((state: string) => void)[];
 
 const saved = (req: FakeRequest) => json({
@@ -82,6 +84,7 @@ function App() {
 beforeEach(async () => {
   sent = [];
   answer = saved;
+  rideStatus = 'completed';
   foreground = [];
   network(true);
   vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (state: string) => void) => {
@@ -91,6 +94,7 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
   backend.onPath('/rest/v1/rpc/', () => json(0));
+  backend.onPath('/rest/v1/rpc/_ride_context_for_caller', () => json(rideStatus ? [{ caller_role: 'driver', ride_status: rideStatus, other_user_id: OTHER.id }] : []));
   backend.onPath('/rest/v1/ride_messages', (req) => {
     if (req.method !== 'POST') return restRowsResponse(req, []);
     sent.push((req.body as { body: string }).body);
@@ -230,23 +234,70 @@ describe('Driver app: a message the server will never take', () => {
     expect(vi.mocked(Toast.show).mock.calls.map(([t]) => t.text1)).toEqual(['El chat de este viaje ya se cerró.']);
   });
 
-  it('back after a long time without data, the ride returns with a heartbeat and the message goes out', async () => {
-    // 00686: released by silence, the chat answers "closed" until the next heartbeat.
-    const beats: unknown[] = [];
-    backend.onPath('/rest/v1/rpc/driver_heartbeat', (req) => { beats.push(req.body); answer = saved; return json(null); });
-    answer = chatClosed;
-    useDriverStore.setState({ profile: { id: 'driver-1' } as never });
-    useDriverRideStore.setState({ activeTrip: { id: RIDE_ID } as never });
-    try {
+  describe('released by silence: the ride comes back with a heartbeat (00686)', () => {
+    // As on opening the app: nobody has loaded the profile or the trip yet.
+    let beats: unknown[];
+    let beat: () => Response;
+    let profile: (req: FakeRequest) => Response;
+    const giveBack = () => { rideStatus = 'accepted'; answer = saved; return json(null); };
+
+    beforeEach(async () => {
+      expect(useDriverStore.getState().profile).toBeNull();
+      expect(useDriverRideStore.getState().activeTrip).toBeNull();
+      beats = [];
+      beat = giveBack;
+      profile = (req) => restRowsResponse(req, [{ id: 'driver-1', user_id: ME.id }]);
+      backend.onPath('/rest/v1/driver_profiles', (req) => profile(req));
+      backend.onPath('/rest/v1/rpc/driver_heartbeat', (req) => { beats.push(req.body); return beat(); });
+      answer = chatClosed;
+      rideStatus = null;
       await store(waiting('a', 'Ya llego'));
+    });
+    const keys = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_messages') && r.method === 'POST')
+      .map((r) => (r.body as { client_key: string }).client_key);
+    const again = () => { network(false); network(true); };
+
+    it('and the message goes out', async () => {
       await renderScreen(App);
       await vi.waitFor(async () => expect(await stored()).toEqual([]));
       expect(beats).toEqual([{ p_driver_id: 'driver-1' }]);
       expect(sent).toEqual(['Ya llego', 'Ya llego']);
       expect(Toast.show).not.toHaveBeenCalled();
-    } finally {
-      useDriverStore.setState(useDriverStore.getInitialState());
-      useDriverRideStore.setState(useDriverRideStore.getInitialState());
-    }
+    });
+
+    it.each([
+      ['the heartbeat', () => { beat = unavailable; }, () => { beat = giveBack; }],
+      ['a read of the driver that comes back empty', () => { profile = emptyRestResponse; }, () => { profile = (req) => restRowsResponse(req, [{ id: 'driver-1' }]); }],
+      ['the reading of the driver', () => { profile = unavailable; }, () => { profile = (req) => restRowsResponse(req, [{ id: 'driver-1' }]); }],
+    ])('with %s failing the message stays, and goes out once later under the same key', async (_, fail, recover) => {
+      fail();
+      await renderScreen(App);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      await flush();
+      again();
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      await flush();
+      expect(await stored()).toHaveLength(1);
+      expect(Toast.show).not.toHaveBeenCalled();
+
+      recover();
+      again();
+      await vi.waitFor(async () => expect(await stored()).toEqual([]));
+      expect(answer).toBe(saved);
+      expect(new Set(keys())).toEqual(new Set(['a']));
+      const total = sent.length;
+      again();
+      await flush();
+      expect(sent).toHaveLength(total);
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+
+    it('when somebody else has it now, the message is not sent and the app says it', async () => {
+      beat = () => json(null);
+      await renderScreen(App);
+      await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(1));
+      expect(await stored()).toEqual([]);
+      expect(sent).toEqual(['Ya llego']);
+    });
   });
 });
