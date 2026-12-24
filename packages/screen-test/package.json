@@ -26,6 +26,7 @@
       "types": "./src/config.d.mts",
       "default": "./src/config.mjs"
     },
+    "./expo-audio": "./src/stubs/expo-audio.ts",
     "./expo-router": "./src/stubs/expo-router.ts",
     "./datetimepicker": "./src/stubs/datetimepicker.tsx",
     "./safetyHistory": "./src/safetyHistory.ts",

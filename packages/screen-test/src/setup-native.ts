@@ -7,6 +7,7 @@ import { cleanupScreens } from './dom';
 import { setSearchParams } from './stubs/expo-router';
 import { clearSecureStore } from './stubs/expo-secure-store';
 import { resetFakeLocation } from './stubs/expo-location';
+import { resetAudioPlayers } from './stubs/expo-audio';
 import { resetSafeAreaInsets } from './safeAreaInsets';
 import { clearNetworkAttempts, FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL, installNoNetwork } from './noNetwork';
 
@@ -35,6 +36,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   clearSecureStore();
   resetFakeLocation();
+  resetAudioPlayers();
   resetSafeAreaInsets();
 });
 
