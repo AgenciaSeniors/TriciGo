@@ -1,5 +1,5 @@
 import type { ApprovalBonus } from '@tricigo/api';
-import { formatCUP } from '@tricigo/utils';
+import { formatTRC } from '@tricigo/utils';
 
 /** The toast after approving a driver: the approval, plus what happened to the approval bonus (00686). */
 export interface ApprovalToast {
@@ -22,7 +22,7 @@ export function approvalToast(bonus: ApprovalBonus | null): ApprovalToast {
         type: 'success',
         key: 'drivers.approved_bonus_paid',
         defaultValue: 'Conductor aprobado. Se le acreditaron {{amount}} de bono.',
-        values: { amount: formatCUP(bonus.amountCup ?? 0) },
+        values: { amount: formatTRC(bonus.amountCup ?? 0) },
       };
     case 'already_paid':
       return {

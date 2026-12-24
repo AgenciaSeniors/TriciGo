@@ -3193,7 +3193,7 @@
     "col_drivers_bonus_paid": "Driver bonuses",
     "csv_driver_bonus_cup": "Driver balance (CUP)",
     "csv_drivers_bonus_paid": "Drivers paid the bonus",
-    "csv_driver_bonus_paid_cup": "Bonuses paid (CUP)"
+    "csv_driver_bonus_paid_cup": "Bonuses paid (TriciCoin)"
   },
   "launch_pulse": {
     "seg_no_offer": "No offer",
