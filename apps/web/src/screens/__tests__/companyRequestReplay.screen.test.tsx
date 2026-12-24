@@ -508,3 +508,15 @@ it.each(routes)('TG251 accepts an edited contact after interruption before commi
   expect(screenText()).not.toContain(tr('web:corporate_request.result_conflict_note'));
   expect(server.committed).toHaveLength(1);
 });
+
+it.each(routes)('TG251 sends the monthly rides as a whole number at $route', async ({ Page, name }) => {
+  const server = await companyRequestServer('none');
+  await renderScreen(Page);
+  await waitFor(() => getField(name));
+  const field = Array.from(document.querySelectorAll('input')).find(input => /^Ej: (80|200)$/.test(input.placeholder))!;
+  await typeInto(field, '1.500');
+  expect(field.value).toBe('1500');
+  await fillAndSend(name);
+  await waitFor(() => expect(server.submissions()).toHaveLength(1));
+  expect(server.submissions()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 1500);
+});
