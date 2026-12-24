@@ -847,7 +847,7 @@ describe('notificationService', () => {
 
   describe('createInboxNotification', () => {
     it('inserts notification with data', async () => {
-      const notif = { id: 'n-new', user_id: 'user-1', type: 'ride_completed', title: 'Done', body: 'Trip done', data: { ride_id: 'r-1' }, read: false, created_at: '2026-03-13T10:00:00Z' };
+      const notif = { id: 'n-new', user_id: 'user-1', type: 'ride', title: 'Done', body: 'Trip done', data: { ride_id: 'r-1' }, read: false, created_at: '2026-03-13T10:00:00Z' };
       const mockSingle = vi.fn().mockResolvedValue({ data: notif, error: null });
       const mockSelectFn = vi.fn().mockReturnValue({ single: mockSingle });
       const mockInsert = vi.fn().mockReturnValue({ select: mockSelectFn });
@@ -855,13 +855,13 @@ describe('notificationService', () => {
       mockFrom.mockReturnValueOnce({ insert: mockInsert });
 
       const result = await notificationService.createInboxNotification(
-        'user-1', 'ride_completed', 'Done', 'Trip done', { ride_id: 'r-1' },
+        'user-1', 'ride', 'Done', 'Trip done', { ride_id: 'r-1' },
       );
 
       expect(mockFrom).toHaveBeenCalledWith('notifications');
       expect(mockInsert).toHaveBeenCalledWith({
         user_id: 'user-1',
-        type: 'ride_completed',
+        type: 'ride',
         title: 'Done',
         body: 'Trip done',
         data: { ride_id: 'r-1' },

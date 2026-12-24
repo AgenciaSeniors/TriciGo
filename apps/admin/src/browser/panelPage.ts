@@ -101,6 +101,22 @@ export const waitingRides = (n: number) => Array.from({ length: n }, (_, i) => (
   ...(i < n - 1 && { owner_id: '00000000-0000-4000-8000-000000000001', owner_name: 'Yo' }),
 }));
 
+const service = (slug: string, name_es: string, prices: [number, number, number, number], is_active = true) => ({
+  id: slug, slug, name_es, name_en: name_es, is_active, max_passengers: 4,
+  base_fare_cup: prices[0], per_km_rate_cup: prices[1], per_minute_rate_cup: prices[2], min_fare_cup: prices[3],
+});
+/** The rows of Tipos de servicio and Zonas operativas, with the longest names and the largest prices. */
+const SERVICES = [
+  service('auto_confort', 'Auto Confort', [1234567, 24500, 9800, 29400]),
+  service('bicicleta_envio', 'Bicicleta de mensajería', [464, 220, 0, 464]),
+  service('moto_deportiva', 'Moto Deportiva', [500, 275, 0, 380], false),
+  service('triciclo_basico', 'Triciclo Eléctrico', [1456, 295, 0, 1250]),
+];
+const ZONES = [
+  { id: 'z1', name: 'Aeropuerto Internacional José Martí (terminales 1, 2 y 3)', type: 'operational', is_active: true },
+  { id: 'z2', name: 'Playas del Este', type: 'restricted', is_active: false },
+];
+
 export const METRICS = {
   active_rides: 3, searching_rides: 1, total_rides_today: 40, open_incidents: 2, completed_today: 20, canceled_today: 4,
   online_with_signal: 12, commission_today: 1234567, drivers_to_review: 5, unfinished_signups: 824, pending_businesses: 1,
@@ -133,6 +149,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
     get_admin_dashboard_metrics: METRICS,
     ops_vehicles_to_review: 4,
     admin_support_waiting_rides_v2: waitingRides(waiting),
+    service_type_configs: SERVICES,
+    zones: ZONES,
     ...answers,
   };
   await context.route('**/*', async (route) => {

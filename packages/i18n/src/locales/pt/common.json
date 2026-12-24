@@ -94,7 +94,9 @@
   },
   "sheet": {
     "handle_label": "Altura do painel",
-    "handle_hint": "Arraste para cima ou para baixo para aumentar ou diminuir."
+    "handle_hint": "Arraste para cima ou para baixo para aumentar ou diminuir.",
+    "show_again": "Mostrar o painel",
+    "show_again_hint": "Use só se o painel não aparecer na tela."
   },
   "loading": "Carregando...",
   "loading_slow": "A conexão está lenta. Ainda carregando...",
@@ -1303,6 +1305,10 @@
     "syncing_changes_one": "Sincronizando {{count}} alteração...",
     "syncing_changes_many": "Sincronizando {{count}} alterações...",
     "syncing_changes_other": "Sincronizando {{count}} alterações...",
+    "waiting_one": "{{count}} pendente · tentaremos de novo",
+    "waiting_many": "{{count}} pendentes · tentaremos de novo",
+    "waiting_other": "{{count}} pendentes · tentaremos de novo",
+    "attempts": "{{current}} de {{total}} tentativas",
     "action_ride_cancel": "Cancelar viagem",
     "action_ride_complete": "Finalizar viagem",
     "action_review_submit": "Enviar avaliação",

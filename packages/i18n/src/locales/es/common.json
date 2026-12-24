@@ -94,7 +94,9 @@
   },
   "sheet": {
     "handle_label": "Altura del panel",
-    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo."
+    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo.",
+    "show_again": "Mostrar el panel",
+    "show_again_hint": "Úsalo solo si el panel no aparece en la pantalla."
   },
   "loading": "Cargando...",
   "loading_slow": "La conexión está lenta. Seguimos cargando...",
@@ -1303,6 +1305,10 @@
     "syncing_changes_one": "Sincronizando {{count}} cambio...",
     "syncing_changes_many": "Sincronizando {{count}} cambios...",
     "syncing_changes_other": "Sincronizando {{count}} cambios...",
+    "waiting_one": "{{count}} pendiente · volveremos a intentarlo",
+    "waiting_many": "{{count}} pendientes · volveremos a intentarlo",
+    "waiting_other": "{{count}} pendientes · volveremos a intentarlo",
+    "attempts": "{{current}} de {{total}} intentos",
     "action_ride_cancel": "Cancelar viaje",
     "action_ride_complete": "Finalizar viaje",
     "action_review_submit": "Enviar reseña",

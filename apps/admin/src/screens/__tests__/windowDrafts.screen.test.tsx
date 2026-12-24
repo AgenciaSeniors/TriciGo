@@ -223,6 +223,41 @@ describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, conf
   });
 });
 
+// A rejected company reads its reason. The server refuses one of fewer than 3 characters only for a
+// fleet (ops_review_fleet_account): any other company was rejected or suspended with an empty one.
+describe.each([
+  ['rejecting a company', 'Rechazar', company('pending'), false, 'faltan papeles', { status: 'rejected', suspended_reason: 'faltan papeles' }],
+  ['rejecting a fleet request', 'Rechazar', company('pending'), true, 'faltan papeles', { p_decision: 'rejected', p_reason: 'faltan papeles' }],
+  ['suspending a company', 'Suspender', company('approved'), false, 'no pagó', { status: 'suspended', suspended_reason: 'no pagó' }],
+] as const)('%s', (_name, action, row, fleet, reason, sent) => {
+  it('needs a reason, and sends it without the spaces around it', async () => {
+    const writes: FakeRequest[] = [];
+    const write = (req: FakeRequest) => { writes.push(req); return json(fleet ? { success: true } : null); };
+    backend.onPath('/rest/v1/corporate_accounts', (req) => (req.method === 'PATCH' ? write(req) : restRowsResponse(req, [row])));
+    backend.onPath('/rest/v1/driver_fleets', (req) => restRowsResponse(req, fleet ? [{ id: 'f-1', corporate_account_id: 'x-1', vehicle_types: [], operating_zones: [] }] : []));
+    backend.onPath('/rest/v1/rpc/ops_review_fleet_account', write);
+    await open(BusinessPage);
+    await waitFor(() => expect(queryAllButtons(action).length).toBeGreaterThan(0));
+    await press(queryAllButtons(action)[0]!);
+    const confirm = () => [...dialog()!.querySelectorAll('button')].find((b) => b.textContent!.trim() === action)!;
+    const field = () => dialog()!.querySelector('textarea')!;
+
+    for (const blank of ['', '   ', '\n', ' a ']) {
+      await typeInto(field(), blank);
+      expect(confirm().disabled, JSON.stringify(blank)).toBe(true);
+    }
+    await press(confirm());
+    expect(writes).toHaveLength(0);
+
+    await typeInto(field(), `  ${reason} \n`);
+    expect(confirm().disabled).toBe(false);
+    await press(confirm());
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.body).toMatchObject(sent);
+  });
+});
+
 // A window closes when its answer arrives, and the page then reads its list again. Whatever comes
 // after that belongs to the past: it neither closes, empties nor holds the window opened meanwhile.
 describe('a late answer', () => {
