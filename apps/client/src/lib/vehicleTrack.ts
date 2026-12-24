@@ -235,7 +235,13 @@ export function trackVehicle(
   const cached = sample.cached ?? false;
   if (path) {
     const lastM = samePath ? prev!.behindM : hintM;
-    const { alongM: rawM, offM } = placeOnPath(path, sample.position, lastM);
+    const near = placeOnPath(path, sample.position, lastM);
+    // Coming back from a stop by the same street, the nearest place is the way out again: the vehicle
+    // was drawn going back to the start and the street it had driven came back with it.
+    const further = samePath && hintM !== null && hintM > prev!.behindM ? placeOnPath(path, sample.position, hintM) : null;
+    const comesBack = further !== null && further.offM <= ON_LINE_M && further.alongM >= prev!.behindM
+      && further.alongM - near.alongM > WANDER_M && sameStretch(further.alongM - prev!.behindM, metres, ms);
+    const { alongM: rawM, offM } = comesBack ? further : near;
     const wasOnLine = samePath && prev!.alongM !== null;
     if (offM <= (wasOnLine ? OFF_LINE_M : ON_LINE_M)) {
       if (samePath && !believed && !sameStretch(Math.abs(rawM - prev!.behindM), metres, ms)) {
@@ -243,7 +249,7 @@ export function trackVehicle(
         // between is behind, the next sample has to say.
         return { ...offLine(prev, sample), path, alongM: null, behindM: prev!.behindM, way: prev!.way, turnedM: prev!.turnedM, guessed, doubt };
       }
-      const { alongM, way, turn } = samePath && !confirmed && !prev!.cached
+      const { alongM, way, turn } = samePath && !confirmed && !prev!.cached && !comesBack
         ? alongStreet(prev!, sample, path, rawM)
         : { alongM: rawM, way: 1 as const, turn: null };
       const faced = samePath ? prev!.faces : 1;

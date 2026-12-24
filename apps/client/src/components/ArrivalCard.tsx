@@ -11,13 +11,15 @@ interface ArrivalCardProps {
   driverAvatarUrl?: string | null;
   vehiclePlate?: string | null;
   vehicleDescription?: string;
-  /** Height it has without covering what is above it. Null: not known yet. */
+  /** Height it has without covering the buttons above it. Null: not known yet. */
   room?: number | null;
   onDismiss: () => void;
 }
 
 /** What the card takes with letters of the normal size, its margin included. */
 const FULL_HEIGHT = 360;
+/** The same for the card of a small phone. */
+const COMPACT_HEIGHT = 228;
 /** It is there for five seconds and says what the panel says: its letters grow up to here. */
 const MAX_FONT_SCALE = 1.3;
 
@@ -33,7 +35,8 @@ export function ArrivalCard({
 }: ArrivalCardProps) {
   const { t } = useTranslation('rider');
   const { fontScale } = useWindowDimensions();
-  const compact = room !== null && room < FULL_HEIGHT * Math.min(MAX_FONT_SCALE, Math.max(1, fontScale || 1));
+  const letters = Math.min(MAX_FONT_SCALE, Math.max(1, fontScale || 1));
+  const compact = room !== null && room < FULL_HEIGHT * letters;
   const slideAnim = useRef(new Animated.Value(300)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const checkScaleAnim = useRef(new Animated.Value(0)).current;
@@ -90,6 +93,10 @@ export function ArrivalCard({
       useNativeDriver: true,
     }).start(() => onDismiss());
   };
+
+  // Not even the small one fits: it would cover the SOS and the call button over the panel, which
+  // already says that the driver is there.
+  if (room !== null && room < COMPACT_HEIGHT * letters) return null;
 
   return (
     <Pressable onPress={handleTap} style={[styles.overlay, compact && styles.overlayCompact]}>

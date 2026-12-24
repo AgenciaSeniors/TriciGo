@@ -89,6 +89,39 @@ describe('on the line', () => {
     expect(later.behindM).toBeCloseTo(1_050, -1);
   });
 
+  // The step between two positions, and how far down the street of the stop the last one before turning came.
+  it.each([[10, 1_000, 600], [30, 3_000, 600], [30, 3_000, 560], [60, 5_000, 560], [110, 10_000, 560], [150, 12_000, 560]])(
+    'coming back from a stop by the same street, a position every %i m: the street already driven is not drawn again', (step, ms, last) => {
+      const outAndBack = routePath([START, north(START, 600), START, east(START, 400)])!;
+      const drives = [];
+      for (let m = 0; m < last; m += step) drives.push(m);
+      for (let m = 1_200 - last; m <= 1_250; m += step) drives.push(m);
+      let track: VehicleTrack | null = null;
+      let furthest = 0;
+      let bar = 0;
+      drives.forEach((m, i) => {
+        const at = i * ms;
+        const position = pointAt(outAndBack, m);
+        // The bar measures a position one render after the map gets it.
+        for (const hint of [bar, m / outAndBack.lengthM]) track = trackVehicle(track, { position, heading: null, at }, outAndBack, hint);
+        bar = m / outAndBack.lengthM;
+        // The phone's noise at a light, not a street of 600 metres.
+        expect(track!.behindM).toBeGreaterThanOrEqual(furthest - 5);
+        furthest = Math.max(furthest, track!.behindM);
+        if (m > 800) {
+          expect(track!.behindM).toBeCloseTo(m, -1);
+          if (m > 810 && m < 1_190) expect(track!.heading).toBeCloseTo(180, 0);
+        }
+      });
+    },
+  );
+
+  it('the bar does not move the vehicle to a stretch where the phone is not', () => {
+    const there = drive([{ position: pointAt(PATH, 300) }]);
+    const next = trackVehicle(there, { position: pointAt(PATH, 330), heading: 0, at: there.at + 3_000 }, PATH, 0.9)!;
+    expect(next.behindM).toBeCloseTo(330, -1);
+  });
+
   it('a new line for the same place starts at the vehicle', () => {
     const before = drive([{ position: pointAt(PATH, 300) }]);
     const live = routePath([pointAt(PATH, 290), CORNER, END])!;

@@ -174,6 +174,16 @@ describe('"¡Tu conductor ha llegado!"', () => {
     }
   });
 
+  // Without the driver's position the panel is short, and with letters at 200 % the SOS over it as well.
+  it('is not drawn where even the small one would cover the SOS and "Llamar": the panel says it', async () => {
+    await open({ status: 'arrived_at_pickup' });
+    await layOut(document.querySelector('[data-testid="ride-panel"]'), { width: 320, height: 170, x: 0, y: 332 });
+    expect(document.querySelector('[data-testid="arrival-card"]')).toBeNull();
+    expect(document.body.textContent).toContain(tr('ride.driver_arrived', { ns: 'rider' }));
+    await layOut(document.querySelector('[data-testid="ride-panel"]'), { width: 320, height: 236, x: 0, y: 332 });
+    expect(document.querySelector('[data-testid="arrival-card"]')).not.toBeNull();
+  });
+
   it('every letter of it can be read', async () => {
     await open({ status: 'arrived_at_pickup' });
     const paper = css(box()).backgroundColor;
