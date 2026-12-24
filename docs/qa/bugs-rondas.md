@@ -1164,6 +1164,12 @@ compare master `373eda8d` and the local patch on `codex/tg-14-profile-help`.
   At 360 × 780 with 32 px root text, the original document reached 488 px
   wide. Verify that the entire email fits and its link still works on a device.
 
+## Before round A · Web Help language restoration · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-431](https://edua56621636.atlassian.net/browse/TG-431) | Web | Search Help for `can` in Spanish and open cancellation. Restoring saved English opens payment methods instead. With the fix, the same question stays open, and none opens when it leaves the results (`helpFaq.screen.test.tsx`). | Medium | en arreglo (`claude/web-account-and-help`) |
+
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1295,6 +1301,12 @@ example. VoiceOver is pending; iOS ignores the link.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
 
+## Before round A · Web Help and rider parity · TG-18 (2026-12-20)
+
+| Jira | App | Reproduction | Severity | Status |
+| --- | --- | --- | --- | --- |
+| [TG-434](https://edua56621636.atlassian.net/browse/TG-434) | Web | Open Profile → Help and expand the first question. Unlike Support, it promises a driver within minutes in all three languages. With the fix, no answer of Help or Support says how fast something happens (`helpPromises.test.ts`). | High | en arreglo (`claude/web-account-and-help`) |
+
 ## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
 
 [**TG-266**](https://edua56621636.atlassian.net/browse/TG-266) · Medium.
@@ -1305,6 +1317,17 @@ passed. See the [reproduction and pending plan](../superpowers/plans/2026-12-18-
 query, question and answer separately with `stripAccents`, as the web does
 ([plan](../superpowers/plans/2026-12-18-tg266-rider-faq-controls.md)). The six
 accent variants now run in every test run. Phone keyboard checks are pending.
+
+## Before round A · Lost items in web Help · TG-18 item 10 (2026-12-20)
+
+[**TG-439**](https://edua56621636.atlassian.net/browse/TG-439) · Medium.
+Open Profile → Help after signing in and expand the lost item question.
+The answer assumes a ride always has a report button. Riders without it
+need the ticket path. With the fix, the answer names both: the report button
+when the ride shows it, and Profile → Support → New ticket when it does not
+(`helpLostItem.screen.test.tsx`).
+**Status** · en arreglo (`claude/web-account-and-help`). Checked in Chromium;
+phone verification pending.
 
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 

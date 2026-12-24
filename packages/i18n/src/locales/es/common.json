@@ -94,9 +94,12 @@
   },
   "sheet": {
     "handle_label": "Altura del panel",
-    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo."
+    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo.",
+    "show_again": "Mostrar el panel",
+    "show_again_hint": "Úsalo solo si el panel no aparece en la pantalla."
   },
   "loading": "Cargando...",
+  "loading_slow": "La conexión está lenta. Seguimos cargando...",
   "error": "Ha ocurrido un error",
   "retry": "Reintentar",
   "cancel": "Cancelar",
