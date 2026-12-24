@@ -48,6 +48,7 @@ vi.mock('@/lib/useAdminUser', () => ({
 // The bell has its own data (metrics, SOS alerts in realtime); it is not what these tests are about.
 vi.mock('@/components/layout/NotificationBell', () => ({ NotificationBell: () => null }));
 
+import { BottomNav } from '@/components/layout/BottomNav';
 import { Header } from '@/components/layout/Header';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
@@ -134,6 +135,39 @@ beforeEach(() => {
     return json({ handed_over: 0, kept: 0, picked_up: 0 });
   });
   backend.onPath('/rest/v1/promotions', () => json([]));
+});
+
+describe('panel landmarks (TG-15)', () => {
+  // The panel ships Spanish. The other two languages exercise the shared catalogs.
+  it.each([
+    ['es', 'super_admin', 'Encabezado del panel', 'Navegación móvil'],
+    ['es', 'admin', 'Encabezado del panel', 'Navegación móvil'],
+    ['es', 'operator', 'Encabezado del panel', 'Navegación móvil'],
+    ['es', 'marketing', 'Encabezado del panel', 'Navegación móvil'],
+    ['en', 'operator', 'Admin header', 'Mobile navigation'],
+    ['pt', 'marketing', 'Cabeçalho do painel', 'Navegação móvel'],
+  ])('names both landmarks in %s for %s', async (language, role, bannerName, navName) => {
+    panel.role = role;
+    nav.pathname = role === 'marketing' ? '/launch-pulse' : '/';
+    await i18n.changeLanguage(language);
+    try {
+      const screen = await renderScreen(() => (
+        <AdminToastProvider>
+          <Header />
+          <BottomNav />
+        </AdminToastProvider>
+      ));
+      const mobile = document.querySelector('nav')!;
+      expect.soft(header().getAttribute('aria-label')).toBe(bannerName);
+      expect.soft(mobile.getAttribute('aria-label')).toBe(navName);
+      const current = mobile.querySelectorAll('a[aria-current="page"]');
+      expect(current).toHaveLength(1);
+      expect(current[0]!.getAttribute('href')).toBe(nav.pathname);
+      await screen.unmount();
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  });
 });
 
 describe('header: one name per page, taken from the menu', () => {

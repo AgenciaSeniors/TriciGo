@@ -12,7 +12,7 @@ import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService, onQueuedWorkSent, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -173,7 +173,7 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
@@ -286,7 +286,7 @@ export default function DriverHelpScreen() {
       </View>
 
       {/* Create Ticket BottomSheet */}
-      <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
 
@@ -297,13 +297,15 @@ export default function DriverHelpScreen() {
               <Pressable
                 key={cat.value}
                 onPress={() => setCategory(cat.value)}
-                className="px-3 py-1.5 rounded-full"
-                style={{ backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: category === cat.value }}
+                className="justify-center px-4 rounded-full"
+                style={{ minHeight: 44, backgroundColor: category === cat.value ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
               >
                 <Text
                   variant="caption"
                   className="font-medium"
-                  style={{ color: category === cat.value ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                  style={{ color: category === cat.value ? colors.brand.black : midnightEmber.screen.text.secondary }}
                 >
                   {t(cat.key)}
                 </Text>
@@ -326,13 +328,13 @@ export default function DriverHelpScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       accessibilityLabel={label}
-                      className="px-3 py-1.5 rounded-full"
-                      style={{ backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
+                      className="justify-center px-4 rounded-full"
+                      style={{ minHeight: 44, backgroundColor: active ? midnightEmber.accent[500] : midnightEmber.screen.bg.sunken }}
                     >
                       <Text
                         variant="caption"
                         className="font-medium"
-                        style={{ color: active ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.secondary }}
+                        style={{ color: active ? colors.brand.black : midnightEmber.screen.text.secondary }}
                       >
                         {label}
                       </Text>

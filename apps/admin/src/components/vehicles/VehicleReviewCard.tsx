@@ -24,6 +24,7 @@ import {
 import type { DriverStatus, VehicleReviewStatus } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
@@ -520,7 +521,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 <button
                   type="button"
                   onClick={() => void reject()}
-                  disabled={busy || reason.trim().length < 3}
+                  disabled={busy || !isReasonValid(reason)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />

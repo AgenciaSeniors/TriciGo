@@ -9,10 +9,12 @@ import { useTranslation } from '@tricigo/i18n';
 import type { WalletTransfer } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -44,6 +46,7 @@ export default function GiftsPage() {
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [freezeModal, setFreezeModal] = useState<{ open: boolean; userId: string; reason: string }>({ open: false, userId: '', reason: '' });
+  const [freezing, setFreezing] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
     action: () => void | Promise<void>;
@@ -89,15 +92,21 @@ export default function GiftsPage() {
     setFreezeModal({ open: true, userId: g.from_user_id, reason: '' });
   };
 
+  const closeFreeze = () => setFreezeModal((p) => ({ ...p, open: false }));
+
   const handleConfirmFreeze = async () => {
-    if (freezeModal.reason.trim().length < 3) return;
+    if (freezing || !isReasonValid(freezeModal.reason)) return;
+    setFreezing(true);
     try {
       await adminService.freezeWallet(freezeModal.userId, freezeModal.reason.trim());
       showToast('success', t('gifts.freeze_success', { defaultValue: 'Billetera congelada' }));
       setFreezeModal({ open: false, userId: '', reason: '' });
       refresh();
     } catch (err) {
+      // The window stays with the reason, to try again.
       showToast('error', getErrorMessage(err));
+    } finally {
+      setFreezing(false);
     }
   };
 
@@ -152,7 +161,7 @@ export default function GiftsPage() {
             <div className="flex flex-col">
               <Link
                 href={`/users/${g.from_user_id}`}
-                className="truncate font-medium text-ink hover:text-primary-600 hover:underline"
+                className="truncate font-medium text-ink hover:text-primary-700 hover:underline dark:hover:text-primary-400"
               >
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
@@ -174,7 +183,7 @@ export default function GiftsPage() {
           <div className="flex flex-col">
             <Link
               href={`/users/${g.to_user_id}`}
-              className="truncate text-ink hover:text-primary-600 hover:underline"
+              className="truncate text-ink hover:text-primary-700 hover:underline dark:hover:text-primary-400"
             >
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
@@ -206,7 +215,7 @@ export default function GiftsPage() {
         header: t('gifts.col_status', { defaultValue: 'Estado' }),
         cell: (g) =>
           g.reversed_at ? (
-            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
+            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-500/10 dark:text-red-400">
               {t('gifts.status_reversed', { defaultValue: 'Revertido' })}
             </span>
           ) : (
@@ -233,7 +242,7 @@ export default function GiftsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('gifts.page_eyebrow', { defaultValue: 'Billeteras · regalos' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('gifts.title', { defaultValue: 'Regalos' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -243,7 +252,7 @@ export default function GiftsPage() {
         <button
           type="button"
           onClick={() => setSendOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-[13px] font-medium text-white hover:bg-primary-700"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-500 px-3.5 py-2 text-[13px] font-medium text-black hover:bg-primary-400"
         >
           <Plus className="h-4 w-4" />
           {t('gifts.send_button', { defaultValue: 'Enviar regalo' })}
@@ -251,7 +260,7 @@ export default function GiftsPage() {
       </div>
 
       <h2 className="text-sm font-medium text-ink">{t('gifts.summary_all')}</h2>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={KPI_GRID}>
         <KpiCard label={t('gifts.kpi_total', { defaultValue: 'Total regalos' })} value={stats ? String(stats.total_gifts) : unavailable} />
         <KpiCard
           label={t('gifts.kpi_reversed', { defaultValue: 'Revertidos' })}
@@ -281,6 +290,8 @@ export default function GiftsPage() {
           title: t('gifts.empty_title', { defaultValue: 'Sin regalos' }),
           body: t('gifts.empty_body', { defaultValue: 'Todavía nadie envió un regalo. Cuando suceda, vas a verlo aquí.' }),
         }}
+        filtered={filters.tab !== 'all'}
+        onClearFilters={() => filter({ tab: 'all' })}
         sort={sort}
         onSortChange={setSort}
         pagination={pagination}
@@ -324,49 +335,32 @@ export default function GiftsPage() {
         onCancel={() => setConfirmModal((prev) => ({ ...prev, open: false }))}
       />
 
-      {freezeModal.open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
-          onClick={() => setFreezeModal((p) => ({ ...p, open: false }))}
-        >
-          <div className="admin-card my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h3 className="font-display text-[18px] font-semibold text-ink">
-              {t('gifts.freeze_title', { defaultValue: 'Congelar billetera' })}
-            </h3>
-            <p className="mt-0.5 text-[12.5px] text-ink-muted">
-              {t('gifts.freeze_help', { defaultValue: 'El emisor no podrá enviar regalos ni gastar su saldo hasta descongelar.' })}
-            </p>
-            <label className="mt-4 flex flex-col gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                {t('gifts.freeze_reason', { defaultValue: 'Motivo (obligatorio)' })}
-              </span>
-              <textarea
-                value={freezeModal.reason}
-                onChange={(e) => setFreezeModal((p) => ({ ...p, reason: e.target.value }))}
-                rows={3}
-                className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink focus:border-primary-500 focus:outline-none resize-none"
-              />
-            </label>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setFreezeModal((p) => ({ ...p, open: false }))}
-                className="rounded-lg border border-line bg-surface px-4 py-2 text-[13px] font-medium text-ink hover:bg-surface-sunken"
-              >
-                {t('gifts.cancel', { defaultValue: 'Cancelar' })}
-              </button>
-              <button
-                type="button"
-                disabled={freezeModal.reason.trim().length < 3}
-                onClick={handleConfirmFreeze}
-                className="rounded-lg bg-red-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                {t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <AdminDialog
+        open={freezeModal.open}
+        title={t('gifts.freeze_title', { defaultValue: 'Congelar billetera' })}
+        description={t('gifts.freeze_help', { defaultValue: 'El emisor no podrá enviar regalos ni gastar su saldo hasta descongelar.' })}
+        onClose={closeFreeze}
+        busy={freezing}
+        actions={
+          <>
+            <DialogButton onClick={closeFreeze} disabled={freezing}>{t('gifts.cancel', { defaultValue: 'Cancelar' })}</DialogButton>
+            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || !isReasonValid(freezeModal.reason)}>
+              {freezing ? t('common.processing') : t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
+            </DialogButton>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-ink">{t('gifts.freeze_reason', { defaultValue: 'Motivo (obligatorio)' })}</span>
+          <textarea
+            value={freezeModal.reason}
+            onChange={(e) => setFreezeModal((p) => ({ ...p, reason: e.target.value }))}
+            rows={3}
+            disabled={freezing}
+            className="resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:opacity-60 sm:text-sm"
+          />
+        </label>
+      </AdminDialog>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -63,7 +63,7 @@ export function useRideInit() {
     // lookup (every 20 s, and on coming back to the app) and close the form (TG-10 review v2, B1).
     const needsSlots = (state: ReturnType<typeof useRideStore.getState>) => state.activeRide
       ? state.activeRide.customer_id === userId && state.activeRide.requester_rides_along === false
-      : (state.flowStep === 'selecting' || state.flowStep === 'reviewing')
+      : state.flowStep === 'selecting'
         && Object.values(state.activeRidesById).some((ride) => ride.customer_id === userId);
     const followSlots = () => {
       if (stopped || trackingSlots) return;
@@ -159,8 +159,8 @@ export function useRideActions() {
   // NOTE: there is deliberately no polling timer here any more. The ride
   // status poll, the search heartbeat and the rider's in-app feedback all
   // live in useRideInit's watcher, which is mounted once in app/_layout.tsx.
-  // A timer created here would be owned by ReviewingView/SelectingView and
-  // killed on their unmount — which is exactly how the old one died.
+  // A timer created here would be owned by SelectingView and killed on its
+  // unmount — which is exactly how the old one died.
   const searchRetryCountRef = useRef(0);
   const searchStartTimeRef = useRef(0);
 
@@ -252,8 +252,8 @@ export function useRideActions() {
     }
     // TG-357: same for a trip over the longest ride priced. getLocalFareEstimate
     // refuses it (RIDE_TOO_FAR) and "Reintentar" could not change that; the sheet
-    // says to change the pickup or the destination (isTooFarToRide, same rule).
-    if (dist > RIDE_CONFIG.MAX_DISTANCE_M) {
+    // says what to change (tooFarToRide, same rule: the stops count, TG-397).
+    if (rideTooFarCause([draft.pickup.location, ...pricedStops(draft), draft.dropoff.location])) {
       noFares();
       setError(null);
       return;
@@ -340,7 +340,7 @@ export function useRideActions() {
     const primary = priceOf(primarySlug);
     otherSlugs.forEach((slug) => { void priceOf(slug); });
 
-    // Auto-estimate stays on 'selecting' — inline prices, no ReviewingView transition
+    // Auto-estimate stays on 'selecting': the prices show inline.
     await primary;
   }, [draft, setError, setPromoResult, setFare, dropFares, setPendingFares, clearFares]);
 
@@ -409,7 +409,7 @@ export function useRideActions() {
       });
       if (isStale()) return;
       // The service returns the RAW error key ('already_used', 'first_ride_only',
-      // …) — untranslated it rendered literally in ReviewingView. Map to copy.
+      // …) — untranslated it would render literally. Map to copy.
       const errorMsgs: Record<string, string> = {
         invalid: i18next.t('rider:ride.promo_invalid'),
         expired: i18next.t('rider:ride.promo_error_expired', { defaultValue: 'Código expirado' }),

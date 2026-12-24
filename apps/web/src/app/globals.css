@@ -110,6 +110,12 @@
   --bg-hover: #f5f5f5;
   /* The track of a switch that is off; its knob is white in both themes. */
   --switch-off: #e5e5e5;
+  /* One gray for both themes (TG-17). --line is the edge of a card and the line
+     between its rows: --border and --border-light do not show on a dark card.
+     --control-line outlines a field, an outline button or a switch that is off,
+     at 3:1 or more on every background (src/__tests__/accountUi.test.tsx). */
+  --line: rgba(128, 128, 148, 0.32);
+  --control-line: #85859a;
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
@@ -358,11 +364,19 @@
 }
 
 body {
-  font-family: var(--font-montserrat), system-ui, sans-serif;
+  font-family: var(--font-inter), system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Browsers draw their own controls in another font unless told not to. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 /* ── Global Focus Styles ─────────────────────── */
@@ -528,6 +542,20 @@ body {
   padding-inline: var(--page-gutter) !important;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* Let the count move below the label when enlarged text fills the row. */
+.nav-mobile-menu a[href="/notifications"] {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.nav-mobile-menu a[href="/notifications"] > .badge-pulse {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 1.5em;
+  /* Leave room above and below for the pulse at 115% on a wrapped row. */
+  margin-block: 0.15em;
 }
 
 /* A size container: the breakpoints below in rem follow the text size
@@ -2519,6 +2547,90 @@ a.bento-tile:hover {
   transition: color var(--transition-fast);
 }
 
+/* The header is sticky: a link reached with Shift+Tab stops below it, not under it (TG-129). */
+.transport-hub a {
+  scroll-margin-block: min(6rem, 35vh) 6px;
+}
+
+/* The prices of an airport trip (TG-129). In rem, so a larger browser font stacks each row
+   before it moves the page sideways; the amount never leaves its currency. */
+.route-fares {
+  container: route-fares / inline-size;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.route-fares table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  font-size: 0.92rem;
+  overflow-wrap: normal;
+}
+
+.route-fares th,
+.route-fares td {
+  padding: 0.55rem min(2vw, 0.75rem);
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.route-fares thead th {
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.route-fares tbody tr {
+  border-top: 1px solid var(--border-light);
+}
+
+.route-fares td {
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.route-fares td,
+.route-fares thead th:not(:first-child) {
+  text-align: right;
+}
+
+@container route-fares (max-width: 20rem) {
+  .route-fares table,
+  .route-fares tbody,
+  .route-fares tr,
+  .route-fares tbody th,
+  .route-fares td {
+    display: block;
+    text-align: left;
+  }
+
+  .route-fares thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .route-fares td {
+    padding-top: 0;
+    white-space: normal;
+  }
+
+  .route-fares td::before {
+    content: attr(data-vehicle) ': ';
+    font-weight: 500;
+  }
+}
+
+/* Leave room for the focus outline and its offset when tabbing near an edge. */
+.footer-grid .footer-link {
+  scroll-margin-block: 6px;
+}
+
 .footer-link:hover {
   color: var(--primary-text);
 }
@@ -2602,7 +2714,7 @@ a.bento-tile:hover {
 
 /* The two names and divider take 8.75rem in Montserrat (TG-314). */
 .footer-stores {
-  display: inline-block;
+  display: inline-block; /* 8.4rem in Inter */
   white-space: nowrap;
 }
 

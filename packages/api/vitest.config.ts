@@ -54,8 +54,6 @@ export default defineConfig({
       '../../supabase/functions/create-stripe-recharge-intent/*.test.ts',
       // process-stripe-webhook: real handler, external clients mocked and Deno stubbed.
       '../../supabase/functions/process-stripe-webhook/*.test.ts',
-      // create-ride-payment-link: real handler, external clients mocked and Deno stubbed.
-      '../../supabase/functions/create-ride-payment-link/*.test.ts',
       // create-netopia-payment-intent (TG-47): authenticated recharge limits, ownership and NETOPIA request.
       '../../supabase/functions/create-netopia-payment-intent/*.test.ts',
       // create-netopia-recharge-intent (TG-47): public diaspora recharge resolves recipients server-side.

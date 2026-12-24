@@ -133,7 +133,7 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
   }, [canSave, pickupLocation, dropoffLocation, pickupAddress, dropoffAddress, serviceType, paymentMethod, selectedDays, time, userId, t, resetForm, onCreated]);
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} avoidKeyboard>
       {/* Header */}
       <Text variant="h4" className="mb-4">{t('recurring.create')}</Text>
 

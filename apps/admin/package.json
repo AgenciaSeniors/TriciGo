@@ -20,17 +20,20 @@
     "@tricigo/types": "workspace:*",
     "@tricigo/utils": "workspace:*",
     "i18next": "^24.2.2",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.460.0",
     "mapbox-gl": "^3.20.0",
     "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-i18next": "^15.4.1"
+    "react-i18next": "^15.4.1",
+    "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
     "@sentry/nextjs": "^10.78.0",
     "@tricigo/config": "workspace:*",
     "@tricigo/screen-test": "workspace:*",
+    "@types/leaflet": "^1.9.21",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

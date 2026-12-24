@@ -19,10 +19,11 @@ import {
 import { formatCUP, getErrorMessage, promotionLinkStatus, type PromotionLinkStatus } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { PeriodCell } from '@/components/data/PeriodCell';
+import { StatusBadge } from '@/components/data/StatusBadge';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
-import { formatAdminDate } from '@/lib/formatDate';
 
 type Tab = 'promos' | 'referral' | 'acquisition';
 
@@ -103,16 +104,9 @@ function sortRows<T>(rows: T[], sort: SortState | null): T[] {
   });
 }
 
-function StatusPill({ active, activeLabel, inactiveLabel }: { active: boolean; activeLabel: string; inactiveLabel: string }) {
-  return active ? (
-    <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-      {activeLabel}
-    </span>
-  ) : (
-    <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-      {inactiveLabel}
-    </span>
-  );
+/** Whether a promotion can be used now: its switch, its dates and the uses left (TG-142). */
+function promoStatus(p: PromoCodePerformance): PromotionLinkStatus {
+  return promotionLinkStatus({ ...p, current_uses: p.redemptions });
 }
 
 function ActiveSwitch({
@@ -443,7 +437,7 @@ export default function CodePerformancePage() {
 
   const promoTotals = useMemo(
     () => ({
-      active: promos.filter((p) => p.is_active).length,
+      active: promos.filter((p) => promoStatus(p) === 'active').length,
       redemptions: promos.reduce((s, p) => s + p.redemptions, 0),
       completed: promos.reduce((s, p) => s + p.completed, 0),
       discount: promos.reduce((s, p) => s + p.discount_given_cup, 0),
@@ -811,14 +805,8 @@ export default function CodePerformancePage() {
       {
         id: 'is_active',
         header: t('code_performance.col_status', { defaultValue: 'Estado' }),
-        cell: (p) => (
-          <StatusPill
-            active={p.is_active}
-            activeLabel={t('code_performance.status_active', { defaultValue: 'Activa' })}
-            inactiveLabel={t('code_performance.status_inactive', { defaultValue: 'Inactiva' })}
-          />
-        ),
-        width: '110px',
+        cell: (p) => <StatusBadge domain="promotion" status={promoStatus(p)} labelOnly />,
+        width: '150px',
       },
       {
         id: 'redemptions',
@@ -864,13 +852,7 @@ export default function CodePerformancePage() {
       {
         id: 'valid',
         header: t('code_performance.col_valid', { defaultValue: 'Vigencia' }),
-        cell: (p) => (
-          <span className="text-[11px] text-ink-muted">
-            {p.valid_from ? formatAdminDate(p.valid_from) : '—'}
-            <span className="mx-1 text-ink-subtle">→</span>
-            {p.valid_until ? formatAdminDate(p.valid_until) : '∞'}
-          </span>
-        ),
+        cell: (p) => <PeriodCell from={p.valid_from} until={p.valid_until} />,
         hideBelow: 'xl',
       },
     ],
@@ -1181,7 +1163,7 @@ export default function CodePerformancePage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('code_performance.page_eyebrow', { defaultValue: 'Crecimiento · medición' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('code_performance.title', { defaultValue: 'Rendimiento de códigos' })}
         </h1>
         <p className="mt-0.5 text-[12.5px] text-ink-muted">
