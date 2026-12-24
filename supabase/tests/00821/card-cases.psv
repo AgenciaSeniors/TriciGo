@@ -14,6 +14,8 @@ cargo|tricicoin|f|2500|0|0|0|f|2,500 TriciCoin|
 cargo|tricicoin|f|2500|500|0|0|t|2,000 TriciCoin|500 TriciCoin
 cargo|cash|f|2500|0|0|0|f|2,500 CUP|
 passenger|cash|f|2500|250|0|250|f|2,250 CUP|250 CUP
+passenger|cash|f|2500|400|0|0|f|2,100 CUP|
+passenger|tricicoin|f|2500|700|300|0|f|1,800 TriciCoin|
 passenger|tricicoin|f|2500|300|300|0|f|2,200 TriciCoin|
 passenger|tricicoin|f|2500|800|300|0|t|1,700 TriciCoin|500 TriciCoin
 passenger|cash|f|2500|2500|0|0|t|0 CUP|2,500 CUP

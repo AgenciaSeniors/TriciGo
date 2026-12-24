@@ -1679,7 +1679,9 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
 describe('what the trip should leave the driver', () => {
   it.each([
     ['no discount', {}, '2,125'],
-    ['a promotion', { discount_amount_cup: 500 }, '2,125'],
+    ['a promotion', { discount_amount_cup: 500, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }, '2,125'],
+    ['a partner place', { discount_amount_cup: 500, partner_discount_cup: 500 }, '2,125'],
+    ['a discount nobody pays back', { discount_amount_cup: 500 }, '1,700'],
     ['a shared ride', { discount_amount_cup: 500, shared_ride_discount_cup: 500 }, '1,700'],
   ])('with %s', async (_, fields, keeps) => {
     useDriverRideStore.setState({ activeTrip: ride('accepted', fields as Partial<Ride>) });

@@ -753,21 +753,24 @@ export interface DriverExpectedFare {
   coveredCup: number;
 }
 
+export interface DriverExpectedFareRide extends Pick<FareLinesRide, 'estimated_fare_cup' | 'discount_amount_cup' | 'shared_ride_discount_cup'> {
+  promo_code_id?: string | null;
+  partner_discount_cup?: number | null;
+}
+
 /**
  * The offer and the trip say this until the ride is charged; from then on, driverFare. The server
- * pays the driver back a promotion or partner discount (00481, 00560) but not the shared-ride one
- * (00347), so what is left comes from the estimate less only that one. Waiting, a stop or a raise
- * still change it.
+ * pays the driver back a discount with a promotion code or a partner place (00481, 00560), never the
+ * shared-ride one (00347): the same rule as _offer_paid_back_discount_cup (00821). Waiting, a stop or
+ * a raise still change it.
  */
-export function driverExpectedFare(
-  ride: Pick<FareLinesRide, 'estimated_fare_cup' | 'discount_amount_cup' | 'shared_ride_discount_cup'>,
-  commissionRate: number,
-): DriverExpectedFare {
+export function driverExpectedFare(ride: DriverExpectedFareRide, commissionRate: number): DriverExpectedFare {
   const quoted = wholeCup(ride.estimated_fare_cup);
   const discount = Math.min(wholeCup(ride.discount_amount_cup), quoted);
   const share = Math.min(wholeCup(ride.shared_ride_discount_cup), discount);
-  const own = quoted - share;
-  return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup: discount - share };
+  const coveredCup = ride.promo_code_id != null || wholeCup(ride.partner_discount_cup) > 0 ? discount - share : 0;
+  const own = quoted - discount + coveredCup;
+  return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup };
 }
 
 /**

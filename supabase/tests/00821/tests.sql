@@ -55,7 +55,7 @@ SELECT pg_temp.check(format('S%s support, %s %s%s, %s less %s', n, ride_mode, pa
   pg_temp.assign_body(pg_temp.ride('Calle 23', estimated, discount, shared, partner, promo_code, payment_method, is_split, 3200, ride_mode)),
   'Recogida: Calle 23 · ' || fare || COALESCE(' · +' || paid_back || ' de promoción, los paga TriciGo', '') || '. Abre la app.')
 FROM rehearsal.card_case ORDER BY n;
-SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 20)::text FROM rehearsal.card_case), 'true');
+SELECT pg_temp.check('C0 the cases were read', (SELECT (count(*) >= 22)::text FROM rehearsal.card_case), 'true');
 
 -- 1. No discount: the fare as the card writes it.
 SELECT pg_temp.check('T01 new offer, no discount, cash',
