@@ -117,6 +117,7 @@ import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { UnreadBadge } from '@/components/UnreadBadge';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
@@ -2965,12 +2966,14 @@ function IdleView({ online }: { online: boolean }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
           {/* TG-336: at 360 dp the right cluster overflowed (avatar 4 pt from the edge,
               weather touching the logo). The logo keeps its width, the cluster shrinks
-              and keeps 12 dp from the logo; the weather chip is what gives way. */}
+              and keeps 12 dp from the logo; the weather chip is what gives way.
+              The logo is a mark, not a text to read: with large text it stays as it is
+              and leaves its room to the buttons (P35). */}
           <View testID="home-logo" style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 0 }}>
-            <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
+            <Text allowFontScaling={false} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
               Trici
             </Text>
-            <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.accent.orange }}>
+            <Text allowFontScaling={false} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.accent.orange }}>
               Go
             </Text>
           </View>
@@ -3022,20 +3025,13 @@ function IdleView({ online }: { online: boolean }) {
                 accessibilityLabel={t('notifications.title')}
               >
                 <Ionicons name={unreadCount > 0 ? 'notifications' : 'notifications-outline'} size={16} color={tokens.ink.primary} />
-                {unreadCount > 0 && (
-                  // primary[700] (#BF3800), not accent.orange: the 10 px cream count
-                  // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
-                  <View testID="home-unread-badge" style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, maxWidth: 28, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
-                    <Text numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
-                      {unreadCount > 99 ? '99+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
+                <UnreadBadge testID="home-unread-badge" count={unreadCount} />
               </Pressable>
             )}
             {/* Avatar */}
             <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: tokens.accent.orange, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }}>
+              {/* Its circle does not grow, so neither does its letter past what fits. */}
+              <Text maxFontSizeMultiplier={1.3} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }}>
                 {initial}
               </Text>
             </View>

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -9,6 +9,7 @@ import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
 import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
+import { isLargeText } from '@tricigo/ui/largeText';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
 import type { SavedLocation } from '@tricigo/types';
@@ -661,6 +662,9 @@ function AddressSearchInputInner({
   };
 
   const tokens = useTokens();
+  // Four categories to a row; two with large text, or their names were cut
+  // («Hospit…», «Farmac…», P35).
+  const categoryWidth = isLargeText(useWindowDimensions().fontScale) ? '50%' : '25%';
 
   // Presets worth offering are the ones the rider can actually ride to.
   // ALL_PRESETS mixes Havana landmarks with province-capital centers; keep
@@ -1420,7 +1424,7 @@ function AddressSearchInputInner({
                   // The width lives in a plain style object: inside a style
                   // function it was dropped and the grid fell to 6 + 2 items
                   // with the labels touching (QA R4-04).
-                  style={{ width: '25%', alignItems: 'center', paddingVertical: 10 }}
+                  style={{ width: categoryWidth, alignItems: 'center', paddingVertical: 10 }}
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
