@@ -109,6 +109,15 @@ describe('web Profile → Seguridad, "Compartir ahora"', () => {
   });
 });
 
+describe('the browser refuses to share and to copy', () => {
+  it('leaves the link on screen to copy by hand, and counts it as shared', async () => {
+    setNavigator(() => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })), () => Promise.reject(new Error('no')));
+    await renderScreen(SafetyPage);
+    await press(await waitFor(() => getButton('Compartir ahora')));
+    await waitFor(() => expect(screenText()).toContain(tr('track.share_link_manual', { ns: 'web', url: `https://tricigo.com/track/share/${TOKEN}` })));
+  });
+});
+
 // TG-10: it said "Sigue mi viaje" about a ride of someone else.
 describe('what the message says', () => {
   const url = `https://tricigo.com/track/share/${TOKEN}`;

@@ -8,6 +8,7 @@
 // The call never waits for the network. What happened with the rest is said in the panel and stays
 // there: the person comes back to it after the call.
 
+import { useEffect, useRef } from 'react';
 import { incidentService, trustedContactService } from '@tricigo/api';
 import type { RideWithDriver } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -32,6 +33,12 @@ export function SosButton({ available, ride, userId, driverLocation, onOutcome }
   const { t } = useTranslation('web');
   const { confirm, dialog, isOpen } = useConfirmDialog();
   const guest = ride.requester_rides_along === false;
+  // The question can stay open while the car moves on: the contacts get where it is when the person
+  // confirms. When the page loses the position, the last one it had.
+  const lastSeen = useRef<{ driverId: string | null; lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    if (driverLocation) lastSeen.current = { driverId: ride.driver_id, ...driverLocation };
+  }, [driverLocation, ride.driver_id]);
 
   const handleClick = async () => {
     const confirmed = await confirm({
@@ -42,12 +49,13 @@ export function SosButton({ available, ride, userId, driverLocation, onOutcome }
     });
     if (!confirmed) return;
 
-    // The driver's position now, else the pickup, else none: never 0,0 (the SMS then says that the
+    // The driver's last position, else the pickup, else none: never 0,0 (the SMS then says that the
     // position is not known).
     const pickup = typeof ride.pickup_location === 'object'
       ? usablePosition(ride.pickup_location?.latitude, ride.pickup_location?.longitude)
       : null;
-    const at = usablePosition(driverLocation?.lat, driverLocation?.lng) ?? pickup;
+    const seen = lastSeen.current?.driverId === ride.driver_id ? lastSeen.current : driverLocation;
+    const at = usablePosition(seen?.lat, seen?.lng) ?? pickup;
 
     const report = incidentService.createSOSReport({
       ride_id: ride.id,

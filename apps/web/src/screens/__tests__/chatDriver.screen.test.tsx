@@ -68,6 +68,29 @@ it('names, and blocks, the driver the ride has now', async () => {
   await waitFor(() => expect(blocked()).toEqual([SECOND.user]));
 });
 
+it('a new driver does not arrive as already blocked', async () => {
+  // The plate of the first one never came, so who the driver is is read again every turn.
+  backend.onPath('/rest/v1/vehicles', () => json({ message: 'down' }, { status: 503 }));
+  await renderScreen(ChatPage);
+  await waitFor(() => expect(screenText()).toContain('Carlos'));
+  const menu = () => press(getButton(tr('driver_safety.menu_label', { ns: 'web' })));
+  await menu();
+  await press(getButton(tr('block.block_driver')));
+  await waitFor(() => expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull());
+  await press([...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')].at(-1)!);
+  await waitFor(() => expect(screenText()).toContain(tr('block.blocked_ok')));
+
+  // The ride changes driver between the read of its status and the one of its driver.
+  const row = (who: typeof FIRST) => ({ id: RIDE_ID, customer_id: RIDER, driver_id: who.profile, status: 'accepted', service_type: 'triciclo_basico' });
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [row(req.path.includes('select=status') ? FIRST : SECOND)]));
+  driver = SECOND;
+  await advance(20_000);
+  await waitFor(() => expect(screenText()).toContain('Beatriz'));
+  expect(screenText()).not.toContain(tr('block.blocked_ok'));
+  if (queryAllButtons(tr('block.block_driver')).length === 0) await menu();
+  expect(queryAllButtons(tr('block.block_driver'))).toHaveLength(1);
+});
+
 // The status of the ride is read again while it can change, and it says whether the chat can be written in.
 describe('the status of the ride', () => {
   const field = () => document.querySelector('.chat-page input, .chat-page textarea');

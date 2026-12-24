@@ -9,10 +9,11 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount } from '@tricigo/utils';
+import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { mergeRideDetail } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
@@ -23,7 +24,6 @@ import { useSearchingRide } from '../../../hooks/useSearchingRide';
 import { useSearchingDrivers } from '../../../hooks/useSearchingDrivers';
 import { useUnreadChatCount } from '../../../hooks/useUnreadChatCount';
 import { useTripProgress } from '../../../hooks/useTripProgress';
-import { fetchRoute } from '../../../services/geoService';
 import { TipFlow } from '../../../components/TipFlow';
 import { RateDriverCard } from '../../../components/RateDriverCard';
 import { useReadAgain } from '../../../hooks/useReadAgain';
@@ -47,6 +47,7 @@ import { StopPickerMap } from './StopPickerMap';
 import { DeliveryShareButton } from './DeliveryShareButton';
 import { TripShareStatus } from './TripShareStatus';
 import { useRideOfferStats } from './useRideOfferStats';
+import { pointsKey, pointsOf, routeThrough } from './tripWay';
 import { useTripShare } from '../../../hooks/useTripShare';
 import { createShareReadGuard, keepShareToken, rideShareText, shareOrCopy, withoutShareToken } from '../../../lib/rideShare';
 import { useShareAction, wasShared } from '../../../lib/useShareAction';
@@ -70,6 +71,9 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
 
 /** The server takes a rider's cancel in these (and the app offers it in the same ones). */
 const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
+
+/** The stops of a trip are read again this often, whatever Realtime says. */
+const STOPS_READ_MS = 15_000;
 
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
@@ -120,6 +124,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // What to tell the rider when sharing could not finish by itself.
   const [shareProblem, setShareProblem] = useState<{ token: string | null } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  // The ride the person was asked about: a poll never changes the ride of an open question.
   const [cancelExpectation, setCancelExpectation] = useState<RideCancelExpectation | null>(null);
   // Moto Deportiva has a single pilot: after 2 minutes searching, offer a regular moto.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -203,7 +208,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // Trip progress bar (parity con useTripProgress móvil): the pickup→dropoff
   // polyline + total distance, captured once the trip starts so the driver
   // can be projected onto it for a monotonic progress %.
-  const [tripRoute, setTripRoute] = useState<{ coordinates: { latitude: number; longitude: number }[]; distanceM: number } | null>(null);
+  const [tripRoute, setTripRoute] = useState<{ way: string; coordinates: { latitude: number; longitude: number }[]; distanceM: number } | null>(null);
 
   // "Conductor no se mueve" detection (parity con el banner stuck de
   // RideActiveView): track when the driver's coordinates last changed.
@@ -250,8 +255,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const rideStatusRef = useRef(ride?.status);
   rideStatusRef.current = ride?.status;
   // Consecutive "not found" polls (RLS reject / inexistent ride). After a few
-  // we stop the 3s poll so we don't hammer the DB forever for a ride the user
-  // can never see; a transient null still tolerates a couple of retries.
+  // the poll slows down, so it doesn't hammer the DB for a ride the user can
+  // never see; a transient null still tolerates a couple of retries.
   const notFoundStreakRef = useRef(0);
   // A read that started before "Dejar de compartir" finished never changes the
   // ride's link: the network can hold it for seconds and answer with a link the
@@ -295,13 +300,18 @@ function TrackedRide({ rideId, userId, authLoading }: {
               && !(held.status === 'completed' && data.status === 'disputed')) return held;
           }
           if (data.status === 'searching' && data.driver_id) return held;
-          return read.startedBeforeRevoke() ? keepShareToken(held, data) : data;
+          // One read of the driver can fail while the ride arrives: the plate stays, for the same driver and vehicle.
+          const next = mergeRideDetail(held, data);
+          return read.startedBeforeRevoke() ? keepShareToken(held, next) : next;
         });
         setError(null);
         setFailedReads(0);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
         setError('not_found');
+      } else {
+        // Nothing where there was a ride: what is on screen is no longer live.
+        setFailedReads((n) => n + 1);
       }
     } catch {
       if (rideStatusRef.current) setFailedReads((n) => n + 1);
@@ -321,7 +331,19 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // The polling stops when the ride ends. If the read that closed it did not
   // bring who drove, the rating is missing: read it again when the connection
   // or the tab comes back.
-  useReadAgain(fetchRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
+  const driverMissing = ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id;
+  useReadAgain(fetchRide, driverMissing);
+  // Neither may ever come: a read can fail with the connection up.
+  useEffect(() => {
+    if (!driverMissing) return;
+    let wait = 5_000;
+    let timer = setTimeout(function again() {
+      void fetchRide();
+      wait = Math.min(wait * 2, 60_000);
+      timer = setTimeout(again, wait);
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [driverMissing, fetchRide]);
 
   // "Viaje compartido · Dejar de compartir" and the share mark (TG-18, point 7).
   const onShareRevoked = useCallback(() => {
@@ -434,7 +456,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const stops = await rideService.getRideWaypoints(rideId);
     if (mine > reads.shown) {
       reads.shown = mine;
-      setWaypoints(stops);
+      // The same stops are the same list: nothing is drawn or routed again.
+      setWaypoints((shown) => (JSON.stringify(shown) === JSON.stringify(stops) ? shown : stops));
     }
     return stops;
   }, [rideId]);
@@ -620,13 +643,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
     // so the user spent up to 10s on the in-progress screen before the
     // rating screen appeared. Same network cost as mobile, identical UX.
     const TERMINAL = ['completed', 'canceled', 'failed', 'no_driver_found', 'disputed'];
+    let ticks = 0;
     const interval = setInterval(() => {
-      // Stop on a terminal ride, or after 3 straight "not found" polls (the ride
-      // is unreadable/inexistent — RLS won't change, so don't keep hammering).
-      if (TERMINAL.includes(rideStatusRef.current ?? '') || notFoundStreakRef.current >= 3) {
+      if (TERMINAL.includes(rideStatusRef.current ?? '')) {
         clearInterval(interval);
         return;
       }
+      // A ride that nobody finds is asked for once in a while, not every 3 s. It used to stop here,
+      // and a ride found on coming back to the tab was never read again.
+      ticks += 1;
+      if (notFoundStreakRef.current >= 3 && ticks % 10 !== 0) return;
       fetchRide();
     }, 3_000);
     // Re-fetch immediately when the tab/window comes back into focus —
@@ -657,22 +683,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
       setShowStopMap(false);
       setPendingStop(null);
     }
-    // Nothing left to cancel: the driver picked the rider up, or the ride ended.
-    if (ride && !CANCELABLE_STATUSES.includes(ride.status)) setCancelOpen(false);
+    // The ride ended: the page says how. In every other change the question stays, and says that the ride moved on.
+    if (ride && ['completed', 'canceled', 'disputed'].includes(ride.status)) setCancelOpen(false);
   }, [ride?.status]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Polling cannot silently rebind an open confirmation to another assignment/search generation.
-  useEffect(() => {
-    if (cancelOpen && cancelExpectation && ride
-      && (ride.status !== cancelExpectation.status || ride.driver_id !== cancelExpectation.driver_id
-        || (ride.driver_redispatch_at ?? null) !== cancelExpectation.driver_redispatch_at)) setCancelOpen(false);
-  }, [cancelOpen, cancelExpectation, ride]);
 
   useEffect(() => {
     setDynamicEta(null);
     etaReqIdRef.current += 1;
     etaThrottleRef.current = 0;
-    etaTargetRef.current = null;
+    etaWayRef.current = null;
     setTripRoute(null);
     setDriverStuck(false);
     lastMovePosRef.current = null;
@@ -722,7 +741,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // movement, ~30s throttle). Falls back to the static estimate when we have
   // no live position yet.
   const etaThrottleRef = useRef(0);
-  const etaTargetRef = useRef<boolean | null>(null);
+  const etaWayRef = useRef<string | null>(null);
   // Latest-request-wins guard instead of a cleanup `cancelled` flag: the old
   // cleanup aborted the in-flight route fetch on EVERY re-render (deps included
   // the per-poll `ride` object identity), so the ETA promise was discarded
@@ -730,6 +749,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // attempt still consumed the 30s throttle window.
   const etaReqIdRef = useRef(0);
   const rideStatus = ride?.status;
+  // The stops of the trip, in order: all of them, for the planned trip, and the ones the driver has
+  // not marked yet, for the minutes left. Texts, so a read that brings the same stops changes nothing.
+  const tripStops = useMemo(() => [...waypoints].sort((a, b) => a.sort_order - b.sort_order)
+    .flatMap((w) => {
+      const at = usablePosition(w.location?.latitude, w.location?.longitude);
+      return at ? [{ lat: at.latitude, lng: at.longitude, pending: !w.arrived_at && !w.departed_at }] : [];
+    }), [waypoints]);
+  const stopsKey = pointsKey(tripStops);
+  const pendingStopsKey = pointsKey(tripStops.filter((stop) => stop.pending));
   const pickupLatDep = typeof ride?.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLngDep = typeof ride?.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
   const dropoffLatDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
@@ -738,49 +766,53 @@ function TrackedRide({ rideId, userId, authLoading }: {
     if (!rideStatus || !driverLocation || !driverActive) { etaReqIdRef.current += 1; setDynamicEta(null); return; }
     const now = Date.now();
     const inProgress = rideStatus === 'in_progress';
-    // A new target (the trip started) does not wait for the last one's turn.
-    if (etaTargetRef.current === inProgress && now - etaThrottleRef.current < 30_000) return;
-    etaTargetRef.current = inProgress;
-    etaThrottleRef.current = now;
     const target = inProgress ? { lat: dropoffLatDep, lng: dropoffLngDep } : { lat: pickupLatDep, lng: pickupLngDep };
     if (!target.lat || !target.lng) return;
+    // The stops come after the pickup: the way to it goes through none.
+    const way = [...(inProgress ? pointsOf(pendingStopsKey) : []), target];
+    // Another way (the trip started, a stop was added or left behind) does not wait for the last one's turn.
+    if (etaWayRef.current === pointsKey(way) && now - etaThrottleRef.current < 30_000) return;
+    etaWayRef.current = pointsKey(way);
+    etaThrottleRef.current = now;
     const reqId = ++etaReqIdRef.current;
-    fetchRoute({ lat: driverLocation.lat, lng: driverLocation.lng }, target)
+    routeThrough([{ lat: driverLocation.lat, lng: driverLocation.lng }, ...way])
       .then((r) => { if (etaReqIdRef.current === reqId && r) setDynamicEta({ min: Math.max(1, Math.ceil(r.duration_s / 60)), toDropoff: inProgress }); })
       .catch(() => { /* keep last ETA */ });
-  }, [rideStatus, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep]);
+  }, [rideStatus, driverLocation, driverActive, pickupLatDep, pickupLngDep, dropoffLatDep, dropoffLngDep, pendingStopsKey]);
 
-  // Capture the pickup→dropoff polyline once the trip starts so the progress
-  // bar can project the driver onto a fixed path (monotonic %). Fetched a
-  // single time per ride.
+  // The planned trip, pickup → stops → dropoff, once it starts: the progress bar projects the driver
+  // onto a fixed path (monotonic %). Asked once for each set of stops: the one without a stop just
+  // added showed the kilometers of another trip.
+  const tripWay = rideStatus === 'in_progress' && pickupLatDep && pickupLngDep && dropoffLatDep && dropoffLngDep
+    ? pointsKey([{ lat: pickupLatDep, lng: pickupLngDep }, ...pointsOf(stopsKey), { lat: dropoffLatDep, lng: dropoffLngDep }]) : null;
   useEffect(() => {
-    if (!ride || ride.status !== 'in_progress' || tripRoute) return;
-    const pLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
-    const pLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
-    const dLat = typeof ride.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
-    const dLng = typeof ride.dropoff_location === 'object' ? ride.dropoff_location.longitude : 0;
-    if (!pLat || !pLng || !dLat || !dLng) return;
-    let cancelled = false;
-    fetchRoute({ lat: pLat, lng: pLng }, { lat: dLat, lng: dLng })
-      .then((r) => {
-        if (cancelled || !r) return;
-        setTripRoute({
-          coordinates: r.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
-          distanceM: r.distance_m,
-        });
-      })
-      .catch(() => { /* progress bar falls back to inactive */ });
-    return () => { cancelled = true; };
-  }, [ride, tripRoute]);
+    if (!tripWay) return;
+    let wanted = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      const r = await routeThrough(pointsOf(tripWay)).catch(() => null);
+      if (!wanted) return;
+      // No route: the bar shows no kilometers until one comes.
+      if (!r) { timer = setTimeout(ask, 30_000); return; }
+      setTripRoute({
+        way: tripWay,
+        coordinates: r.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
+        distanceM: r.distance_m,
+      });
+    };
+    void ask();
+    return () => { wanted = false; clearTimeout(timer); };
+  }, [tripWay]);
 
   const progressDriverLocation = useMemo(
     () => (driverLat != null && driverLng != null ? { latitude: driverLat, longitude: driverLng } : null),
     [driverLat, driverLng],
   );
+  const plannedTrip = tripRoute && (tripRoute.way === tripWay || !tripWay) ? tripRoute : null;
   const tripProgress = useTripProgress({
     driverLocation: progressDriverLocation,
-    routeCoordinates: tripRoute?.coordinates ?? null,
-    totalDistanceM: tripRoute?.distanceM ?? null,
+    routeCoordinates: plannedTrip?.coordinates ?? null,
+    totalDistanceM: plannedTrip?.distanceM ?? null,
     // The whole trip: the hook takes the part that is left. dynamicEtaMin already counts from where
     // the driver is, and taking a part of it again showed about half the minutes at half the trip.
     etaMinutes: ride && ride.estimated_duration_s > 0 ? Math.ceil(ride.estimated_duration_s / 60) : null,
@@ -823,6 +855,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
     const active = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'].includes(ride.status);
     if (!active) { outdateStopReads(); setWaypoints([]); return; }
     refetchWaypoints();
+    // Realtime says when a stop changes, and it can be down: the driver goes by a stop, or the app
+    // adds one, and this page kept the ones of the start of the trip.
+    const id = setInterval(() => { if (!document.hidden) refetchWaypoints(); }, STOPS_READ_MS);
+    return () => clearInterval(id);
   }, [ride?.id, ride?.status, refetchWaypoints, outdateStopReads]);
 
   // Realtime: re-fetch the waypoint list when the rider adds a stop or the
@@ -889,6 +925,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
         pickup: toPreset(ride.pickup_location, ride.pickup_address),
         dropoff: toPreset(ride.dropoff_location, ride.dropoff_address),
         serviceType: 'moto_standard',
+        // The page never knew the passenger's phone: /book asks for it again.
+        guest: guest.isGuest ? { owner: userId, name: guest.name ?? '' } : undefined,
       }));
     } catch { /* storage unavailable: book opens empty */ }
     router.push('/book');
@@ -965,6 +1003,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     corporate: t('rides.payment_corporate', { defaultValue: 'Corporativo' }),
   }[ride.payment_method as string];
 
+  const rideNow: RideCancelExpectation = { status: ride.status, driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null };
   const finishRequest = !isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`);
   const signalLost = driverActive && (driverStuck || driverPos.isStale || !driverPos.position);
   const otp = !isTerminal ? deliveryDetails?.delivery_otp : null;
@@ -1167,8 +1206,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   ? t('track.waiting_driver_location', { defaultValue: 'Esperando la ubicación del conductor...' })
                   : t('track.signal_stale', { defaultValue: 'La señal del conductor está intermitente. Mostrando su última ubicación conocida.' })}
             >
-              {driverPos.position && (driverStuck || driverPos.isStale) && (
-                <p>{t('track.last_seen', { time: formatTimeAgo(driverPos.position.recordedAt, t), defaultValue: 'Visto {{time}}' })}</p>
+              {driverPos.seenAt != null && (driverStuck || driverPos.isStale) && (
+                <p>{t('track.last_seen', { time: formatTimeAgo(driverPos.seenAt, t), defaultValue: 'Visto {{time}}' })}</p>
               )}
             </TrackNotice>
           )}
@@ -1482,8 +1521,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   type="button"
                   className="track-btn track-btn--quiet-danger"
                   onClick={() => {
-                    setCancelExpectation({ status: ride.status, driver_id: ride.driver_id,
-                      driver_redispatch_at: ride.driver_redispatch_at ?? null });
+                    setCancelExpectation(rideNow);
                     setCancelOpen(true);
                   }}
                 >
@@ -1507,12 +1545,15 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
       {cancelOpen && cancelExpectation && (
         <CancelRideDialog
+          key={`${cancelExpectation.status}/${cancelExpectation.driver_id}/${cancelExpectation.driver_redispatch_at}`}
           rideId={ride.id}
           userId={userId}
-          status={cancelExpectation.status}
           expected={cancelExpectation}
+          current={rideNow}
+          cancelable={CANCELABLE_STATUSES.includes(ride.status)}
           guestRide={guest.isGuest}
-          onVersionChanged={() => { setCancelOpen(false); void fetchRide(); }}
+          onVersionChanged={() => { void fetchRide(); }}
+          onReview={() => setCancelExpectation(rideNow)}
           onClose={() => setCancelOpen(false)}
           onCanceled={() => { setCancelOpen(false); fetchRide(); }}
         />

@@ -279,8 +279,15 @@
     "amount_hint": "1 TriciCoin vale 1 CUP.",
     "amount_min": "Escribe un monto de 1 TriciCoin o más.",
     "amount_over": "Tu saldo es {{balance}}. Escribe ese monto o uno menor.",
+    "amount_over_max": "El máximo por regalo es {{max}}.",
     "missing_amount": "Escribe el monto para enviar el regalo.",
     "send_to": "Enviar {{amount}} a {{name}}",
+    "send_unknown": "No sabemos si el regalo salió. Puedes enviarlo otra vez igual: si ya salió, no se cobra de nuevo.",
+    "send_failed": "No pudimos enviar el regalo y no se cobró nada. Inténtalo de nuevo.",
+    "refused_balance": "Tu saldo ya no alcanza para este regalo. Escribe un monto menor.",
+    "refused_frozen": "Tu billetera está bloqueada. Escríbenos a soporte.",
+    "refused_recipient": "Tu amigo no puede recibir regalos ahora. No se cobró nada.",
+    "refused_limit": "Ya enviaste todos los regalos que se pueden enviar en un día. Inténtalo mañana.",
     "message_copied": "Mensaje copiado",
     "share_failed": "No pudimos copiarlo. Escribe tu código en el mensaje o muestra el QR."
   },
@@ -606,7 +613,9 @@
     "nearby_vehicles_one": "{{count}} vehículo cerca",
     "nearby_vehicles_many": "{{count}} vehículos cerca",
     "nearby_vehicles_other": "{{count}} vehículos cerca",
-    "promo_applied": "Descuento aplicado: -{{amount}}"
+    "promo_applied": "Descuento aplicado: -{{amount}}",
+    "promo_beaten": "Usamos el descuento de {{place}}, de {{amount}}, que es mayor que el de tu código. Quita el código si quieres guardarlo para otro viaje.",
+    "signup_promo_beaten": "Usamos el descuento de {{place}}, de {{amount}}, que es mayor que el de tu código."
   },
   "privacy": {
     "title": "Política de Privacidad",
@@ -742,6 +751,7 @@
     "fare_raise_keep": "Si prefieres esperar, el precio sigue en {{price}}.",
     "fare_raise_option": "+{{pct}} %: pagas {{price}}",
     "fare_raise_done": "Subiste tu oferta a {{price}}.",
+    "fare_raise_unknown": "No sabemos si tu oferta subió. Espera unos segundos: lo estamos comprobando.",
     "fare_raise_maxed": "Ya subiste tu oferta al máximo (+{{pct}} %).",
     "fare_raise_error_fare_changed": "El precio cambió. Revisa el nuevo precio y vuelve a intentarlo.",
     "fare_raise_error_rider_balance_too_low": "Tu saldo de TriciCoin no alcanza para ese precio.",
@@ -843,6 +853,9 @@
     "drivers_reviewing_other": "{{count}} conductores revisando tu solicitud",
     "search_expanding": "Ampliando la búsqueda…",
     "cancel_failed": "No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.",
+    "cancel_moved_on": "El viaje cambió mientras decidías: no se canceló nada.",
+    "cancel_too_late": "El viaje ya empezó: no se canceló.",
+    "cancel_ask_again": "Todavía quiero cancelar",
     "driver_arriving": "El conductor está llegando al punto de recogida",
     "approaching_dest": "Estás llegando a tu destino",
     "approaching_dest_guest": "{{name}} está llegando a su destino",
@@ -1440,6 +1453,7 @@
   "ride": {
     "tip_amount_invalid": "El monto está fuera del rango permitido.",
     "tip_failed": "No se pudo enviar la propina. Intenta de nuevo.",
+    "tip_balance": "Tu saldo de TriciCoin no alcanza para esa propina. Elige una menor.",
     "tip_no_storage": "Tu navegador no nos deja guardar datos y podríamos cobrarte dos veces. Libera espacio o da la propina desde la app.",
     "tip_unknown_title": "No sabemos si tu propina salió",
     "tip_unknown": "Se perdió la respuesta. Para no cobrarte dos veces, mira en tu billetera si ya se descontó.",

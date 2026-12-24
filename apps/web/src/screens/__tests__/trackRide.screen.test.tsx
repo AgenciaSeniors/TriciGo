@@ -467,9 +467,9 @@ describe('TG-65 redispatch on tracking', () => {
     expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
       p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
     expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
-    await press(getButton(rider('ride.cancel_ride')));
+    await press(getButton(web('track.cancel_ask_again')));
     await press(getButton(rider('ride.cancel_search_confirm')));
     expect(calls('/rest/v1/rpc/cancel_ride')[1]?.body).toMatchObject({
       p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: newAt });
@@ -499,7 +499,9 @@ it('TG-65 polling ignores a late old assignment after the new unassigned search'
     driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
   await advance(3100);
   expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  // The question was about the driver of before: it stays, and says that nothing was canceled.
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
+  expect(queryAllByText(rider('ride.cancel_confirm'))).toHaveLength(0);
   give(); await flush();
   expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
   expect(screenText()).toContain('1,500');

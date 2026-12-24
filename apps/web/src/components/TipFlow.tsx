@@ -24,7 +24,8 @@ import Link from 'next/link';
 import { getSupabaseClient, rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
-import { type Turn, forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn, tipWasRefused } from '@/lib/tipAttempt';
+import { type Turn, forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn } from '@/lib/tipAttempt';
+import { serverRefused } from '@/lib/serverVerdict';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import { Button } from './ui/Button';
@@ -54,7 +55,7 @@ async function tipOnRide(rideId: string): Promise<number> {
 export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProps) {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<'amount' | 'failed' | 'storage' | null>(null);
+  const [error, setError] = useState<'amount' | 'balance' | 'failed' | 'storage' | null>(null);
   // Sent, and nobody knows how it ended: it is never offered again from here (lib/tipAttempt.ts).
   const [unanswered, setUnanswered] = useState(() => isTipUnanswered(rideId));
   const [notYet, setNotYet] = useState(false);
@@ -147,9 +148,12 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     } catch (err) {
       // What the server says is for the log, in English and about its tables.
       console.error('[TipFlow] add_tip failed:', err);
-      if (tipWasRefused(err)) {
+      if (serverRefused(err)) {
         forgetTipSent(rideId);
-        setError('failed');
+        if (/insufficient balance/i.test((err as { message?: string }).message ?? '')) setError('balance');
+        // Or it says no because the ride got its tip from the app while this one was on its way.
+        else if (await wentOut()) thank();
+        else setError('failed');
       } else if (await wentOut()) {
         thank();
       } else {
@@ -229,6 +233,12 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       )}
 
       {error === 'storage' && <FormMessage tone="error">{t('ride.tip_no_storage')}</FormMessage>}
+      {error === 'balance' && (
+        <div className="tip-flow-check">
+          <FormMessage tone="error">{t('ride.tip_balance')}</FormMessage>
+          <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
+        </div>
+      )}
       {error === 'failed' && <FormMessage tone="error">{t('ride.tip_failed', { defaultValue: 'No se pudo enviar la propina. Intenta de nuevo.' })}</FormMessage>}
     </section>
   );

@@ -155,6 +155,13 @@ describe('what it says instead', () => {
     getByText(web('track.step_en_route_pickup'));
   });
 
+  it('a read of the name that did not get through is tried again', async () => {
+    await open({}, (s) => s.backend.onPath('/rest/v1/rpc/get_ride_guest_details', () => json({ message: 'down' }, { status: 503 })));
+    getByText(web('guest_ride.guest_ride'));
+    server.backend.onPath('/rest/v1/rpc/get_ride_guest_details', (req) => restRowsResponse(req, [{ passenger_display_name: NAME, requester_phone: null }]));
+    await waitFor(() => expect(screenText()).toContain(web('guest_ride.ride_for', { name: NAME })), 9_000);
+  });
+
   it('whoever travels keeps reading it in second person', async () => {
     server = await serveRide({ status: 'driver_en_route' });
     await renderScreen(TrackRidePage);

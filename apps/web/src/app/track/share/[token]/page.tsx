@@ -35,6 +35,8 @@ const ENDED_STATUSES: readonly string[] = ['completed', 'canceled', 'disputed'];
 /** How often the page asks whether the link still works, with a ride under way and with only its photo left. */
 const POLL_MS = 3_000;
 const PHOTO_CHECK_MS = 15_000;
+/** And for the stops of the trip. */
+const STOPS_READ_MS = 15_000;
 
 /** Reads that fail in a row before the page says that what it shows is old. */
 const STALE_AFTER_FAILURES = 2;
@@ -259,6 +261,25 @@ function SharedTrip({ token }: { token: string }) {
     const interval = setInterval(poll, pollMs);
     return () => { cancelled = true; clearInterval(interval); };
   }, [ride?.id, pollMs, token]);
+
+  // The stops of the trip under way: the poll does not bring them, so one that was added, or that the
+  // driver left behind, never got here.
+  const readsStops = !!ride && !rideEnded && ride.status !== 'searching' && !linkDead;
+  useEffect(() => {
+    if (!readsStops) return;
+    let latest = 0;
+    const interval = setInterval(() => {
+      if (document.hidden) return;
+      const mine = ++latest;
+      const order = ++startedRef.current;
+      rideService.getSharedRideWaypoints(token).then((waypoints) => {
+        // A newer answer, or the full read of another driver, already said it.
+        if (mine !== latest || order < shownRef.current.order) return;
+        setRide((prev) => (!prev || JSON.stringify(prev.waypoints) === JSON.stringify(waypoints) ? prev : { ...prev, waypoints }));
+      }, () => { /* the ones on screen stay, and the next tick asks again */ });
+    }, STOPS_READ_MS);
+    return () => { latest = -1; clearInterval(interval); };
+  }, [readsStops, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be

@@ -58,6 +58,20 @@ describe('SOS of a followed ride', () => {
     expect(server.posts(SMS)).toHaveLength(1);
   });
 
+  it('sends where the car is when the person confirms, not where it was when the question opened', async () => {
+    const at = (latitude: number) => server.backend.onPath('/rest/v1/rpc/get_driver_position_v2', () =>
+      json([{ latitude, longitude: -82.37, heading: 0, speed: 9, age_s: 1, recorded_at: new Date(Date.now() + latitude * 1000).toISOString() }]));
+    await openQuestion({ status: 'in_progress' });
+    at(23.12);
+    await advance(1_000);
+    at(23.15);
+    await advance(1_000);
+    await advance(1_000);
+    await press(getButton(web('track.sos_call')));
+    await waitFor(() => expect(server.posts(SMS)).toHaveLength(1));
+    expect(server.posts(SMS)[0]).toMatchObject({ latitude: 23.15, longitude: -82.37 });
+  });
+
   it('is there at the destination too, as in the app', async () => {
     await openQuestion({ status: 'arrived_at_destination' });
   });

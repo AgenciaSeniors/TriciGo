@@ -271,7 +271,7 @@ function RideChat({ rideId, userId, authLoading }: {
           </p>
         </div>
         {driverUserId && rideId && rideCustomerId === userId && (
-          <DriverSafetyActions rideId={rideId} reporterId={userId} driverUserId={driverUserId} origin="chat" />
+          <DriverSafetyActions key={driverUserId} rideId={rideId} reporterId={userId} driverUserId={driverUserId} origin="chat" />
         )}
       </div>
 

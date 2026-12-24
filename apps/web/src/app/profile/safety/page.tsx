@@ -5,6 +5,7 @@ import { incidentService, rideService, trustedContactService, useRideGuestLabel 
 import { useTranslation } from '@tricigo/i18n/web';
 import type { IncidentReport, Ride } from '@tricigo/types';
 import { formatPhoneForDisplay } from '@tricigo/utils';
+import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { FormMessage } from '@/components/FormField';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
@@ -16,7 +17,7 @@ import { Card, Group, List, Row } from '@/components/ui/Group';
 import { CardMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate } from '@/lib/profileDate';
-import { rememberRideShared, rideShareText } from '@/lib/rideShare';
+import { rememberRideShared, rideShareText, shareOrCopy } from '@/lib/rideShare';
 import { supportReportHref } from '@/lib/supportReport';
 import { useRead, type Read } from '@/lib/useRead';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -106,7 +107,7 @@ function ShareGroup({ userId, rides, ride, onChoose }: { userId: string | null; 
   const { shownAddress } = useShownAddress();
   const [sharing, setSharing] = useState(false);
   // Of one ride: when that one ends and another takes its place, "Enlace copiado" is not about it.
-  const [message, setMessage] = useState<{ rideId: string; tone: 'error' | 'success'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ rideId: string; tone: 'error' | 'success'; text: string; url?: string } | null>(null);
   const nameOf = (ride: Ride) => `${t(ride.requester_rides_along === false ? 'web:guest_ride.guest_ride' : 'web:guest_ride.own_ride')} · ${shownAddress(ride.dropoff_address)}`;
 
   async function share(shared: Ride) {
@@ -115,18 +116,16 @@ function ShareGroup({ userId, rides, ride, onChoose }: { userId: string | null; 
     setMessage(null);
     try {
       const token = await rideService.getShareTokenForRide(rideId) || await rideService.generateShareToken(rideId);
-      const url = `https://tricigo.com/track/share/${token}`;
-      if (typeof navigator.share === 'function') {
-        await navigator.share({ title: 'TriciGo', text: rideShareText(t, shared, guest.name, url), url });
-      } else {
-        await navigator.clipboard.writeText(url);
-        setMessage({ rideId, tone: 'success', text: t('web.share_trip_copied') });
-      }
+      const url = buildShareUrl(token);
+      const outcome = await shareOrCopy({ title: 'TriciGo', text: rideShareText(t, shared, guest.name, url), copyText: url });
+      // Closing the share sheet is not a failure.
+      if (outcome === 'canceled') return;
+      if (outcome === 'copied') setMessage({ rideId, tone: 'success', text: t('web.share_trip_copied') });
+      // Safari refuses both when the link took too long: it stays on screen to copy by hand, as in /track.
+      if (outcome === 'failed') setMessage({ rideId, tone: 'error', text: t('web:track.share_link_manual'), url });
       // The ride screen offers "Dejar de compartir" once the rider shared (TG-18, point 7).
       rememberRideShared(rideId);
     } catch (err) {
-      // Closing the share sheet is not a failure.
-      if ((err as { name?: string } | null)?.name === 'AbortError') return;
       console.error('Error sharing the ride:', err);
       setMessage({ rideId, tone: 'error', text: t('web:account.share_error') });
     } finally {
@@ -165,7 +164,12 @@ function ShareGroup({ userId, rides, ride, onChoose }: { userId: string | null; 
                 <Button look="primary" wide busy={sharing} onClick={() => { void share(ride); }}>
                   {sharing ? t('web.share_trip_sharing') : t('web.share_now')}
                 </Button>
-                {message?.rideId === ride.id && <FormMessage tone={message.tone}>{message.text}</FormMessage>}
+                {message?.rideId === ride.id && (
+                  <FormMessage tone={message.tone}>
+                    {message.text}
+                    {message.url && <span style={{ display: 'block', marginTop: '0.375rem', userSelect: 'all', overflowWrap: 'anywhere' }}>{message.url}</span>}
+                  </FormMessage>
+                )}
               </div>
             )}
           </Fields>

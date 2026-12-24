@@ -1,5 +1,5 @@
 // Two taps before a button is drawn as busy: one tip, one cancel, one rating (TG-18).
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
@@ -36,7 +36,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('one tap, one action', () => {
   it('a tip', async () => {
-    server.backend.onPath('/rest/v1/rpc/add_tip', () => json({ success: true }));
+    server.backend.onPath('/rest/v1/rpc/add_tip', () => json('tip-id'));
     await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
     await twice(queryAllButtons(/%/)[0]!);
     await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
@@ -244,14 +244,29 @@ describe('one tap, one action', () => {
 
     it('can be sent again when the server said that it did not take it', async () => {
       let balance = 0;
-      server.backend.onPath('/rest/v1/rpc/add_tip', () => (balance ? json('id') : json({ code: 'P0001', message: 'Insufficient balance' }, { status: 400 })));
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => (balance ? json('id') : json({ code: 'P0001', message: 'Insufficient balance for tip' }, { status: 400 })));
       await sendIt();
-      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_failed', { ns: 'web' })));
+      // Trying again changes nothing: it says why, and where the balance is.
+      await waitFor(() => expect(screenText()).toContain(tr('ride.tip_balance', { ns: 'web' })));
+      expect(screenText()).not.toContain(tr('ride.tip_failed', { ns: 'web' }));
+      expect(document.querySelector('a[href="/wallet"]')).toBeTruthy();
       expect(isDisabled(queryAllButtons(/%/)[0]!)).toBe(false);
       balance = 1;
       await press(queryAllButtons(/%/)[0]!);
       await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
       expect(localStorage.getItem(TIP_KEY)).toBe('done');
+    });
+
+    // From the app, after this page read the ride: the server takes one tip per ride (00818).
+    it('refused because the ride just got one, it says thank you and offers no other', async () => {
+      server.backend.onPath('/rest/v1/rpc/add_tip', () => {
+        server.ride = { ...server.ride, tip_amount: 50 };
+        return json({ code: 'P0001', message: 'Este viaje ya tiene tu propina de 50 TriciCoin. No te cobramos otra.', details: 'tip_already_sent', hint: '50' }, { status: 400 });
+      });
+      await sendIt();
+      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      expect(queryAllButtons(/%/)).toHaveLength(0);
+      expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
     });
 
     describe('the ride is read before it goes out', () => {
@@ -367,12 +382,55 @@ describe('one tap, one action', () => {
     expect(server.posts('/rest/v1/rpc/raise_ride_fare')[0]).toMatchObject({ p_expected_fare_cup: 1250 });
   });
 
+  describe('a raise of the fare whose answer is lost', () => {
+    const mount = async () => {
+      server.backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [
+        { key: 'fare_raise_enabled', value: true }, { key: 'fare_raise_after_s', value: 45 }, { key: 'fare_raise_steps_pct', value: [10, 20, 30] },
+        { key: 'fare_raise_max_pct', value: 50 }, { key: 'fare_raise_min_interval_s', value: 30 },
+      ]));
+      const ride = { ...server.ride, created_at: new Date(Date.now() - 120_000).toISOString() };
+      let set!: (ride: unknown) => void;
+      const read = vi.fn();
+      function Host() {
+        const [shown, setShown] = useState<unknown>(ride);
+        set = setShown;
+        return <FareRaiseCard ride={shown as never} onRaised={read} />;
+      }
+      await renderScreen(Host);
+      const button = await waitFor(() => queryAllButtons(/10/)[0]!.closest('button')!);
+      return { ride, button, read, move: (next: Record<string, unknown>) => act(async () => { set({ ...ride, ...next }); }) };
+    };
+    const text = (key: string, vars = {}) => tr(key, { ns: 'web', ...vars });
+
+    it('is not offered again: it says that it checks, reads the ride and tells how it ended', async () => {
+      server.backend.onPath('/rest/v1/rpc/raise_ride_fare', () => { throw new TypeError('Failed to fetch'); });
+      const { button, read, move } = await mount();
+      await press(button);
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_unknown')));
+      expect(screenText()).not.toContain(text('track.fare_raise_error_generic'));
+      expect(read).toHaveBeenCalled();
+      expect(queryAllButtons(/%/).every((b) => isDisabled(b))).toBe(true);
+      await move({ fare_raise_pct: 10, fare_raise_cup: 125, estimated_fare_cup: 1375, fare_raised_at: new Date().toISOString() });
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_done', { price: '1,375 CUP' })));
+      expect(server.posts('/rest/v1/rpc/raise_ride_fare')).toHaveLength(1);
+    });
+
+    it('a refusal of the server can be tried again', async () => {
+      server.backend.onPath('/rest/v1/rpc/raise_ride_fare', () => json({ code: 'P0001', message: 'no' }, { status: 400 }));
+      const { button } = await mount();
+      await press(button);
+      await waitFor(() => expect(screenText()).toContain(text('track.fare_raise_error_generic')));
+      expect(queryAllButtons(/%/).some((b) => !isDisabled(b))).toBe(true);
+    });
+  });
+
   it('a cancel', async () => {
+    const SEARCH = { status: 'searching', driver_id: null, driver_redispatch_at: null };
     let canceled = 0;
     server.backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true, status: 'canceled' }));
     await renderScreen(CancelRideDialog, {
-      rideId: RIDE_ID, userId: RIDER_ID, status: 'searching', expected: { status: 'searching' }, onClose: () => undefined,
-      onCanceled: () => { canceled += 1; }, onVersionChanged: () => undefined,
+      rideId: RIDE_ID, userId: RIDER_ID, expected: SEARCH, current: SEARCH, cancelable: true, onClose: () => undefined,
+      onCanceled: () => { canceled += 1; }, onVersionChanged: () => undefined, onReview: () => undefined,
     } as never);
     await twice(getButton(tr('ride.cancel_search_confirm', { ns: 'rider' })));
     await waitFor(() => expect(canceled).toBeGreaterThan(0));
