@@ -23,7 +23,7 @@ Quando sua conta de motorista já estiver aprovada, entre em **Perfil** e toque 
 2. Para o documento de identidade, a carteira de motorista, o registro do veículo ou a licença operativa, escolha **Foto / Galeria** ou **Documento (PDF)**. Para a selfie ou a foto do veículo, escolha **Tirar foto** ou **Selecionar da galeria**.
 3. Espere o envio terminar e confira o status. Se uma foto do iCloud não abrir, abra-a primeiro no Fotos para que seja baixada e escolha-a de novo.
 
-Se em vez do nome aparecer **Não foi possível confirmar o veículo. Confira Meus veículos.**, corrija o documento em [Meus veículos](vehiculos.pt.md).
+Se em vez do nome aparecer **Confira Meus veículos e tente de novo.**, corrija o documento em [Meus veículos](vehiculos.pt.md). Se aparecer **Não conseguimos carregar os dados do seu veículo.**, verifique a conexão e abra a tela de novo.
 
 Se o link do e-mail abrir uma página da web, toque em **Abrir no TriciGo Motorista** no celular. Os documentos são enviados pelo app.
 
