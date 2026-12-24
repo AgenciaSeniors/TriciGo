@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { enrichWithCrossStreets, reverseGeocode, heldFixedSlot, kindAfterEdit, savedPlaceLabel, usablePosition } from '@tricigo/utils';
-import type { LocationPreset } from '@tricigo/utils';
+import type { GeoPoint, LocationPreset } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { MapLoading } from '@/components/MapStatus';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
@@ -44,6 +44,11 @@ interface SavedLocation {
 const KINDS = ['home', 'work', 'other'] as const;
 const KIND_ICONS = { home: 'home', work: 'briefcase', other: 'pin' } as const;
 const NONE: SavedLocation[] = [];
+/**
+ * How long a map point waits for its address. The parts of the lookup give up
+ * on their own before that (geo.ts), unless a response is cut half way.
+ */
+const ADDRESS_WAIT_MS = 15_000;
 
 async function readLocations(userId: string): Promise<{ profileId: string; locations: SavedLocation[] }> {
   const profile = await customerService.ensureProfile(userId);
@@ -120,11 +125,14 @@ function SavedLocations({ userId }: { userId: string | null }) {
   // The map click whose address is on its way: the form still has the place before it.
   const [lookupGen, setLookupGen] = useState(-1);
   const findingAddress = lookupGen === formGenRef.current;
+  // The place of the form, when it was chosen on the map: it keeps its pin there.
+  const [mapPoint, setMapPoint] = useState<GeoPoint | null>(null);
 
   /** A new place for the form: saved as its name and address, completed by its street line. */
   function pickFormPlace(place: LocationPreset) {
     const gen = ++formGenRef.current;
     const base = presetLabel(place);
+    setMapPoint(null);
     setFormAddress(base);
     setFormLat(place.latitude);
     setFormLng(place.longitude);
@@ -142,6 +150,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
   function dropFormPlace(keepText = false) {
     ++formGenRef.current;
     setLookupGen(-1);
+    setMapPoint(null);
     formLineRef.current = Promise.resolve(null);
     if (!keepText) setFormAddress('');
     setFormLat(0);
@@ -307,6 +316,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
     ++formGenRef.current;
     formLineRef.current = Promise.resolve(null);
     setAddressEditing(false);
+    setMapPoint(null);
     setEditing(loc);
     setFormLabel(loc.label);
     setFormAddress(loc.address);
@@ -353,21 +363,22 @@ function SavedLocations({ userId }: { userId: string | null }) {
    * edit, a cancel or leaving the map mode drops this answer. The point and
    * its address reach the form together, and end the map mode.
    */
-  const mapClickGenRef = useRef(-1);
   function handleMapClick(lat: number, lng: number) {
     const gen = ++formGenRef.current;
-    mapClickGenRef.current = gen;
     setLookupGen(gen);
     formLineRef.current = Promise.resolve(null);
     const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    void reverseGeocode(lat, lng)
-      .catch(() => null)
+    let timer: ReturnType<typeof setTimeout>;
+    const tooLong = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ADDRESS_WAIT_MS); });
+    void Promise.race([reverseGeocode(lat, lng).catch(() => null), tooLong])
       .then((found) => {
+        clearTimeout(timer);
         if (gen !== formGenRef.current) return;
         setAddressEditing(false);
         setFormLat(lat);
         setFormLng(lng);
         setFormAddress(found || fallback);
+        setMapPoint({ latitude: lat, longitude: lng });
         setLookupGen(-1);
         setSelectMode(false);
         // Not under somebody who already went on with another field.
@@ -408,8 +419,9 @@ function SavedLocations({ userId }: { userId: string | null }) {
                 locations={locations}
                 selectedIndex={selected ? locations.indexOf(selected) : null}
                 selectMode={selectMode}
-                keepPick={mapClickGenRef.current === formGenRef.current}
-                onMapClick={selectMode ? handleMapClick : undefined}
+                chosenPoint={mapPoint}
+                // What is on its way to the server no longer changes: the form closes when it is saved.
+                onMapClick={selectMode && !saving ? handleMapClick : undefined}
               />
               {selectMode && (
                 <p role="status" className={styles.groupNote}>

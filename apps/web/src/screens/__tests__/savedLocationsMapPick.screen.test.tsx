@@ -121,6 +121,22 @@ describe('review round 2: B11 a late map answer never replaces a newer choice', 
     expect(saved).toEqual([expect.objectContaining({ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude })]);
   });
 
+  it('a search pick keeps its street line when the map is opened and left before it arrives', async () => {
+    await editMuseo();
+    let arrive: (() => void) | undefined;
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => new Promise<Response>((resolve) => {
+      arrive = () => resolve(json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'La Habana Vieja' }]));
+    }));
+    await typeInto(addressField(), 'Capitolio');
+    await press(await waitFor(() => getByText('Capitolio Nacional'), 8000));
+    await waitFor(() => expect(arrive).toBeDefined());
+    await press(getButton(tr('web.pick_from_map', { ns: 'common' })));
+    await press(getButton(tr('web.selecting_on_map', { ns: 'common' })));
+    expect(addressField().value).not.toContain('Prado');
+    await act(async () => { arrive!(); });
+    await waitFor(() => expect(addressField().value).toContain('Prado'), 8000);
+  });
+
   it('map click, then cancel: the old answer does not write into the next form', async () => {
     await editMuseo();
     await clickMapOldPoint();

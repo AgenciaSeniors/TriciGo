@@ -39,8 +39,8 @@ interface SavedLocationsMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
-  /** The last point chosen here is still the one of the form: its pin stays after select mode. */
-  keepPick?: boolean;
+  /** The point of the form, when it was chosen here: its pin, until another one is tapped. */
+  chosenPoint?: GeoPoint | null;
 }
 
 const MOVE_MS = 800;
@@ -49,7 +49,7 @@ const ZOOM_BUTTONS_ROOM = 86;
 /** What is left for the places in a very narrow map: Mapbox does not move a camera without room. */
 const PLACES_ROOM = 20;
 
-export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, keepPick }: SavedLocationsMapProps) {
+export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, chosenPoint }: SavedLocationsMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const [picked, setPicked] = useState<GeoPoint | null>(null);
@@ -121,16 +121,17 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     map.getCanvas().focus({ preventScroll: true });
   }, [map, selectMode]);
   useEffect(() => {
-    if (!selectMode && !keepPick) setPicked(null);
-  }, [selectMode, keepPick]);
+    if (!selectMode) setPicked(null);
+  }, [selectMode]);
+  const pin = picked ?? chosenPoint;
   const pickedName = t('map.picked_point', { defaultValue: 'Punto elegido' });
   useEffect(() => {
-    if (!map || !picked) return;
+    if (!map || !pin) return;
     const marker = new mapboxgl.Marker({ element: dropoffMarker(pickedName), anchor: 'bottom' })
-      .setLngLat([picked.longitude, picked.latitude])
+      .setLngLat([pin.longitude, pin.latitude])
       .addTo(map);
     return () => { marker.remove(); };
-  }, [map, picked, pickedName]);
+  }, [map, pin, pickedName]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 

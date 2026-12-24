@@ -10,7 +10,7 @@
 
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -50,6 +50,8 @@ let trips: { to: Element; how: unknown }[] = [];
 const lastTrip = () => trips.at(-1)!;
 /** The lists of places that were sent to be saved. */
 let saves: unknown[] = [];
+/** What the server waits for before it answers a save. */
+let holdSave: Promise<void> | null = null;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -57,12 +59,16 @@ beforeEach(async () => {
   geocode.gates.length = 0;
   trips = [];
   saves = [];
+  holdSave = null;
   Element.prototype.scrollIntoView = function scrollIntoView(how) { trips.push({ to: this, how }); };
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
-  backend.onPath('/rest/v1/customer_profiles', (req) => {
-    if (req.method === 'PATCH') saves.push((req.body as { saved_locations: unknown[] }).saved_locations);
+  backend.onPath('/rest/v1/customer_profiles', async (req) => {
+    if (req.method === 'PATCH') {
+      saves.push((req.body as { saved_locations: unknown[] }).saved_locations);
+      await holdSave;
+    }
     return restRowsResponse(req, [{
       id: 'cp1',
       user_id: RIDER.id,
@@ -86,6 +92,13 @@ async function chooseOnMap() {
   await openForm();
   await finishStyle();
   trips = [];
+  await press(getButton(common('web.pick_from_map')));
+}
+/** The same, over the place that was saved: Save works from the start. */
+async function editMuseo() {
+  await openForm();
+  await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
+  await finishStyle();
   await press(getButton(common('web.pick_from_map')));
 }
 const key = (el: Element, init: KeyboardEventInit) => act(async () => {
@@ -186,10 +199,7 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
 
   // The pin is already at the new point and the form still has the old one: that is what was saved.
   it('Save waits for the address of the point', async () => {
-    await openForm();
-    await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
-    await finishStyle();
-    await press(getButton(common('web.pick_from_map')));
+    await editMuseo();
     expect(isDisabled(getButton(common('save')))).toBe(false);
     await onMap('click', { lngLat: POINT });
     const save = getButton(common('save'));
@@ -204,10 +214,7 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
   });
 
   it('leaving the map without waiting gives Save back', async () => {
-    await openForm();
-    await press(getButton(common('web.edit_location_named', { name: 'Museo' })));
-    await finishStyle();
-    await press(getButton(common('web.pick_from_map')));
+    await editMuseo();
     await onMap('click', { lngLat: POINT });
     await press(getButton(common('web.selecting_on_map')));
     expect(isDisabled(getButton(common('save')))).toBe(false);
@@ -227,6 +234,50 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     expect(trips).toEqual([]);
     expect(screenText()).toContain(ADDRESS);
     expect(markersOf('map-dropoff').map(placeOf)).toEqual([[POINT.lng, POINT.lat]]);
+  });
+
+  it('leaving after a second tap, before its address, brings back the pin of the point the form has', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    await answer();
+    await press(getButton(common('web.pick_from_map')));
+    await onMap('click', { lngLat: { lat: 23.11, lng: -82.35 } });
+    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[-82.35, 23.11]]);
+    await press(getButton(common('web.selecting_on_map')));
+    expect(screenText()).toContain(ADDRESS);
+    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[POINT.lng, POINT.lat]]);
+  });
+
+  // An answer cut half way has no limit of its own (geo.ts), and Save would wait for ever.
+  it('an address that never arrives leaves the point without it', async () => {
+    await editMuseo();
+    vi.useFakeTimers();
+    try {
+      await onMap('click', { lngLat: POINT });
+      await advance(10_000);
+      expect(isDisabled(getButton(common('save')))).toBe(true);
+      await advance(10_000);
+      expect(status()).toBeNull();
+      expect(isDisabled(getButton(common('save')))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    await press(getButton(common('save')));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toEqual([expect.objectContaining({ latitude: POINT.lat, longitude: POINT.lng })]);
+  });
+
+  // The form showed the new point, and what was saved, and said to be saved, was the one of before.
+  it('a tap while the place is being saved is not taken', async () => {
+    await editMuseo();
+    let finish: (() => void) | undefined;
+    holdSave = new Promise((resolve) => { finish = resolve; });
+    await press(getButton(common('save')));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await onMap('click', { lngLat: POINT });
+    expect(geocode.gates).toHaveLength(0);
+    expect(markersOf('map-dropoff')).toEqual([]);
+    await act(async () => { finish!(); });
   });
 
   it('the pin goes with its point: a cancel leaves none on the map', async () => {
