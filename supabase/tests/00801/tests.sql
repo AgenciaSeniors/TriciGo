@@ -430,6 +430,7 @@ SELECT rehearsal.fail('T9 ' || c.want, rehearsal.blocks(c.sql) = c.want, rehears
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'', is_online = false WHERE id = rehearsal.id(201)', '["offline"] []'),
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '["no_signal"] []'),
   ('UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval ''4 minutes'' WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''600'')', '[] ["no_signal"]'),
+  ('UPDATE public.driver_profiles SET last_heartbeat_at = NULL WHERE id = rehearsal.id(201); INSERT INTO public.platform_config VALUES (''dispatch_heartbeat_window_s'', ''180'')', '["no_signal"] []'),
   ('UPDATE public.driver_profiles SET is_on_break = true WHERE id = rehearsal.id(201)', '["break"] []'),
   ('UPDATE public.driver_profiles SET current_location = NULL WHERE id = rehearsal.id(201)', '["location"] []'),
   ('UPDATE public.driver_profiles SET current_location = ST_SetSRID(ST_MakePoint(-54.59, -25.46), 4326)::geography WHERE id = rehearsal.id(201)', '["abroad"] []'),

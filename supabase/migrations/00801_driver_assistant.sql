@@ -359,7 +359,7 @@ BEGIN
   IF v_dp.status <> 'approved' THEN v_blockers := v_blockers || 'not_approved'::text; END IF;
   IF v_vehicle.id IS NULL OR NOT v_vehicle.is_active OR v_vehicle.review_status <> 'approved' THEN v_blockers := v_blockers || 'vehicle'::text; END IF;
   IF NOT v_dp.is_online THEN v_blockers := v_blockers || 'offline'::text;
-  ELSIF v_silence > 0 AND v_dp.last_heartbeat_at < now() - make_interval(secs => v_silence) THEN v_blockers := v_blockers || 'no_signal'::text;
+  ELSIF v_silence > 0 AND COALESCE(v_dp.last_heartbeat_at, '-infinity') < now() - make_interval(secs => v_silence) THEN v_blockers := v_blockers || 'no_signal'::text;
   ELSIF v_dp.last_heartbeat_at IS NULL OR v_dp.last_heartbeat_at < now() - interval '3 minutes' THEN v_warnings := v_warnings || 'no_signal'::text;
   END IF;
   IF v_dp.is_on_break THEN v_blockers := v_blockers || 'break'::text; END IF;

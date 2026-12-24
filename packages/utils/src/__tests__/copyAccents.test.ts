@@ -22,7 +22,7 @@
 // Identifiers are not copy: tokens with _ - . / @ or digits, and code string
 // literals that are a single lowercase word ('mensajeria' is a service type).
 // The en/pt values of { es, en, pt } maps and the accent-stripped search data
-// in packages/utils (geo, addressSearch, cuba-geo, cubanPlaceNames) are skipped too.
+// in packages/utils (geo, addressSearch, cuba-geo, cubanPlaceNames, danger) are skipped too.
 // When a real word slips through, add it to WORDS below.
 // ============================================================
 
@@ -174,6 +174,7 @@ const SEARCH_DATA = new Set([
   'packages/utils/src/addressSearch.ts',
   'packages/utils/src/cuba-geo.ts',
   'packages/utils/src/cubanPlaceNames.ts',
+  'packages/utils/src/danger.ts',
 ]);
 
 function walk(dir: string, keep: (name: string) => boolean): string[] {
