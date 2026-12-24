@@ -5,13 +5,14 @@
 - Plan: `docs/superpowers/plans/2026-12-19-tg354-ride-photo-retention.md` at `dea70d1a` (PR #1798).
 - Wording draft: `docs/superpowers/plans/2026-12-19-tg354-privacy-copy.md` at `d2336452` (PR #1823).
 - Checked against `master` at `3723fd95`.
+- **Updated on 24 December 2026:** R2 is solved for new rides by migration 00814 (PR #2099).
 
 No production database, Storage bucket or file was read or changed. Every test below used
 invented data on a throwaway local PostgreSQL and a throwaway local Storage server.
 
 ## Verdict
 
-**BLOCKED**, because two P1 findings have to be fixed in the plan before anyone writes code.
+**BLOCKED**, because of R1 (P1), which has to be fixed in the plan before anyone writes code.
 Nothing is urgent: no photo is due before 2028.
 
 - **Good to keep:** the scope, the two-calendar-year rule, the list of closed statuses, the
@@ -19,11 +20,12 @@ Nothing is urgent: no photo is due before 2028.
   about the current code was confirmed.
 - **R1 (P1):** the plan finds files through the links stored in the database. Files that no link
   points at would never be deleted, and the apps create such files in normal use.
-- **R2 (P1):** the age rule depends on a creation date that nothing in the plan proves is ours.
+- **R2 (was P1, now P2):** the age rule depends on the ride's creation date. Since 00814 the server
+  sets it for every ride a client creates. Rides from before that still need one check.
 - **Too big:** the queue, claims, generations and quarantine solve a race that the text sweep
   already closes. A smaller design gives the same protection (see "The smallest first version").
 
-R1 and R2 are changes of a few lines in the plan. With them, and constraints 2, 4, 5 and 6
+R1 is a change of a few lines in the plan. With it, and constraints 2, 4, 5 and 6
 replaced by the smaller design, this review would approve it.
 
 ## Findings
@@ -53,17 +55,19 @@ links are plain text sent by the app, and the server does not check them.
 only to keep a file (another ride mentions it, or a link points somewhere unknown) and to clear
 the row afterwards. A file whose folder names no existing ride is counted, never deleted.
 
-### R2 (P1): prove that the ride's creation date is the server's
+### R2 (P2, was P1): the ride's creation date, now set by the server
 
-Constraint 1 measures age from `rides.created_at`. The plan never shows that every path that
-creates a ride stores the server's time there. If one does not, a recent ride can look old, and
-then its photos can be deleted early. This review could not confirm it from the code in git.
-The detail went to the product owner in the session report, because this repository is public.
+Constraint 1 measures age from `rides.created_at`. When this review was written, a ride inserted by
+a client could carry its own date, so a recent ride could look old and lose its photos early.
+Migration 00814 (TG-468, PR #2099) closed that. Its PR says it was applied in production on 23
+December. Checked here: its rehearsal fails without the migration (11 checks) and passes with it,
+and the case found in this review now saves the server's time.
 
-**Change:** add a precondition: a separate, earlier migration that fixes `rides.created_at` on
-insert for client callers, with a rehearsal case that fails without it. Before the first run,
-compare each due ride's date with its first `ride_transitions` row, which only the server writes.
-If the two are more than a month apart, or there is no such row, keep the files and review by hand.
+00814 does not touch the rides that already existed, so an old wrong date would still be there.
+
+**Change:** cite 00814 as a precondition. Before the first run, someone authorized runs the second
+query of the appendix. A ride dated more than a month before its first status change, or without any
+history, keeps its photos until someone reviews it.
 
 ### R3 (P2): the owner check would quarantine photos forever
 
@@ -300,8 +304,8 @@ local Supabase with invented files, because plain PostgreSQL cannot test the rea
 
 ### Order of work
 
-1. **Now:** forward the legal questions. Fix R2 on its own, without waiting for this ticket.
-2. **Any time:** run the count in the appendix.
+1. **Now:** forward the legal questions.
+2. **Any time:** run the two counts in the appendix.
 3. **During 2027:** correct the plan with this review and the legal answers, then build one migration
    with its rehearsal, switched off.
 4. **After the merge:** read a few weekly dry-run e-mails.
@@ -357,6 +361,7 @@ the dry-run list. That is the smallest option of all.
 | Local Storage server v1.112.41: 8 delete cases and 3 calls at once | Table in R8 |
 | Tests of `upload-delivery-photo`, `storage-upload`, disputes and lost items | 77 passed |
 | Rider app tests of the dispute photo upload | 3 passed |
+| 24 December: `supabase/tests/00814/run.sh`, without and with the migration | 11 `FAIL` lines and exit 1, then `PASS` |
 
 The prototype and the local servers were throwaway and are not in this branch.
 
@@ -380,9 +385,11 @@ The prototype and the local servers were throwaway and are not in this branch.
   would fix it (00404 left this for later). It deserves its own ticket.
 - `docs/DATA_RETENTION_POLICY.md` still describes the text sweep as it was before 00427 and 00792.
 
-## Appendix: count for someone with access
+## Appendix: counts for someone with access
 
-Read only, returns totals. Tried on invented data, never on production.
+Read only, they return totals. Tried on invented data, never on production.
+
+Files, and how many have no ride or no link (R1, R12):
 
 ```sql
 WITH f AS (
@@ -404,4 +411,16 @@ SELECT f.bucket_id, count(*) AS files,
        min(r.created_at)::date AS oldest_ride, min(f.created_at)::date AS oldest_file
 FROM f LEFT JOIN public.rides r ON r.id = f.ride_id
 GROUP BY f.bucket_id;
+```
+
+Rides whose creation date does not match their history (R2):
+
+```sql
+SELECT count(*) AS closed_rides,
+       count(*) FILTER (WHERE h.first_change IS NULL) AS without_history,
+       count(*) FILTER (WHERE h.first_change > r.created_at + interval '30 days') AS dated_too_early
+FROM public.rides r
+LEFT JOIN LATERAL (SELECT min(t.created_at) AS first_change
+                   FROM public.ride_transitions t WHERE t.ride_id = r.id) h ON true
+WHERE r.status IN ('completed', 'canceled', 'disputed');
 ```
