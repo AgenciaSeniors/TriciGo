@@ -5887,7 +5887,7 @@ Es la misma función `driver-assistant`, con `audience: 'rider'`: un «pack» po
 - **Las firmas y los tipos de retorno de los conductores no cambiaron.** Lo del pasajero entra por un parámetro con valor por defecto o por una función aparte (`admin_assistant_conversations_of`). `p_audience` se manda solo para pasajeros, así la función nueva anda también antes de la 00831.
 - **Cada app tiene su tope del mes.** Un aviso nuevo que cueste dinero dice de cuál sale.
 - **El modelo nunca ve una dirección, un nombre ni un id de viaje.** Los datos de un viaje llevan `rideId`, que se le quita antes de preguntar; la app lee el destino con la sesión de la persona.
-- **Cotizar: el modelo dice de dónde, a dónde y cuándo, nunca un precio.** Un lugar queda solo si sus palabras están en lo que escribió la persona (`rider/quote.ts`), y una hora solo si nombró una. El precio es `getLocalFareEstimate`, el del pedido, con el clima de esa hora (00830).
+- **Cotizar: el modelo dice de dónde, a dónde y cuándo, nunca un precio.** Un lugar queda solo si sus palabras están en lo que escribió la persona (`rider/quote.ts`), y una hora solo si nombró una. Lo que dijo y no se entendió va en `unclear` y la tarjeta lo pregunta: nunca se toma «aquí» o «ahora» en su lugar. El precio es `getLocalFareEstimate`, el del pedido, con el clima de esa hora (00830).
 - **Una pantalla que ya tiene un viaje armado abre el pedido con `startBooking`** (store del pasajero). Una calle o una zona va con `unconfirmed`: el inicio pide confirmar el alfiler en el mapa antes de dejar pedir (00537). No llenar el borrador campo por campo.
 
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)

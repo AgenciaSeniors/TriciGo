@@ -215,25 +215,65 @@ describe('a quote', () => {
     (await run([answer({ frases: ['cotizo'], accion: 'cotizar', ...args })], {}, { question, history })).result.answer!;
   it('fills in only what the passenger wrote', async () => {
     const shown = await quote({ desde: 'mi casa', hasta: 'Parque Central', cuando: '2026-12-29T05:00' }, '¿Cuánto cuesta ir de mi casa al parque central el martes a las 5 de la mañana?');
-    expect(shown).toMatchObject({ text: RIDER_PHRASES.cotizo!.text.es, action: { type: 'quote', from: 'mi casa', to: 'Parque Central', when: '2026-12-29T05:00' } });
+    expect(shown).toMatchObject({ text: RIDER_PHRASES.cotizo!.text.es, action: { type: 'quote', from: 'casa', to: 'Parque Central', when: '2026-12-29T05:00', unclear: [] } });
   });
   it.each([
-    [{ desde: 'Capitolio', hasta: 'Hotel Nacional' }, '¿Cuánto cuesta un viaje al hotel nacional?', { from: null, to: 'Hotel Nacional', when: null }],
-    [{ desde: 'el Vedado', hasta: 'La Habana Vieja' }, 'precio del vedado a habana vieja', { from: 'Vedado', to: 'Habana Vieja', when: null }],
-    [{ desde: 7, hasta: { a: 1 } }, '¿Cuánto cuesta?', { from: null, to: null, when: null }],
-    [{ hasta: 'x'.repeat(200) }, 'x'.repeat(200), { from: null, to: null, when: null }],
-    [{ hasta: 'Santa Clara' }, 'quiero ir a santa y a clara', { from: null, to: null, when: null }],
-    [{ desde: 'work', hasta: 'the airport' }, 'how much from work to the airport?', { from: 'work', to: 'airport', when: null }],
-  ])('%j', async (args, question, expected) => { expect((await quote(args, question)).action).toEqual({ type: 'quote', ...expected }); });
+    [{ desde: 'el Vedado', hasta: 'La Habana Vieja' }, 'precio del vedado a habana vieja', { from: 'Vedado', to: 'Habana Vieja', unclear: [] }],
+    [{ desde: 7, hasta: { a: 1 } }, '¿Cuánto cuesta?', { from: null, to: null, unclear: [] }],
+    [{ hasta: '' }, '¿Cuánto cuesta?', { from: null, to: null, unclear: [] }],
+    [{ desde: 'work', hasta: 'the airport' }, 'how much from work to the airport?', { from: 'work', to: 'airport', unclear: [] }],
+    // "Mi trabajo" said in other words is the same place.
+    [{ desde: 'mi trabajo', hasta: 'mi casa' }, 'cuánto cuesta ir del trabajo a mi casa', { from: 'trabajo', to: 'casa', unclear: [] }],
+    // A place that was said and cannot be used is not one that was not said: the app has to ask.
+    [{ desde: 'Capitolio', hasta: 'Hotel Nacional' }, '¿Cuánto cuesta un viaje al hotel nacional?', { from: null, to: 'Hotel Nacional', unclear: ['from'] }],
+    [{ desde: 'Capitolio', hasta: 'Regla' }, 'del capitollio a regla', { from: null, to: 'Regla', unclear: ['from'] }],
+    [{ hasta: 'x'.repeat(200) }, 'x'.repeat(200), { from: null, to: null, unclear: ['to'] }],
+    [{ hasta: 'Santa Clara' }, 'quiero ir a santa y a clara', { from: null, to: null, unclear: ['to'] }],
+    // Somebody else's house is not theirs, and the post office is not their office.
+    [{ desde: 'casa', hasta: 'Regla' }, 'de la casa de mi mamá a Regla', { from: null, to: 'Regla', unclear: ['from'] }],
+    [{ desde: 'casa de mi mamá', hasta: 'Regla' }, 'de la casa de mi mamá a Regla', { from: 'casa de mi mamá', to: 'Regla', unclear: [] }],
+    [{ desde: 'la oficina' }, 'desde la oficina de correos', { from: null, unclear: ['from'] }],
+    [{ desde: 'casa' }, 'de casa de mi tía a mi casa', { from: 'casa', unclear: [] }],
+  ])('%j', async (args, question, expected) => { expect((await quote(args, question)).action).toMatchObject({ type: 'quote', when: null, ...expected }); });
   it('what was said before in this conversation counts, and what was said another day does not', async () => {
     const said = (sameConversation: boolean) => [{ question: 'Voy a Guanabo', text: 'Sí.', facts: [], sameConversation }];
     expect((await quote({ hasta: 'Guanabo' }, '¿Cuánto cuesta?', said(true))).action).toMatchObject({ to: 'Guanabo' });
     expect((await quote({ hasta: 'Guanabo' }, '¿Cuánto cuesta?', said(false))).action).toMatchObject({ to: null });
   });
   it.each([
-    ['2026-12-29T05:00', 'el martes a las 5', '2026-12-29T05:00'], ['2026-12-29T05:00', '¿cuánto cuesta ir a Guanabo?', null], ['2026-02-30T05:00', 'el 30 a las 5', null],
-    ['2026-12-29', 'el martes', null], ['mañana', 'mañana', null], ['2026-12-25T08:30', 'tomorrow morning', '2026-12-25T08:30'], ['2026-12-25T08:30', 'amanhã cedo', '2026-12-25T08:30'], [1, 'a la 1', null],
-  ])('the hour %s of "%s"', async (cuando, question, expected) => { expect((await quote({ cuando }, question)).action).toMatchObject({ when: expected }); });
+    ['2026-12-29T05:00', 'el martes a las 5', '2026-12-29T05:00', false],
+    ['2026-12-25T08:30', 'tomorrow morning', '2026-12-25T08:30', false],
+    ['2026-12-25T08:30', 'amanhã cedo', '2026-12-25T08:30', false],
+    ['2026-12-31T09:00', 'na quinta às 9', '2026-12-31T09:00', false],
+    ['2026-12-25T17:30', 'a Regla 17:30', '2026-12-25T17:30', false],
+    ['2026-12-25T17:00', 'a Regla 5pm', '2026-12-25T17:00', false],
+    // They named none: whatever the model thought, it is for now.
+    ['2026-12-29T05:00', '¿cuánto cuesta ir a Guanabo?', null, false],
+    [undefined, '¿cuánto cuesta de 23 y 12 a Regla?', null, false],
+    [undefined, 'de 10 de Octubre a la Quinta Avenida', null, false],
+    [undefined, 'Buenas tardes, ¿cuánto cuesta ir a Regla?', null, false],
+    [undefined, 'Good morning, how much to Regla?', null, false],
+    [undefined, 'Boa noite, quanto custa ir a Regla?', null, false],
+    // A number can be a street or a day: not a price for now, and not that day either.
+    ['2026-12-29T05:00', '¿cuánto cuesta de 23 y 12 a Regla?', null, true],
+    ['2026-12-29T09:00', '¿cuánto cuesta ir a Regla el 29?', null, true],
+    ['2026-10-10T09:00', 'a Regla en octubre', null, true],
+    [undefined, 'a la calle 42', null, false],
+    // They did, and it was not understood: not a price for now.
+    ['2026-02-30T05:00', 'el 30 a las 5', null, true],
+    ['2026-12-29', 'el martes', null, true],
+    ['2026-12-29T05:00:00', 'el martes a las 5', null, true],
+    ['mañana', 'mañana', null, true],
+    [undefined, 'mañana a las 5', null, true],
+    [undefined, 'un viaje dentro de diez días', null, true],
+    [1, 'a la 1', null, true],
+  ])('the hour %s of "%s"', async (cuando, question, when, unclear) => {
+    expect((await quote({ cuando }, question)).action).toMatchObject({ when, unclear: unclear ? ['when'] : [] });
+  });
+  it('an hour said some questions ago does not make this one unclear', async () => {
+    const history = [{ question: '¿Qué pasó con mi viaje de ayer por la tarde?', text: 'Sí.', facts: [], sameConversation: true }];
+    expect((await quote({ hasta: 'Regla' }, '¿Cuánto cuesta ir a Regla?', history)).action).toMatchObject({ when: null, unclear: [] });
+  });
   it('the model is told what time it is in Cuba', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-25T00:40:00Z'), toFake: ['Date'] });
     try {

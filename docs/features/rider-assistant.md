@@ -26,7 +26,9 @@ the price of a trip.
 ## The price of a trip
 
 The model says from where, to where and when. A place is kept only if its words are in what the passenger
-wrote in that conversation, and an hour only if they named one and it exists (`rider/quote.ts`). The card
+wrote in that conversation, and an hour only if they named one and it exists (`rider/quote.ts`). What they
+said and cannot be used goes in `unclear`, and the card asks for it: empty means that nothing was said, and only
+then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
 the passenger chooses it, and with no origin it uses the position of the phone if it already has the
 permission. The price is `getLocalFareEstimate`, the one of the booking, with the weather of the hour of the

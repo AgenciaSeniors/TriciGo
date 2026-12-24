@@ -44,7 +44,7 @@ const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="
 const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
 const rated = () => backend.requests.filter((request) => request.path.startsWith('/rest/v1/rpc/rate_assistant_turn')).map((request) => request.body);
 const quote = async (changes: Partial<Extract<RiderAssistantAction, { type: 'quote' }>> = {}) => {
-  action = { type: 'quote', from: 'mi casa', to: 'mi trabajo', when: null, ...changes };
+  action = { type: 'quote', from: 'casa', to: 'trabajo', when: null, unclear: [], ...changes };
   await renderScreen(AssistantRoute);
   await see('assistant-greeting');
   await typeInto(getField(tr('field')), '¿Cuánto cuesta?');
@@ -78,7 +78,7 @@ beforeEach(async () => {
   backend.onFunction('driver-assistant', () => json({ status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17, answer: { text: 'Te preparo el precio aquí abajo.', mood: 'normal', source: null, facts: [], action } }));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
-  useRideStore.setState({ guestRidesEnabled: false });
+  useRideStore.setState({ guestRidesEnabled: false, signupPromo: null });
   await backend.signIn(RIDER);
   useAuthStore.getState().setUser(RIDER);
 });
@@ -105,12 +105,22 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     await renderScreen(HomeScreen);
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
   });
+  it('a code that was waiting for the next trip goes with it, and the old trip does not', async () => {
+    const store = useRideStore.getState();
+    store.setPromoCode('SUPER10');
+    store.carryPromoCode('SUPER10');
+    store.setPassengerCount(3);
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState()).toMatchObject({ promoCode: 'SUPER10', carriedPromoCode: 'SUPER10', draft: { passengerCount: 1 } });
+  });
   it('a place that is not saved is looked for with the words of the passenger, who chooses it', async () => {
     await quote({ to: 'Parque Central' });
     expect(queryAllButtons(/CUP/)).toEqual([]);
     await press(getButton(new RegExp(`${tr('quote_to')}.*Parque Central`)));
     await press(await waitFor(() => getButton(/Parque Central.*Prado/)));
     await vehicle('Moto', '700 CUP');
+    expect(screenText()).not.toContain(tr('quote_point'));
     await press(await vehicle('Moto', '700 CUP'));
     expect(useRideStore.getState().draft.dropoff).toMatchObject({ location: { latitude: PARK.latitude, longitude: PARK.longitude } });
     expect(useRideStore.getState().draft.dropoff!.address).toContain('Parque Central');
@@ -122,10 +132,34 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     getButton(new RegExp(`${tr('quote_to')}.*${tr('quote_choose')}`));
     expect(queryAllButtons(/CUP/)).toEqual([]);
   });
+  it('an origin that was said and not understood is asked: where they are is not it', async () => {
+    await quote({ from: null, unclear: ['from'] });
+    // Time for the position to arrive, which with nothing said fills it in.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    getButton(new RegExp(`${tr('quote_from')}.*${tr('quote_choose')}`));
+    expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+  it('an hour that was said and not understood is asked: there is no price for now until they say so', async () => {
+    await quote({ unclear: ['when'] });
+    await waitFor(() => expect(screenText()).toContain(HOME.address));
+    expect(screenText()).toContain(tr('quote_when_unclear'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(screenText()).not.toContain('CUP');
+    await press(getButton(tr('quote_for_now')));
+    await vehicle('Moto', '700 CUP');
+    expect(screenText()).not.toContain(tr('quote_when_unclear'));
+  });
   it('without the permission of the location nobody is asked for it', async () => {
     setLocationPermission('denied');
     await quote({ from: null });
     getButton(new RegExp(`${tr('quote_from')}.*${tr('quote_choose')}`));
+  });
+  it('says that a promotion is not in the price yet, only to who has one', async () => {
+    await quote();
+    await vehicle('Moto', '700 CUP');
+    expect(screenText()).not.toContain(tr('quote_promo'));
+    await act(async () => useRideStore.setState({ signupPromo: { code: 'BIENVENIDA', signupCode: 'X' } as never }));
+    expect(screenText()).toContain(tr('quote_promo'));
   });
   it('a street and a zone are looked at on the map before anything is requested (00537)', async () => {
     await act(async () => useRideStore.getState().startBooking({
@@ -147,6 +181,7 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
     await quote({ to: 'Calle Línea' });
     await press(getButton(new RegExp(`${tr('quote_to')}.*Calle Línea`)));
     await press(await waitFor(() => getButton(/Calle Línea.*Vedado/)));
+    await waitFor(() => expect(screenText()).toContain(tr('quote_point')));
     await press(await vehicle('Moto', '700 CUP'));
     expect(useRideStore.getState().draft.dropoff!.unconfirmed).toBe('pin');
   });

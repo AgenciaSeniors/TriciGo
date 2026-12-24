@@ -40,8 +40,9 @@ export type Action =
   | { type: 'ticket'; rideId?: string }
   /** Opens one of their trips. Only in the passenger app. */
   | { type: 'ride'; rideId: string }
-  /** The price of a trip, that the app works out. Places in the passenger's own words, and an hour of Cuba. */
-  | { type: 'quote'; from: string | null; to: string | null; when: string | null }
+  /** The price of a trip, that the app works out. Places in the passenger's own words, and an hour of Cuba.
+   *  `unclear`: they said it and it cannot be used, so the app asks instead of taking "here" and "now". */
+  | { type: 'quote'; from: string | null; to: string | null; when: string | null; unclear: ('from' | 'to' | 'when')[] }
   | { type: 'review' }
   | { type: 'incident'; rideId: string };
 

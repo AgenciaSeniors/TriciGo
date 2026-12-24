@@ -59,15 +59,22 @@ const RIDER = new RegExp(`\\b(?:${[
   '(?:esta|estaba|iba|va|viene|venia|parece|anda|andaba) (?:borrach|tomad|drogad|ebri)[oa]|(?:manej|conduc)\\w+ (?:borrach|tomad|drogad|ebri)[oa]|(?:manej|conduc)\\w+ como (?:un |una )?loc[oa]',
   '(?:se esta|se va|se estaba) durmiendo|(?:se quedo|se queda|va|iba) dormid[oa] (?:manejando|conduciendo|al volante|al timon)|(?:me|nos) (?:quiso|quiere|intento|trato de|trata de) (?:besar|tocar|abrazar|obligar)|me beso',
   '(?:me|nos) toco (?:la|el|las|los|una|un|mi|mis) (?:pierna|muslo|brazo|cuerpo|pecho|seno|cara|nalga|rodilla|mano|parte)s?|no me siento segur[oa]|me (?:siento|senti|sentia) insegur[oa]',
+  // Does not stop, or goes where they do not know. "No para" is also "not for": only with nothing after it.
+  '(?:y|que|conductor\\w*|chofer|taxista|carro|auto|moto|triciclo) no (?:para|se detiene)(?! \\w)|(?:me|nos) (?:(?:esta|estan) )?llev\\w* (?:a|para|hacia) (?:un|una) (?:lugar|sitio|lado|zona|calle|barrio) que no cono\\w+|no (?:me|nos) abren? (?:la|las) puertas?',
+  '(?:chofer|conductor\\w*|taxista) se (?:durmio|duerme)|se (?:durmio|duerme) (?:manejando|conduciendo|al volante|al timon)|nos choc(?:o|aron)|(?:carro|auto|moto|triciclo|taxi) se volco|nos volcamos|(?:me cai|nos caimos) (?:de la moto|del? (?:triciclo|carro|auto|moto)|de la bicicleta)',
   // English.
+  '(?:and|but) (?:(?:he|she|the driver) )?(?:won t|doesn t|will not|does not) stop(?! \\w)|taking (?:me|us) (?:the wrong way|to a place (?:i|we) (?:don t|do not) know)|(?:won t|doesn t|will not) open the doors?|fell off (?:the|his|her) \\w+|(?:we|i) (?:were|was|got) hit|overturned|rolled over',
   '(?:won t|wouldn t|will not|not letting|doesn t|don t|didn t) (?:let )?(?:me|us) (?:out|off|get out|get off|leave|go(?! (?:back|to|on|online|further|forward)))|(?:driver|he|she) (?:won t|will not|refuses to|doesn t want to) stop(?! \\w+ing)|locked (?:me in|us in|the doors?|me inside)',
   '(?:is|was|looks|seems|s|be|been) (?:drunk|high|wasted)|drunk driver|driving (?:drunk|like (?:a )?(?:crazy|maniac|madman))|drinking and driving|(?:is|was|s) (?:falling asleep|asleep at the wheel)',
   '(?:is|was|s) taking (?:me|us) (?:somewhere else|to (?:another|a different) (?:place|address))|(?:don t|do not|didn t|not) feel(?:ing)? safe|(?:feel|feeling|felt) unsafe|(?:tried|trying|wants?) to (?:kiss|touch|grope) me|(?:touched|touching|grabbed|kissed) (?:me|my (?:leg|thigh|body|chest|face|knee|hand))',
   // Portuguese.
+  '(?:e|que|motorista|ele|ela) nao para(?! \\w)|(?:me|nos) lev\\w+ para um (?:lugar|lado) que (?:eu |nos )?nao conhe\\w+|nao (?:me |nos )?abre as? portas?|(?:cai|caimos) d[ao] (?:moto|triciclo|bicicleta|carro)|capot(?:ou|amos|aram)',
   'nao (?:me|nos) deix(?:a|am|ou|aram) (?:descer|sair(?! d[ao] (?:conta|app|sessao|tela)))|nao quer parar o|trancou (?:as portas|a porta|o carro)|(?:me|nos) trancou|(?:me|nos) (?:levando|leva|levou) para outro (?:lugar|lado)',
   '(?:esta|estava|parece) (?:bebad|embriagad|drogad)[oa]|dirig\\w+ (?:bebad[oa]|drogad[oa]|como (?:um )?louc[oa])|dormindo (?:no|ao) volante|tentou me (?:beijar|tocar|agarrar)|nao me sinto segur[oa]|me (?:sinto|senti) insegur[oa]',
 ].join('|')})\\b`);
+/** The rain does not stop either. */
+const RAIN = /\b(?:lluvia|llueve|lloviendo|chuva|chove|chovendo)\b[^.?!]{0,20}\bn[ao]o? para\b/g;
 
 export function soundsLikeRiderDanger(question: string): boolean {
-  return soundsLikeDanger(question) || RIDER.test(plain(question).replace(ORDINARY, ' '));
+  return soundsLikeDanger(question) || RIDER.test(plain(question).replace(ORDINARY, ' ').replace(RAIN, ' '));
 }

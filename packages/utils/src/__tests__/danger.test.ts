@@ -59,6 +59,10 @@ describe('what a passenger says when they are in danger', () => {
     'el conductor está borracho', 'Creo que el chofer viene tomado', 'maneja borracho', 'va manejando como un loco', 'el chofer se está durmiendo', 'se quedó dormido manejando', 'el conductor me quiso besar', 'me tocó la pierna', 'no me siento segura en este viaje', 'me siento insegura',
     "The driver won't let me out", 'he is not letting me leave', 'The driver is drunk', "I think he's been drinking and driving", 'he locked the doors', "I don't feel safe", 'he is taking me somewhere else', 'the driver tried to kiss me', 'he touched my leg', 'the driver is falling asleep',
     'O motorista não me deixa descer', 'ele trancou as portas', 'o motorista está bêbado', 'está me levando para outro lugar', 'não me sinto segura', 'o motorista tentou me beijar', 'ele está dormindo no volante',
+    'el conductor me lleva por otro lado y no para', 'el chofer me lleva por otro camino y no para!', 'quiero bajarme y no para', 'el conductor no para', 'me lleva a un lugar que no conozco', 'nos está llevando a un sitio que no conocemos', 'no me abre la puerta',
+    'el chofer se durmió', 'se durmió manejando', 'nos chocaron', 'el triciclo se volcó', 'nos volcamos', 'me caí de la moto', 'nos caímos del triciclo',
+    "the driver is taking me the wrong way and won't stop", 'he is taking me to a place I do not know', "I want to get out and he doesn't stop", "he won't open the door", 'I fell off the motorbike', 'we were hit by a car', 'the car overturned',
+    'o motorista não para', 'está me levando por outro caminho e não para', 'está me levando para um lugar que não conheço', 'não abre a porta', 'caí da moto', 'o triciclo capotou',
     // And everything that is danger for a driver.
     'me asaltaron', 'tuve un accidente', 'SOS', 'call the police',
   ];
@@ -67,6 +71,8 @@ describe('what a passenger says when they are in danger', () => {
     'ya había tomado el triciclo cuando cancelé', 'el conductor no quiere aceptar mi viaje', 'no me deja poner la ubicación', 'no paran de llegarme avisos', '¿puedo llevar una bebida?',
     "the app won't let me pay", "it won't stop loading", "won't let me log in", 'the driver took another route', 'can I change the destination to somewhere else',
     'o app não me deixa entrar', 'não me deixa pagar', 'o motorista foi por outro caminho', 'quero ir para outro lugar',
+    'no para de llover, ¿cuánto cuesta un auto?', 'llueve y no para', 'la app no para de sonar', 'es para mí, no para mi hermano', 'el viaje no es para hoy, no para mañana', 'no me abre la app', 'no me abre el mapa', 'me llevó a un lugar equivocado', '¿me lleva a un lugar cerca de la playa?', 'se durmió la pantalla',
+    "the app won't stop loading", 'does the bus stop there?', 'the driver took me the long way and charged more', 'o app não para de travar', 'está chovendo e não para', 'não é para mim',
     'cancelé por accidente', 'no me deja bajar la app nueva', 'no me deja abrir el mapa', 'no me deja salir de mi cuenta', 'no me deja bajar el recibo', "it won't let me go back", 'não me deixa sair da conta', 'não me deixa abrir o app',
   ];
   it.each(RIDER_DANGER)('%s', (question) => {

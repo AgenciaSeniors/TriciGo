@@ -14,6 +14,7 @@ import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { phonePosition } from '@/hooks/usePickupFromGps';
 import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useSavedLocations } from '@/hooks/useSavedLocations';
+import { useSignupPromotion } from '@/hooks/useSignupPromotion';
 import { useTokens } from '@/hooks/useTokens';
 import { isTooCloseToRide, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
 import { startPickupFromGps } from '@/lib/pickupFromGps';
@@ -39,10 +40,14 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
   const { savedLocations } = useSavedLocations();
   const { recentAddresses } = useRecentAddresses();
   const canSchedule = useFeatureFlag('scheduled_rides_enabled');
+  useSignupPromotion();
+  const promo = useRideStore((s) => s.signupPromo !== null);
   const busy = useRideStore((s) => s.activeRide !== null || s.motoReplacement !== null);
   const [chosen, setChosen] = useState<Partial<Record<End, Place>>>({});
   const [searching, setSearching] = useState<End | null>(null);
   const [at, setAt] = useState(() => quoteMoment(action.when, serverNowMs()));
+  // An hour that was said and not understood is not now: there is no price until they say it.
+  const [whenAsked, setWhenAsked] = useState(action.unclear.includes('when'));
   const [read, setRead] = useState<{ key: string; prices: readonly FareEstimate[] } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -56,11 +61,13 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
   const from = chosen.from ?? asked('from');
   const to = chosen.to ?? asked('to');
 
-  // Nothing was said of where they leave from: where they are, if the app can already know it.
+  // Nothing was said of where they leave from: where they are, if the app can already know it. What was
+  // said and not understood is theirs to choose.
+  const unclearOrigin = action.unclear.includes('from');
   const hasOrigin = useRef(false);
   hasOrigin.current = from !== null;
   useEffect(() => {
-    if (action.from) return;
+    if (action.from || unclearOrigin) return;
     return startPickupFromGps({
       ...phonePosition,
       pickupIsPending: () => !hasOrigin.current,
@@ -68,7 +75,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       fill: (address, location) => setChosen((now) => (now.from ? now : { ...now, from: { address, location } })),
       setAddress: () => {},
     });
-  }, [action.from]);
+  }, [action.from, unclearOrigin]);
 
   const a = from?.location;
   const b = to?.location;
@@ -79,7 +86,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
         : isTooCloseToRide(a, b) ? `${t('ride.too_close_cta')}. ${t('ride.too_close_hint', { meters: MIN_RIDE_DISTANCE_M })}`
           : tooFarToRide(a, b) ? t('ride.too_far_cta') : null;
   // One too far to be scheduled still has a price; one in ten minutes is for the row of the hour to say.
-  const trip = a && b && !wrong && (hour === null || hour === 'too_far') ? [a.latitude, a.longitude, b.latitude, b.longitude, at?.toISOString() ?? ''].join() : null;
+  const trip = a && b && !wrong && !whenAsked && (hour === null || hour === 'too_far') ? [a.latitude, a.longitude, b.latitude, b.longitude, at?.toISOString() ?? ''].join() : null;
   const key = trip && `${trip}#${attempt}`;
   useEffect(() => {
     if (!key) return;
@@ -152,8 +159,10 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       {end('from', from)}
       <View style={{ height: 1, backgroundColor: tokens.line }} />
       {end('to', to)}
-      {canSchedule ? <ScheduleRideRow value={at} onChange={setAt} estimate={estimate} />
+      {whenAsked ? <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.quote_when_unclear')}</Text> : null}
+      {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} estimate={estimate} />
         : at ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_when', { when: formatScheduledAt(at, i18n.language) })}</Text> : null}
+      {whenAsked ? <Button title={t('assistant.quote_for_now')} variant="outline" fullWidth onPress={() => setWhenAsked(false)} /> : null}
       {wrong ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.primary }}>{wrong}</Text> : null}
       {key && !prices ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_loading')}</Text> : null}
       {prices && !estimate ? (
@@ -169,6 +178,8 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
             <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{at ? t('assistant.quote_weather') : `${t('assistant.quote_weather_now')} ${t('assistant.quote_weather')}`}</Text>
           ) : null}
           {prices!.map((one) => <Price key={one.service_type} estimate={one} onPress={idea || busy ? undefined : () => book(one.service_type)} />)}
+          {!idea && (from?.unconfirmed || to?.unconfirmed) ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_point')}</Text> : null}
+          {promo && !idea ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_promo')}</Text> : null}
           {busy && !idea ? <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_busy')}</Text>
             : idea ? null : <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.quote_tap')}</Text>}
         </>

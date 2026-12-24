@@ -1,38 +1,60 @@
 // What a quote is filled in with. The model says from where, to where and when; only what the passenger
-// wrote themselves is kept, and the rest is left empty for them to choose: a wrong place is a false price.
+// wrote themselves is kept: a wrong place is a false price. What they said and cannot be used is marked as
+// `unclear`, because empty means that they said nothing, and then the app takes where they are and now.
 // The price is worked out by the app (getLocalFareEstimate), which also decides if that hour is possible.
 import type { Action } from '../types.ts';
 
+type Quote = Extract<Action, { type: 'quote' }>;
+
 const plain = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const ARTICLE = /^(?:(?:a|al|el|la|los|las|the|to|o|os|as|ao|aos) )+/;
+/** "Mi trabajo" and "del trabajo" are the same place. */
+const BEFORE = /^(?:(?:a|al|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+/;
+/** The saved places of the passenger, unless it is somebody else's: "casa de mi mamá", "oficina de correos". */
+const OWN = /^(?:casa|home|house|trabajo|trabalho|work|oficina|office|job)$/;
 const MAX_PLACE = 80;
 
-/** The place as the model wrote it, without its article, if those words are in one of the passenger's messages. */
-function place(value: unknown, said: readonly string[]): string | null {
-  if (typeof value !== 'string') return null;
-  const words = plain(value).replace(ARTICLE, '');
-  if (!words || words.length > MAX_PLACE || !said.some((message) => ` ${message} `.includes(` ${words} `))) return null;
-  return value.trim().split(/\s+/).slice(-words.split(' ').length).join(' ');
+/** The place as the model wrote it, if those words are in one of the passenger's messages. */
+function place(value: string, said: readonly string[]): string | null {
+  const words = plain(value).replace(BEFORE, '');
+  if (!words || words.length > MAX_PLACE) return null;
+  const found = new RegExp(`(?:^| )${words}(?= |$)${OWN.test(words) ? '(?! (?:de|del|da|do|das|dos|of) )' : ''}`);
+  return said.some((message) => found.test(message)) ? value.trim().split(/\s+/).slice(-words.split(' ').length).join(' ') : null;
 }
 
-/** Somebody who names no day and no hour asks about now, whatever the model understood. */
+/** A day or an hour. A bare number and a date can be streets in Cuba: 23 y 12, 10 de Octubre, Quinta Avenida. */
 const TIME = new RegExp(`\\b(?:${[
-  'hoy|manana|pasado|tarde|noche|madrugada|mediodia|medianoche|hora|horas|dia|semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo',
-  'today|tomorrow|tonight|morning|afternoon|evening|night|noon|midnight|hour|hours|day|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday',
-  'hoje|amanha|manha|cedo|noite|meio|semana|segunda|terca|quarta|quinta|sexta|sabado|domingo',
-  'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre',
-  'january|february|march|april|may|june|july|august|september|october|november|december',
-  'janeiro|fevereiro|marco|maio|junho|julho|setembro|outubro|novembro|dezembro',
-].join('|')})\\b|\\d`);
+  'hoy|manana|(?<!boa )tarde|noche|madrugada|mediodia|medianoche|semana|lunes|martes|miercoles|jueves|viernes|sabado|domingo',
+  'today|tomorrow|tonight|(?<!good )(?:morning|afternoon|evening|night)|noon|midnight|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday',
+  'hoje|amanha|manha|cedo|(?<!boa )noite|(?:segunda|terca|quarta|quinta|sexta) feira|na (?:segunda|terca|quarta|quinta|sexta)(?! avenida)',
+  '(?:a|para|sobre|desde|tipo) las? \\d{1,2}|(?:at|by|around|as) \\d{1,2}|\\d{1,2} ?(?:am|pm|a m|p m|hs?|hrs|horas?|hours?|dias?|days?|minutos?|minutes?|o clock)|\\d{1,2}:\\d{2}',
+  '(?:dentro de|en|in|em|daqui a) \\w+ (?:horas?|hours?|dias?|days?|minutos?|minutes?)',
+].join('|')})\\b`);
+/** It could be one: with an hour from the model, the app asks. */
+const MAYBE = /\d|\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|january|february|march|april|may|june|july|august|september|october|november|december|janeiro|fevereiro|marco|maio|junho|julho|setembro|outubro|novembro|dezembro)\b/;
+/** The same words, with the colon of an hour kept. */
+const withHours = (message: string): string => message.split(/(\d{1,2}:\d{2})/).map((piece, index) => (index % 2 ? piece : plain(piece))).join(' ');
 
 /** An hour of Cuba, "2026-12-29T05:00", that exists. */
-function moment(value: unknown, said: readonly string[]): string | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) || !said.some((message) => TIME.test(message))) return null;
+function isMoment(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false;
   const at = new Date(`${value}:00Z`);
-  return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value) ? value : null;
+  return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value);
 }
 
-export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, said: readonly string[]): Action {
+/** `said`: what the passenger wrote in this conversation, the question of now last. */
+export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, said: readonly string[]): Quote {
   const messages = said.map(plain);
-  return { type: 'quote', from: place(desde, messages), to: place(hasta, messages), when: moment(cuando, messages) };
+  const unclear: Quote['unclear'] = [];
+  const read = (value: unknown, which: 'from' | 'to') => {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const found = place(value, messages);
+    if (!found) unclear.push(which);
+    return found;
+  };
+  const from = read(desde, 'from');
+  const to = read(hasta, 'to');
+  const timed = said.map((message) => TIME.test(withHours(message)));
+  const when = isMoment(cuando) && timed.includes(true) ? cuando : null;
+  if (!when && (cuando ? timed.includes(true) || messages.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
+  return { type: 'quote', from, to, when, unclear };
 }
