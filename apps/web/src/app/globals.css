@@ -110,6 +110,12 @@
   --bg-hover: #f5f5f5;
   /* The track of a switch that is off; its knob is white in both themes. */
   --switch-off: #e5e5e5;
+  /* One gray for both themes (TG-17). --line is the edge of a card and the line
+     between its rows: --border and --border-light do not show on a dark card.
+     --control-line outlines a field, an outline button or a switch that is off,
+     at 3:1 or more on every background (src/__tests__/accountUi.test.tsx). */
+  --line: rgba(128, 128, 148, 0.32);
+  --control-line: #85859a;
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
@@ -527,6 +533,20 @@ textarea {
   padding-inline: var(--page-gutter) !important;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* Let the count move below the label when enlarged text fills the row. */
+.nav-mobile-menu a[href="/notifications"] {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.nav-mobile-menu a[href="/notifications"] > .badge-pulse {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 1.5em;
+  /* Leave room above and below for the pulse at 115% on a wrapped row. */
+  margin-block: 0.15em;
 }
 
 /* A size container: the breakpoints below in rem follow the text size
