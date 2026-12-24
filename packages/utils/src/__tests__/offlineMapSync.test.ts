@@ -696,7 +696,7 @@ describe('a failure because the signal went, which the SDK does not say', () => 
       vi.setSystemTime(Date.now() + 2 * MIN);
       await cutSeenLate();
       expect(asked('deletePack')).toEqual([]);
-      for (let i = 0; i < 60 && !asked('deletePack').length; i++) await pass(MIN);
+      for (let i = 0; i < 3_600 && !asked('deletePack').length; i++) await pass(1_000);
       expect(asked('deletePack')).toEqual([LIGHT_PACK]);
       expect(said('pack failed')).toHaveLength(3);
     });
