@@ -63,7 +63,8 @@ describe('@rnmapbox/maps, the JS manager', () => {
  * - A resource that fails is counted (`erroredResourceCount`) and the load goes on. When nothing is
  *   pending it ends well, short of those. There is no error and no text, whatever they failed for: the
  *   client writes "Couldn't connect to server" in the log for each request, and it stays there.
- * - Only a full disk stops a load, and its text is "Load was canceled", the same one of a cancel.
+ * - Only a full disk stops a load: under 12 MB free (12,582,912 bytes) plus the size of the file. Its
+ *   text is "Load was canceled", the same one of a load that is canceled or whose region is removed.
  * - A second load of the same region ends the first with "Group load with same identifier started".
  * - Not knowing which tile packs there are does end it: "Failed to resolve tileset descriptors: …".
  *
@@ -83,6 +84,13 @@ describe('the store of Mapbox', () => {
     expect(body(swift, 'func startLoading(', 'func convertRegionsToJSON(')).toContain(
       flat('case .success(let _): if let progess = lastProgress { self.offlinePackProgressDidChange(progress: progess, metadata: metadata, state: .complete)'),
     );
+  });
+
+  it('cancels a load only when JavaScript pauses the pack, which the apps never do', () => {
+    expect(kotlin.match(/\.cancel\(\)/g)).toHaveLength(1);
+    expect(body(kotlin, 'fun pausePackDownload(', 'fun setTileCountLimit(')).toContain('cancelable?.cancel()');
+    expect(swift.match(/\.cancel\(\)/g)).toHaveLength(1);
+    expect(body(swift, 'func pausePackDownload(', 'func setTileCountLimit(')).toContain('cancelables.forEach{$0.cancel()}');
   });
 
   it('and an error says only its text', () => {
