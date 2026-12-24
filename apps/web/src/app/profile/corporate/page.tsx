@@ -117,15 +117,16 @@ export default function CorporatePage() {
 
   // Billing summary + recent rides (parity with the client "Facturación" card)
   const [billingAccountId, setBillingAccountId] = useState<string | null>(null);
-  // Per company, like the balances: null when the read failed, undefined while it is read (TG-459).
-  const [companyMonths, setCompanyMonths] = useState<Record<string, CompanyMonth | null | undefined>>({});
-  const monthReadsRef = useRef<Record<string, { started: number; shown: number }>>({});
+  // Per company, like the balances: a value of null when the read failed, undefined while it is
+  // read, `lastKnown` when the newest read failed and these figures are from before it (TG-459).
+  const [companyMonths, setCompanyMonths] = useState<Record<string, { value: CompanyMonth | null; lastKnown: boolean } | undefined>>({});
+  const monthReadsRef = useRef<Record<string, { started: number; shown: number; failed: number }>>({});
 
   // Opening the section again and "Reintentar" read while another read may be on
   // its way: an answer never replaces the one of a read that started later, and a
-  // failure never takes away what was read before.
+  // failure never takes away what was read before, but the section says so.
   const readMonth = async (accountId: string) => {
-    const reads = (monthReadsRef.current[accountId] ??= { started: 0, shown: 0 });
+    const reads = (monthReadsRef.current[accountId] ??= { started: 0, shown: 0, failed: 0 });
     const mine = ++reads.started;
     let value: CompanyMonth | null = null;
     try {
@@ -137,12 +138,16 @@ export default function CorporatePage() {
     } catch (err) {
       console.warn('Failed to load company billing:', err);
     }
+    if (!value) reads.failed = Math.max(reads.failed, mine);
     if (mine < reads.shown) return;
     if (value) {
       reads.shown = mine;
-      setCompanyMonths((prev) => ({ ...prev, [accountId]: value }));
+      setCompanyMonths((prev) => ({ ...prev, [accountId]: { value, lastKnown: mine < reads.failed } }));
     } else if (mine === reads.started) {
-      setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId] ?? null }));
+      setCompanyMonths((prev) => {
+        const kept = prev[accountId]?.value ?? null;
+        return { ...prev, [accountId]: { value: kept, lastKnown: kept !== null } };
+      });
     }
   };
 
@@ -153,7 +158,7 @@ export default function CorporatePage() {
   };
   const retryMonth = (accountId: string) => {
     // A failed read says "loading" again; a month already read stays while it is read again.
-    setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId] ?? undefined }));
+    setCompanyMonths((prev) => ({ ...prev, [accountId]: prev[accountId]?.value ? { value: prev[accountId].value, lastKnown: false } : undefined }));
     void readMonth(accountId);
   };
 
@@ -752,7 +757,22 @@ export default function CorporatePage() {
               : 0;
             const isAdmin = acc.role === 'admin';
             const companyBalance = corporateBalances[acc.id];
-            const month = companyMonths[acc.id];
+            const monthRead = companyMonths[acc.id];
+            const month = monthRead && monthRead.value;
+            // The focus moves to the section: this button goes away while it reads.
+            const monthRetry = (
+              <button
+                type="button"
+                aria-label={`${t('corporate_billing_retry')}: ${acc.name}`}
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                  retryMonth(acc.id);
+                }}
+                style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
+              >
+                {t('corporate_balance_retry')}
+              </button>
+            );
             const isEditing = editingId === acc.id;
             const justSaved = saveSuccess === acc.id;
             const justRecharged = rechargeSuccess === acc.id;
@@ -913,20 +933,18 @@ export default function CorporatePage() {
                             <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                               {t('corporate_billing_load_error')}
                             </p>
-                            <button
-                              type="button"
-                              aria-label={`${t('corporate_balance_retry')}: ${acc.name}`}
-                              onClick={(e) => {
-                                e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
-                                retryMonth(acc.id);
-                              }}
-                              style={{ background: 'none', border: 'none', padding: '0.35rem 0', color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit' }}
-                            >
-                              {t('corporate_balance_retry')}
-                            </button>
+                            {monthRetry}
                           </>
                         ) : (
                           <>
+                            {monthRead?.lastKnown && (
+                              <>
+                                <p role="status" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                  {t('corporate_billing_last_known')}
+                                </p>
+                                {monthRetry}
+                              </>
+                            )}
                             <div style={{ background: 'var(--bg-page)', border: '1px solid var(--border-light)', borderRadius: '0.6rem', padding: '0.85rem', marginBottom: '0.6rem' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                                 <div>

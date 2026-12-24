@@ -1287,6 +1287,8 @@
   "corporate_billing_unlimited": "Unlimited",
   "corporate_billing_recent_rides": "Recent rides",
   "corporate_billing_load_error": "We couldn't load the billing",
+  "corporate_billing_last_known": "Last figures we read. We couldn't update them.",
+  "corporate_billing_retry": "Retry the billing",
   "corporate_per_ride": "Max per ride",
   "corporate_services": "Allowed services",
   "corporate_hours": "Allowed hours",

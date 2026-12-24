@@ -1287,6 +1287,8 @@
   "corporate_billing_unlimited": "Ilimitado",
   "corporate_billing_recent_rides": "Viagens recentes",
   "corporate_billing_load_error": "Não conseguimos carregar o faturamento",
+  "corporate_billing_last_known": "Últimos valores lidos. Não conseguimos atualizá-los.",
+  "corporate_billing_retry": "Tentar novamente o faturamento",
   "corporate_per_ride": "Máximo por viagem",
   "corporate_services": "Serviços permitidos",
   "corporate_hours": "Horário permitido",

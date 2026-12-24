@@ -676,7 +676,9 @@ export default function CorporateProfileScreen() {
 
       {accounts.map((acc) => {
         const isAdmin = roleMap[acc.id] === 'admin';
-        const { month, balance } = billingOf(acc.id);
+        const { month: monthRead, balance: balanceRead } = billingOf(acc.id);
+        const month = monthRead && monthRead.value;
+        const balance = balanceRead && balanceRead.value;
         const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
@@ -994,6 +996,11 @@ export default function CorporateProfileScreen() {
                             {t('corporate.billing_load_error')}
                           </Text>
                         )}
+                        {monthRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mb-2" accessibilityLiveRegion="polite">
+                            {t('corporate.billing_last_known')}
+                          </Text>
+                        )}
                         <View className="flex-row justify-between">
                           {month && (
                             <View className="flex-1 pr-3">
@@ -1020,7 +1027,12 @@ export default function CorporateProfileScreen() {
                             )}
                           </View>
                         </View>
-                        {(!month || balance === null) && (
+                        {balanceRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mt-1" accessibilityLiveRegion="polite">
+                            {t('home.balance_last_known')}
+                          </Text>
+                        )}
+                        {(!month || balance === null || monthRead?.lastKnown || balanceRead?.lastKnown) && (
                           <Button
                             title={t('common:retry')}
                             variant="outline"

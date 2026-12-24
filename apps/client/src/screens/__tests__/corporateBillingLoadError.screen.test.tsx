@@ -38,6 +38,8 @@ const BILLING = () => r('billing_section');
 const BILLING_ERROR = () => r('billing_load_error');
 const BALANCE_ERROR = () => r('balance_load_error');
 const RETRY = () => tr('retry');
+const OLD_MONTH = () => r('billing_last_known');
+const OLD_BALANCE = () => tr('home.balance_last_known', { ns: 'rider' });
 const amount = (n: string) => new RegExp(`(?<![\\d.,−-])${n} TriciCoin`);
 const ZERO = amount('0');
 
@@ -214,7 +216,30 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
   });
 
-  it('a newer read that fails first does not hide an older one that ends well', async () => {
+  // A zero from an earlier read is not today's: rides, spending, budget and balance can all be old.
+  it('a refresh that fails keeps the figures, says they are not up to date and offers a retry', async () => {
+    month[A.id] = rides();
+    await renderScreen(CorporateProfileScreen);
+    await openBilling();
+    await loaded();
+    expect(screenText()).not.toContain(OLD_MONTH());
+    await press(queryAllButtons(BILLING())[0]!);
+    month[A.id] = failure;
+    balance[A.id] = failure;
+    await press(queryAllButtons(BILLING())[0]!);
+    await waitFor(() => expect(screenText()).toContain(OLD_MONTH()));
+    expect(screenText()).toContain(OLD_BALANCE());
+    expect(screenText()).toMatch(amount('12[.,]?345'));
+    month[A.id] = rides(300, 200);
+    balance[A.id] = available(500);
+    await press(getButton(RETRY()));
+    await waitFor(() => expect(screenText()).toMatch(amount('8[.,]?500')));
+    expect(screenText()).not.toContain(OLD_MONTH());
+    expect(screenText()).not.toContain(OLD_BALANCE());
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
+  it('an older read that ends well after a newer one failed: its figure, said to be the last one known', async () => {
     const late = gate();
     let reads = 0;
     balance[A.id] = (req) => { reads += 1; return reads === 1 ? late.after(available(12345))(req) : failure(req); };
@@ -226,6 +251,8 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     await late.open();
     await waitFor(() => expect(screenText()).toMatch(amount('12[.,]?345')));
     expect(screenText()).not.toContain(BALANCE_ERROR());
+    expect(screenText()).toContain(OLD_BALANCE());
+    expect(queryAllButtons(RETRY())).toHaveLength(1);
   });
 
   it('after a credited payment, a balance that cannot be read says so and does not keep the old one', async () => {

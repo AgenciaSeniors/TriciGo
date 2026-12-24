@@ -1132,6 +1132,7 @@
     "billing_balance": "Saldo corporativo",
     "billing_budget_remaining": "Presupuesto restante",
     "billing_load_error": "No pudimos cargar la facturación",
+    "billing_last_known": "Últimas cifras leídas. No pudimos actualizarlas.",
     "billing_recent_rides": "Viajes recientes",
     "billing_section": "Facturación",
     "billing_total_rides": "Viajes este mes",

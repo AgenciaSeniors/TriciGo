@@ -48,6 +48,7 @@ const HIDE = () => w('corporate_billing_hide');
 const ERROR = () => w('corporate_billing_load_error');
 const LOADING = () => w('corporate_billing_loading');
 const RETRY = () => w('corporate_balance_retry');
+const OLD = () => w('corporate_billing_last_known');
 const amount = (n: string) => new RegExp(`(?<![\\d.,−-])${n} TriciCoin`);
 
 type Answer = (req: FakeRequest) => Response | Promise<Response>;
@@ -178,13 +179,57 @@ describe('/profile/corporate: the billing of the month', { timeout: 30_000 }, ()
     await waitFor(() => expect(screenText()).toMatch(amount('500')));
   });
 
+  // A zero from an earlier read is not today's: rides, spending and the budget left can all be old.
+  it('a refresh that fails keeps the figures, says they are not up to date and offers a retry', async () => {
+    month[A.id] = rides();
+    await renderScreen(CorporatePage);
+    await open();
+    await waitFor(() => expect(screenText()).toMatch(amount('0')));
+    expect(screenText()).not.toContain(OLD());
+    await press(getButton(HIDE()));
+    month[A.id] = failure;
+    await open();
+    await waitFor(() => expect(screenText()).toContain(OLD()));
+    expect(screenText()).toMatch(amount('0'));
+    month[A.id] = rides(300, 200);
+    await press(getButton(RETRY()));
+    await waitFor(() => expect(screenText()).toMatch(amount('500')));
+    expect(screenText()).not.toContain(OLD());
+    expect(queryAllButtons(RETRY())).toHaveLength(0);
+  });
+
+  it('an older read that ends well after a newer one failed: its figures, said to be the last ones known', async () => {
+    const late = gate();
+    let reads = 0;
+    month[A.id] = (req) => { reads += 1; return reads === 1 ? late.after(rides(300, 200))(req) : failure(req); };
+    await renderScreen(CorporatePage);
+    await open();
+    await press(getButton(HIDE()));
+    await open();
+    await waitFor(() => expect(screenText()).toContain(ERROR()));
+    await late.open();
+    await waitFor(() => expect(screenText()).toMatch(amount('500')));
+    expect(screenText()).toContain(OLD());
+    expect(queryAllButtons(RETRY())).toHaveLength(1);
+  });
+
+  it('the balance and the billing fail together: each retry has its own name', async () => {
+    month[A.id] = failure;
+    backend.onPath('/rest/v1/rpc/get_corporate_balance', failure);
+    await renderScreen(CorporatePage);
+    await open();
+    await waitFor(() => expect(queryAllButtons(RETRY())).toHaveLength(2));
+    const names = queryAllButtons(RETRY()).map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual([`${RETRY()}: Empresa Uno`, `${w('corporate_billing_retry')}: Empresa Uno`]);
+  });
+
   it('the retry names the company, and the focus stays in its billing', async () => {
     month[A.id] = failure;
     await renderScreen(CorporatePage);
     await open();
     await waitFor(() => expect(screenText()).toContain(ERROR()));
     const retry = getButton(RETRY());
-    expect(retry.getAttribute('aria-label')).toBe(`${RETRY()}: Empresa Uno`);
+    expect(retry.getAttribute('aria-label')).toBe(`${w('corporate_billing_retry')}: Empresa Uno`);
     month[A.id] = rides(300, 200);
     await act(async () => { retry.focus(); });
     await press(retry);
