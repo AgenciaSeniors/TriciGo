@@ -1126,6 +1126,8 @@ function WebHomeScreen() {
       if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
+        // The price on screen is another one now: a ride confirmed before is not sent without the discount.
+        confirmRevisionRef.current += 1;
       } else {
         const msgs: Record<string, string> = {
           invalid: t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }),
@@ -1915,6 +1917,7 @@ function WebHomeScreen() {
 
                   // R1: a Moto Deportiva that cannot be asked for is never a choice, so it is a group, not a
                   // button: its «Avísame» is a real button inside it (a button inside a button is invalid HTML).
+                  // The group is not `aria-disabled`: that would reach the «Avísame» too.
                   const CardTag = (motoLocked ? 'div' : 'button') as 'button';
 
                   return (
@@ -1922,8 +1925,9 @@ function WebHomeScreen() {
                       key={svc.slug}
                       type={motoLocked ? undefined : 'button'}
                       role={motoLocked ? 'group' : undefined}
+                      aria-label={motoLocked ? t(svc.nameKey, { defaultValue: svc.defaultName }) : undefined}
                       onClick={() => { if (!cannotChoose) setServiceType(svc.slug); }}
-                      aria-disabled={cannotChoose}
+                      aria-disabled={motoLocked ? undefined : cannotChoose}
                       title={unavailable && hasBothLocations && !motoLocked
                         ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
                         : undefined}
@@ -2258,7 +2262,7 @@ function WebHomeScreen() {
                   }}
                 />
                 {promoResult?.valid ? (
-                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); }}
+                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); confirmRevisionRef.current += 1; }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
                     {t('home.web_promo_remove', { defaultValue: 'Quitar' })}
                   </button>

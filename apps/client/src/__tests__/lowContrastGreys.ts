@@ -31,8 +31,13 @@
 // R2: `neutral['400']`.
 // Cycle 3 (B3): the palette read with brackets at any step, and any grey below 4.5:1 written as a hex,
 // not only the ones listed.
+// Cycle 4 (B2): a token counts by its contrast, not by its index: every step of the grey families below 4.5:1
+// on white, and the subtle grey of the dark theme. Nobody uses them as a text on a surface that is always dark
+// except the few the guard lists. The steps in between (parentheses, `as`, `!`) are read through, and a class
+// counts whatever its family of greys, also with the hex written in it, unless one of its variants is `dark:`.
 
 import ts from 'typescript';
+import { colors, subtleText } from '@tricigo/theme';
 
 /** Greys that fail on our light surfaces and the rule below lets through: 4.7:1 on white, less on cream or tinted. */
 const LISTED = /^#737373$/i;
@@ -41,24 +46,38 @@ const GREY_SPREAD = 40;
 /** Lighter than this on white, it is an ink for dark or coloured surfaces (#fff, #f0f0f0, #e5e7eb), not a grey text. */
 const LIGHTEST = 1.4;
 
-/** A quoted hex that is a grey below 4.5:1 on white. */
-function isLowHex(text: string): boolean {
-  if (LISTED.test(text)) return true;
+/** The contrast of a grey on white; undefined for a colour that is not a grey, or not a hex. */
+function greyOnWhite(text: string): number | undefined {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
-  if (!m) return false;
+  if (!m) return undefined;
   const hex = m[1]!.length === 3 ? m[1]!.replace(/./g, '$&$&') : m[1]!;
   const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD) return false;
+  if (Math.max(...rgb) - Math.min(...rgb) > GREY_SPREAD) return undefined;
   const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-  const onWhite = 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
-  return onWhite >= LIGHTEST && onWhite < 4.5;
+  return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
+}
+
+/** A hex written in the code that is a grey below 4.5:1 on white. */
+function isLowHex(text: string): boolean {
+  const onWhite = greyOnWhite(text);
+  return LISTED.test(text) || (onWhite !== undefined && onWhite >= LIGHTEST && onWhite < 4.5);
+}
+
+/** `colors.neutral.400`, `neutral.400` and `subtleText.dark`: a grey of the palette below 4.5:1 on white. */
+function isLowToken(path: string): boolean {
+  const m = /^(?:colors\.)?(neutral|gray)\.(\d+)$/.exec(path);
+  // There is no `colors.gray`: read as the neutral of the same step.
+  const value = m ? colors.neutral[Number(m[2]) as keyof typeof colors.neutral]
+    : /^subtleText\.(?:light|dark)$/.test(path) ? subtleText[path.slice('subtleText.'.length) as keyof typeof subtleText] : undefined;
+  return value !== undefined && (greyOnWhite(value) ?? Infinity) < 4.5;
 }
 /** Keys whose value is a text colour. */
 const TEXT_KEYS = /^(?:color|text(?:Subtle|Faint|Muted)|placeholderTextColor)$/;
 /** A DOM field: its example text has no colour of ours unless the field asks for it. */
 const DOM_FIELD = /^(?:input|textarea)$/;
-/** A low grey class that is not the dark-theme variant. */
-const CLASS = /(?<!dark:)(?<![\w-])(?:placeholder:)?text-(?:neutral|gray)-(?:300|400)\b/g;
+/** A text colour class with its variants: a step of a family of greys below 4.5:1, or a hex. */
+const CLASS = /(?<![\w:-])((?:[\w-]+:)*)text-(?:(?:neutral|gray|slate|zinc|stone)-(?:50|100|200|300|400)(?!\d)|\[(#[0-9a-fA-F]+)\])/g;
+const isLowClass = (m: RegExpMatchArray) => !m[1]!.split(':').includes('dark') && (m[2] === undefined || isLowHex(m[2]));
 
 export interface Hit {
   index: number;
@@ -74,7 +93,7 @@ const both = (t: Theme): Sides => ({ yes: t, no: other(t) });
 const swap = (s: Sides): Sides => ({ yes: s.no, no: s.yes });
 
 const unwrap = (e: ts.Expression): ts.Expression => {
-  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   return e;
 };
 
@@ -154,6 +173,7 @@ function inDarkBranch(node: ts.Node, stop?: ts.Node): boolean {
 
 /** `a.b[400]` and `a['b']['400']` as `a.b.400`; undefined when a step is not a fixed name. */
 function pathOf(node: ts.Expression): string | undefined {
+  node = unwrap(node);
   if (ts.isIdentifier(node)) return node.text;
   const from = (e: ts.Expression, step: string) => { const base = pathOf(e); return base && `${base}.${step}`; };
   if (ts.isPropertyAccessExpression(node)) return from(node.expression, node.name.text);
@@ -164,10 +184,10 @@ function pathOf(node: ts.Expression): string | undefined {
   return undefined;
 }
 
-/** A leaf that is a low grey: a quoted hex or `colors.neutral|gray[300|400]`, with dots or brackets. */
+/** A leaf that is a low grey: a quoted hex or a token of the palette, with dots or brackets. */
 function isLowGrey(node: ts.Node): boolean {
   if (ts.isStringLiteralLike(node)) return isLowHex(node.text.trim());
-  return ts.isElementAccessExpression(node) && /^colors\.(?:neutral|gray)\.(?:300|400)$/.test(pathOf(node) ?? '');
+  return (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) && isLowToken(pathOf(node) ?? '');
 }
 
 /** The first low grey a text-colour value may paint in the light theme. */
@@ -206,6 +226,7 @@ export function findLowGreys(source: string): Hit[] {
       const text = (node as ts.LiteralLikeNode).text;
       for (const m of text.matchAll(CLASS)) {
         if (inDarkBranch(node)) break;
+        if (!isLowClass(m)) continue;
         found.push({ index: node.getStart(sf) + 1 + (m.index ?? 0), text: m[0] });
       }
     }

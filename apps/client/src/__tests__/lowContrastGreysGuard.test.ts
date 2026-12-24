@@ -4,9 +4,9 @@
 //
 // Scans apps/client, apps/driver and packages/ui with findLowGreys
 // (lowContrastGreys.ts; its own cases are in lowContrastGreysDetector.test.ts):
-// hex literals and palette tokens (`colors.neutral[300|400]`) in a style's
+// hex literals and palette tokens (`colors.neutral[400]` and lighter) in a style's
 // `color:`, a palette's `text…:` key or a placeholder colour, and the classes
-// `text-neutral-300/400`. Icons (`color=` props), borders, backgrounds and
+// `text-neutral-400` and lighter. Icons (`color=` props), borders, backgrounds and
 // dark-theme branches are not matched. Every hit that stays has a reason
 // below: it sits on a fixed dark surface, or it is a known follow-up.
 // A new hit fails; an entry that no longer matches anything fails too.

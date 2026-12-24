@@ -26,6 +26,8 @@
 //     the rule. A size that is not a literal number is unknown and reported.
 // Cycle 2 (R1): a branch that sets no size leaves the one of the ancestor, or
 // the default, so that size counts too; and both sides of `||` and `??` count.
+// Cycle 4 (R2): `color: 'inherit'` is no colour of its own, and a `style` chosen by a
+// condition is read branch by branch.
 
 import ts from 'typescript';
 
@@ -61,16 +63,31 @@ function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : name.getText();
 }
 
-/** The object literal of a JSX element's `style={{…}}`, if it has one. */
-function styleObject(attrs: ts.JsxAttributes): ts.ObjectLiteralExpression | undefined {
+/** The styles a JSX element's `style={…}` may be: its object, or one per branch, null where there is none.
+ *  Empty when it has no `style`, or one that cannot be read (a variable, a call). */
+function styleBranches(attrs: ts.JsxAttributes): Array<ts.ObjectLiteralExpression | null> {
+  const read = (from: ts.Expression): Array<ts.ObjectLiteralExpression | null> => {
+    const e = unwrap(from);
+    if (ts.isObjectLiteralExpression(e)) return [e];
+    if (ts.isConditionalExpression(e)) return [...read(e.whenTrue), ...read(e.whenFalse)];
+    if (ts.isBinaryExpression(e)) {
+      const op = e.operatorToken.kind;
+      if (op === ts.SyntaxKind.AmpersandAmpersandToken) return [null, ...read(e.right)];
+      if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return [...read(e.left), ...read(e.right)];
+    }
+    return isNothing(e) ? [null] : [];
+  };
   for (const a of attrs.properties) {
     if (!ts.isJsxAttribute(a) || nameOf(a.name) !== 'style' || !a.initializer) continue;
-    if (!ts.isJsxExpression(a.initializer) || !a.initializer.expression) continue;
-    let e: ts.Expression = a.initializer.expression;
-    while (ts.isAsExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
-    if (ts.isObjectLiteralExpression(e)) return e;
+    if (ts.isJsxExpression(a.initializer) && a.initializer.expression) return read(a.initializer.expression);
   }
-  return undefined;
+  return [];
+}
+
+/** The font sizes the `style` of a JSX element may leave set; undefined when it says nothing. */
+function styleSizes(attrs: ts.JsxAttributes): Set<Size> | undefined {
+  const branches = styleBranches(attrs);
+  return branches.length ? new Set(branches.flatMap((b): Size[] => (b ? [...finalSizes(b)] : ['none']))) : undefined;
 }
 
 /** The font size a JSX element and its ancestors set, nearest first. */
@@ -78,8 +95,7 @@ function inheritedSize(from: ts.Node): number | undefined {
   for (let n: ts.Node | undefined = from; n; n = n.parent) {
     const attrs = ts.isJsxElement(n) ? n.openingElement.attributes : ts.isJsxSelfClosingElement(n) ? n.attributes : undefined;
     if (!attrs) continue;
-    const obj = styleObject(attrs);
-    const sizes = obj && finalSizes(obj);
+    const sizes = styleSizes(attrs);
     const size = sizes && largest(sizes);
     if (size === undefined) continue;
     return sizes!.has('none') ? Math.max(size, inheritedSize(n.parent) ?? DEFAULT_PX) : size;
@@ -93,6 +109,12 @@ const unwrap = (e: ts.Expression): ts.Expression => {
   while (ts.isAsExpression(e) || ts.isParenthesizedExpression(e)) e = e.expression;
   return e;
 };
+
+/** `undefined`, `null` and `false`: nothing, in a style. */
+const isNothing = (e: ts.Expression): boolean =>
+  (ts.isIdentifier(e) && e.text === 'undefined') || e.kind === ts.SyntaxKind.NullKeyword || e.kind === ts.SyntaxKind.FalseKeyword;
+/** Values of `color` that leave the one of the parent. */
+const INHERITS = /^(?:inherit|unset|currentcolor|)$/i;
 
 /** The font sizes a spread expression may leave set ('none' = it sets none). */
 function spreadSizes(e: ts.Expression): Set<Size> {
@@ -164,7 +186,7 @@ function alwaysAColour(e: ts.Expression): boolean {
     if (op === ts.SyntaxKind.AmpersandAmpersandToken) return false;
     if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return alwaysAColour(e.left) || alwaysAColour(e.right);
   }
-  return !(ts.isIdentifier(e) && e.text === 'undefined') && e.kind !== ts.SyntaxKind.NullKeyword && e.kind !== ts.SyntaxKind.FalseKeyword;
+  return !isNothing(e) && !(ts.isStringLiteralLike(e) && INHERITS.test(e.text.trim()));
 }
 
 /** A style object that always sets its own `color` (top level or in a spread). */
@@ -180,9 +202,11 @@ function inheritingDescendantSize(owner: ts.JsxOpeningElement | ts.JsxSelfClosin
   const walk = (node: ts.Node) => {
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const attrs = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
-      const obj = styleObject(attrs);
-      if (obj && setsColour(obj)) return; // it paints its own colour: the grey stops here
-      const size = obj ? largest(finalSizes(obj)) : undefined;
+      // The branches that leave the grey. With none, it paints its own colour: the grey stops here.
+      const branches = styleBranches(attrs);
+      const grey = branches.filter((b) => !b || !setsColour(b));
+      if (branches.length && !grey.length) return;
+      const size = largest(new Set(grey.flatMap((b): Size[] => (b ? [...finalSizes(b)] : []))));
       if (size !== undefined) out = out === undefined || Number.isNaN(size) ? size : Number.isNaN(out) ? out : Math.max(out, size);
     }
     ts.forEachChild(node, walk);
@@ -264,8 +288,7 @@ function judge(sf: ts.SourceFile, use: ts.PropertyAccessExpression | ts.ElementA
     if (ts.isJsxAttribute(n)) {
       const prop = nameOf(n.name);
       if (prop === 'placeholderTextColor') {
-        const obj = styleObject(n.parent as ts.JsxAttributes);
-        const sizes = obj ? finalSizes(obj) : new Set<Size>(['none']);
+        const sizes = styleSizes(n.parent as ts.JsxAttributes) ?? new Set<Size>(['none']);
         const size = Math.max(largest(sizes) ?? 0, sizes.has('none') ? DEFAULT_PX : 0);
         return { line, size, why: 'placeholder: fontSize of the field' };
       }

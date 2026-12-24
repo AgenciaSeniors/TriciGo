@@ -57,6 +57,8 @@ import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
 import HomeScreen from '../../../app/(tabs)/index';
 
+/** The real quote, before each case replaces it. */
+const quoteTheServer = rideService.getLocalFareEstimate.bind(rideService);
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Ana', role: 'customer' };
 const phone = Platform.OS;
 let backend: FakeSupabase;
@@ -197,7 +199,7 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
   type SendOptions = { stillConfirmed: () => boolean };
 
   /** Auto priced at 250 CUP from El Capitolio to the Hotel Nacional and «Solicitar» tapped: its price is being asked again. */
-  async function confirmAuto() {
+  async function confirmAuto(beforeTheTap?: () => Promise<void>) {
     const createRide = vi.spyOn(rideService, 'createRide').mockRejectedValue(new Error('not in this test'));
     await renderScreen(HomeScreen);
     await waitFor(() => textElement('Auto'), 10000);
@@ -206,6 +208,7 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
     await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
     await answerAll(() => 250);
     await press(card('Auto'));
+    await beforeTheTap?.();
     await press(requestButton());
     await waitFor(() => expect(pending.map((p) => p.service)).toEqual(['auto_standard']), 5000);
     const asked = pending; pending = [];
@@ -360,6 +363,65 @@ describe('B1: a confirmation belongs to the trip it was tapped for', () => {
     expectAutoGone();
     expect(screenText()).toContain(tr('home.web_service_unavailable_hint', { ns: 'rider' }));
     expect(card('Moto').textContent, 'the others keep their price').toContain('250');
+  }, 30000);
+
+  // Cycle 4 (B1): the same with the real query, on what PostgREST answers when no row matches (406, PGRST116).
+  it('the server has no price configuration for Auto any more: nothing is sent', async () => {
+    const { createRide, refuse } = await confirmAuto();
+    const error = await quoteTheServer({
+      service_type: 'auto_standard', pickup_lat: CAPITOLIO.latitude, pickup_lng: CAPITOLIO.longitude,
+      dropoff_lat: NACIONAL.latitude, dropoff_lng: NACIONAL.longitude,
+    }).then(() => { throw new Error('it was priced'); }, (e: unknown) => e);
+    expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/service_type_configs'))).toBe(true);
+    await refuse(error);
+    expect(createRide).not.toHaveBeenCalled();
+    expectAutoGone();
+  }, 30000);
+
+  it('the server could not be read: the ride goes with the price confirmed', async () => {
+    backend.onPath('/rest/v1/service_type_configs', () => json({ code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null }, { status: 500 }));
+    const { createRide, refuse } = await confirmAuto();
+    const error = await quoteTheServer({
+      service_type: 'auto_standard', pickup_lat: CAPITOLIO.latitude, pickup_lng: CAPITOLIO.longitude,
+      dropoff_lat: NACIONAL.latitude, dropoff_lng: NACIONAL.longitude,
+    }).then(() => { throw new Error('it was priced'); }, (e: unknown) => e);
+    await refuse(error);
+    expect(createRide).toHaveBeenCalledTimes(1);
+  }, 30000);
+
+  // Cycle 4 (R3): the discount on screen is part of what is confirmed.
+  const promoField = () => document.querySelector<HTMLInputElement>(`input[placeholder="${tr('home.web_promo_placeholder', { ns: 'rider' })}"]`)!;
+  async function applyPromo() {
+    vi.spyOn(rideService, 'validatePromoCode').mockResolvedValue({ valid: true, promotion: { id: 'promo-1' }, discountAmount: 50 } as never);
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(promoField(), 'SAVE');
+      promoField().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(textElement(tr('ride.apply_promo', { ns: 'rider' })));
+    await waitFor(() => textElement(tr('home.web_promo_remove', { ns: 'rider' })), 5000);
+  }
+
+  it('a discount applied before the tap goes with the ride', async () => {
+    const { createRide, answer } = await confirmAuto(applyPromo);
+    await answer(250);
+    expect(createRide).toHaveBeenCalledTimes(1);
+    expect(createRide.mock.calls[0]?.[0]).toMatchObject({ promo_code_id: 'promo-1', discount_amount_cup: 50 });
+  }, 30000);
+
+  it('a discount applied while the price is asked again: the ride is not sent without it', async () => {
+    const { createRide, answer } = await confirmAuto();
+    await applyPromo();
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
+  }, 30000);
+
+  it('a discount removed while the price is asked again: the ride is not sent with it', async () => {
+    const { createRide, answer } = await confirmAuto(applyPromo);
+    await press(textElement(tr('home.web_promo_remove', { ns: 'rider' })));
+    await answer(250);
+    expect(createRide).not.toHaveBeenCalled();
+    expect(screenText()).toContain(again());
   }, 30000);
 
   it('a network failure is not a lost service: the ride goes with the price confirmed', async () => {

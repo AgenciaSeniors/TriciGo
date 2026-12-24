@@ -145,7 +145,8 @@ describe.each(['light', 'dark'] as const)('Expo Web home cards that cannot be ch
       expect(label!.parentElement!.contains(textElement(name)), `${name}: the label sits next to the name`).toBe(true);
       const p = painted(label!, PAGE[mode]);
       expect(p.ratio, `${mode} ${name} label: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
-      expect(button.getAttribute('aria-disabled'), `${name}: aria-disabled`).toBe('true');
+      // A Moto Deportiva that cannot be asked for is a group, not a control: its label says it.
+      expect(button.getAttribute('aria-disabled'), `${name}: aria-disabled`).toBe(button.tagName === 'BUTTON' ? 'true' : null);
       expect(getComputedStyle(button).cursor, `${name}: no link cursor`).not.toBe('pointer');
     }
 
@@ -168,7 +169,7 @@ it('keeps "Avísame" working on a Moto Deportiva that cannot be asked for', asyn
   });
   await renderScreen(HomeScreen);
   const notify = await waitFor(() => textElement(tr('moto_deportiva.notify_me', { ns: 'rider' })), 10000);
-  expect(card('Moto Deportiva').getAttribute('aria-disabled')).toBe('true');
+  expect(labelIn(card('Moto Deportiva')), 'the card says it is not available').toBeDefined();
   await press(notify);
   await waitFor(() => expect(joins).toEqual([{ p_join: true }]), 5000);
 }, 30000);
@@ -189,6 +190,9 @@ it('"Avísame" is a separate, focusable button that a pointer reaches before a r
   expect(notify!.getAttribute('type')).toBe('button');
   expect(notify!.parentElement!.closest('button'), 'not inside another button').toBeNull();
   expect(notify!.tabIndex, 'reachable with Tab').toBe(0);
+  // Cycle 4 (R1): aria-disabled reaches everything inside, and a screen reader would call this button disabled.
+  expect(notify!.closest('[aria-disabled="true"], :disabled'), 'not disabled for a screen reader').toBeNull();
+  expect(card('Moto Deportiva').getAttribute('aria-label')).toBe('Moto Deportiva');
   for (let n: HTMLElement | null = notify; n; n = n.parentElement) {
     expect(getComputedStyle(n).pointerEvents, `pointer-events on ${n.tagName}`).not.toBe('none');
   }

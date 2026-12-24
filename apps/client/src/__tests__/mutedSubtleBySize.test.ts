@@ -69,6 +69,16 @@ describe('the «subtle» size detector', () => {
     ['a larger child whose colour may be undefined', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 17, color: on ? c.text : undefined }}>x</span></div>`],
     ['a larger child whose colour may be false', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 17, color: on && c.text }}>x</span></div>`],
     ['the token read with brackets', `<p style={{ fontSize: 15, color: c["textFaint"] }}>x</p>`],
+    // Cycle 4 (R2): a colour that says «inherit», and a style chosen by a condition.
+    ["a larger child with color: 'inherit'", `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: 'inherit' }}>x</span></div>`],
+    ["a larger child with color: 'currentColor'", `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: 'currentColor' }}>x</span></div>`],
+    ["a larger child that may take 'inherit'", `<div style={{ fontSize: 11, color: c.textFaint }}><span style={{ fontSize: 16, color: on ? c.text : 'inherit' }}>x</span></div>`],
+    ['a larger child in a branch of its style', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={on ? { fontSize: 16 } : { fontSize: 11 }}>x</span></div>`],
+    ['a larger child whose style may be missing', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={on && { fontSize: 16 }}>x</span></div>`],
+    ['a larger child whose colour is only in one branch', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={on ? { fontSize: 16, color: c.text } : { fontSize: 16 }}>x</span></div>`],
+    ['a grandchild under a branch with no colour', `<div style={{ fontSize: 11, color: c.textFaint }}><p style={on ? { color: c.text } : undefined}><b style={{ fontSize: 16 }}>x</b></p></div>`],
+    ['an ancestor whose size is in a branch', `<div style={on ? { fontSize: 18 } : { fontSize: 11 }}><span style={{ color: c.textFaint }}>x</span></div>`],
+    ['a placeholder whose field is larger in a branch', `<TextInput placeholderTextColor={c.textSubtle} style={on ? { fontSize: 11 } : { fontSize: 14 }} />`],
     ['a placeholder whose size may be missing', `<TextInput placeholderTextColor={c.textSubtle} style={{ ...(on && { fontSize: 11 }) }} />`],
   ];
   it.each(caught)('catches %s', (_name, jsx) => {
@@ -92,6 +102,9 @@ describe('the «subtle» size detector', () => {
     ['an 11 px token read with brackets', `<p style={{ fontSize: 11, color: c["textFaint"] }}>x</p>`],
     ['a spread size that may be missing, in an 11 px parent', `<div style={{ fontSize: 11 }}><span style={{ ...(on && { fontSize: 12 }), color: c.textFaint }}>x</span></div>`],
     ['a missing size overridden later', `<div style={{ fontSize: 18 }}><span style={{ ...(on && { fontSize: 16 }), fontSize: 11, color: c.textFaint }}>x</span></div>`],
+    ['a larger child with its own colour in both branches of its style', `<div style={{ fontSize: 11, color: c.textFaint }}><span style={on ? { fontSize: 16, color: c.text } : { fontSize: 17, color: c.textMuted }}>x</span></div>`],
+    ['a child as small as the parent in both branches', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={on ? { fontSize: 11 } : { fontSize: 12 }}>x</span></div>`],
+    ['an ancestor of 11 px or 12 px', `<div style={on ? { fontSize: 11 } : { fontSize: 12 }}><span style={{ color: c.textFaint }}>x</span></div>`],
     ['a child as small as the parent', `<div style={{ fontSize: 12, color: c.textFaint }}><span style={{ fontSize: 11 }}>x</span></div>`],
   ];
   it.each(allowed)('lets %s through', (_name, jsx) => {
