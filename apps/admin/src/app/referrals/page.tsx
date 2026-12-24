@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Gift } from 'lucide-react';
 import { referralService } from '@tricigo/api/services/referral';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatTRC, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import type { Referral, ReferralStatus } from '@tricigo/types';
@@ -95,8 +95,8 @@ export default function ReferralsPage() {
       open: true,
       title: t('referrals.reward_title', { defaultValue: 'Premiar referido' }),
       message: t('referrals.reward_confirm', {
-        defaultValue: `¿Confirmas premiar a este referido con ${formatCUP(ref.bonus_amount)}?`,
-      }).replace('{amount}', formatCUP(ref.bonus_amount)),
+        defaultValue: `¿Confirmas premiar a este referido con ${formatTRC(ref.bonus_amount)}?`,
+      }).replace('{amount}', formatTRC(ref.bonus_amount)),
       action: async () => {
         setConfirmModal((prev) => ({ ...prev, open: false }));
         try {
@@ -161,7 +161,7 @@ export default function ReferralsPage() {
       {
         id: 'bonus_amount',
         header: t('referrals.col_bonus', { defaultValue: 'Bonus' }),
-        cell: (r) => <span className="font-medium text-ink">{formatCUP(r.bonus_amount)}</span>,
+        cell: (r) => <span className="whitespace-nowrap font-medium text-ink">{formatTRC(r.bonus_amount)}</span>,
         align: 'right',
         mono: true,
         width: '140px',
@@ -208,8 +208,8 @@ export default function ReferralsPage() {
         />
         <KpiCard
           label={t('referrals.kpi_paid', { defaultValue: 'Pagado total' })}
-          value={formatCUP(stats.total_bonus_paid_cup).replace('CUP', '').trim()}
-          unit="CUP"
+          value={formatTriciCoinNumber(stats.total_bonus_paid_cup)}
+          hint={TRICICOIN_NAME}
           tone="primary"
           loading={loading}
         />
