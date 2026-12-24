@@ -358,6 +358,16 @@ describe('the stop markers', () => {
   });
 });
 
+// On iPhone an annotation draws its first view only, and says "PointAnnotation supports max 1 subview":
+// the search in master had one with the pulse beside the pin, and one for each driver.
+it('while a driver is looked for no pin and no driver is an annotation', async () => {
+  const driver = { driverId: 'ana', name: 'Ana', avatarUrl: null, vehicleType: 'moto', rating: 4.8, location: MALECON, joinedAt: 0 };
+  await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, rideStatus: 'searching', waypointLocations: [COPPELIA], waypointNumbers: [1], searchingDrivers: [driver] });
+  await finishStyle();
+  expect(document.querySelector('[data-marker="searching-driver-ana"]')?.childElementCount).toBe(1);
+  expect(annotations()).toEqual([]);
+});
+
 // The booking is the only map where a finger moves a pin, and only an annotation can be dragged.
 describe('the pins the finger moves', () => {
   it('are drawn whole: Android draws one child, and React Native would hand it the dot without its disc', async () => {

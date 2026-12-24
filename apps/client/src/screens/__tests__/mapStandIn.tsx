@@ -17,7 +17,8 @@
 //    style.
 // 4. Android draws the child of a PointAnnotation into a bitmap once, and only
 //    the last child it was handed: a plain `View` that React Native flattens
-//    hands over its own children instead of itself.
+//    hands over its own children instead of itself. iOS draws the first one and logs
+//    "PointAnnotation supports max 1 subview": here a second one is an error.
 // 5. A ShapeSource gives its id to its direct children only. A layer inside
 //    another component has to name its source, or it draws nothing.
 //
@@ -229,6 +230,9 @@ function PointAnnotation(props: AnnotationProps) {
   latest.current = children;
   const node = useRef<HTMLDivElement | null>(null);
   const [flattened, setFlattened] = useState(false);
+  useLayoutEffect(() => {
+    if ((node.current?.childElementCount ?? 0) > 1) throw new Error(`PointAnnotation "${id}" supports max 1 subview`);
+  });
   useLayoutEffect(() => {
     if (ref) {
       ref.current = {
