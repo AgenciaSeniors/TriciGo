@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { panelReadService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { SectionCard } from '@/components/dashboard/SectionCard';
+import { PageButton } from '@/components/data/DataTablePagination';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { useRecordSection } from '@/hooks/useRecordSection';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -13,11 +14,13 @@ import { RecordSectionState } from './RecordSectionState';
 
 export function RecordPagination({ page, next, loading, onPage }: { page: number; next: boolean; loading: boolean; onPage: (page: number) => void }) {
   const { t } = useTranslation('admin');
-  return <nav className="mt-4 flex flex-wrap items-center gap-4" aria-label={t('records.pages')}>
-    <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>{t('records.previous')}</button>
-    <span>{t('records.page', { page: page + 1 })}</span>
-    <button type="button" disabled={!next || loading} onClick={() => onPage(page + 1)}>{t('records.next')}</button>
-  </nav>;
+  return (
+    <nav className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted" aria-label={t('records.pages')}>
+      <PageButton to="previous" disabled={page === 0} onClick={() => onPage(page - 1)}>{t('records.previous')}</PageButton>
+      <span aria-live="polite">{t('records.page', { page: page + 1 })}</span>
+      <PageButton to="next" disabled={!next || loading} onClick={() => onPage(page + 1)}>{t('records.next')}</PageButton>
+    </nav>
+  );
 }
 
 /** The key on the inner component also resets pagination when the subject changes. */

@@ -115,7 +115,7 @@ const people = Array.from({ length: 51 }, (_, i) => ({
 
 it.each([
   [UsersPage, 'users', 'Nombre', 'full_name'],
-  [DriversPage, 'panel_driver_profiles', /^Rating/, 'rating_avg'],
+  [DriversPage, 'panel_driver_profiles', /^Calificación/, 'rating_avg'],
 ] as const)('sorts and resizes %s using global results', async (Page, table, label, key) => {
   const api = serve(backend, table, people);
   await render(Page);
