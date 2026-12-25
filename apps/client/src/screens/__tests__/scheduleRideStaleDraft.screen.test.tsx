@@ -127,7 +127,8 @@ function holdStep(step: Step) {
     useRideStore.getState().setPaymentMethod(step === 'mixed balance' ? 'mixed' : 'tricicoin');
     backend.onPath('/rest/v1/wallet_accounts', (req: FakeRequest) => g.hold(() => restRowsResponse(req, [WALLET])));
   } else if (step === 'company budget') {
-    useRideStore.setState((s) => ({ draft: { ...s.draft, paymentMethod: 'corporate', corporateAccountId: ACCOUNT_ID } }));
+    useRideStore.getState().setCorporateAccount({ id: ACCOUNT_ID, name: 'Empresa' });
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ role: 'employee', corporate_account_id: ACCOUNT_ID, corporate_accounts: { id: ACCOUNT_ID, name: 'Empresa', status: 'approved' } }]));
     backend.onPath('/rest/v1/corporate_accounts', (req: FakeRequest) =>
       g.hold(() => restRowsResponse(req, [{ id: ACCOUNT_ID, monthly_budget_trc: 0, current_month_spent: 0 }])));
   } else if (step === 'caller check') {

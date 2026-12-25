@@ -27,6 +27,6 @@ OUT=/tmp/tg8-after npx vite build --config docs/qa/tg8-rider/source/vite.config.
 node docs/qa/tg8-rider/source/capture.mjs /tmp/tg8-after /tmp/shots ask,search,trip light,dark 2
 ```
 
-`ask1`, `ask2` and `ask3` are the booking with that many stops, `pick1` is the pickup that "Solicitar" asks about (TG-355), and `LETTERS=2` is the phone's font size at 200 %. `OFFLINE_STYLE=<file>` answers with that style instead of Mapbox's: with an empty one, ten seconds later, the map says it could not load (`captures/pick-no-map.webp`). `TREE=<another checkout>` builds the screens of that checkout. `CHROMIUM=<path>` uses that browser. `node source/make-route.mjs` works out the ride again from the tiles; it asks no routing service.
+`ask1`, `ask2` and `ask3` are the booking with that many stops, `pick1` is the pickup that "Solicitar" asks about (TG-355), and `LETTERS=2` is the phone's font size at 200 %. `OFFLINE_STYLE=<file>` answers with that style instead of Mapbox's: with an empty one, ten seconds later, the map says it could not load (`captures/pick-no-map.webp`). `TREE=<another checkout>` builds the screens of that checkout. `CHROMIUM=<path>` uses that browser. `QUERY='company={"per_ride_cap_trc":1000}&payer=1&show=Cobrar a'` books as someone who works for a company, with it chosen, and brings that part of the list into view (TG-486). `node source/make-route.mjs` works out the ride again from the tiles; it asks no routing service.
 
 `live.js` is generated, and carries the public Mapbox token of `apps/client/eas.json`.

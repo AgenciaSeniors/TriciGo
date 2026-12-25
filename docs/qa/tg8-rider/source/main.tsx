@@ -1,5 +1,7 @@
 // The rider's screens with a ride in them, one state per page: ?state=trip&theme=dark
 // ?state=ask3 is the booking with three stops, and ?state=pick1 the pickup "Solicitar" asks about (TG-355).
+// ?company={"per_ride_cap_trc":1000} is a rider who works for one, &payer=1 has it chosen, and &show= brings a
+// text of the booking list into view (TG-486).
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import tailwind from 'virtual:tailwind';
@@ -73,6 +75,15 @@ async function start() {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
     return restRowsResponse(req, slug ? SERVICES.filter((s) => s.slug === slug) : SERVICES);
   });
+  const company = params.has('company') && {
+    id: '55555555-5555-4555-8555-555555555551', name: 'Hostal Vista', status: 'approved', per_ride_cap_trc: 0, monthly_budget_trc: 0, current_month_spent: 0,
+    allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null, ...JSON.parse(params.get('company') || '{}'),
+  };
+  if (company) {
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ corporate_account_id: company.id, corporate_accounts: company }]));
+    // Only its administrators may read what it has.
+    backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json({ code: '42501', message: 'not an admin of the company' }, { status: 403 }));
+  }
   backend.onPath('/rest/v1/ride_location_events', () => json(TRAIL));
   backend.onPath('/rest/v1/rpc/find_nearby_vehicles', () => json(NEARBY));
   (rideService as never as Record<string, unknown>).subscribeToWaypoints = () => ({ unsubscribe: () => undefined });
@@ -96,6 +107,7 @@ async function start() {
       flowStep: 'selecting',
       draft: { ...draft, pickup: { address: ride.pickup_address, location: ride.pickup_location }, dropoff: { address: ride.dropoff_address, location: ride.dropoff_location }, waypoints: BOOKING_STOPS.slice(0, Number(stops)) },
     } as never);
+    if (company && params.has('payer')) useRideStore.getState().setCorporateAccount({ id: company.id, name: company.name });
     screen = createElement(HomeScreen);
   } else if (state === 'search') {
     await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
@@ -122,7 +134,12 @@ function Page({ children }: { children?: ReactNode }) {
       // The address of the pin is asked for once the map has stopped.
       if (state === 'pick' && !document.body.textContent?.includes('Dragones')) return;
       clearInterval(timer);
-      setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 2500);
+      setTimeout(() => {
+        const show = (params.get('show') ?? '').split('|').filter(Boolean);
+        const target = show.map((text) => [...document.querySelectorAll('div, span')].find((e) => e.childElementCount === 0 && e.textContent === text)).find(Boolean);
+        target?.scrollIntoView({ block: 'start' });
+        setTimeout(() => { document.documentElement.dataset.ready = 'yes'; }, 300);
+      }, 2500);
     }, 200);
     return () => clearInterval(timer);
   }, []);

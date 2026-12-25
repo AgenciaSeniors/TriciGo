@@ -5,11 +5,12 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { corporateRefusalKind } from '@/lib/corporatePayer';
 import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
@@ -478,12 +479,14 @@ export function useRideActions() {
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
     const { draft: d, fareEstimate: selectedFare, promoResult, motoReplacement, guestRidesEnabled: dual } = useRideStore.getState();
+    // A code is only for a ride the rider pays (TG-486).
+    const promo = promoResult?.valid && !d.corporateAccount ? promoResult : null;
     const guestRequired = !!motoReplacement?.guestRequired;
     const guestOptionsAllowed = allowsGuestRide({
       cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
       scheduled: !!d.scheduledAt,
       shared: d.serviceType === 'triciclo_basico' && d.shareRide,
-      corporate: !!d.corporateAccountId,
+      corporate: !!d.corporateAccount,
       paymentMethod: d.paymentMethod,
     });
     if ((d.guest && !dual && !guestRequired) || (guestRequired && !guestOptionsAllowed)) {
@@ -516,11 +519,20 @@ export function useRideActions() {
     // the old hour). Each await is followed by this check, and so is the request: a
     // changed schedule sends nothing and the rider confirms again.
     const scheduleIdentity = d.scheduledAt ? d.scheduledAt.getTime() : null;
-    const scheduleChanged = () => {
-      const now = useRideStore.getState().draft.scheduledAt;
-      if ((now ? now.getTime() : null) === scheduleIdentity) return false;
+    // And who pays it: a ride confirmed for a company must not go out once the sheet says the rider
+    // pays it, nor the other way round (TG-486).
+    const confirmationChanged = () => {
+      const { scheduledAt: now, corporateAccount, paymentMethod } = useRideStore.getState().draft;
+      const payerChanged = corporateAccount?.id !== d.corporateAccount?.id || paymentMethod !== d.paymentMethod;
+      if (!payerChanged && (now ? now.getTime() : null) === scheduleIdentity) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
+      if (payerChanged) {
+        const changed = i18next.t('rider:corporate.payer_changed', { defaultValue: 'Cambiaste el pago del viaje. Revisa y confirma de nuevo.' });
+        setError(changed);
+        Toast.show({ type: 'info', text1: changed });
+        return true;
+      }
       const message = i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' });
       setError(message);
       Toast.show({
@@ -570,7 +582,7 @@ export function useRideActions() {
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (confirmationChanged()) return;
           // Bug 26 / TG-81: the 20 % margin lives in walletCoversFare, shared with the booking card.
           if (!walletCoversFare(bal.available, selectedFare.estimated_fare_trc ?? 0)) {
             isSubmittingRef.current = false;
@@ -610,7 +622,7 @@ export function useRideActions() {
         if (userId) {
           const walletPart = selectedFare.estimated_fare_cup * (d.walletRatio ?? 0.5);
           const bal = await walletService.getBalance(userId);
-          if (scheduleChanged()) return;
+          if (confirmationChanged()) return;
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
@@ -638,38 +650,6 @@ export function useRideActions() {
           text2: balMsg,
         });
         return;
-      }
-    }
-
-    // BUG-073: For corporate rides, re-fetch budget to account for pending rides
-    if (d.paymentMethod === 'corporate' && d.corporateAccountId && selectedFare) {
-      try {
-        // Bugfix: method is `getAccount`, not `getAccountDetails` —
-        // same return shape (CorporateAccount).
-        const freshAccount = await corporateService.getAccount(d.corporateAccountId);
-        if (scheduleChanged()) return;
-        // AUD-013 / BUG-073: monthly_budget_trc = 0 means UNLIMITED — the server trigger
-        // (tg_rides_validate_corporate) only enforces budget when > 0, and web book/page.tsx
-        // already guards with the same > 0 check. Without it, a default (0) budget computes a
-        // negative remaining and blocks every corporate ride client-side.
-        const monthlyBudget = freshAccount?.monthly_budget_trc ?? 0;
-        if (monthlyBudget > 0) {
-          const remainingBudget = monthlyBudget - (freshAccount?.current_month_spent ?? 0);
-          if (remainingBudget < (selectedFare.estimated_fare_trc ?? 0)) {
-            isSubmittingRef.current = false;
-            pendingRequestIdRef.current = null;
-            Toast.show({
-              type: 'error',
-              text1: i18next.t('rider:corporate.budget_exceeded_title', { defaultValue: 'Presupuesto insuficiente' }),
-              text2: i18next.t('rider:corporate.budget_exceeded_msg', { defaultValue: 'El presupuesto corporativo disponible no cubre este viaje.' }),
-            });
-            return;
-          }
-        }
-      } catch (corpErr) {
-        logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
-        // Allow ride to proceed — server will enforce budget limits
-        if (scheduleChanged()) return;
       }
     }
 
@@ -704,6 +684,7 @@ export function useRideActions() {
     const loadingHold = ++rideLoadingHolder;
     setLoading(true);
     setError(null);
+    useRideStore.getState().setCorporateRefusal(null);
     try {
       // effectiveServiceType ya se computó arriba (junto a selectedFare) para que
       // mensajería persista/cobre la tarifa del vehículo elegido.
@@ -737,7 +718,7 @@ export function useRideActions() {
         resolveAddress(d.pickup.address, d.pickup.location),
         resolveAddress(d.dropoff.address, d.dropoff.location),
       ]);
-      if (scheduleChanged()) return;
+      if (confirmationChanged()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -773,9 +754,9 @@ export function useRideActions() {
         // creates the ride without it and the server adds it with the stops.
         stops_surcharge_cup: selectedFare?.stops_surcharge_cup,
         pricing_rule_id: selectedFare?.pricing_rule_id || undefined,
-        promo_code_id: promoResult?.valid ? promoResult.promotionId : undefined,
+        promo_code_id: promo?.promotionId,
         // BUG-068: Validate discount is non-negative before sending
-        discount_amount_cup: promoResult?.valid ? Math.max(0, promoResult.discountAmount ?? 0) : undefined,
+        discount_amount_cup: promo ? Math.max(0, promo.discountAmount ?? 0) : undefined,
         scheduled_at: d.scheduledAt ? d.scheduledAt.toISOString() : undefined,
         waypoints: (() => {
           const valid = d.waypoints.filter((wp) => wp.location !== null && wp.address !== '');
@@ -788,7 +769,7 @@ export function useRideActions() {
               }))
             : undefined;
         })(),
-        corporate_account_id: d.corporateAccountId ?? undefined,
+        corporate_account_id: d.corporateAccount?.id,
         insurance_selected: d.insuranceSelected,
         insurance_premium_cup: d.insuranceSelected ? (selectedFare?.insurance_premium_cup ?? 0) : 0,
         rider_preferences: Object.keys(d.ridePreferences).length > 0 ? d.ridePreferences : undefined,
@@ -830,7 +811,7 @@ export function useRideActions() {
         recoverResponse: dual || guestRequired,
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
-        stillConfirmed: () => !scheduleChanged(),
+        stillConfirmed: () => !confirmationChanged(),
       });
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
@@ -847,7 +828,7 @@ export function useRideActions() {
           ride_id: ride.id,
           service_type: d.serviceType,
           payment_method: d.paymentMethod,
-          has_promo: !!promoResult?.valid,
+          has_promo: !!promo,
         });
         useRideStore.getState().resetDraft();
         setFlowStep('idle');
@@ -864,6 +845,8 @@ export function useRideActions() {
         return;
       }
 
+      // The next booking starts paid by the rider, whichever way this ride ends (TG-486).
+      useRideStore.getState().setCorporateAccount(null);
       setActiveRide(ride);
       const store = useRideStore.getState();
       // The submitted form is done. A replacement may still have a separate booking to resume.
@@ -882,7 +865,7 @@ export function useRideActions() {
         ride_id: ride.id,
         service_type: d.serviceType,
         payment_method: d.paymentMethod,
-        has_promo: !!promoResult?.valid,
+        has_promo: !!promo,
       });
       // PR G — emit [MAP:ride] for correlation with map/route logs
       mapLogger.tripLifecycle({
@@ -940,8 +923,8 @@ export function useRideActions() {
 
       scheduleSearchTimeout();
     } catch (err) {
-      // The schedule changed before the INSERT: nothing was sent, and scheduleChanged()
-      // already asked the rider to confirm again.
+      // The schedule or the payer changed before the INSERT: nothing was sent, and
+      // confirmationChanged() already asked the rider to confirm again.
       if ((err as { code?: string } | null)?.code === 'BOOKING_CHANGED') return;
       logger.error('confirmRide failed', {
         error: String(err),
@@ -956,7 +939,14 @@ export function useRideActions() {
       // re-syncing local state from the server — the user's previous
       // ride is real and pinned correctly. Don't drop them back to
       // 'selecting' (that would lose context).
-      if ((err as { code?: string })?.code === 'GUEST_RIDES_DISABLED') {
+      const refusalCode = (err as { code?: string } | null)?.code;
+      if (d.corporateAccount && refusalCode && corporateRefusalKind(refusalCode)) {
+        // The company does not pay it. The sheet says why, by its button, and only while that company
+        // is the one chosen: a refusal that comes late is not about the payer there is now.
+        if (confirmationChanged()) return;
+        useRideStore.getState().setCorporateRefusal({ accountId: d.corporateAccount.id, code: refusalCode, fareCup: selectedFare?.estimated_fare_cup ?? 0 });
+        setFlowStep('selecting');
+      } else if ((err as { code?: string })?.code === 'GUEST_RIDES_DISABLED') {
         const message = i18next.t('rider:guest_ride.unavailable');
         setError(message);
         Toast.show({ type: 'error', text1: message });

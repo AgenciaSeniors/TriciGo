@@ -1,6 +1,6 @@
 // Opens the built screens in Chromium and takes their pictures. Usage:
 //   node capture.mjs <dist> <out folder> [state,state…] [light,dark] [scale]
-// LETTERS=2 is the phone's font size at 200 %.
+// LETTERS=2 is the phone's font size at 200 %. QUERY adds to the address of the page ("company=&payer=1").
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -62,7 +62,7 @@ async function worker() {
     if (process.env.OFFLINE_STYLE) {
       await page.route('https://api.mapbox.com/styles/**', (r) => r.fulfill({ contentType: 'application/json', body: readFileSync(process.env.OFFLINE_STYLE, 'utf8') }));
     }
-    await page.goto(`${base}/?state=${state}&theme=${theme}&letters=${process.env.LETTERS ?? 1}`);
+    await page.goto(`${base}/?state=${state}&theme=${theme}&letters=${process.env.LETTERS ?? 1}&${process.env.QUERY ?? ''}`);
     try {
       await page.waitForSelector('html[data-ready="yes"]', { state: 'attached', timeout: Number(process.env.WAIT ?? 40_000) });
     } catch { failed += 1; console.log(`[${state} ${theme}] did not settle`, JSON.stringify(await page.evaluate(() => window.__why?.()))); }

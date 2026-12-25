@@ -72,7 +72,7 @@ describe('default payment method from Settings', () => {
   });
 
   it('does not take a ride paid by a company off the company account', () => {
-    store().setCorporateAccount('acc-1');
+    store().setCorporateAccount({ id: 'acc-1', name: 'Empresa' });
     store().applyDefaultPaymentMethod('tricicoin');
     expect(store().draft.paymentMethod).toBe('corporate');
   });

@@ -15,20 +15,20 @@ import type {
 } from '@tricigo/types';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
-  corporateAllowsRide,
   corporateRequestCommentTooLong,
-  corporateRideKind,
+  corporateRideRefusal,
   cubaTimeZone,
   havanaLocalToUtcIso,
   logger,
 } from '@tricigo/utils';
 import { readPage, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
+import { serverNowMs } from '../serverClock';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { postgrestQuote } from './_search';
-import { AppError, ValidationError } from '../errors';
+import { AppError, isPostgrestTransportError, NetworkError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
 
 /**
@@ -572,58 +572,44 @@ export const corporateService = {
     fareTrc: number,
     serviceType: ServiceTypeSlug,
     rideMode: 'passenger' | 'cargo' = 'passenger',
+    scheduledAt?: string,
   ): Promise<{ valid: boolean; reason?: string }> {
     const supabase = getSupabaseClient();
+    // A read that failed is not an answer: with no connection the rider was told that the company
+    // is not approved, or that they do not work there. No row (PGRST116) is one.
+    const orThrow = (error: { code?: string; message?: string } | null) => {
+      if (error && error.code !== 'PGRST116') throw isPostgrestTransportError(error) ? new NetworkError() : error;
+    };
 
-    // 1. Check account is approved
-    const { data: account } = await supabase
+    const { data: account, error: accountError } = await supabase
       .from('corporate_accounts')
       .select('*')
       .eq('id', accountId)
       .single();
+    orThrow(accountError);
     if (!account || account.status !== 'approved') {
       return { valid: false, reason: 'ACCOUNT_NOT_APPROVED' };
     }
 
-    // 2. Check employee is active
-    const role = await this.getEmployeeRole(accountId, userId);
-    if (!role) {
+    const { data: employee, error: employeeError } = await supabase
+      .from('corporate_employees')
+      .select('role')
+      .eq('corporate_account_id', accountId)
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .single();
+    orThrow(employeeError);
+    if (!employee) {
       return { valid: false, reason: 'NOT_AN_EMPLOYEE' };
     }
 
-    // 3. Per-ride fare cap
-    if (account.per_ride_cap_trc > 0 && fareTrc > account.per_ride_cap_trc) {
-      return { valid: false, reason: 'EXCEEDS_RIDE_CAP' };
-    }
-
-    // 4. Monthly budget
-    if (account.monthly_budget_trc > 0) {
-      const remaining = account.monthly_budget_trc - account.current_month_spent;
-      if (fareTrc > remaining) {
-        return { valid: false, reason: 'EXCEEDS_MONTHLY_BUDGET' };
-      }
-    }
-
-    // 5. Kind of ride allowed: a delivery counts as 'mensajeria', whatever
-    //    vehicle carries it (TG-9 point 11; the server checks the same, 00722).
-    const ride = { ride_mode: rideMode, service_type: serviceType };
-    if (!corporateAllowsRide(account.allowed_service_types, ride)) {
-      return {
-        valid: false,
-        reason: corporateRideKind(ride) === 'mensajeria' ? 'DELIVERY_NOT_ALLOWED' : 'SERVICE_TYPE_NOT_ALLOWED',
-      };
-    }
-
-    // 6. Allowed hours
-    if (account.allowed_hours_start && account.allowed_hours_end) {
-      const now = new Date();
-      const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      if (currentTime < account.allowed_hours_start || currentTime > account.allowed_hours_end) {
-        return { valid: false, reason: 'OUTSIDE_ALLOWED_HOURS' };
-      }
-    }
-
-    return { valid: true };
+    const refusal = corporateRideRefusal(account as CorporateAccount, {
+      service_type: serviceType,
+      ride_mode: rideMode,
+      fareTrc,
+      at: scheduledAt ? Date.parse(scheduledAt) : serverNowMs(),
+    });
+    return refusal ? { valid: false, reason: refusal } : { valid: true };
   },
 
   // ─────────────────────────── Billing ───────────────────────────
@@ -779,6 +765,21 @@ export const corporateService = {
         error: String((error as { message?: string } | null)?.message ?? error),
       });
       return 0;
+    }
+  },
+
+  /**
+   * What a new ride can take from the wallet that funds the company, or null for who may not read
+   * it: only the company's admins do (42501 for the rest). The rides under way are not taken off:
+   * only the server counts those.
+   */
+  async readFreeBalance(accountId: string): Promise<number | null> {
+    try {
+      const { available, held } = await readCorporateBalance(accountId);
+      return available - held;
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === '42501') return null;
+      throw error;
     }
   },
 

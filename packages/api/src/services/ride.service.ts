@@ -1428,6 +1428,7 @@ export const rideService = {
         quotedFareCup ? cupToTrc(quotedFareCup) : 0,
         validParams.service_type,
         validParams.ride_mode ?? 'passenger',
+        validParams.scheduled_at,
       );
       if (!validation.valid) {
         throw corporatePreCheckRejection(validation.reason);

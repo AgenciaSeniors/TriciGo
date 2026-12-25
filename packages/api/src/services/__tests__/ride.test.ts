@@ -3558,8 +3558,16 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
     insertResult({ data: { id: 'never' }, error: null });
     await rideService.createRide({ ...BASE, ...(rideMode ? { ride_mode: rideMode } : {}) }).catch(() => undefined);
     expect(corporateService.validateCorporateRide).toHaveBeenCalledWith(
-      COMPANY, 'user-1', 5000, 'triciclo_basico', expected,
+      COMPANY, 'user-1', 5000, 'triciclo_basico', expected, undefined,
     );
+  });
+
+  it('the pre-check learns the hour of a ride for later (TG-486)', async () => {
+    vi.mocked(corporateService.validateCorporateRide).mockResolvedValueOnce({ valid: false, reason: 'OUTSIDE_ALLOWED_HOURS' });
+    insertResult({ data: { id: 'never' }, error: null });
+    const scheduled_at = new Date(Date.now() + 5 * 3600_000).toISOString();
+    await rideService.createRide({ ...BASE, scheduled_at }).catch(() => undefined);
+    expect(vi.mocked(corporateService.validateCorporateRide).mock.lastCall?.at(-1)).toBe(scheduled_at);
   });
 
   it('an unknown pre-check reason still reads as a sentence', async () => {

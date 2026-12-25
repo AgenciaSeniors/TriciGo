@@ -11,6 +11,7 @@
 // ============================================================
 
 import { isCargoRide } from './delivery';
+import { utcIsoToHavanaLocal } from './date';
 
 /** The kinds a company can choose, in the order its policy form shows them. */
 export const CORPORATE_RIDE_KINDS = [
@@ -39,6 +40,55 @@ export function corporateAllowsRide(
 ): boolean {
   const kinds = corporateAllowedKinds(allowed);
   return kinds.length === 0 || kinds.includes(corporateRideKind(ride));
+}
+
+/** What a company sets about the rides it pays (corporate_accounts). Zero, or no hours: no limit. */
+export interface CorporateLimits {
+  per_ride_cap_trc: number;
+  monthly_budget_trc: number;
+  current_month_spent: number;
+  allowed_service_types: readonly string[] | null;
+  allowed_hours_start: string | null;
+  allowed_hours_end: string | null;
+}
+
+export type CorporateRefusal =
+  | 'SERVICE_TYPE_NOT_ALLOWED'
+  | 'DELIVERY_NOT_ALLOWED'
+  | 'EXCEEDS_RIDE_CAP'
+  | 'EXCEEDS_MONTHLY_BUDGET'
+  | 'OUTSIDE_ALLOWED_HOURS';
+
+/**
+ * Why a company would not pay this ride, by its own limits, or null. The rider app says it before the
+ * request, and createRide asks it again with the limits of that moment (TG-486). The server has the
+ * last word: only it knows the balance and what the rides under way will take of the budget.
+ *
+ * `fareTrc` is the whole price, stops included and discounts not taken off, which is what the server
+ * compares. `at` is when the ride is for: its hour is read on Cuba's clock, and a ride booked now for
+ * tomorrow is not judged by the hour it is now.
+ */
+export function corporateRideRefusal(
+  company: CorporateLimits,
+  ride: { service_type: string; ride_mode?: string | null; fareTrc: number; at: number },
+): CorporateRefusal | null {
+  if (!corporateAllowsRide(company.allowed_service_types, ride)) {
+    return corporateRideKind(ride) === 'mensajeria' ? 'DELIVERY_NOT_ALLOWED' : 'SERVICE_TYPE_NOT_ALLOWED';
+  }
+  if (company.per_ride_cap_trc > 0 && ride.fareTrc > company.per_ride_cap_trc) return 'EXCEEDS_RIDE_CAP';
+  if (company.monthly_budget_trc > 0 && ride.fareTrc > company.monthly_budget_trc - company.current_month_spent) {
+    return 'EXCEEDS_MONTHLY_BUDGET';
+  }
+  // The columns are TIME: '08:00:00'.
+  const from = company.allowed_hours_start?.slice(0, 5);
+  const until = company.allowed_hours_end?.slice(0, 5);
+  if (from && until) {
+    const hour = utcIsoToHavanaLocal(new Date(ride.at).toISOString()).slice(11);
+    // Until after midnight: '20:00' to '06:00'.
+    const inside = from <= until ? hour >= from && hour <= until : hour >= from || hour <= until;
+    if (!inside) return 'OUTSIDE_ALLOWED_HOURS';
+  }
+  return null;
 }
 
 /**

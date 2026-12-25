@@ -93,10 +93,14 @@ interface RideRequestDraft {
   /** The rider picked `paymentMethod` for this trip, so the Settings default
    *  (which can load after the draft exists) must not replace it. */
   paymentMethodChosen: boolean;
+  /** What the rider pays with when the ride is theirs. The same as `paymentMethod` unless a company pays. */
+  ownPaymentMethod: PaymentMethod;
   scheduledAt: Date | null;
   delivery: DeliveryDraft;
   waypoints: WaypointDraft[];
-  corporateAccountId: string | null;
+  /** The company that pays this ride; null when the rider does. Its name stays with it, so whatever
+   *  happens to the list of companies the sheet can always say who pays (TG-486). */
+  corporateAccount: { id: string; name: string } | null;
   insuranceSelected: boolean;
   ridePreferences: RidePreferences;
   passengerCount: number;
@@ -113,10 +117,11 @@ const defaultDraft: RideRequestDraft = {
   serviceTypeChosen: false,
   paymentMethod: 'cash',
   paymentMethodChosen: false,
+  ownPaymentMethod: 'cash',
   scheduledAt: null,
   delivery: { ...defaultDelivery },
   waypoints: [],
-  corporateAccountId: null,
+  corporateAccount: null,
   insuranceSelected: false,
   ridePreferences: {},
   passengerCount: 1,
@@ -133,7 +138,12 @@ function toDefaultPaymentMethod(method: string | null | undefined): PaymentMetho
 
 /** A fresh draft, paid the way the rider chose in Settings. */
 function freshDraft(defaultPaymentMethod: PaymentMethod): RideRequestDraft {
-  return { ...defaultDraft, paymentMethod: defaultPaymentMethod };
+  return { ...defaultDraft, paymentMethod: defaultPaymentMethod, ownPaymentMethod: defaultPaymentMethod };
+}
+
+/** The same draft, paid by the rider. */
+function paidByRider(draft: RideRequestDraft): RideRequestDraft {
+  return draft.corporateAccount ? { ...draft, corporateAccount: null, paymentMethod: draft.ownPaymentMethod } : draft;
 }
 
 /** The vehicle whose price the booking shows and charges: a delivery has its vehicle's. */
@@ -370,6 +380,11 @@ interface RideState {
    */
   carriedPromoCode: string | null;
 
+  /** TG-486: why the company asked to pay the ride of this fare did not. Only about that company. */
+  corporateRefusal: { accountId: string; code: string; fareCup: number } | null;
+  /** The companies the server said ask for their rides from their own page (corporate_pilot_only). */
+  corporatePilotIds: string[];
+
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
 
@@ -422,7 +437,9 @@ interface RideState {
   setSignupPromo: (promo: SignupPromotion | null) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
   carryPromoCode: (code: string) => void;
-  setCorporateAccount: (id: string | null) => void;
+  /** Who pays this ride: a company, or null for the rider. */
+  setCorporateAccount: (account: { id: string; name: string } | null) => void;
+  setCorporateRefusal: (refusal: RideState['corporateRefusal']) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
   addWaypoint: () => void;
   removeWaypoint: (index: number) => void;
@@ -485,6 +502,8 @@ export const useRideStore = create<RideState>((set, get) => {
   promoResult: null,
   signupPromo: null,
   carriedPromoCode: null,
+  corporateRefusal: null,
+  corporatePilotIds: [],
 
   allFareEstimates: null,
   splits: [],
@@ -714,18 +733,21 @@ export const useRideStore = create<RideState>((set, get) => {
       return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
     }),
 
+  // How the rider pays, so the ride is theirs: with the company still in the draft, createRide would
+  // charge it whatever the method says.
   setPaymentMethod: (paymentMethod) =>
-    set((s) => ({ draft: { ...s.draft, paymentMethod, paymentMethodChosen: true } })),
+    set((s) => ({ draft: { ...s.draft, corporateAccount: null, paymentMethod, ownPaymentMethod: paymentMethod, paymentMethodChosen: true } })),
 
   // QA R2-11: Settings saved the default and nothing read it back, so every
   // trip started in cash. A company-paid trip keeps 'corporate'.
   applyDefaultPaymentMethod: (method) =>
     set((s) => {
       const defaultPaymentMethod = toDefaultPaymentMethod(method);
-      const keepDraft = s.draft.paymentMethodChosen || !!s.draft.corporateAccountId;
-      return keepDraft
-        ? { defaultPaymentMethod }
-        : { defaultPaymentMethod, draft: { ...s.draft, paymentMethod: defaultPaymentMethod } };
+      if (s.draft.paymentMethodChosen) return { defaultPaymentMethod };
+      return { defaultPaymentMethod, draft: {
+        ...s.draft, ownPaymentMethod: defaultPaymentMethod,
+        ...(!s.draft.corporateAccount && { paymentMethod: defaultPaymentMethod }),
+      } };
     }),
 
   setScheduledAt: (scheduledAt) => set((s) => withTrip(s, { ...s.draft, scheduledAt })),
@@ -959,21 +981,27 @@ export const useRideStore = create<RideState>((set, get) => {
       const c = code.trim();
       return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
     }),
-  setCorporateAccount: (corporateAccountId) =>
+  setCorporateAccount: (account) =>
     set((s) => {
-      // Bug 23: Save previous payment method before switching to corporate so we can restore it on deselect
-      if (corporateAccountId) {
-        return {
-          _prevPaymentMethod: s.draft.paymentMethod !== 'corporate' ? s.draft.paymentMethod : (s as any)._prevPaymentMethod ?? s.defaultPaymentMethod,
-          draft: { ...s.draft, corporateAccountId, paymentMethod: 'corporate' as PaymentMethod },
-        };
-      }
-      // Deselecting: restore previous payment method instead of defaulting to cash
-      const restored: PaymentMethod = (s as any)._prevPaymentMethod ?? s.defaultPaymentMethod;
+      if (account?.id === s.draft.corporateAccount?.id) return s;
       return {
-        draft: { ...s.draft, corporateAccountId: null, paymentMethod: s.draft.paymentMethod === 'corporate' ? restored : s.draft.paymentMethod },
+        draft: account ? { ...s.draft, corporateAccount: account, paymentMethod: 'corporate' } : paidByRider(s.draft),
+        // What was said about the ride was about the other payer. A price that did not come has nothing to do with it.
+        corporateRefusal: null,
+        ...(s.fareEstimate && { error: null }),
+        // A code is for the rides the rider pays. One already applied waits for them to pay this one,
+        // and is checked again then (carriedPromoCode).
+        promoResult: null,
+        ...(s.promoResult?.valid && { carriedPromoCode: s.promoCode.trim() }),
       };
     }),
+  setCorporateRefusal: (corporateRefusal) =>
+    set((s) => ({
+      corporateRefusal,
+      ...(corporateRefusal?.code === 'CORPORATE_PILOT_ONLY' && !s.corporatePilotIds.includes(corporateRefusal.accountId) && {
+        corporatePilotIds: [...s.corporatePilotIds, corporateRefusal.accountId],
+      }),
+    })),
   setDeliveryField: (field, value) =>
     set((s) => {
       const delivery = { ...s.draft.delivery, [field]: value };
@@ -1050,9 +1078,10 @@ export const useRideStore = create<RideState>((set, get) => {
   // "volver a último viaje", deep link) so a previous mensajería order never
   // leaks into a passenger trip. Wiping `delivery` makes each new envío start
   // blank (product decision: limpiar datos del envío cada vez).
+  // Who pays is chosen on each trip too: a company never pays the next one without being asked (TG-486).
   resetServiceSelection: () =>
     set((s) => ({
-      draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
+      draft: { ...paidByRider(s.draft), serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       ...NO_FARES,
     })),
 
@@ -1108,6 +1137,8 @@ export const useRideStore = create<RideState>((set, get) => {
       carriedPromoCode: null,
       promoResult: null,
       signupPromo: null,
+      corporateRefusal: null,
+      corporatePilotIds: [],
 
       splits: [],
       prefetchedPickup: null,

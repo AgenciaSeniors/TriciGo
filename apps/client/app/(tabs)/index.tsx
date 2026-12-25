@@ -24,7 +24,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, corporateService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -81,6 +81,8 @@ import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory,
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
+import { PayerChoice } from '@/components/PayerChoice';
+import { corporatePayerProblem } from '@/lib/corporatePayer';
 import { rideService } from '@tricigo/api/services/ride';
 import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText, withoutPlacesShown } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
@@ -2430,6 +2432,8 @@ function NativeHomeScreen() {
   const [backFromMap, setBackFromMap] = useState(false);
   const closePicker = () => { setBackFromMap(true); setPicker(null); };
   useEffect(() => { if (flowStep !== 'selecting') setBackFromMap(false); }, [flowStep]);
+  // Kept here for the same reason: the companies the rider works for do not go away while the map is open.
+  const companies = useCorporateAccounts({ readOnMount: false });
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2534,7 +2538,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} />;
+    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} companies={companies} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -3790,9 +3794,10 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker, backFromMap }: {
+function SelectingView({ openPicker, backFromMap, companies }: {
   openPicker: (state: PickerState | null) => void;
   backFromMap: boolean;
+  companies: ReturnType<typeof useCorporateAccounts>;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3840,7 +3845,6 @@ function SelectingView({ openPicker, backFromMap }: {
     setDeliveryField,
     setPassengerCount,
     setShareRide,
-    setCorporateAccount,
     setWalletRatio,
     setScheduledAt,
     setFlowStep,
@@ -3893,7 +3897,7 @@ function SelectingView({ openPicker, backFromMap }: {
   // If the selected service is Moto Deportiva and it stops being requestable
   // (poll), fall back to the regular moto selection.
   // The server also rejects it for company-paid and scheduled rides.
-  const motoModeBlocked = !!draft.corporateAccountId || !!draft.scheduledAt;
+  const motoModeBlocked = !!draft.corporateAccount || !!draft.scheduledAt;
   useEffect(() => {
     if (draft.serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) {
       setServiceType('moto_standard');
@@ -3931,7 +3935,27 @@ function SelectingView({ openPicker, backFromMap }: {
     [userCenter],
   );
   const { predictions } = useDestinationPredictions(userCenterLatLng);
-  const { accounts: corporateAccounts } = useCorporateAccounts();
+  const payer = draft.corporateAccount;
+  const motoReplacementForGuest = useRideStore((s) => !!s.motoReplacement?.guestRequired);
+  // Read again when the rider comes back, and when a company said no: what it allows may have changed.
+  const refetchCompanies = companies.refetch;
+  useRefreshOnFocus(refetchCompanies);
+  const corporateRefusal = useRideStore((s) => s.corporateRefusal);
+  const corporatePilotIds = useRideStore((s) => s.corporatePilotIds);
+  useEffect(() => { if (corporateRefusal) refetchCompanies(); }, [corporateRefusal, refetchCompanies]);
+  // Only the administrators of a company may read its balance. For anyone else the server says it when
+  // they ask for the ride.
+  const [payerBalance, setPayerBalance] = useState<{ accountId: string; free: number } | null>(null);
+  const payerId = payer?.id;
+  const refetchPayerBalance = useCallback(() => {
+    if (!payerId) return;
+    corporateService.readFreeBalance(payerId).then((free) => {
+      // An answer that comes late is about a company that is not the chosen one any more.
+      if (useRideStore.getState().draft.corporateAccount?.id === payerId) setPayerBalance(free === null ? null : { accountId: payerId, free });
+    }).catch(() => {});
+  }, [payerId]);
+  useEffect(() => { refetchPayerBalance(); }, [refetchPayerBalance]);
+  useRefreshOnFocus(refetchPayerBalance);
   const setEndpointAddress = useRideStore((s) => s.setEndpointAddress);
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
@@ -4126,7 +4150,7 @@ function SelectingView({ openPicker, backFromMap }: {
   const signupPromoFareCup = isFareEstimating || !fareEstimate
     ? 0
     : (selectedEstimate?.estimated_fare_cup ?? 0);
-  const signupPromoEligible = draft.serviceType !== 'mensajeria' && !draft.corporateAccountId;
+  const signupPromoEligible = draft.serviceType !== 'mensajeria' && !payer;
   // The field holds the signup code on a ride it doesn't apply to: "Aplicar"
   // is disabled and a caption says why (the effect below clears its result).
   const signupPromoBlocked =
@@ -4190,11 +4214,11 @@ function SelectingView({ openPicker, backFromMap }: {
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  const promoDiscountCup = promoResult?.valid && !payer ? (promoResult.discountAmount ?? 0) : 0;
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const partnerDiscount = usePartnerDiscount(payer ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
   const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
@@ -4683,6 +4707,16 @@ function SelectingView({ openPicker, backFromMap }: {
     : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
+  // TG-486: the company that pays may not pay this ride. It is said here, before the request. The kind
+  // of ride does not wait for its price. A tap that failed (no connection) says why first, unless the
+  // company would only say no again.
+  const payerSays = online && !tooClose && !fareProblem
+    ? corporatePayerProblem({
+      payer, accounts: companies.accounts, loaded: companies.loaded, pilotIds: corporatePilotIds, refusal: corporateRefusal, balance: payerBalance,
+      ride: { serviceType: selectedFareSlug(draft), isDelivery, fareCup: grossCup, at: draft.scheduledAt?.getTime() ?? serverNowMs() },
+    }, t)
+    : null;
+  const payerProblem = payerSays?.blocks || !error ? payerSays : null;
 
   return (
     <View ref={rootRef} style={{ flex: 1 }} onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}>
@@ -5413,7 +5447,11 @@ function SelectingView({ openPicker, backFromMap }: {
               </View>
             )}
 
-            {/* Payment method selector */}
+            {/* TG-486: a company never pays the ride of another person. */}
+            {!motoReplacementForGuest && <PayerChoice accounts={companies.accounts} />}
+
+            {/* How the rider pays, when the ride is theirs. */}
+            {!payer && (<>
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
               {(['cash', 'tricicoin', 'mixed'] as const).map((method) => {
@@ -5504,6 +5542,12 @@ function SelectingView({ openPicker, backFromMap }: {
                 )}
               </View>
             )}
+            </>)}
+            {payer && promoCode.trim() !== '' && (
+              <Text variant="caption" color="secondary" style={{ marginBottom: 8 }}>
+                {t('corporate.promo_kept', { code: promoCode.trim().toUpperCase() })}
+              </Text>
+            )}
             {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && (
@@ -5529,7 +5573,10 @@ function SelectingView({ openPicker, backFromMap }: {
                     </Text>
                     <Text variant="caption" color="tertiary">
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
-                      {draft.shareRide && sharePreview && sharePreview.discount > 0
+                      {/* What it saves is the company's when the company pays: the price already shows it. */}
+                      {payer
+                        ? t('corporate.share_desc')
+                        : draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
                         : !draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_desc_amount', { amount: formatFare(sharePreview.discount), defaultValue: 'El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.' })
@@ -5573,6 +5620,14 @@ function SelectingView({ openPicker, backFromMap }: {
           </View>
           {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {/* TG-486: who pays is always by the button when it is not the rider, whatever part of the list is in
+              view. Why the company would not, below, names it already: with large letters there is no room for both. */}
+          {payer && !payerProblem && (
+            <View testID="payer-line" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 8 }}>
+              <Ionicons name="business-outline" size={16} color={tokens.ink.secondary} />
+              <Text variant="caption" style={{ flexShrink: 1, fontWeight: '600', color: tokens.ink.primary }} numberOfLines={2}>{t('corporate.riding_as', { company: payer.name })}</Text>
+            </View>
+          )}
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
@@ -5589,6 +5644,10 @@ function SelectingView({ openPicker, backFromMap }: {
             // the button below tries again (not outside Cuba).
             <Text testID="fare-problem" variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {fareProblem}
+            </Text>
+          ) : payerProblem ? (
+            <Text testID="payer-problem" variant="caption" style={{ marginTop: 8, textAlign: 'center', color: mode === 'dark' ? colors.error.DEFAULT : colors.error.dark }} accessibilityLiveRegion="polite">
+              {payerProblem.text}
             </Text>
           ) : ctaState.kind === 'request' && error
             && !(walletShort && !noticeInList && error === walletShortText) ? (
@@ -5610,7 +5669,7 @@ function SelectingView({ openPicker, backFromMap }: {
             price={ctaPrice}
             onPress={onPressCta}
             loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || checkingPromo}
-            disabled={!online || ctaState.disabled}
+            disabled={!online || ctaState.disabled || !!payerProblem?.blocks}
           />
           </View>
         </View>

@@ -280,6 +280,14 @@ describe('the company balance (00624)', () => {
     await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(0);
   });
 
+  it('what a new ride can take: not what is held, and nothing is said to whoever may not read it (TG-486)', async () => {
+    await expect(corporateService.readFreeBalance(COMPANY)).resolves.toBe(4900);
+    signedIn = EMPLOYEE;
+    await expect(corporateService.readFreeBalance(COMPANY)).resolves.toBeNull();
+    rpcFailure.get_corporate_balance = queryError('', 'TypeError: Network request failed');
+    await expect(corporateService.readFreeBalance(COMPANY)).rejects.toMatchObject({ message: 'TypeError: Network request failed' });
+  });
+
   it('the panel reader still surfaces an unexpected failure', async () => {
     rpcFailure.get_corporate_balance = queryError('', 'TypeError: Network request failed');
     await expect(walletService.getCorporateBalance(COMPANY)).rejects.toMatchObject({ message: 'TypeError: Network request failed' });
