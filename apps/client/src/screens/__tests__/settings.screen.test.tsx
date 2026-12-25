@@ -23,6 +23,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
 import SettingsScreen from '../../../app/profile/settings';
+import '@/lib/chatOutbox';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 
 const flags = vi.hoisted(() => ({ recurring: false, preferences: false }));
@@ -273,10 +274,39 @@ describe('rider preferences', () => {
 // TG-150: the driver's button did nothing on Android (it relied on the iOS-only Alert.prompt). The
 // rider's asks with Alert.alert, which works on both. These tests run as Android.
 describe('rider settings: Eliminar cuenta', () => {
+  const ME = '11111111-1111-4111-8111-111111111471';
+  const OTHER = '22222222-2222-4222-8222-222222222471';
+  const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+
+  // Codex, chat-queue-everywhere-v4 (B1): the account was deleted and its messages stayed on the phone.
+  it.each([
+    { reads: 'fail for a moment', ms: 100, deleted: true },
+    { reads: 'keep failing', ms: 60_000, deleted: false },
+  ])('the reads of the session $reads: the messages go away only with the account', async ({ ms, deleted }) => {
+    const waiting = (senderId: string) => ['@tricigo/chat_outgoing_queue', senderId, 'ride-1', 'local-1'].join(':');
+    await AsyncStorage.multiSet([ME, OTHER].map((senderId) => [
+      waiting(senderId),
+      JSON.stringify({ localId: 'local-1', rideId: 'ride-1', senderId, body: 'Ya llego', queuedAt: 1 }),
+    ] as [string, string]));
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true }));
+    await backend.signIn({ id: ME });
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    backend.failSessionReads(ms);
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+
+    expect(deletions()).toHaveLength(deleted ? 1 : 0);
+    const kept = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('@tricigo/chat_outgoing_queue:'));
+    expect(kept.sort()).toEqual((deleted ? [OTHER] : [ME, OTHER]).map(waiting));
+    if (!deleted) expect(Alert.alert).toHaveBeenLastCalledWith(tr('errors.generic_title'), tr('profile.delete_account_error'));
+  });
+
   it('asks first, and confirming deletes the account once', async () => {
     backend.onPath('/auth/v1/', () => json({}));
     backend.onFunction('delete-account', () => json({ success: true }));
-    const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+    await backend.signIn({ id: ME });
     await renderScreen(SettingsScreen);
 
     await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);

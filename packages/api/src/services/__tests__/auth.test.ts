@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 // Mock the Supabase client
 const mockAuth = {
@@ -884,6 +884,13 @@ describe('authService', () => {
 
   // ==================== deleteAccount ====================
   describe('deleteAccount', () => {
+    const signedIn = (id: string) => ({ data: { session: { user: { id }, access_token: `token-${id}` } }, error: null });
+    const NO_SESSION = { data: { session: null }, error: null };
+    beforeEach(() => {
+      mockAuth.getSession.mockReset().mockResolvedValue(signedIn('u-1'));
+      mockAuth.getUser.mockReset().mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+    });
+
     function httpError(status: number, body: unknown) {
       const res = new Response(JSON.stringify(body), {
         status,
@@ -898,7 +905,7 @@ describe('authService', () => {
 
       await authService.deleteAccount();
 
-      expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', { method: 'POST', body: {} });
+      expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', { method: 'POST', headers: { Authorization: 'Bearer token-u-1' }, body: {} });
       expect(mockAuth.signOut).toHaveBeenCalled();
     });
 
@@ -909,7 +916,6 @@ describe('authService', () => {
       onAccountDeleted(async () => { throw new Error('storage'); });
       beforeEach(() => {
         forgotten.length = 0;
-        mockAuth.getSession.mockResolvedValue({ data: { session: { user: { id: 'u-1' } } }, error: null });
         mockAuth.signOut.mockResolvedValue({ error: null });
       });
 
@@ -936,8 +942,58 @@ describe('authService', () => {
         mockFunctions.invoke.mockResolvedValue({ data: null, error: lost });
         mockAuth.getUser.mockResolvedValue(answer);
         await expect(authService.deleteAccount()).rejects.toBe(lost);
+        expect(mockAuth.getUser).toHaveBeenCalledWith('token-u-1');
         expect(forgotten).toEqual([]);
         expect(mockAuth.signOut).not.toHaveBeenCalled();
+      });
+
+      // Codex, chat-queue-everywhere-v4, B1: the first read of the session failed, the deletion
+      // went through with the next one, and what this device kept stayed on it.
+      describe('when the session cannot be read', () => {
+        beforeEach(() => {
+          vi.useFakeTimers();
+          mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
+        });
+        afterEach(() => { vi.useRealTimers(); });
+        const deletion = async () => {
+          const result = authService.deleteAccount().then(() => 'deleted' as const, (err: unknown) => err);
+          await vi.advanceTimersByTimeAsync(5_000);
+          return result;
+        };
+
+        it.each([
+          ['brings nothing', () => mockAuth.getSession.mockResolvedValueOnce(NO_SESSION)],
+          ['fails', () => mockAuth.getSession.mockRejectedValueOnce(new Error('storage'))],
+        ])('one read %s: it is read again, and that account is the one deleted and forgotten', async (_, break_) => {
+          break_();
+          expect(await deletion()).toBe('deleted');
+          expect(mockFunctions.invoke.mock.calls.map(([, options]) => options.headers)).toEqual([{ Authorization: 'Bearer token-u-1' }]);
+          expect(forgotten).toEqual(['u-1']);
+        });
+
+        it.each([
+          ['no read brings it', NO_SESSION, 'AUTH_ERROR'],
+          ['its token could not be renewed without a connection', { data: { session: null }, error: Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError' }) }, 'NETWORK_ERROR'],
+          ['it has no token', { data: { session: { user: { id: 'u-1' } } }, error: null }, 'AUTH_ERROR'],
+        ])('%s: nothing is deleted, here or on the server', async (_, answer, code) => {
+          mockAuth.getSession.mockResolvedValue(answer);
+          expect(await deletion()).toMatchObject({ code });
+          expect(mockFunctions.invoke).not.toHaveBeenCalled();
+          expect(mockAuth.signOut).not.toHaveBeenCalled();
+          expect(forgotten).toEqual([]);
+        });
+      });
+
+      it('another account takes the session meanwhile: the one that asked is deleted and forgotten', async () => {
+        mockFunctions.invoke.mockImplementation(async () => {
+          mockAuth.getSession.mockResolvedValue(signedIn('u-2'));
+          return { data: null, error: new Error('Failed to send a request to the Edge Function') };
+        });
+        mockAuth.getUser.mockImplementation(async (token?: string) => (token === 'token-u-1'
+          ? { data: { user: null }, error: Object.assign(new Error('gone'), { code: 'user_not_found' }) }
+          : { data: { user: { id: 'u-2' } }, error: null }));
+        await authService.deleteAccount();
+        expect(forgotten).toEqual(['u-1']);
       });
     });
 
@@ -951,6 +1007,7 @@ describe('authService', () => {
 
       expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', {
         method: 'POST',
+        headers: { Authorization: 'Bearer token-u-1' },
         body: { apple: { code: 'c.0', app: 'driver' } },
       });
     });
@@ -961,9 +1018,13 @@ describe('authService', () => {
       expect(await authService.hasAppleIdentity()).toBe(true);
       mockAuth.getSession.mockResolvedValueOnce(session({ provider: 'google', providers: ['google'] }));
       expect(await authService.hasAppleIdentity()).toBe(false);
-      mockAuth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+      // One read that fails is not an answer: the Apple step would be skipped.
+      mockAuth.getSession.mockResolvedValueOnce(NO_SESSION)
+        .mockResolvedValueOnce(session({ provider: 'apple', providers: ['apple'] }));
+      expect(await authService.hasAppleIdentity()).toBe(true);
+      mockAuth.getSession.mockResolvedValue(NO_SESSION);
       expect(await authService.hasAppleIdentity()).toBe(false);
-      mockAuth.getSession.mockRejectedValueOnce(new Error('storage'));
+      mockAuth.getSession.mockRejectedValue(new Error('storage'));
       expect(await authService.hasAppleIdentity()).toBe(false);
     });
 

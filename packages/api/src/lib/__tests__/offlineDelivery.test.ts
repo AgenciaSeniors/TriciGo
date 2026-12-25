@@ -61,7 +61,7 @@ const client = createClient('https://offline.invalid', 'fixture', {
   },
 });
 vi.spyOn(client.auth, 'getSession').mockImplementation(async () =>
-  ({ data: { session: session ? { user: { id: session } } : null }, error: null }) as never);
+  ({ data: { session: session ? { user: { id: session }, access_token: `token-${session}` } : null }, error: null }) as never);
 
 function phone() {
   const data = new Map<string, string>();

@@ -14,8 +14,13 @@
 //
 // `currentCallerId` is for best-effort uses (picking a price variant): it
 // reads the session the app already holds and never throws.
+//
+// `requireSession` is for a request that must be about one known account
+// (deleting it): it gives the id and the token of the same session, so the
+// request is sent with that token and nobody else can be meant.
 // ============================================================
 
+import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../client';
 import { AuthError, NetworkError } from '../errors';
 
@@ -54,4 +59,33 @@ export async function currentCallerId(supabase: SupabaseClient = getSupabaseClie
   } catch {
     return null;
   }
+}
+
+/** Before each new look at a session that could not be read: a phone's storage can fail for a moment. */
+const SESSION_RETRY_MS = [250, 750];
+
+/** The session on this device. A read that brings none is repeated twice: a failed read looks the same as no session. */
+export async function readSession(supabase: SupabaseClient = getSupabaseClient()): Promise<Session | null> {
+  for (let attempt = 0; ; attempt++) {
+    let failure: unknown = null;
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (data.session) return data.session;
+      failure = error;
+    } catch (err) {
+      failure = err;
+    }
+    // The session is there, with an expired token that could not be renewed.
+    if (isRetryableFetchError(failure)) throw new NetworkError();
+    const wait = SESSION_RETRY_MS[attempt];
+    if (wait === undefined) return null;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
+/** The account that is signed in and its token, from one session. Throws NetworkError or AuthError when it cannot be known. */
+export async function requireSession(supabase: SupabaseClient = getSupabaseClient()): Promise<{ userId: string; token: string }> {
+  const session = await readSession(supabase);
+  if (!session?.user?.id || !session.access_token) throw new AuthError();
+  return { userId: session.user.id, token: session.access_token };
 }

@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { bufferLocation, getBufferCount, newClientEventId } from '@/services/locationBuffer';
 import SettingsScreen from '../../../app/profile/settings';
+import '@/lib/chatOutbox';
 
 vi.mock('@/hooks/useNotifications', () => ({ resolveExpoPushToken: vi.fn(), registerPushTokenForUser: vi.fn() }));
 vi.mock('../../../modules/driver-overlay', () => ({ default: { canDrawOverlays: () => true }, isDriverOverlayAvailable: false }));
@@ -35,11 +36,12 @@ const confirmButton = () => {
   return all[1]!;
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', () => json([]));
   backend.onPath('/auth/v1/', () => json({}));
   backend.onFunction('delete-account', () => json({ success: true }));
+  await backend.signIn({ id: '11111111-1111-4111-8111-111111111111' });
   useAuthStore.setState({
     user: { id: '11111111-1111-4111-8111-111111111111', role: 'driver' } as never,
     isAuthenticated: true,
@@ -134,6 +136,47 @@ describe('deleting the driver account', () => {
     // The background task can still have one of theirs on its way.
     bufferLocation(point(me.id));
     expect(getBufferCount()).toBe(1);
+  });
+
+  // Codex, chat-queue-everywhere-v4 (B1): the account was deleted and what the phone kept of it stayed.
+  it.each([
+    { reads: 'fail for a moment', ms: 100, deleted: true, ids: ['7', '8'] },
+    { reads: 'keep failing', ms: 60_000, deleted: false, ids: ['9', 'a'] },
+  ])('the reads of the session $reads: messages and trip points go away only with the account', async ({ ms, deleted, ids }) => {
+    const me = '11111111-1111-4111-8111-111111111111';
+    const other = '66666666-6666-4666-8666-666666666477';
+    const [mine, theirs] = ids.map((n) => `${n}7777777-7777-4777-8777-777777777477`) as [string, string];
+    const message = (senderId: string) => ['@tricigo/chat_outgoing_queue', senderId, 'ride-1', 'local-1'].join(':');
+    await AsyncStorage.multiSet([me, other].map((senderId) => [
+      message(senderId),
+      JSON.stringify({ localId: 'local-1', rideId: 'ride-1', senderId, body: 'Ya llego', queuedAt: 1 }),
+    ] as [string, string]));
+    useDriverStore.setState({ profile: { id: theirs, user_id: other } as never });
+    useDriverStore.setState({ profile: { id: mine, user_id: me } as never });
+    const before = getBufferCount();
+    for (const driverId of [theirs, mine]) {
+      bufferLocation({
+        latitude: 23.13, longitude: -82.35, heading: null, speed: null, accuracy: 5, timestamp: Date.now(),
+        rideId: '33333333-3333-4333-8333-333333333477', driverId, clientEventId: newClientEventId(),
+      });
+    }
+    expect(getBufferCount()).toBe(before + 2);
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    backend.failSessionReads(ms);
+    await press(confirmButton());
+    if (deleted) await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 5000);
+    else await waitFor(() => expect(screenText()).toContain(tr('profile.delete_account_error')), 5000);
+
+    expect(deletions()).toHaveLength(deleted ? 1 : 0);
+    expect(getBufferCount()).toBe(before + (deleted ? 1 : 2));
+    const kept = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('@tricigo/chat_outgoing_queue:'));
+    expect(kept.sort()).toEqual((deleted ? [other] : [me, other]).map(message));
+    if (deleted) {
+      const points = JSON.parse((await AsyncStorage.getItem('@tricigo/location-buffer')) ?? '[]') as { driverId: string }[];
+      expect(points.map((p) => p.driverId)).toContain(theirs);
+      expect(points.map((p) => p.driverId)).not.toContain(mine);
+    }
   });
 
   it('cancelling sends nothing and forgets the word', async () => {
