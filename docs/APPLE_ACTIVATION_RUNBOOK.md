@@ -62,6 +62,26 @@ Las Redirect URLs ya están allowlisted; no hay que tocar la allowlist.
 
 ---
 
+### Revocar el permiso al eliminar una cuenta
+
+Cuando se elimina una cuenta que entra con Apple, `delete-account` le avisa a Apple para que quite el permiso de TriciGo. Usa la misma clave del paso 1. Dashboard → Edge Functions → Secrets:
+
+| Secreto | Valor |
+|---|---|
+| `APPLE_TEAM_ID` | 🔑 TEAM_ID |
+| `APPLE_KEY_ID` | 🔑 KEY_ID |
+| `APPLE_PRIVATE_KEY` | 🔑 contenido del `.p8`, con sus líneas BEGIN y END |
+
+Van directo al Dashboard, nunca al repositorio ni a un chat. Sin ellos la cuenta se elimina igual y el log de la función dice `not_configured`. Si dice `bad_key`, la clave quedó mal pegada: sin comillas alrededor y con sus saltos de línea.
+
+**La app del conductor puede necesitar su propia clave.** Apple asocia cada clave a un App ID principal, y su documentación no dice si sirve para otro. Si `app.tricigo.driver` no está agrupado con `app.tricigo.client`, prueba primero con la misma clave. Si el log dice `Apple permission failed … token 400 invalid_client` (o `401`), crea una segunda clave con `app.tricigo.driver` como App ID principal y cárgala en `APPLE_DRIVER_KEY_ID` y `APPLE_DRIVER_PRIVATE_KEY`.
+
+**Orden:** primero los secretos, después desplegar `delete-account` (`verify_jwt = false`, ahora con un archivo más, `_shared/apple-revocation.ts`) y al final la actualización de las apps. En otro orden nada se rompe, pero la app le pide a la persona que quite TriciGo a mano.
+
+**Cómo comprobarlo, en las dos apps:** con una cuenta de prueba creada con Apple en un iPhone, elimínala desde la app. El log de `delete-account` tiene que decir `Apple permission revoked`, y TriciGo tiene que desaparecer de iPhone → Ajustes → tu nombre → Iniciar sesión con Apple.
+
+---
+
 ## 3. `eas.json` — pegar los 2 ids (ambos apps)
 
 En `apps/client/eas.json` **y** `apps/driver/eas.json`, sección `submit.production.ios`:
@@ -106,9 +126,10 @@ My Apps → **+** → New App (una para cada bundle ID). Al crearlas, ASC asigna
 Reflejar exactamente `apps/<app>/store-metadata/data-safety.md` + `apps/<app>/PrivacyInfo.xcprivacy`. **App Tracking = No** (sin ATT). Detalle en las review notes.
 
 ### App Review Information → Notes
-Pegar el contenido de `apps/<app>/store-metadata/app-store-review-notes.md`.
-- **Demo principal (funciona en prod, verificado):** Pasajero `+5355550100` · Conductor `+5355550101`, con el código fijo del secret `DEMO_OTP_CODE` (no se envía SMS real; el código se siembra server-side). El código se escribe solo en las consolas de las tiendas, nunca en este repo: es público.
-- El campo "Alternative email/password" de las notas es **opcional** — el demo phone alcanza. Si se quiere el email/password, crear `reviewer-rider@tricigo.com` / `reviewer-driver@tricigo.com` en Supabase Auth con contraseña y pegarla; si no, borrar esa línea de las notas antes de enviar.
+Pegar solo el bloque de la sección 2 de `apps/<app>/store-metadata/app-store-review-notes.md` (el campo admite 4000 bytes) y llenar el usuario y la contraseña como dice su sección 1.
+- **Cuentas:** pasajero `+5355550100`, conductor `+5355550101`, con el código del secret `DEMO_OTP_CODE` como contraseña. No se envía SMS. El código se escribe solo en las consolas de las tiendas, nunca en este repo: es público.
+- No hay cuentas por correo para quien revisa.
+- Los pagos con tarjeta son reales: las notas piden no completar ninguno.
 
 ### Screenshots
 Reusar/adaptar `apps/<app>/store-metadata/screenshots/` a los tamaños que pide ASC (6.7" y 6.5" iPhone como mínimo). Las del Play Store sirven de base.

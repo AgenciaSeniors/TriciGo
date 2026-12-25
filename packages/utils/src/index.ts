@@ -28,7 +28,7 @@ export {
 export { escapeHtml, serializeJsonLd, safeInternalPath } from './htmlSafety';
 export { supportPanelLink } from './supportPanelLink';
 export { supportTicketId, supportTicketRoute, SUPPORT_TICKET_PUSH_TYPE } from './supportTicketPush';
-export { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
+export { ticketAsksForRide, ticketRideLabel, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
 export { triggerHaptic, triggerSelection } from './haptics';
 export { playSound, triggerFeedback, registerSoundAssets } from './sounds';
 export type { SoundEvent } from './sounds';
@@ -177,7 +177,6 @@ export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
 export { OVERLAY_PROMPT_COOLDOWN_MS, isXiaomiFamily, isPromptDue, nextOverlayStep } from './overlayPermission';
 export type { OverlayStepInput, OverlayStep } from './overlayPermission';
-export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { maxSharedOccupied, shareRideDiscount, type ShareRideTerms, type ShareRideDiscount } from './sharedRideDiscount';
@@ -221,7 +220,7 @@ export type { ReceivedText, SearchBoxResult, StreetLine, TricigoCategory } from 
 export type { CubanParsed, CornerParsed } from './geo';
 export { asReceived, bareStreetName, pointAddressText } from './geo';
 export { jitterLocation } from './geo';
-export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
+export { searchAddressSearchBox, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';
 export type { CropInput, CropRect } from './imageCrop';
 export { classifyPushPermission, shouldSpendPushPrompt, isPushSheetDue, PUSH_SHEET_RESHOW_MS, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';

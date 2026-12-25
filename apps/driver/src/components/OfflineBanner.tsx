@@ -5,6 +5,7 @@ import { View, Pressable, StatusBar } from 'react-native';
 import { Text } from '@tricigo/ui';
 import { holdStatusBarIcons } from '@tricigo/ui/statusBarIcons';
 import { midnightEmber } from '@tricigo/theme';
+import { UnsentNotice } from '@tricigo/ui/UnsentNotice';
 import {
   onQueueChange,
   getPendingMutations,
@@ -69,7 +70,7 @@ export function OfflineBanner() {
   // The band behind the clock is this notice's navy, so the pages below ask for light icons too.
   useEffect(() => (visible ? holdStatusBarIcons('light-content') : undefined), [visible]);
 
-  if (!visible) return null;
+  if (!visible) return <UnsentNotice topInset={insets.top} />;
 
   const progressPct = processing.isProcessing && processing.total > 0
     ? Math.round((processing.currentIndex / processing.total) * 100)
@@ -162,6 +163,7 @@ export function OfflineBanner() {
           ))}
         </View>
       )}
+      <UnsentNotice />
     </View>
   );
 

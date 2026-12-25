@@ -101,6 +101,7 @@ import { DeliveryDetailsCard } from './trip/DeliveryDetailsCard';
 import { RiderInfoCard } from './trip/RiderInfoCard';
 import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
+import { TripOffShift } from './trip/TripOffShift';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
@@ -1304,6 +1305,8 @@ export function DriverTripView() {
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}
         />
       )}
+
+      <TripOffShift />
 
       {/* Round 5: stepper moved to TOP of the sheet so the driver
           glances down once and sees: where they are in the flow → who/
