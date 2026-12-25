@@ -180,7 +180,7 @@ describe('orange text and orange buttons (TG-57)', () => {
     // Fills and colors that depend on a condition are evaluated branch by branch, and a fill
     // with a fallback (`var(--primary, #FF4D00)`) or a gradient counts as orange.
     const offenders = orangeFillTextColors();
-    for (const rule of ['.btn-primary-solid', '.btn-primary', '.rides-filter-tab--active']) {
+    for (const rule of ['.btn-primary-solid', '.btn-primary']) {
       const body = CSS.slice(CSS.indexOf(`${rule} {`), CSS.indexOf('}', CSS.indexOf(`${rule} {`)));
       if (!/color:\s*var\(--on-primary\)/.test(body)) offenders.push(`globals.css ${rule}`);
     }
@@ -192,7 +192,7 @@ describe('orange text and orange buttons (TG-57)', () => {
 // Which rule wins on an orange fill, also with the mouse over it (TG-57).
 //
 // `.rides-filter-tab:hover` (0,2,0) beat `.rides-filter-tab--active` (0,1,0) and
-// painted the orange --primary-text on the orange tab: Chrome measured 1.85:1 in
+// painted the orange --primary-text on the tab, then orange: Chrome measured 1.85:1 in
 // the light theme and 1:1 in the dark one. jsdom cannot hover an element, so the
 // cascade is resolved here: every rule of globals.css whose @media applies and
 // whose selector matches the element (the state pseudo-classes mapped to marker
@@ -308,6 +308,15 @@ function styleRules(): StyleRule[] {
   };
   walk([...style.sheet!.cssRules], []);
   style.remove();
+  // Every selector is tried once here, so cascaded() can skip the rules that do not set what it asks for.
+  const probe = document.createElement('div');
+  for (const { marked } of out.flatMap((rule) => rule.selectors)) {
+    try {
+      probe.matches(marked);
+    } catch {
+      unmatchable.add(marked);
+    }
+  }
   STYLE_RULES = out;
   return out;
 }
@@ -319,14 +328,14 @@ function styleRules(): StyleRule[] {
 function cascaded(el: Element, props: string[], env: Env): string | undefined {
   let best: { value: string; important: number; spec: number; order: number } | undefined;
   styleRules().forEach((rule, order) => {
+    // Matching is the slow part, so it is only done for a rule that sets one of `props`: a rule
+    // that does not cannot win. Trying all of them took 28 s of the 30 s limit on the CI.
+    if (!props.some((prop) => rule.declarations[prop]?.value)) return;
     if (!rule.media.every((text) => mediaApplies(text, env))) return;
     let spec = -1;
     for (const { marked, spec: s } of rule.selectors) {
-      try {
-        if (el.matches(marked)) spec = Math.max(spec, s);
-      } catch {
-        unmatchable.add(marked);
-      }
+      if (unmatchable.has(marked)) continue;
+      if (el.matches(marked)) spec = Math.max(spec, s);
     }
     if (spec < 0) return;
     for (const prop of props) {
@@ -390,7 +399,6 @@ const INACTIVE_TAB =
   '<div class="rides-filter-tabs"><button class="rides-filter-tab" aria-pressed="false">Completados</button></div>';
 
 const ORANGE_FILLS: Array<[string, string, string]> = [
-  ['the active rides filter tab', ACTIVE_TAB, '.rides-filter-tab--active'],
   ['.btn-primary', '<a class="btn-primary" href="/book">Pedir viaje</a>', '.btn-primary'],
   ['.btn-primary-solid', '<button class="btn-base btn-primary-solid">Continuar</button>', '.btn-primary-solid'],
 ];
@@ -417,8 +425,11 @@ describe('the text on an orange fill keeps its color in every state (TG-57)', ()
     // at once, and 5 s was not enough there for the first version, which parsed it 40 times.
   }, SLOW_TEST_MS);
 
-  it('a tab that is not active still turns orange on hover', () => {
+  it('the chosen tab keeps its text in every state, and one that is not chosen turns orange on hover', () => {
     for (const env of ENVS) {
+      for (const states of STATES) {
+        expect(cascaded(mount(ACTIVE_TAB, '.rides-filter-tab--active', env, states), ['color'], env), env.name).toBe('var(--text-primary)');
+      }
       expect(cascaded(mount(INACTIVE_TAB, '.rides-filter-tab', env, ['hover']), ['color'], env), env.name).toBe('var(--primary-text)');
       expect(cascaded(mount(INACTIVE_TAB, '.rides-filter-tab', env), ['color'], env), env.name).toBe('var(--text-secondary)');
     }
@@ -1063,9 +1074,11 @@ const NO_TEXT_FILLS: Record<string, string> = {
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
+  '[aria-pressed="true"] > .book-switch': 'the track of a switch that is on, an empty span',
+  '.track-route-dot--dropoff': 'the dot of the destination next to its address, an empty span',
+  '.book-endpoint-dot--dropoff': 'the dot of the destination next to its address, an empty span',
   '.meter > span': 'the thin bar of a budget, an empty span',
   '.track-search-dot': 'the 8px dot that beats next to "Buscando conductores", an empty span',
-  '.track-route-dot--dropoff': 'the dot of the destination next to its address, an empty div',
 };
 
 /**
@@ -1178,7 +1191,7 @@ describe('dark mode before the theme script runs (TG-17)', () => {
       whiteStore: read('btn-store btn-store--white'),
       corporate: read('bento-tile bento-tile--dark'),
       estimate: read('booking-estimate-card'),
-      mobileBar: env.width === 360 ? read('booking-cta-fixed') : null,
+      mobileBar: env.width === 360 ? read('booking-cta') : null,
       vehicle: read('ride-vehicle-icon'),
       completed: read('ride-status-badge ride-status-badge--completed'),
       canceled: read('ride-status-badge ride-status-badge--canceled'),

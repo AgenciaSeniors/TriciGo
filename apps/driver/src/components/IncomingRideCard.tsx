@@ -285,7 +285,7 @@ function IncomingRideCardInner({
       toValue: 1,
       duration: Math.max(0, deadlineMs - nowMs),
       easing: Easing.linear,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [deadlineMs, progressAnim]);
 
@@ -454,15 +454,15 @@ function IncomingRideCardInner({
   // Progress bar color: una familia (accent), intensidad por urgencia.
   // Mientras mucho tiempo → accent[500]. Pocos segundos → accent[700].
   // Crítico (<3s) → state.danger (única ruptura de familia, justificada).
-  const progressColor = progressAnim.interpolate({
-    inputRange: [0, 0.66, 0.83, 1],
-    outputRange: [
-      midnightEmber.accent[500],
-      midnightEmber.accent[500],
-      midnightEmber.accent[700],
-      midnightEmber.state.danger,
-    ],
-  });
+  // The bar shrinks by scale and its colour changes by covering it with the next
+  // one, so it runs on the interface thread: animating the width and the colour
+  // needed JavaScript on every frame, while the driver decides (TG-457).
+  // Built once: the card renders every second.
+  const bar = useMemo(() => ({
+    scaleX: progressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    soon: progressAnim.interpolate({ inputRange: [0.66, 0.83], outputRange: [0, 1], extrapolate: 'clamp' }),
+    last: progressAnim.interpolate({ inputRange: [0.83, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+  }), [progressAnim]);
 
   return (
     <View style={{ flexShrink: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
@@ -487,12 +487,19 @@ function IncomingRideCardInner({
           marginBottom: 18,
           overflow: 'hidden',
         }}>
-          <Animated.View style={{
-            height: 4,
-            borderRadius: 2,
-            width: progressAnim.interpolate({ inputRange: [0, 1], outputRange: ['100%', '0%'] }),
-            backgroundColor: progressColor,
-          }} />
+          <Animated.View
+            testID="offer-bar"
+            style={{
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: midnightEmber.accent[500],
+              transformOrigin: 'left',
+              transform: [{ scaleX: bar.scaleX }],
+            }}
+          >
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.accent[700], opacity: bar.soon }} />
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: bar.last }} />
+          </Animated.View>
         </View>
 
         {/* With large text the card can be taller than the screen: the offer scrolls and the two

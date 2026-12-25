@@ -24,7 +24,7 @@ import type {
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { isVehicleDocument, logger } from '@tricigo/utils';
-import { AppError } from '../errors';
+import { AppError, isServerUnavailable } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
@@ -106,15 +106,6 @@ async function rpcWithVersion(
     missingVersionedRpcs.add(versioned);
   }
   return supabase.rpc(plain, args);
-}
-
-/**
- * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
- * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
- */
-function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
-  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
-  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
 }
 
 /** Test seam: forget which versioned actions the server lacked. */

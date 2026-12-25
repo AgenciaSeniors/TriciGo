@@ -44,11 +44,10 @@ export function useChatOutbox(): void {
     let online = true;
     const stop = chatQueue.start(userId);
     const stopNetwork = NetInfo.addEventListener((state) => {
-      // A check that is still running (null) says nothing new. Read as online, every
+      // A check that is still running (null) keeps what was known. Read as online, every
       // check NetInfo makes while offline would send the messages again.
-      if (state.isConnected && state.isInternetReachable === null) return;
       const was = online;
-      online = isOnlineFromNetInfo(state);
+      online = isOnlineFromNetInfo(state, online);
       if (online && !was) void chatQueue.drain();
     });
     const foreground = AppState.addEventListener('change', (state) => {
