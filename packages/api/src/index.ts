@@ -195,6 +195,7 @@ export {
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
+export { businessService, type BusinessInvitation, type MyBusinessInvitation } from './services/business.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,

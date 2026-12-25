@@ -4,6 +4,8 @@ import type { IconName } from '@/components/ui/Icon';
 
 const WALLET = ['wallet', 'payment', 'wallet_recharge', 'wallet_recharge_refund', 'wallet_credit', 'wallet_debit'];
 
+const BUSINESS_INVITATION = 'business_invitation';
+
 function textOf(notification: AppNotification, key: string): string | null {
   const value = (notification.data as Record<string, unknown> | null)?.[key];
   return typeof value === 'string' && value ? value : null;
@@ -18,6 +20,8 @@ export function notificationHref(notification: AppNotification): string {
   const type: string = notification.type;
   const ticketId = supportTicketId(notification.data);
   if (ticketId) return `/support/${ticketId}`;
+  // Somebody was invited to a business, or said yes to one (00842).
+  if (textOf(notification, 'type') === BUSINESS_INVITATION) return '/profile/corporate';
   const rideId = textOf(notification, 'ride_id');
   if (rideId) return `${type === 'chat' ? '/chat' : '/track'}/${rideId}`;
   if (WALLET.includes(type)) {
@@ -61,6 +65,7 @@ const ICONS: Record<string, IconName> = {
 
 export function notificationIcon(notification: AppNotification): IconName {
   if (supportTicketId(notification.data)) return 'ticket';
+  if (textOf(notification, 'type') === BUSINESS_INVITATION) return 'building';
   if (WALLET.includes(notification.type)) return textOf(notification, 'transfer_id') ? 'gift' : 'wallet';
   return ICONS[notification.type] ?? 'bell';
 }

@@ -164,7 +164,7 @@ BEGIN
     IF public._business_invitation_state(v_row) = 'pending' THEN
       IF v_row.role <> p_role THEN
         RAISE EXCEPTION USING ERRCODE = 'P0001',
-          MESSAGE = 'Ese número ya tiene una invitación con otro rol. Cancélala para mandar otra.',
+          MESSAGE = 'Ese número ya tiene una invitación con otro rol. Retírala para mandar otra.',
           DETAIL = 'corporate_invitation_pending';
       END IF;
       -- Asked twice, or the first answer was lost: the same invitation, and no other push.
@@ -301,7 +301,7 @@ BEGIN
   END IF;
   IF v_state <> 'pending' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
-      MESSAGE = CASE v_state WHEN 'revoked' THEN 'El negocio canceló esta invitación.'
+      MESSAGE = CASE v_state WHEN 'revoked' THEN 'El negocio retiró esta invitación.'
                              WHEN 'expired' THEN 'Esta invitación ya venció. Pide que te manden otra.'
                              ELSE 'Ya respondiste esta invitación.' END,
       DETAIL = 'corporate_invitation_' || CASE v_state WHEN 'revoked' THEN 'canceled' WHEN 'expired' THEN 'expired' ELSE 'answered' END;

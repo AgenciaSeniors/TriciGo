@@ -498,6 +498,7 @@ describe('where a notification opens', () => {
     ['ride', { ride_id: 'r-1' }, '/track/r-1', 'car'],
     ['chat', { ride_id: 'r-1' }, '/chat/r-1', 'chat'],
     ['system', { type: 'support_ticket', ticket_id: ticket }, `/support/${ticket}`, 'ticket'],
+    ['system', { type: 'business_invitation' }, '/profile/corporate', 'building'],
     ['wallet_recharge', null, '/wallet', 'wallet'],
     ['wallet_credit', { transfer_id: 't 1' }, '/wallet?gift=t%201', 'gift'],
     ['blog', { ride_id: 7 }, '/blog', 'document'],

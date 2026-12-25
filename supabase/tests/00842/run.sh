@@ -58,7 +58,7 @@ races() {
 }
 MIG2="$MIG"; races
 [ "$LAST" = 50 ] && grep -q "muchas invitaciones hoy" "$TMP/limit.err" && echo "PASS two at once do not pass the limit of the day" || { echo "FAIL two at once leave $LAST invitations in a day: $(cat "$TMP/limit.err")"; bad=1; }
-[ "$STAFF" = 0 ] && grep -q "canceló esta invitación" "$TMP/second.err" && echo "PASS a yes that crosses with taking it back finds it canceled" || { echo "FAIL a yes that crosses with taking it back: $(cat "$TMP/second.err")"; bad=1; }
+[ "$STAFF" = 0 ] && grep -q "retiró esta invitación" "$TMP/second.err" && echo "PASS a yes that crosses with taking it back finds it canceled" || { echo "FAIL a yes that crosses with taking it back: $(cat "$TMP/second.err")"; bad=1; }
 # The two races see the locks: without them they fail.
 sed -E "s/ WHERE ca.id = p_account_id FOR NO KEY UPDATE;/ WHERE ca.id = p_account_id;/" "$MIG" > "$TMP/nolock.sql"; MIG2="$TMP/nolock.sql"; races
 [ "$LAST" = 51 ] && echo "PASS without the lock on the company the race passes the limit" || { echo "FAIL without the lock the race does not show: $LAST"; bad=1; }

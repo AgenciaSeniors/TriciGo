@@ -5,7 +5,7 @@
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
 import { useEffect, useRef, useState } from 'react';
-import { AppError, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
+import { AppError, businessService, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
 import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage } from '@tricigo/utils';
@@ -23,7 +23,9 @@ import { CardMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate, formatProfileHour } from '@/lib/profileDate';
 import { useRead } from '@/lib/useRead';
+import { CompanyInvitations } from './CompanyInvitations';
 import { downloadInvoice } from './downloadInvoice';
+import { PersonForm } from './PersonForm';
 import type { CompanyRecharge } from './useCompanyRecharge';
 
 export type CompanyWithRole = CorporateAccount & { role: CorporateEmployeeRole };
@@ -312,6 +314,9 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
   const people = useRead(account.id, (id) => corporateService.readEmployees(id, PEOPLE, account.role));
+  // A business of the pilot invites its people (00842). While nobody knows, there is no button; if it
+  // cannot be known, the ordinary one: the server refuses it to a business of the pilot (00840).
+  const pilot = useRead(isAdmin ? account.id : null, businessService.isPilot);
   const [more, setMore] = useState<'idle' | 'busy' | 'failed'>('idle');
   /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
   const changes = useRef(0);
@@ -387,115 +392,85 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
   // An employee reads only their own row (RLS): a count of it would say that nobody else works there.
   const title = isAdmin && people.data ? t('account.company_employees_count', { total: people.data.total }) : t('corporate_employees_section');
   return (
-    <Group title={title}>
-      {dialog}
-      {people.failed ? (
-        <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
-      ) : !people.data ? (
-        <WebSkeletonRows count={2} />
-      ) : people.data.total === 0 ? (
-        <CardMessage>{t('corporate_no_employees')}</CardMessage>
-      ) : people.data.rows.length > 0 && (
-        <List>
-          {people.data.rows.map((person) => {
-            const phone = formatPhoneForDisplay(person.users?.phone);
-            const name = person.users?.full_name || phone || t('corporate_role_employee');
-            const isBoss = person.role === 'admin';
-            // Who created the company pays with their wallet: nobody removes them (00675).
-            const canRemove = isAdmin && person.user_id !== userId && person.user_id !== account.created_by;
-            return (
-              <Row
-                key={person.id}
-                ref={person.id === landOn ? landing : undefined}
-                icon="person"
-                title={name}
-                detail={phone && phone !== name ? phone : undefined}
-                state={isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
-                end={canRemove && (
-                  <IconButton icon="trash" label={t('account.company_remove', { name })} busy={removing === person.id} onClick={() => { void remove(person, name); }} />
-                )}
-              />
-            );
-          })}
-        </List>
-      )}
-      {people.data && people.data.rows.length < people.data.total && (
-        <>
-          {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
+    <>
+      <Group title={title}>
+        {dialog}
+        {people.failed ? (
+          <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
+        ) : !people.data ? (
+          <WebSkeletonRows count={2} />
+        ) : people.data.total === 0 ? (
+          <CardMessage>{t('corporate_no_employees')}</CardMessage>
+        ) : people.data.rows.length > 0 && (
+          <List>
+            {people.data.rows.map((person) => {
+              const phone = formatPhoneForDisplay(person.users?.phone);
+              const name = person.users?.full_name || phone || t('corporate_role_employee');
+              const isBoss = person.role === 'admin';
+              // Who created the company pays with their wallet: nobody removes them (00675).
+              const canRemove = isAdmin && person.user_id !== userId && person.user_id !== account.created_by;
+              return (
+                <Row
+                  key={person.id}
+                  ref={person.id === landOn ? landing : undefined}
+                  icon="person"
+                  title={name}
+                  detail={phone && phone !== name ? phone : undefined}
+                  state={isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
+                  end={canRemove && (
+                    <IconButton icon="trash" label={t('account.company_remove', { name })} busy={removing === person.id} onClick={() => { void remove(person, name); }} />
+                  )}
+                />
+              );
+            })}
+          </List>
+        )}
+        {people.data && people.data.rows.length < people.data.total && (
+          <>
+            {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
+            <div className={styles.after}>
+              <Button ref={moreButton} wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
+            </div>
+          </>
+        )}
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        {isAdmin && people.data && (pilot.data === false || pilot.failed) && (
           <div className={styles.after}>
-            <Button ref={moreButton} wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
+            {adding
+              ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
+                setAdding(false);
+                added.current.add(person.id);
+                change(person, [person]);
+              }} />
+              : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
           </div>
-        </>
-      )}
-      {error && <FormMessage tone="error">{error}</FormMessage>}
-      {isAdmin && people.data && (
-        <div className={styles.after}>
-          {adding
-            ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
-              setAdding(false);
-              added.current.add(person.id);
-              change(person, [person]);
-            }} />
-            : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
-        </div>
-      )}
-    </Group>
+        )}
+      </Group>
+      {pilot.data && <CompanyInvitations account={account} onJoined={() => { changes.current += 1; void people.reload(); }} />}
+    </>
   );
 }
 
 function AddEmployee({ accountId, userId, onCancel, onAdded }: { accountId: string; userId: string; onCancel: () => void; onAdded: (person: CorporateEmployeeWithUser) => void }) {
   const { t } = useTranslation('web');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<CorporateEmployeeRole>('employee');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
-
-  const add = async () => {
-    if (sending || !phone.trim()) return;
-    setSending(true);
-    setError(null);
-    try {
-      onAdded(await corporateService.addEmployee(accountId, phone.trim(), role, userId));
-    } catch (err) {
-      console.error('Employee not added:', err);
-      const reason = err instanceof Error ? err.message : '';
-      setError(reason === 'USER_NOT_FOUND'
-        ? { field: true, text: t('corporate_employee_not_found') }
-        : reason === 'EMPLOYEE_ALREADY_EXISTS'
-          ? { field: true, text: t('corporate_employee_exists') }
-          : { field: false, text: err instanceof AppError ? err.message : t('account.save_error') });
-      setSending(false);
-    }
-  };
-
   return (
-    <Card padded>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <Fields>
-          <TextField
-            id={`employee-${accountId}`}
-            label={t('corporate_employee_phone')}
-            type="tel"
-            autoComplete="off"
-            readOnly={sending}
-            value={phone}
-            onChange={(e) => { setPhone(e.target.value); setError(null); }}
-            placeholder={t('phone_field.placeholder')}
-            error={error?.field ? error.text : null}
-          />
-          <Choices
-            label={t('corporate_employee_role')}
-            options={(['employee', 'admin'] as const).map((value) => ({ value, label: t(`corporate_role_${value}`) }))}
-            value={role}
-            onChange={setRole}
-            disabled={sending}
-          />
-          {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
-          <FormButton type="submit" disabled={!phone.trim()} busy={sending}>{t(sending ? 'corporate_adding' : 'corporate_add_employee')}</FormButton>
-          <Button wide onClick={onCancel}>{t('corporate_cancel')}</Button>
-        </Fields>
-      </form>
-    </Card>
+    <PersonForm
+      id={`employee-${accountId}`}
+      phoneLabel={t('corporate_employee_phone')}
+      submit={t('corporate_add_employee')}
+      submitting={t('corporate_adding')}
+      onCancel={onCancel}
+      send={async (phone, role) => onAdded(await corporateService.addEmployee(accountId, phone, role, userId))}
+      errorOf={(err) => {
+        console.error('Employee not added:', err);
+        const reason = err instanceof Error ? err.message : '';
+        return reason === 'USER_NOT_FOUND'
+          ? { field: true, text: t('corporate_employee_not_found') }
+          : reason === 'EMPLOYEE_ALREADY_EXISTS'
+            ? { field: true, text: t('corporate_employee_exists') }
+            : { field: false, text: err instanceof AppError ? err.message : t('account.save_error') };
+      }}
+    />
   );
 }
 

@@ -12,6 +12,7 @@ import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
 import { CompanyAccount, type CompanyWithRole } from '@/components/company/CompanyAccount';
 import { draftSession } from '@/components/company/CompanyRequestForm';
+import { MyInvitations } from '@/components/company/MyInvitations';
 import { RequestResult } from '@/components/company/RequestResult';
 import { useCompanyRecharge } from '@/components/company/useCompanyRecharge';
 import { AccountPage } from '@/components/ui/AccountPage';
@@ -83,6 +84,8 @@ export default function CorporatePage() {
   }, []);
   const [loading, setLoading] = useState(true);
   const [accountsFailed, setAccountsFailed] = useState(false);
+  /** There is an invitation of a business to answer (TG-444). */
+  const [invited, setInvited] = useState(false);
 
   // Onboarding (non-members): most recent request (pending/rejected/none).
   const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
@@ -240,7 +243,7 @@ export default function CorporatePage() {
 
   const reason = branch === 'rejected' && requestStatus ? rejectionReason(requestStatus.suspended_reason) : null;
   return (
-    <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && t('corporate_form.intro')}>
+    <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && !invited && t('corporate_form.intro')}>
       {returnIntentId && !isOurs && (
         <div className={styles.pageNotice}>
           {recharge.owned === 'unread'
@@ -267,6 +270,10 @@ export default function CorporatePage() {
           <Card padded><p className={styles.text}>{t('corporate_request.page_session_changed')}</p></Card>
         </div>
       )}
+
+      {pageLive && userId && <MyInvitations key={userId} userId={userId} onJoined={() => { void loadAccounts(userId); }} onOpen={setInvited} />}
+      {/* Above the invitation it read as if saying yes needed a company of one's own. */}
+      {pageLive && branch === 'form' && invited && <p className={`${styles.text} ${styles.pageNotice}`}>{t('corporate_form.intro')}</p>}
 
       {branch === 'hidden' ? null : authLoading || branch === 'loading' || !userId ? (
         <WebSkeletonRows count={4} />
