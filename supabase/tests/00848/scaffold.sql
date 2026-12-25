@@ -86,6 +86,8 @@ CREATE TABLE public.fleet_members (fleet_id uuid, driver_id uuid, status text);
 CREATE TABLE public.promotions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), is_active boolean, valid_from timestamptz, valid_until timestamptz,
   first_ride_only boolean, max_uses integer, current_uses integer DEFAULT 0, type text, discount_percent numeric, discount_fixed_cup integer, grant_only boolean DEFAULT false);
 CREATE TABLE public.promotion_uses (promotion_id uuid, user_id uuid, ride_id uuid);
+CREATE TABLE public.promotion_grants (promotion_id uuid, user_id uuid);
+CREATE FUNCTION public._claim_reward(p_user uuid, p_claim text, p_ride uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'claimed'::text $$;
 CREATE TABLE public.admin_promo_audit_log (admin_user_id uuid, ride_id uuid, customer_id uuid, promo_code_id uuid, discount_amount_cup_supplied integer,
   estimated_fare_cup integer, notes text);
 CREATE TABLE public.partner_places (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), is_active boolean, valid_until timestamptz, location geography, radius_m integer, discount_percent numeric);
@@ -127,13 +129,14 @@ CREATE TABLE public.cargo_caps (vehicle_type text, max_weight_kg numeric, max_le
   accepted_categories text[], available_count integer);
 INSERT INTO public.cargo_caps VALUES ('moto', 20, 50, 40, 40, '{documentos,comida,paquete_pequeno}', 3), ('confort', NULL, 90, 90, 90, '{documentos}', 1);
 CREATE FUNCTION public.get_cargo_vehicle_caps() RETURNS SETOF public.cargo_caps LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT * FROM public.cargo_caps $$;
--- The dispatch: 00512's branch, and what each round finds.
+-- The dispatch: 00512's branch, the lock that each offer takes on its driver (00412), and what each round finds.
 CREATE TABLE public.dispatch_log (n bigserial PRIMARY KEY, ride_id uuid, reserved integer, quote_booked boolean, fare integer);
 CREATE FUNCTION public.dispatch_ride(p_ride_id uuid, p_radius_m integer DEFAULT 5000) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS $$
 DECLARE v_ride public.rides; BEGIN
   SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id FOR UPDATE;
   IF v_ride.ride_mode = 'cargo' AND NOT EXISTS (SELECT 1 FROM public.delivery_details d WHERE d.ride_id = p_ride_id) THEN
     RETURN '{"deferred": "awaiting_delivery_details"}'; END IF;
+  PERFORM 1 FROM public.driver_profiles FOR NO KEY UPDATE;
   INSERT INTO public.dispatch_log (ride_id, reserved, quote_booked, fare)
     SELECT p_ride_id, (SELECT h.amount_cup FROM public.business_holds h WHERE h.ride_id = p_ride_id),
            EXISTS (SELECT 1 FROM public.business_quotes q WHERE q.ride_id = p_ride_id), v_ride.estimated_fare_cup;

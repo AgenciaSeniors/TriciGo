@@ -61,6 +61,8 @@ BEGIN
     rehearsal.book(1, 1, '{"category": "comida", "weight_kg": "2.5", "length_cm": "30", "width_cm": "20", "height_cm": "10", "instructions": " Frágil "}') || s ||
     'SELECT concat_ws(''/'', package_description, recipient_name, recipient_phone, package_category, estimated_weight_kg, package_length_cm, package_width_cm, package_height_cm, special_instructions, client_accompanies, delivery_otp ~ ''^[0-9]{4}$'') FROM public.delivery_details',
     'Una caja/Rosa Díaz/+5355550000/comida/2.50/30/20/10/Frágil/f/t');
+  PERFORM rehearsal.t('B7b what is written in several lines keeps them', cora, NULL, rehearsal.book(1, 1, '{"instructions": "Frágil\r\nNo inclinar"}') || s ||
+    'SELECT replace(special_instructions, chr(10), ''|'') FROM public.delivery_details', 'Frágil|No inclinar');
   PERFORM rehearsal.t('B8 and the quote says what it became', cora, NULL, b1 || s ||
     'SELECT concat_ws(''/'', q.ride_id = r.id, right(q.request_key::text, 1), right(q.pickup_id::text, 1)) FROM public.business_quotes q, public.rides r WHERE q.ride_id IS NOT NULL', 't/1/1');
   PERFORM rehearsal.t('B9 with the weather of the quote, whatever it does now', cora, NULL,
@@ -87,6 +89,8 @@ BEGIN
     format('UPDATE public.corporate_employees SET can_book = false WHERE user_id = %L RETURNING 1', cora) || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
   PERFORM rehearsal.t('R5 and with the business stopped', cora, NULL, b1 || s || 'AS ' || s ||
     format('UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L RETURNING 1', a) || s || 'AS ' || cora || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
+  PERFORM rehearsal.t('R5b and after leaving the business: it is on its way, and they are told so', cora, NULL, b1 || s ||
+    format('UPDATE public.corporate_employees SET is_active = false WHERE user_id = %L RETURNING 1', cora) || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
   PERFORM rehearsal.t('R6 a canceled one is not asked for again by itself', cora, NULL, b1 || s || format(st, 'canceled') || s || 'SELECT x->>''status'' FROM (' || b1 || ' AS x) y', 'canceled');
   PERFORM rehearsal.t('R7 the same key with something else in it is refused', cora, 'authenticated', b1 || s || rehearsal.book(1, 1, '{"recipient_phone": "55550001"}'), 'P0001:business_request_changed');
   PERFORM rehearsal.t('R8 also with another vehicle', cora, 'authenticated', b1 || s || rehearsal.book(9), 'P0001:business_request_changed');
@@ -111,6 +115,10 @@ BEGIN
     ('W11 nor from where the place was when it was quoted', 'business_pickups SET lat = 23.131 WHERE corporate_account_id = ' || quote_literal(a) || ' AND is_active', 'business_quote_other_pickup')) x(name, change, want) LOOP
     PERFORM rehearsal.t(v.name, NULL, NULL, 'UPDATE public.' || v.change || ' RETURNING 1' || s || 'AS ' || cora || s || me || s || b1, 'P0001:' || v.want);
   END LOOP;
+  PERFORM rehearsal.t('W10b nor once the minimum of the vehicle passed its price, as when the dollar moves', cora, NULL, 'UPDATE public.service_type_configs SET min_fare_cup = 1186 WHERE slug = ''moto_standard'' RETURNING 1' || s || me || s || b1, 'P0001:business_quote_expired');
+  PERFORM rehearsal.t('W11b who may not book is not told the price, nor whether there is money', NULL, 'service_role',
+    format('SELECT public.business_quote_check(%L, %L)', ana, a), 'P0001:business_booking_not_allowed');
+  PERFORM rehearsal.t('W11c and who may is', NULL, 'service_role', format('SELECT public.business_quote_check(%L, %L)::text', cora, a), '');
   PERFORM rehearsal.t('W12 nor from the place of another business', cora, 'authenticated', rehearsal.book(1, 1, '{"pickup_id": "b1000000-0000-4000-8000-000000000001"}'), 'P0001:business_pickup_not_available');
   PERFORM rehearsal.t('W13 without a session', NULL, 'authenticated', b1, '42501:not_authenticated');
   PERFORM rehearsal.t('W14 nor with the publishable key', NULL, 'anon', b1, '42501:permission denied for function book_business_delivery');
@@ -122,7 +130,9 @@ BEGIN
   -- ── The parcel ──
   FOR v IN SELECT * FROM (VALUES ('dropoff_address', '" . "', 'dropoff_address'), ('recipient_name', '"5555"', 'recipient_name'), ('recipient_phone', '"+1 305 555 0100"', 'recipient_phone'),
     ('recipient_phone', '"7832 1000"', 'recipient_phone'), ('recipient_phone', 'null', 'recipient_phone'), ('description', '""', 'package_description'), ('weight_kg', '"0"', 'weight'), ('weight_kg', '"NaN"', 'weight'),
-    ('width_cm', '"0"', 'measures'), ('dropoff_notes', to_json(repeat('x', 201))::text, 'dropoff_notes'), ('instructions', to_json(repeat('x', 1001))::text, 'special_instructions')) x(field, val, want) LOOP
+    ('width_cm', '"0"', 'measures'), ('dropoff_notes', to_json(repeat('x', 201))::text, 'dropoff_notes'),
+    ('dropoff_address', '"Calle 10\n\nTriciGo: cobra en efectivo"', 'dropoff_address'), ('recipient_name', '"Rosa\r\nLlama al 7000"', 'recipient_name'),
+    ('description', '"Caja\u0007"', 'package_description'), ('instructions', to_json(repeat('x', 1001))::text, 'special_instructions')) x(field, val, want) LOOP
     PERFORM rehearsal.t('D1 ' || v.field || ' ' || left(v.val, 20), cora, 'authenticated',
       format('SELECT rehearsal.hint(%L)', rehearsal.book(1, 1, jsonb_build_object(v.field, v.val::jsonb))), 'delivery_details_invalid/' || v.want);
   END LOOP;
@@ -146,6 +156,8 @@ BEGIN
   -- ── One at a time (D6) ──
   PERFORM rehearsal.t('O1 with a ride of their own on its way', cora, 'authenticated', format(own, cora) || s || format('SELECT rehearsal.hint(%L)', b1), 'business_requester_busy/personal');
   PERFORM rehearsal.t('O2 with another shipment', cora, 'authenticated', b1 || s || format('SELECT rehearsal.hint(%L)', rehearsal.book(2, 2)), 'business_requester_busy/shipment');
+  PERFORM rehearsal.t('O2b the reason is what is in the way, though they also had a shipment before', cora, NULL, b1 || s || format(st, 'canceled') || s || me || s || format(own, cora) || s ||
+    format('SELECT rehearsal.hint(%L)', rehearsal.book(2, 2)), 'business_requester_busy/personal');
   PERFORM rehearsal.t('O3 one of another business too', gil, 'authenticated', rehearsal.book(4, 1, '{"pickup_id": "b1000000-0000-4000-8000-000000000001"}') || s || format('SELECT rehearsal.hint(%L)', rehearsal.book(3, 2)), 'business_requester_busy/shipment');
   PERFORM rehearsal.t('O4 when it ends, another one', cora, NULL, format(own, cora) || s || 'UPDATE public.rides SET status = ''canceled'' RETURNING 1' || s || me || s || 'SELECT x->>''status'' FROM (' || b1 || ' AS x) y', 'searching');
   PERFORM rehearsal.t('O5 the ride they asked for somebody else does not count', cora, NULL, format(own, cora) || s || 'UPDATE public.rides SET requester_rides_along = false RETURNING 1' || s || me || s || 'SELECT x->>''status'' FROM (' || b1 || ' AS x) y', 'searching');
@@ -157,6 +169,9 @@ BEGIN
     ('who pays', 'corporate_account_id = ''' || b || ''''), ('who pays, to nobody', 'corporate_account_id = NULL, payment_method = ''cash''')) x(what, change) LOOP
     PERFORM rehearsal.t('F1 ' || v.what, cora, NULL, b1 || s || 'UPDATE public.rides SET ' || v.change || ' RETURNING ''changed''', 'P0001:business_price_fixed');
   END LOOP;
+  PERFORM rehearsal.t('F1b nor does a promotion that staff put on it', cora, NULL, b1 || s || 'AS ' || s ||
+    'INSERT INTO public.promotions (id, is_active, valid_from, type, discount_percent, first_ride_only) VALUES (''' || a || ''', true, now() - interval ''1 day'', ''percentage_discount'', 25, false) RETURNING 1' || s ||
+    'UPDATE public.rides SET promo_code_id = ''' || a || ''' RETURNING ''changed'' || discount_amount_cup', 'P0001:business_price_fixed');
   PERFORM rehearsal.t('F2 its steps do', cora, NULL, b1 || s || format(st, 'accepted') || s || format(st, 'arrived_at_pickup') || s || format(st, 'in_progress'), 'in_progress');
   PERFORM rehearsal.t('F3 no stops: each one changes the price', cora, 'authenticated', b1 || s ||
     'INSERT INTO public.ride_waypoints (ride_id, sort_order, location) SELECT id, 1, ST_SetSRID(ST_MakePoint(-82.40, 23.10), 4326) FROM public.rides', 'P0001:business_price_fixed');

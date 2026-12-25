@@ -15,14 +15,14 @@ green
 crlf
 . "$DIR/races.sh"
 broken "the comparison of a repeated request"   "R7" 's/IF v_booked.request_hash <> v_hash THEN/IF false THEN/'
-broken "the permission"                         "W1" 's/IF NOT v_may_book THEN/IF false THEN/'
+broken "the permission"                         "patched body of business_quote_check" 's/AND e.is_active AND e.can_book\) THEN/AND e.is_active) THEN/'
 broken "the owner of the quote"                 "W2" 's/ AND q.requested_by = v_uid FOR UPDATE;/ FOR UPDATE;/'
-broken "the end of the price"                   "W9" 's/ELSIF v_quote.expires_at <= clock_timestamp\(\) THEN/ELSIF false THEN/'
+broken "the end of the price"                   "W9" 's/ELSIF v_quote.expires_at <= clock_timestamp\(\)  --.*$/ELSIF false/'
+broken "the minimum that moved"                 "W10b" 's/ AND c.min_fare_cup > v_quote.fare_cup\) THEN/ AND false) THEN/'
 broken "the point of the place"                 "W11" 's/ELSIF abs\(v_place.lat - .*$/ELSIF false THEN/'
 broken "the commission that completion reads"   "B4" 's/corporate_commission_rate = c_commission, //'
 broken "the reserve"                            "B5" 's/PERFORM public._business_hold_open\(v_ride, v_quote.fare_cup\);/NULL;/'
 broken "the reserves in the month's budget"     "M6" "s/AND h.status = 'active'\) THEN/AND false) THEN/"
-broken "the rides asked for somebody else"      "O5" 's/ AND r.requester_rides_along AND / AND /'
 broken "the fixed price"                        "F1" 's/^  IF public._business_ride\(OLD.id\) THEN/  IF false THEN/'
 broken "the refusal of stops"                   "F3" 's/^  IF public._business_ride\(NEW.ride_id\) THEN/  IF false THEN/'
 broken "the look at the discount"               "F7" 's/ OR v_discount <> 0 THEN/ THEN/'

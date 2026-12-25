@@ -72,8 +72,9 @@ export const businessDeliveryService = {
    * Books it. `requestKey` is a uuid the screen makes once for this shipment and keeps, with its data,
    * until it has an answer: the same key gives back the same shipment, also with a newer quote.
    *
-   * An AppError with status 400 is a refusal: there is no shipment. After any other error it may exist, so
-   * the screen says that it could not be confirmed and sends the same key again, never a new one.
+   * An AppError with status 400 is a refusal: nothing was booked now (BUSINESS_REQUEST_CHANGED: it was
+   * before, with other data). After any other error there may be a shipment, so the screen says that it could
+   * not be confirmed and sends the same key again, never a new one.
    */
   async book(requestKey: string, quoteId: string, parcel: BusinessParcel): Promise<BookedDelivery> {
     const { data, error } = await getSupabaseClient().rpc('book_business_delivery', {
@@ -96,6 +97,7 @@ export const businessDeliveryService = {
     if (isPostgrestTransportError(error)) throw new NetworkError();
     if (error.code === 'PGRST202') throw unavailable();
     if (error.message === 'ride_rate_limited') throw tooMany();
+    if (error.message === 'city_not_active') throw new AppError('city_not_active', 'CITY_NOT_ACTIVE', 400);  // getErrorMessage says it
     // Our refusals: a sentence for the person, a code in DETAIL and, sometimes, what it is about in HINT
     // (the field to correct, or whether a personal ride or a shipment is in the way).
     if (/^[a-z_]+$/.test(error.details ?? '')) {

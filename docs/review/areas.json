@@ -119,7 +119,7 @@
       "title": "Money: wallet, payments, fares, promotions, gifts, bonuses and referrals",
       "checklist": "docs/review/money.md",
       "paths": [
-        "^packages/api/src/services/(wallet|payment|promotion|referral|invoice|exchange-rate|corporate|quest|acquisition-code|fraud|fare-raise)\\.service\\.ts$",
+        "^packages/api/src/services/(wallet|payment|promotion|referral|invoice|exchange-rate|corporate|quest|acquisition-code|fraud|fare-raise|business-delivery)\\.service\\.ts$",
         "^packages/api/src/services/_corporate-(balance|rides)\\.ts$",
         "^packages/api/src/services/corporate-request-(flow|key)\\.ts$",
         "^packages/api/src/services/_(optional-rate|promo-subsidy)\\.ts$",
@@ -176,7 +176,7 @@
         "^\\.github/workflows/",
         "^ops/",
         "^packages/api/src/services/(_caller|_ops-rpc|_storage-upload|_ride-projection|_optional-read|_test-accounts|fleetRequestSubmission)\\.ts$",
-        "^packages/api/src/services/(onboarding|account-ops|panel-read|panel-metrics|customer|trusted-contact|fleet|chat|support|lost-item|review|incident|case-ops|dispute|driver|driver-cancellation|vehicle-review|past-driver-profile|business)\\.service\\.ts$",
+        "^packages/api/src/services/(onboarding|account-ops|panel-read|panel-metrics|customer|trusted-contact|fleet|chat|support|lost-item|review|incident|case-ops|dispute|driver|driver-cancellation|vehicle-review|past-driver-profile|business|business-delivery)\\.service\\.ts$",
         "^apps/admin/src/lib/(panelRole\\.tsx|usePanelCan\\.ts|supabase-server\\.ts|sharedClient\\.ts|useAdminUser\\.tsx|opsErrors\\.ts|actionReason\\.ts|passwordRecovery\\.ts|panelAccountHome\\.ts)$",
         "^apps/(client|driver)/src/hooks/(useAuth|useLogout|useEmailConfirmation|useChat)\\.ts$",
         "^apps/client/src/hooks/(useDeepLinkHandler|useRiderLocationSharing)\\.ts$",

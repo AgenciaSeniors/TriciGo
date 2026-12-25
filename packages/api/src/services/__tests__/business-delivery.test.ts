@@ -103,6 +103,7 @@ describe('book', () => {
     ['and what it is about', refused('delivery_details_invalid', 'recipient_phone'), { code: 'DELIVERY_DETAILS_INVALID', details: { about: 'recipient_phone' } }],
     ['one of a rule every ride follows', refused('service_type_inactive'), { code: 'SERVICE_TYPE_INACTIVE', statusCode: 400 }],
     ['too many requests in a minute', { status: 400, body: { code: 'P0001', message: 'ride_rate_limited', details: null, hint: 'Wait' } }, { code: 'RATE_LIMITED', statusCode: 429 }],
+    ['a city we are not in', { status: 400, body: { code: 'P0001', message: 'city_not_active', details: null, hint: null } }, { code: 'CITY_NOT_ACTIVE', statusCode: 400 }],
     ['a server without it', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function', details: 'Searched for the function', hint: null } }, { code: 'BUSINESS_UNAVAILABLE' }],
     ['a statement cut half way is not a refusal', { status: 500, body: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } }, { code: 'BUSINESS_BOOKING_FAILED', statusCode: 500 }],
   ])('%s', async (_, answer, want) => {

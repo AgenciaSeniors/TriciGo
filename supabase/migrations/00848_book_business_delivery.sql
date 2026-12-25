@@ -9,7 +9,8 @@
 -- WHAT
 --   1. book_business_delivery(): one transaction that turns a quote into a shipment: who asks and
 --      whether they may (00843), the place, the price of the quote, the reserve and the parcel. Any
---      step that fails leaves nothing. It takes no fare, distance, multiplier or company.
+--      step that fails leaves nothing. It takes no fare, distance, multiplier or company. A price needs
+--      the same permission from now on (business_quote_check).
 --   2. The caller's own key (p_request_key). The same key gives back the same shipment, also with a new
 --      quote, so an answer that got lost is asked again. The same key with other data is refused.
 --   3. The commission is 15 % for the whole life of the shipment, whatever the platform or the company
@@ -87,14 +88,13 @@ DECLARE
   v_quote    public.business_quotes;
   v_booked   public.business_quotes;
   v_place    public.business_pickups;
-  v_may_book boolean;
   v_address  text := btrim(p_dropoff_address);
   v_name     text := btrim(p_recipient_name);
   v_phone    text := public._normalize_recipient_phone(p_recipient_phone);
-  v_what     text := btrim(p_description);
+  v_what     text := btrim(replace(p_description, chr(13) || chr(10), chr(10)));
   v_category text := NULLIF(btrim(p_category), '');
-  v_notes    text := NULLIF(btrim(p_dropoff_notes), '');
-  v_care     text := NULLIF(btrim(p_instructions), '');
+  v_notes    text := NULLIF(btrim(replace(p_dropoff_notes, chr(13) || chr(10), chr(10))), '');
+  v_care     text := NULLIF(btrim(replace(p_instructions, chr(13) || chr(10), chr(10))), '');
   v_wrong    text;
   v_hash     text;
   v_fare     integer;
@@ -119,15 +119,11 @@ BEGIN
 
   -- Two requests of one person to one business line up here. Taking them out of the business waits for
   -- this booking, or is seen by it.
-  SELECT e.can_book INTO v_may_book
-  FROM public.corporate_employees e JOIN public.users u ON u.id = e.user_id AND u.is_active
-  WHERE e.corporate_account_id = v_quote.corporate_account_id AND e.user_id = v_uid AND e.is_active
+  PERFORM 1 FROM public.corporate_employees e
+  WHERE e.corporate_account_id = v_quote.corporate_account_id AND e.user_id = v_uid
   FOR NO KEY UPDATE OF e;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'No perteneces a este negocio.', DETAIL = 'not_business_member';
-  END IF;
 
-  -- A retry: its shipment, however things stand now.
+  -- A retry: its shipment, however things stand now, also for who left the business meanwhile.
   v_hash := md5(jsonb_build_array(p_pickup_id, v_quote.service_type, v_quote.dropoff_lat, v_quote.dropoff_lng, v_address,
     v_name, v_phone, v_what, v_category, p_weight_kg, p_length_cm, p_width_cm, p_height_cm, v_notes, v_care)::text);
   SELECT * INTO v_booked FROM public.business_quotes q
@@ -141,15 +137,13 @@ BEGIN
             FROM public.rides r WHERE r.id = v_booked.ride_id);
   END IF;
 
-  IF NOT v_may_book THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001',
-      MESSAGE = 'No tienes permiso para pedir envíos de este negocio. Pídeselo a su administrador.', DETAIL = 'business_booking_not_allowed';
-  END IF;
-  PERFORM public.business_quote_check(v_uid, v_quote.corporate_account_id);
+  PERFORM public.business_quote_check(v_uid, v_quote.corporate_account_id);  -- who may, and whether the business can
   IF v_quote.ride_id IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Con ese precio ya se pidió un envío. Vuelve a calcularlo para pedir otro.', DETAIL = 'business_quote_used';
-  ELSIF v_quote.expires_at <= clock_timestamp() THEN  -- now() is when this began to wait
+  ELSIF v_quote.expires_at <= clock_timestamp()  -- now() is when this began to wait
+     -- The dollar moved the minimum of the vehicle over this price: no ride is taken under it (00813).
+     OR EXISTS (SELECT 1 FROM public.service_type_configs c WHERE c.slug = v_quote.service_type AND c.min_fare_cup > v_quote.fare_cup) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'El precio venció. Vuelve a calcularlo.', DETAIL = 'business_quote_expired';
   END IF;
@@ -165,16 +159,16 @@ BEGIN
   END IF;
 
   -- The limits of the ordinary form (deliveryForm.ts). The phone gets the delivery code and the driver
-  -- calls it: a Cuban mobile.
+  -- calls it: a Cuban mobile. The driver reads the rest: one line, or several where it is a text.
   v_wrong := CASE
-    WHEN v_address IS NULL OR v_address !~ '[[:alnum:]]' OR length(v_address) > 500 THEN 'dropoff_address'
-    WHEN v_name IS NULL OR v_name !~ '[[:alpha:]]' OR length(v_name) > 200 THEN 'recipient_name'
+    WHEN v_address IS NULL OR v_address !~ '[[:alnum:]]' OR length(v_address) > 500 OR v_address ~ '[[:cntrl:]]' THEN 'dropoff_address'
+    WHEN v_name IS NULL OR v_name !~ '[[:alpha:]]' OR length(v_name) > 200 OR v_name ~ '[[:cntrl:]]' THEN 'recipient_name'
     WHEN v_phone IS NULL OR v_phone !~ '^\+53[56][0-9]{7}$' THEN 'recipient_phone'
-    WHEN v_what IS NULL OR v_what !~ '[[:alnum:]]' OR length(v_what) > 1000 THEN 'package_description'
+    WHEN v_what IS NULL OR v_what !~ '[[:alnum:]]' OR length(v_what) > 1000 OR replace(v_what, chr(10), '') ~ '[[:cntrl:]]' THEN 'package_description'
     WHEN p_weight_kg < 0.01 OR p_weight_kg > 1000 THEN 'weight'
     WHEN LEAST(p_length_cm, p_width_cm, p_height_cm) < 1 THEN 'measures'
-    WHEN length(v_notes) > 200 THEN 'dropoff_notes'
-    WHEN length(v_care) > 1000 THEN 'special_instructions'
+    WHEN length(v_notes) > 200 OR replace(v_notes, chr(10), '') ~ '[[:cntrl:]]' THEN 'dropoff_notes'
+    WHEN length(v_care) > 1000 OR replace(v_care, chr(10), '') ~ '[[:cntrl:]]' THEN 'special_instructions'
   END;
   IF v_wrong IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
@@ -193,37 +187,32 @@ BEGIN
       MESSAGE = 'Ningún conductor con ese vehículo puede llevar este paquete. Elige otro vehículo.', DETAIL = 'business_parcel_does_not_fit';
   END IF;
 
-  -- One ride at a time per person, a personal one or a shipment (D6). 00769 decides; this is what the
-  -- person reads. Another request of theirs, for another business, can be here at once.
-  SELECT CASE WHEN public._business_ride(r.id) THEN 'shipment' ELSE 'personal' END INTO v_busy
-  FROM public.rides r
-  WHERE r.customer_id = v_uid AND r.requester_rides_along AND r.status NOT IN ('completed', 'canceled', 'disputed')
-    AND NOT (COALESCE(r.is_scheduled, false) AND NOT COALESCE(r.scheduled_notified, false))
-  LIMIT 1;
-  IF v_busy IS NULL THEN
-    BEGIN
-      PERFORM set_config('app.business_booking', v_ride::text, true);
-      INSERT INTO public.rides (id, customer_id, corporate_account_id, payment_method, service_type, ride_mode,
-        pickup_location, pickup_address, pickup_notes, dropoff_location, dropoff_address, dropoff_notes,
-        estimated_fare_cup, estimated_fare_trc, estimated_distance_m, estimated_duration_s, surge_multiplier)
-      VALUES (v_ride, v_uid, v_quote.corporate_account_id, 'corporate', v_quote.service_type, 'cargo',
-        ST_SetSRID(ST_MakePoint(v_place.lng, v_place.lat), 4326), v_place.address, v_place.instructions,
-        ST_SetSRID(ST_MakePoint(v_quote.dropoff_lng, v_quote.dropoff_lat), 4326), v_address, v_notes,
-        v_quote.fare_cup, v_quote.fare_cup, v_quote.distance_m, v_quote.duration_s, v_quote.surge_multiplier)
-      RETURNING estimated_fare_cup, discount_amount_cup INTO v_fare, v_discount;
-    EXCEPTION WHEN unique_violation OR raise_exception THEN
-      GET STACKED DIAGNOSTICS v_busy = CONSTRAINT_NAME;
-      IF v_busy <> 'rides_one_active_per_customer_slot' AND SQLERRM <> 'customer_has_active_ride' THEN
-        RAISE;
-      END IF;
-      v_busy := 'shipment';
-    END;
-  END IF;
-  IF v_busy IS NOT NULL THEN
+  BEGIN
+    PERFORM set_config('app.business_booking', v_ride::text, true);
+    INSERT INTO public.rides (id, customer_id, corporate_account_id, payment_method, service_type, ride_mode,
+      pickup_location, pickup_address, pickup_notes, dropoff_location, dropoff_address, dropoff_notes,
+      estimated_fare_cup, estimated_fare_trc, estimated_distance_m, estimated_duration_s, surge_multiplier)
+    VALUES (v_ride, v_uid, v_quote.corporate_account_id, 'corporate', v_quote.service_type, 'cargo',
+      ST_SetSRID(ST_MakePoint(v_place.lng, v_place.lat), 4326), v_place.address, v_place.instructions,
+      ST_SetSRID(ST_MakePoint(v_quote.dropoff_lng, v_quote.dropoff_lat), 4326), v_address, v_notes,
+      v_quote.fare_cup, v_quote.fare_cup, v_quote.distance_m, v_quote.duration_s, v_quote.surge_multiplier)
+    RETURNING estimated_fare_cup, discount_amount_cup INTO v_fare, v_discount;
+  EXCEPTION WHEN unique_violation OR raise_exception THEN
+    GET STACKED DIAGNOSTICS v_busy = CONSTRAINT_NAME;
+    IF v_busy <> 'rides_one_active_per_customer_slot' AND SQLERRM <> 'customer_has_active_ride' THEN
+      RAISE;
+    END IF;
+    -- One ride at a time per person, a personal one or a shipment (D6, 00769). Which one is in the way?
+    SELECT CASE WHEN public._business_ride(r.id) THEN 'shipment' ELSE 'personal' END INTO v_busy
+    FROM public.rides r
+    WHERE r.customer_id = v_uid AND r.requester_rides_along AND r.status NOT IN ('completed', 'canceled', 'disputed')
+      AND NOT (COALESCE(r.is_scheduled, false) AND NOT COALESCE(r.scheduled_notified, false))
+    LIMIT 1;
+    v_busy := COALESCE(v_busy, 'personal');  -- it ended in this instant
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'business_requester_busy', HINT = v_busy,
       MESSAGE = CASE v_busy WHEN 'personal' THEN 'Tienes un viaje tuyo en curso. Cuando termine puedes pedir este envío.'
                             ELSE 'Ya tienes un envío en curso. Cuando termine puedes pedir otro.' END;
-  END IF;
+  END;
 
   -- The commission of the pilot, in place of the one the insert worked out.
   UPDATE public.ride_pricing_snapshots s
@@ -265,6 +254,10 @@ BEGIN
    WHERE id = v_quote.id;
   PERFORM set_config('app.business_booking', '', true);  -- from here its reserve says what it is
 
+  -- This dispatches, and every offer takes its driver's row, now with the accounts of the business in hand.
+  -- Behind a driver who is ending another ride it does not wait: the shipment stands, and the job of the
+  -- searches without offers sends it out (00711 does the same).
+  PERFORM set_config('lock_timeout', '500ms', true);
   INSERT INTO public.delivery_details (ride_id, package_description, recipient_name, recipient_phone, package_category,
     estimated_weight_kg, package_length_cm, package_width_cm, package_height_cm, special_instructions, client_accompanies)
   VALUES (v_ride, v_what, v_name, v_phone, v_category, p_weight_kg, p_length_cm, p_width_cm, p_height_cm, v_care, false);
@@ -294,14 +287,16 @@ BEGIN
 END;
 $function$;
 CREATE OR REPLACE TRIGGER trg_rides_business_price_fixed
-  BEFORE UPDATE OF corporate_account_id, payment_method, service_type, estimated_fare_cup, estimated_fare_trc ON public.rides
+  -- The columns of rides_validate_promo_discount too, which works the discount out before this one runs.
+  BEFORE UPDATE OF corporate_account_id, payment_method, service_type, estimated_fare_cup, estimated_fare_trc,
+    promo_code_id, discount_amount_cup, shared_ride, shared_ride_seats_occupied, dropoff_location ON public.rides
   FOR EACH ROW WHEN (OLD.corporate_account_id IS NOT NULL
-    AND (NEW.corporate_account_id, NEW.payment_method, NEW.service_type, NEW.estimated_fare_cup, NEW.estimated_fare_trc)
-        IS DISTINCT FROM (OLD.corporate_account_id, OLD.payment_method, OLD.service_type, OLD.estimated_fare_cup, OLD.estimated_fare_trc))
+    AND (NEW.corporate_account_id, NEW.payment_method, NEW.service_type, NEW.estimated_fare_cup, NEW.estimated_fare_trc, NEW.discount_amount_cup)
+        IS DISTINCT FROM (OLD.corporate_account_id, OLD.payment_method, OLD.service_type, OLD.estimated_fare_cup, OLD.estimated_fare_trc, OLD.discount_amount_cup))
   EXECUTE FUNCTION public.tg_rides_business_price_fixed();
 
 -- No stops: each one changes the price of the ride (00386).
-CREATE OR REPLACE FUNCTION public.tg_ride_waypoints_business_guard()
+CREATE OR REPLACE FUNCTION public.tg_ride_waypoints_price_fixed()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -315,44 +310,64 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
-CREATE OR REPLACE TRIGGER trg_ride_waypoints_business_guard
+-- Its name comes after trg_ride_waypoints_client_guard (00655), which says first whose ride it is.
+CREATE OR REPLACE TRIGGER trg_ride_waypoints_price_fixed
   BEFORE INSERT OR UPDATE OF ride_id ON public.ride_waypoints
-  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_waypoints_business_guard();
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_waypoints_price_fixed();
 
--- 5. The ride gate. ------------------------------------------------------------------------
--- The body of 00847, letting the shipment being booked in.
+-- 5. The two functions of 00846 and 00847 that say who and what comes in. ----------------------------
 DO $patch$
 DECLARE
-  c_fn  CONSTANT regprocedure := 'public.tg_rides_validate_corporate()';
-  c_old CONSTANT text := '97fdd6c3a11b9d985a8635b812895eac';
-  c_new CONSTANT text := '2cd1ceecc85c90d8fefa2ec39599e8a0';
-  c_at  CONSTANT text := replace($a$BEGIN
+  v_fn   regprocedure;
+  v_old  text;
+  v_new  text;
+  v_at   text;
+  v_put  text;
+  v_md5  text;
+  v_def  text;
+BEGIN
+  FOR v_fn, v_old, v_new, v_at, v_put IN VALUES
+    -- The ride gate lets the shipment being booked in.
+    ('public.tg_rides_validate_corporate()'::regprocedure, '97fdd6c3a11b9d985a8635b812895eac', '2cd1ceecc85c90d8fefa2ec39599e8a0',
+$a$BEGIN
   IF NEW.corporate_account_id IS NULL THEN
     IF NEW.payment_method = 'corporate' THEN
-$a$, chr(13), '');
-  c_put CONSTANT text := replace($b$BEGIN
+$a$, $b$BEGIN
   -- 00848: a shipment of the pilot. The booking checked all that follows, against its reserve.
   IF public._business_ride(NEW.id) THEN
     RETURN NEW;
   END IF;
   IF NEW.corporate_account_id IS NULL THEN
     IF NEW.payment_method = 'corporate' THEN
-$b$, chr(13), '');
-  v_md5 text := (SELECT md5(prosrc) FROM pg_proc WHERE oid = c_fn);
-  v_def text := pg_get_functiondef(c_fn);
-BEGIN
-  IF v_md5 = c_old THEN
-    IF (length(v_def) - length(replace(v_def, c_at, ''))) / length(c_at) <> 1 THEN
-      RAISE EXCEPTION '00848: the patched segment is not exactly once in %', c_fn;
+$b$),
+    -- A price, and a booking, are for who has the permission of 00843.
+    ('public.business_quote_check(uuid,uuid)'::regprocedure, 'a2e4bc5d11079fb12399f2c47582fddd', 'ca194e1f87e1c75b0d142a30aa570ab5',
+$a$  IF v_status <> 'approved' THEN
+$a$, $b$  -- 00848: the price says whether the business has the money. Only for who may spend it.
+  IF NOT EXISTS (SELECT 1 FROM public.corporate_employees e WHERE e.corporate_account_id = p_account_id
+                   AND e.user_id = p_user_id AND e.is_active AND e.can_book) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'No tienes permiso para pedir envíos de este negocio. Pídeselo a su administrador.', DETAIL = 'business_booking_not_allowed';
+  END IF;
+  IF v_status <> 'approved' THEN
+$b$)
+  LOOP
+    v_at := replace(v_at, chr(13), '');
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_fn;
+    IF v_md5 = v_old THEN
+      v_def := pg_get_functiondef(v_fn);
+      IF (length(v_def) - length(replace(v_def, v_at, ''))) / length(v_at) <> 1 THEN
+        RAISE EXCEPTION '00848: the patched segment is not exactly once in %', v_fn;
+      END IF;
+      EXECUTE replace(v_def, v_at, replace(v_put, chr(13), ''));
+    ELSIF v_md5 <> v_new THEN
+      RAISE EXCEPTION '00848: % has an unknown body (md5 %): re-read it from prod and redo the patch', v_fn, v_md5;
     END IF;
-    EXECUTE replace(v_def, c_at, c_put);
-  ELSIF v_md5 <> c_new THEN
-    RAISE EXCEPTION '00848: % has an unknown body (md5 %): re-read it from prod and redo the patch', c_fn, v_md5;
-  END IF;
-  SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = c_fn;
-  IF v_md5 <> c_new THEN
-    RAISE EXCEPTION '00848: the patched body of % has md5 %, expected %', c_fn, v_md5, c_new;
-  END IF;
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_fn;
+    IF v_md5 <> v_new THEN
+      RAISE EXCEPTION '00848: the patched body of % has md5 %, expected %', v_fn, v_md5, v_new;
+    END IF;
+  END LOOP;
 END
 $patch$;
 
@@ -366,7 +381,7 @@ COMMENT ON TABLE public.business_quotes IS
 -- Who may call what. -------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public._business_ride(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.tg_rides_business_price_fixed() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.tg_ride_waypoints_business_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.tg_ride_waypoints_price_fixed() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.book_business_delivery(uuid, uuid, uuid, text, text, text, text, text, numeric, integer, integer, integer, text, text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public._business_ride(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.book_business_delivery(uuid, uuid, uuid, text, text, text, text, text, numeric, integer, integer, integer, text, text) TO authenticated;
@@ -377,7 +392,7 @@ DECLARE
   v_fn  regprocedure;
   v_def text;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY['public._business_ride(uuid)', 'public.tg_rides_business_price_fixed()', 'public.tg_ride_waypoints_business_guard()',
+  FOREACH v_fn IN ARRAY ARRAY['public._business_ride(uuid)', 'public.tg_rides_business_price_fixed()', 'public.tg_ride_waypoints_price_fixed()',
     'public.book_business_delivery(uuid,uuid,uuid,text,text,text,text,text,numeric,integer,integer,integer,text,text)']::regprocedure[] LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position(chr(13) IN v_def) > 0 THEN
@@ -413,7 +428,7 @@ BEGIN
   -- What the booking leans on.
   IF (SELECT count(*) FROM pg_trigger t WHERE t.tgenabled = 'O' AND (t.tgrelid, t.tgname) IN (
         ('public.rides'::regclass, 'trg_rides_validate_corporate'), ('public.rides'::regclass, 'rides_create_estimate_snapshot'),
-        ('public.rides'::regclass, 'trg_rides_business_price_fixed'), ('public.ride_waypoints'::regclass, 'trg_ride_waypoints_business_guard'),
+        ('public.rides'::regclass, 'trg_rides_business_price_fixed'), ('public.ride_waypoints'::regclass, 'trg_ride_waypoints_price_fixed'),
         ('public.delivery_details'::regclass, 'trg_dispatch_on_delivery_details'))) <> 5 THEN
     RAISE EXCEPTION '00848: a trigger the booking needs is missing or off';
   END IF;

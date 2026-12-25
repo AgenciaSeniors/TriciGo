@@ -9,7 +9,7 @@
 //   200 { quote_id, fare_cup, surge_multiplier, distance_m, duration_s, expires_at, enough_funds }
 //   400 invalid_request | outside_cuba | too_far
 //   401 unauthorized
-//   403 not_business_member
+//   403 not_business_member | business_booking_not_allowed (00848)
 //   409 business_not_in_pilot | corporate_not_approved | corporate_service_type_not_allowed | service_not_available
 //   429 asked too often
 //   503 route_unavailable  no router answered: no price
@@ -34,6 +34,7 @@ const MAX_ROAD_S = 86_400;
 /** The refusals of business_quote_check() and issue_business_quote(), with a text for the person in `message`. */
 const REFUSALS: Record<string, number> = {
   not_business_member: 403,
+  business_booking_not_allowed: 403,
   business_not_in_pilot: 409,
   corporate_not_approved: 409,
   corporate_service_type_not_allowed: 409,

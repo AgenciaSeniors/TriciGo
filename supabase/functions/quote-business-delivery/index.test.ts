@@ -132,7 +132,7 @@ describe('quote-business-delivery', () => {
     expect([world.calls.length, world.routed.length]).toEqual([0, 0]);
   });
 
-  it.each([['not_business_member', 403], ['business_not_in_pilot', 409], ['corporate_not_approved', 409],
+  it.each([['not_business_member', 403], ['business_booking_not_allowed', 403], ['business_not_in_pilot', 409], ['corporate_not_approved', 409],
     ['corporate_service_type_not_allowed', 409], ['service_not_available', 409]])('%s reaches the person with its text', async (details, status) => {
     world.answer = { data: null, error: { code: 'P0001', message: 'Texto para la persona.', details } };
     expect(await ask()).toMatchObject({ status, body: { error: details, message: 'Texto para la persona.' } });
