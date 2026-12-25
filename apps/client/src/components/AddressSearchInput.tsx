@@ -1339,6 +1339,9 @@ function AddressSearchInputInner({
               onPress={handleUseMyLocation}
               disabled={isLocating}
               accessibilityRole="button"
+              accessibilityLabel={isLocating
+                ? t('ride.locating', { defaultValue: 'Obteniendo ubicación...' })
+                : t('ride.use_my_location', { defaultValue: 'Usar mi ubicación' })}
               accessibilityState={{ busy: isLocating, disabled: isLocating }}
             >
               <Ionicons

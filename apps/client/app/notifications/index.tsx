@@ -365,6 +365,7 @@ export default function NotificationsScreen() {
             disabled={marking}
             aria-busy={marking}
             accessibilityRole="button"
+            accessibilityLabel={t('notifications.mark_all_read')}
             style={{ minHeight: MIN_TOUCH, justifyContent: 'center', opacity: marking ? 0.5 : 1 }}
           >
             <Text variant="caption" color="primary" className="font-semibold">

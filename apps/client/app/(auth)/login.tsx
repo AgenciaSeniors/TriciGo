@@ -344,6 +344,7 @@ export default function LoginScreen() {
                 style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: social.working && social.working !== 'google' ? 0.5 : 1 }}
                 disabled={social.working !== null || loading}
                 accessibilityRole="button"
+                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'google' }}
                 onPress={() => { void social.start('google'); }}
               >
@@ -356,6 +357,7 @@ export default function LoginScreen() {
                 style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: social.working && social.working !== 'apple' ? 0.5 : 1 }}
                 disabled={social.working !== null || loading}
                 accessibilityRole="button"
+                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'apple' }}
                 onPress={() => { void social.start('apple'); }}
               >

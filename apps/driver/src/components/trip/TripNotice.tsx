@@ -30,7 +30,8 @@ export function TripNotice({ text, icon = 'alert-circle-outline', tone = 'warnin
       accessible
       accessibilityRole={alert ? 'alert' : 'text'}
       accessibilityLiveRegion="polite"
-      accessibilityState={busy ? { busy: true } : undefined}
+      accessibilityLabel={text}
+      accessibilityState={{ busy }}
       style={[styles.box, { backgroundColor: `${accent}1A`, borderColor: `${accent}4D` }, style]}
     >
       <Ionicons name={icon} size={18} color={accent} />
