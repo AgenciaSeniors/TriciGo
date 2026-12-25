@@ -34,7 +34,7 @@ offers, 907 of them superseded and 209 accepted; 315 of 1,648 profiles at 0 %.
 
 - **One function has the rule**, `_driver_acceptance_rate`: accepted, or marked. The trigger and the
   recalculation call it, and `get_driver_acceptance_trend` counts the same offers by day. A ride counts once
-  however many times it was offered to him, and as accepted if he took it in the end.
+  however many times it was offered to him, and as accepted if his offer was accepted in the end.
 - **No function that closes an offer changes.** There are 18. `_reopen_ride_offers` turns `superseded` into
   `expired` when the driver who took the ride is released, and that offer keeps no mark.
 - **The history** has no mark, so the migration works it out once. The expiry job is the only one that writes
@@ -45,10 +45,13 @@ offers, 907 of them superseded and 209 accepted; 315 of 1,648 profiles at 0 %.
 - **Locks.** The new column takes `ride_offers` until the migration ends, and nobody can accept a ride
   meanwhile. So the slow part goes first: the profiles whose phone is not reporting, nearly all of them. With
   the table taken only the marks and the connected drivers are left. Measured with 1,651 profiles, 1,800
-  offers and an audit trigger: 0.15 s in all, about 0.04 s of them with the table.
-- **A busy profile** is skipped and tried again (`FOR NO KEY UPDATE SKIP LOCKED`), for 2 s in the first part and
-  half a second in the last one. If it stays busy the migration stops. If a ride being taken needs a profile
-  the migration already wrote, the migration gives up first (`lock_timeout` 500 ms, `deadlock_timeout` 1 s).
+  offers and an audit trigger: 0.15 s in all, about 0.03 s of them with the table.
+- **It never waits for a busy profile or for the table:** it tries again, for 2 s in the first part and half a
+  second for the table and in the last one, and then it stops, whole. Waiting for the table with a short
+  `lock_timeout` was not enough: a ride that had been waiting for one of the written profiles for most of a
+  second was the one PostgreSQL canceled (`deadlock detected`, reproduced by two reviewers and in `extra.sh`).
+- **The file has to run whole.** If a client goes on after an error, nothing half done stays that keeps a driver
+  from answering an offer: the trigger cannot be created without the column, nor a body patched without the rule.
 - **Readers of a NULL rate**, checked one by one: `find_best_drivers` orders it as 80 and never filters by
   it, `driver_churn_risk` reads it as 100, and the panel views pass it through.
 - **The order of `find_best_drivers` does move**, because the rate is a tenth of it. It only decides who
@@ -59,6 +62,13 @@ offers, 907 of them superseded and 209 accepted; 315 of 1,648 profiles at 0 %.
 - **The other two numbers of 00412 stay:** `total_rides_offered` is a count and `match_score` never moves
   with an offer.
 
+## Left as it is
+
+- **Two offers at once.** He accepts one and the other runs out while he cannot take it any more: it counts as
+  let expire, as before. It has not happened in the 814 of the history. If it does, the trigger can skip it when
+  he took another ride before that deadline.
+- **A ride support assigns to him** after he let the offer expire: the offer stays expired, and counts.
+
 ## Order
 
 1. The panel (the merge) and the driver app. Without the migration they show the same numbers as today and
@@ -66,4 +76,4 @@ offers, 907 of them superseded and 209 accepted; 315 of 1,648 profiles at 0 %.
 2. The migration, right after. An installed app that has not updated shows 0 % in Mi desempeño and
    Ganancias for a NULL rate, and an old panel 100 %, so it does not go first.
 3. `SELECT count(*) FROM driver_profiles WHERE acceptance_rate IS DISTINCT FROM _driver_acceptance_rate(id)`
-   has to say 0. The migration already stops if it does not.
+   has to say 0. A sign-up that was in flight can keep its 100: run the file again.

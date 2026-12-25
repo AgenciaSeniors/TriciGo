@@ -31,6 +31,7 @@ until_true() {
 rates() { db -c "SELECT string_agg(COALESCE(acceptance_rate::text, '-'), ' ' ORDER BY id) FROM public.driver_profiles"; }
 D1=00000000-0000-4000-8000-000000000001  # his phone is not reporting, and his rate changes
 D2=00000000-0000-4000-8000-000000000002  # connected
+D3=00000000-0000-4000-8000-000000000003
 D4=00000000-0000-4000-8000-000000000004
 RIGHT="- 50.0 - 20.0 - - 100.0 50.0 71.4"
 
@@ -71,33 +72,54 @@ check "X7 also not the functions nor the table" "$(db -c "SELECT to_regprocedure
   AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.ride_offers'::regclass AND attname = 'not_taken_at')")" t
 
 # An offline driver's profile is busy: a connected one does not wait for the retries, and neither does a ride.
-fresh; hold 5 "$(touch_row "$D1")"
+fresh; db -c "UPDATE public.driver_profiles SET last_heartbeat_at = now() - interval '1 minute' WHERE id = '$D3'"
+hold 5 "$(touch_row "$D1")"
 migrate "$MIG" & migration=$!
 until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%DO \$history\$%')"
 sleep 0.3
 check "X13 the heartbeat of a connected driver goes through meanwhile" \
   "$(db -c "SET lock_timeout = '100ms'" -c "$(touch_row $D2) RETURNING 'yes'" 2>&1)" yes
+check "X22 also the one of a driver whose phone reported a minute ago" \
+  "$(db -c "SET lock_timeout = '100ms'" -c "$(touch_row $D3) RETURNING 'yes'" 2>&1)" yes
 check "X14 and he takes a ride" "$(db -c "SET lock_timeout = '100ms'" \
   -c "UPDATE public.ride_offers SET status = 'accepted' WHERE driver_profile_id = '$D2' AND status = 'pending' RETURNING 'yes'" 2>&1)" yes
 check "X15 and the migration was still trying" "$(kill -0 "$migration" 2>/dev/null && echo yes)" yes
 wait "$migration"; check "X18 it gives up too" "$([ $? -ne 0 ] && grep -c "were busy the whole time" "$TMP/err")" 1
 wait "$holder"
 
-# A ride is being taken when the migration wants the table: the ride goes on, and the migration gives up.
-# The session has changed an offer and needs a profile that the migration has already written.
-fresh
-db -c "SET application_name = 'ride'" -c "BEGIN" -c "SELECT count(*) FROM (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = '$D1' FOR UPDATE) o" \
-   -c "DO \$\$ BEGIN FOR i IN 1..100 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%history%'); PERFORM pg_sleep(0.02); END LOOP; END \$\$" \
-   -c "UPDATE public.ride_offers SET status = 'expired' WHERE driver_profile_id = '$D1'" -c "COMMIT" >"$TMP/ride" 2>&1 & ride=$!
-until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'ride' AND query LIKE 'DO %')"
-migrate "$MIG"; check "X19 a ride needs a profile it holds: it gives up" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
-wait "$ride"; check "X20 and the ride goes on" "$?" 0
-migrate "$MIG"; check "X21 the next time it runs" "$?" 0
+# A ride is being taken and needs a profile the migration has already written, while it wants the table the
+# ride has written. The migration has to give up, never the ride. $1: how long the first pass is kept busy, so
+# that the ride has been waiting for a while when the migration gets to the table.
+wait_until_written="DO \$\$ BEGIN
+  FOR i IN 1..1000 LOOP
+    BEGIN
+      PERFORM 1 FROM public.driver_profiles WHERE id = '$D1' FOR NO KEY UPDATE SKIP LOCKED;
+      EXIT WHEN NOT FOUND;
+      RAISE EXCEPTION USING ERRCODE = 'P0099';  -- it is still free: let go of it
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM pg_sleep(0.01);
+    END;
+  END LOOP;
+END \$\$"
+ride_meanwhile() {
+  local ride holder2="" got
+  fresh
+  if [ "$1" != 0 ]; then hold "$1" "$(touch_row "$D3")"; holder2=$holder; fi
+  db -c "SET application_name = 'ride'" -c "BEGIN" -c "SELECT count(*) FROM (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = '$D1' FOR UPDATE) o" \
+     -c "$wait_until_written" \
+     -c "UPDATE public.ride_offers SET status = 'expired' WHERE driver_profile_id = '$D1'" -c "COMMIT" >"$TMP/ride" 2>&1 & ride=$!
+  until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'ride' AND query LIKE 'DO %')"
+  migrate "$MIG"; got=$?
+  check "X19 ($1) a ride needs a profile it holds: it gives up" "$([ $got -ne 0 ] && grep -c 'run it again' "$TMP/err")" 1
+  wait "$ride"; check "X20 ($1) and the ride goes on" "$? $(grep -c deadlock "$TMP/ride")" "0 0"
+  [ -z "$holder2" ] || wait "$holder2"
+  migrate "$MIG"; check "X21 ($1) the next time it runs" "$?" 0
+}
+for busy in 0 0.4 0.9 1.4; do ride_meanwhile "$busy"; done
 
 # Something else holds the table: it does not queue in front of everybody.
 for hold_what in "LOCK TABLE public.driver_profiles IN SHARE UPDATE EXCLUSIVE MODE" "SELECT count(*) FROM public.ride_offers"; do
   fresh; hold 5 "$hold_what"
-  SECONDS=0; migrate "$MIG"; check "X16 $hold_what: it stops" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
+  SECONDS=0; migrate "$MIG"; check "X16 $hold_what: it stops" "$([ $? -ne 0 ] && grep -cE 'lock timeout|ride_offers was busy' "$TMP/err")" 1
   check "X17 within a second" "$([ "$SECONDS" -le 2 ] && echo yes || echo "$SECONDS s")" yes
   wait "$holder"
 done
@@ -109,6 +131,14 @@ for fn in "tg_ride_offer_refresh_acceptance()" "tg_driver_profiles_protect_inser
   migrate "$MIG"; check "X8 $fn changed meanwhile: it stops" "$([ $? -ne 0 ] && grep -c 'has an unknown body' "$TMP/err")" 1
   check "X9 $fn changed meanwhile: nothing changed" "$(rates)" "$before"
 done
+
+# ── The file statement by statement, by a client that goes on after an error ──
+# With a profile busy the column is never added. Nothing half done may stay: a driver can still answer.
+fresh; hold 5 "$(touch_row "$D1")"
+"$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1
+wait "$holder"
+check "X23 a driver still answers his offer" "$(db -c "UPDATE public.ride_offers SET status = 'accepted' WHERE driver_profile_id = '$D2' AND status = 'pending' RETURNING 'yes'" 2>&1)" yes
+migrate "$MIG"; check "X24 and the file runs whole afterwards" "$?" 0
 
 # ── The file with Windows line ends ──
 fresh; sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"

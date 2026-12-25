@@ -13,6 +13,12 @@ BEGIN
 END $$;
 CREATE FUNCTION rehearsal.ok(p_name text, p_cond boolean, p_detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO rehearsal._t_fail SELECT p_name, p_detail WHERE p_cond IS NOT TRUE $$;
+-- As the check query of the migration, but the red run has no function to call.
+CREATE FUNCTION rehearsal.wrong_rates() RETURNS SETOF uuid LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN QUERY EXECUTE 'SELECT id FROM public.driver_profiles WHERE acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(id)';
+EXCEPTION WHEN undefined_function THEN RETURN QUERY SELECT id FROM public.driver_profiles;
+END $$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rehearsal TO PUBLIC;
 
 -- ── The history, recalculated by the migration ──────────────────────────────
@@ -25,6 +31,8 @@ SELECT rehearsal.rate_is('H6 the ones the server closed with time left do not co
 SELECT rehearsal.rate_is('H7 an offer another driver took, reopened when that driver was released, does not count', rehearsal.d(7), 100);
 SELECT rehearsal.rate_is('H8 the ones he let expire before another driver took the ride do count, also reopened', rehearsal.d(8), 50);
 SELECT rehearsal.rate_is('H9 a ride taken after his time had run out was let expire', rehearsal.d(9), 71.4);
+
+SELECT rehearsal.ok('H10 every rate is the one of the function', NOT EXISTS (SELECT 1 FROM rehearsal.wrong_rates()));
 
 -- ── New offers, through the triggers ────────────────────────────────────────
 SELECT public.t_driver(20);
@@ -93,12 +101,15 @@ SELECT rehearsal.rate_is('R5 his time ran out, and another driver took it before
 SELECT rehearsal.four_and_one(22);
 SELECT rehearsal.steps('time out', 'expired');
 SELECT rehearsal.rate_is('R6 he let it expire', rehearsal.d(22), 80);
+CREATE TABLE rehearsal.first_time AS SELECT to_jsonb(o) ->> 'not_taken_at' AS at FROM public.ride_offers o JOIN rehearsal.again USING (id);
 SELECT rehearsal.steps('offer');
 SELECT rehearsal.rate_is('R7 offered again, it still counts', rehearsal.d(22), 80);
 SELECT rehearsal.steps('superseded');
 SELECT rehearsal.rate_is('R8 another driver taking it now does not undo it', rehearsal.d(22), 80);
 SELECT rehearsal.steps('released', 'offer', 'time out', 'expired');
 SELECT rehearsal.rate_is('R9 let expire twice, it is one ride', rehearsal.d(22), 80);
+SELECT rehearsal.ok('R13 and the mark keeps the first time',
+  (SELECT to_jsonb(o) ->> 'not_taken_at' FROM public.ride_offers o JOIN rehearsal.again USING (id)) = (SELECT at FROM rehearsal.first_time));
 SELECT rehearsal.steps('released', 'offer', 'accepted');
 SELECT rehearsal.rate_is('R10 accepted in the end, it counts as accepted', rehearsal.d(22), 100);
 

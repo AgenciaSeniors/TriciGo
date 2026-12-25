@@ -26,10 +26,11 @@
 --
 -- Locks. The new column takes ride_offers until the migration ends, and nobody can accept a ride meanwhile.
 -- So everything slow goes before it: the profiles whose phone is not reporting, which are nearly all. With
--- the table taken, only the marks and the connected drivers are left. A profile somebody holds is skipped
--- and tried again, never waited for. If an offer of a profile already written changes before the table is
--- taken, each one waits for the other: lock_timeout is shorter than deadlock_timeout, so it is this
--- migration that gives up, whole, and not the ride. Run it again.
+-- the table taken, only the marks and the connected drivers are left. It never waits for a profile or for
+-- the table: it tries again, and if they stay busy it stops, whole. Run it again. Waiting would not do: a
+-- ride being taken can need a profile already written here, and then PostgreSQL may cancel the ride.
+-- Afterwards this has to say 0. A sign-up that was in flight can keep its 100: run the file again.
+--   SELECT count(*) FROM driver_profiles WHERE acceptance_rate IS DISTINCT FROM _driver_acceptance_rate(id);
 -- audit_log keeps the rate each profile had.
 
 SET LOCAL lock_timeout = '500ms';
@@ -42,6 +43,9 @@ DECLARE
   v_def text;
   v_old text;
 BEGIN
+  IF to_regprocedure('public._driver_acceptance_rate(uuid)') IS NULL THEN
+    RAISE EXCEPTION '00853: the rule is not there: run the whole file, in one transaction';
+  END IF;
   SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = v_oid;
   IF v_md5 = p_new THEN RETURN; END IF;
   IF v_md5 IS DISTINCT FROM p_base THEN
@@ -62,19 +66,10 @@ BEGIN
 END
 $fn$;
 
--- ── A new profile ───────────────────────────────────────────────────────────
--- It has no offers, so it has no rate, whoever creates it. This stands in for changing the
--- column's DEFAULT (100), which would lock the whole table.
-SELECT pg_temp.m00853_patch('public.tg_driver_profiles_protect_insert()', '058a94b679a9a9c635e507aa61b26d9f', 'a0431e09076f35e8c32495a34a93784f', ARRAY[
-$p$BEGIN
-  IF is_admin() THEN RETURN NEW; END IF;
-$p$,
-$p$BEGIN
-  NEW.acceptance_rate := NULL;  -- 00853: no offers yet, whoever creates it
-  IF is_admin() THEN RETURN NEW; END IF;
-$p$,
-$p$  NEW.acceptance_rate         := 100.0;
-$p$, '']);
+-- Before any row is written, because it is the one lock of driver_profiles this waits for.
+COMMENT ON COLUMN public.driver_profiles.acceptance_rate IS
+  '00853: percentage (0-100) of the offers he answered or let expire that he accepted; NULL with fewer than 5. '
+  'Written by tg_ride_offer_refresh_acceptance. The DEFAULT never applies: tg_driver_profiles_protect_insert sets NULL.';
 
 -- ── First, what makes nobody wait ───────────────────────────────────────────
 -- The offers of the history he refused or let expire. The expiry job stamps responded_at. The other
@@ -91,8 +86,27 @@ CREATE OR REPLACE FUNCTION pg_temp.m00853_not_taken(p_ride uuid, p_status text, 
     ELSE false END
 $fn$;
 
-CREATE TEMP TABLE m00853_rates (id uuid PRIMARY KEY, rate numeric) ON COMMIT DROP;
-CREATE OR REPLACE FUNCTION pg_temp.m00853_write(p_everybody boolean, p_for interval)
+-- The rate of every driver: from the marks, or worked out as above while there are none.
+CREATE OR REPLACE FUNCTION pg_temp.m00853_rates(p_marked boolean)
+ RETURNS TABLE(id uuid, rate numeric) LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF p_marked THEN
+    RETURN QUERY
+    SELECT dp.id, CASE WHEN count(o.id) >= 5 THEN round(100.0 * count(*) FILTER (WHERE o.status = 'accepted') / count(o.id), 1) END
+      FROM public.driver_profiles dp LEFT JOIN public.ride_offers o
+        ON o.driver_profile_id = dp.id AND (o.status = 'accepted' OR o.not_taken_at IS NOT NULL)
+     GROUP BY dp.id;
+  ELSE
+    RETURN QUERY
+    SELECT dp.id, CASE WHEN count(o.id) >= 5 THEN round(100.0 * count(*) FILTER (WHERE o.status = 'accepted') / count(o.id), 1) END
+      FROM public.driver_profiles dp LEFT JOIN public.ride_offers o
+        ON o.driver_profile_id = dp.id AND (o.status = 'accepted' OR pg_temp.m00853_not_taken(o.ride_id, o.status, o.responded_at, o.expires_at))
+     GROUP BY dp.id;
+  END IF;
+END
+$fn$;
+
+CREATE OR REPLACE FUNCTION pg_temp.m00853_write(p_marked boolean, p_everybody boolean, p_for interval)
  RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE
   v_until timestamptz := clock_timestamp() + p_for;
@@ -100,14 +114,14 @@ DECLARE
 BEGIN
   LOOP
     WITH pick AS (
-      SELECT dp.id, r.rate FROM public.driver_profiles dp JOIN pg_temp.m00853_rates r USING (id)
+      SELECT dp.id, r.rate FROM public.driver_profiles dp JOIN pg_temp.m00853_rates(p_marked) r USING (id)
       WHERE (p_everybody OR (NOT dp.is_online AND COALESCE(dp.last_heartbeat_at < now() - interval '15 minutes', true)))
         AND dp.acceptance_rate IS DISTINCT FROM r.rate
       FOR NO KEY UPDATE OF dp SKIP LOCKED
     )
     UPDATE public.driver_profiles dp SET acceptance_rate = pick.rate FROM pick WHERE dp.id = pick.id;
 
-    SELECT count(*) INTO v_left FROM public.driver_profiles dp JOIN pg_temp.m00853_rates r USING (id)
+    SELECT count(*) INTO v_left FROM public.driver_profiles dp JOIN pg_temp.m00853_rates(p_marked) r USING (id)
      WHERE (p_everybody OR (NOT dp.is_online AND COALESCE(dp.last_heartbeat_at < now() - interval '15 minutes', true)))
        AND dp.acceptance_rate IS DISTINCT FROM r.rate;
     EXIT WHEN v_left = 0;
@@ -120,20 +134,28 @@ END
 $fn$;
 
 DO $history$
+DECLARE
+  v_until timestamptz;
 BEGIN
   -- Only the first time: later offers are marked as they happen.
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.ride_offers'::regclass AND attname = 'not_taken_at' AND NOT attisdropped) THEN
     RETURN;
   END IF;
-  INSERT INTO pg_temp.m00853_rates
-  SELECT dp.id, CASE WHEN count(o.id) >= 5 THEN round(100.0 * count(*) FILTER (WHERE o.status = 'accepted') / count(o.id), 1) END
-    FROM public.driver_profiles dp
-    LEFT JOIN public.ride_offers o ON o.driver_profile_id = dp.id
-     AND (o.status = 'accepted' OR pg_temp.m00853_not_taken(o.ride_id, o.status, o.responded_at, o.expires_at))
-   GROUP BY dp.id;
-  PERFORM pg_temp.m00853_write(false, interval '2 seconds');
+  PERFORM pg_temp.m00853_write(false, false, interval '2 seconds');
 
   -- From here to the end nobody else reads or writes an offer.
+  v_until := clock_timestamp() + interval '0.5 seconds';
+  LOOP
+    BEGIN
+      LOCK TABLE public.ride_offers IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      IF clock_timestamp() > v_until THEN
+        RAISE EXCEPTION '00853: ride_offers was busy the whole time; run it again';
+      END IF;
+    END;
+    PERFORM pg_sleep(0.01);
+  END LOOP;
   ALTER TABLE public.ride_offers ADD COLUMN not_taken_at timestamptz;
   UPDATE public.ride_offers SET not_taken_at = LEAST(responded_at, expires_at)
    WHERE pg_temp.m00853_not_taken(ride_id, status, responded_at, expires_at);
@@ -151,12 +173,10 @@ CREATE OR REPLACE FUNCTION public.tg_ride_offers_mark_not_taken()
 AS $function$
 BEGIN
   -- 00853: an offer closed with time left was not his to lose, whoever closed it: another driver, the server or his own pause.
-  IF NEW.not_taken_at IS NULL THEN
-    IF NEW.status = 'rejected' AND OLD.status <> 'rejected' THEN
-      NEW.not_taken_at := now();
-    ELSIF OLD.status = 'pending' AND NEW.status IN ('expired', 'superseded') AND OLD.expires_at <= now() THEN
-      NEW.not_taken_at := OLD.expires_at;
-    END IF;
+  IF NEW.status = 'rejected' AND OLD.status <> 'rejected' THEN
+    NEW.not_taken_at := now();
+  ELSIF OLD.status = 'pending' AND NEW.status IN ('expired', 'superseded') AND OLD.expires_at <= now() THEN
+    NEW.not_taken_at := OLD.expires_at;
   END IF;
   RETURN NEW;
 END;
@@ -164,7 +184,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.tg_ride_offers_mark_not_taken() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE TRIGGER ride_offers_mark_not_taken
   BEFORE UPDATE OF status ON public.ride_offers
-  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offers_mark_not_taken();
+  FOR EACH ROW WHEN (NEW.not_taken_at IS NULL) EXECUTE FUNCTION public.tg_ride_offers_mark_not_taken();
 
 -- One row per ride and driver, so a ride counts once however many times it was offered to him.
 -- VOLATILE on purpose: two offers of one driver can change at the same time. The second UPDATE of his
@@ -215,6 +235,20 @@ $p$     -- 00853: only the offers he answered or let expire, without the ones ta
      SET acceptance_rate = public._driver_acceptance_rate(id)
 $p$]);
 
+-- ── A new profile ───────────────────────────────────────────────────────────
+-- It has no offers, so it has no rate, whoever creates it. This stands in for changing the
+-- column's DEFAULT (100), which would lock the whole table.
+SELECT pg_temp.m00853_patch('public.tg_driver_profiles_protect_insert()', '058a94b679a9a9c635e507aa61b26d9f', 'a0431e09076f35e8c32495a34a93784f', ARRAY[
+$p$BEGIN
+  IF is_admin() THEN RETURN NEW; END IF;
+$p$,
+$p$BEGIN
+  NEW.acceptance_rate := NULL;  -- 00853: no offers yet, whoever creates it
+  IF is_admin() THEN RETURN NEW; END IF;
+$p$,
+$p$  NEW.acceptance_rate         := 100.0;
+$p$, '']);
+
 -- ── "Mi desempeño", day by day ──────────────────────────────────────────────
 -- The page drew accepted / (accepted + canceled) rides as if it were the acceptance, and a day without
 -- offers as 0 %. SECURITY INVOKER: a driver reads his own offers (ro_select_driver), nobody else's.
@@ -246,10 +280,6 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_driver_acceptance_trend(uuid, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_driver_acceptance_trend(uuid, integer) TO authenticated, service_role;
 
-COMMENT ON COLUMN public.driver_profiles.acceptance_rate IS
-  '00853: percentage (0-100) of the offers he answered or let expire that he accepted; NULL with fewer than 5. '
-  'Written by tg_ride_offer_refresh_acceptance. The DEFAULT never applies: tg_driver_profiles_protect_insert sets NULL.';
-
 DO $check$
 DECLARE
   v_fn regprocedure;
@@ -277,8 +307,6 @@ $check$;
 -- The connected drivers, and any profile whose offers changed since the first pass.
 DO $recalc$
 BEGIN
-  TRUNCATE pg_temp.m00853_rates;
-  INSERT INTO pg_temp.m00853_rates SELECT id, public._driver_acceptance_rate(id) FROM public.driver_profiles;
-  PERFORM pg_temp.m00853_write(true, interval '0.5 seconds');
+  PERFORM pg_temp.m00853_write(true, true, interval '0.5 seconds');
 END
 $recalc$;
