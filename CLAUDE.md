@@ -2555,28 +2555,16 @@ Decidido por Eduardo el 2026-12-05 (TG-64). Medido en 90 días de cuentas reales
 
 ---
 
-### Capturas de tienda (store screenshots) — workflow canónico (verificado 2026-06-04)
+### Capturas de tienda: salen del código, no de un teléfono (TG-456, 2026-12-25)
 
-Para refrescar `apps/<app>/store-metadata/screenshots/` (Google Play / App Store):
+Las 24 láminas de `apps/<app>/store-metadata/screenshots/{app-store,google-play}/` las hace `scripts/store-screenshots` (pasos en su `README.md`): compila la app para el navegador como si fuera un teléfono, contesta con un servidor de mentira (`server.mjs`: personas y viajes inventados, tarifas reales de La Habana) y arma cada lámina. Si cambia una pantalla, se repiten en minutos, sin sembrar nada en prod.
 
-**1. Barra de estado limpia — demo mode de Android SystemUI (por ADB).**
-```
-adb shell settings put global sysui_demo_allowed 1
-adb shell am broadcast -a com.android.systemui.demo -e command enter
-adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200
-adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
-adb shell am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4
-adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
-```
-Apagar: `... -e command exit` + `settings put global sysui_demo_allowed 0`. **Limitación verificada (Pixel 9):** controla reloj/batería/wifi/señal pero **NO oculta las notificaciones** (Gmail, ads del carrier). Para barra impecable: el usuario las borra (swipe) o el recorte del paso 3 saca la barra entera.
-
-**2. Bajar por ADB + identificar.** El usuario captura en el celu (NO tomamos screenshots nosotros — rompe la sesión). Bajar con **PowerShell** (NO Git Bash: convierte mal `/sdcard/...`; si hay que usar bash, `MSYS_NO_PATHCONV=1` + dest en path Windows). Listar capturas: `adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path --sort '_id DESC'`. **Identificar pantalla→archivo con un SUBAGENTE aislado** (leer 5-6 PNG en la sesión principal la crashea; el subagente lo absorbe).
-
-**3. Recortar a la proporción de Google Play: MÁXIMO 2:1.** Las nativas del Pixel 9 son **1080×2424 (~2.24:1) → Play las RECHAZA**. Recortar a **1080×2160 (2:1)** con `System.Drawing` (PowerShell, sin deps): sacar la barra de estado (arriba) + barra de nav/tabs (abajo); en pantallas con contenido abajo (login) recortar más de arriba. **Verificar el recorte con un subagente** (que no cortó título/botones).
-
-**4. Seed temporal si la captura se ve vacía ($0).** Sembrar datos reales en prod (`mcp__execute_sql`, autorizar vía AskUserQuestion): viajes completados HOY con `id` fijos (`ON CONFLICT DO NOTHING`, idempotente), `driver_id` = **`driver_profiles.id`** (NO el `users.id`). El display computa earnings = `SUM(final_fare_cup) × (1−comisión)`. **Limpiar después**: `DELETE` por los ids fijos + sus `ride_pricing_snapshots` (insertar el ride directo NO toca wallet/ledger → cleanup limpio).
-
-**5. Colocar + commitear** por nombre estable (`01-login`…`05-*`). El usuario sube manual a la consola (el repo es backup/control de versión).
+- **Las aprueba Eduardo, también sus textos** (`sheets.mjs`). Las 24 de la 2.0.0, el 2026-12-25. Se suben a mano a las consolas, junto con la versión que muestran.
+- **Medidas:** 1284x2778 en App Store y 1080x1920 en Google Play, que no acepta más de 2:1. PNG sin transparencia. Un iPhone en una y un Android en la otra.
+- **El navegador dibuja algunas cosas distinto que el teléfono, y eso se corrige en `phone/`, nunca en la app:** los degradados de `expo-linear-gradient` no terminan donde dice la app, `Animated.View` pierde sus clases y `adjustsFontSizeToFit` no achica. Antes de llamar bug a algo que se ve mal ahí, compruébalo en un teléfono o en el código que compila Metro para Android.
+- **El reloj tiene que correr** (`page.clock.install`, no `setFixedTime`): con la hora quieta, la cámara del mapa nunca llega a su sitio.
+- **Se compila con `--dev`:** un build de producción escribe `"web"` en cada `Platform.OS` antes de que Metro pregunte por los reemplazos.
+- **Ningún teléfono cubano en una captura:** puede ser de alguien.
 
 ### Publicar una versión en las tiendas: qué funcionó y qué no (release 1.7.3, verificado 2026-09-25/27)
 

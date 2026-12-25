@@ -132,7 +132,7 @@ Pegar solo el bloque de la sección 2 de `apps/<app>/store-metadata/app-store-re
 - Los pagos con tarjeta son reales: las notas piden no completar ninguno.
 
 ### Screenshots
-Reusar/adaptar `apps/<app>/store-metadata/screenshots/` a los tamaños que pide ASC (6.7" y 6.5" iPhone como mínimo). Las del Play Store sirven de base.
+Subir las de `apps/<app>/store-metadata/screenshots/app-store/` (1284x2778, iPhone de 6.5"), en su orden.
 
 ---
 
