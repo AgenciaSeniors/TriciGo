@@ -48,9 +48,30 @@ not noted.
 - The prefetched pickup replaced any pickup whose address was only a coordinate. It now replaces only
   one the app wrote: a point confirmed far from any street stays.
 - "Centrar en mi ubicación" took the pin to the last position the phone knew, whatever its age. It now
-  takes one of the last 2 minutes or a new one, and gives up after 10 s.
+  takes one of the last 2 minutes or a new one, and gives up after 15 s on each.
 - The booking form is mounted again when the map closes, and that dropped an applied promo code. The
   code stays, and is validated again if the fare changed.
+
+## The four faults of the first review, and what closes each one
+
+Codex blocked the first version (`1014d5ac7`). It is redone on top of #2074, whose map had already
+closed part of 2 and 3: the point is asked to the map at the tap, and there is no "Confirmar"
+without a map.
+
+1. **"Solicitar" did not hear about the position a button had just read.** Every position is read in
+   `latestPosition.ts` (`lastKnownFix`, `newFix`), which notes it, also when it comes after whoever
+   asked gave up. `positionReaders.test.ts` reads the code and fails if another file asks the phone.
+2. **"Confirmar" with the map moving sent another point.** `useMapRest` knows when the map has
+   stopped: 120 ms without a camera change, and no trip the app started still on its way (from before
+   its first frame). "Confirmar" waits for that, 3 s at most, and then asks for the point. A position
+   that comes after "Confirmar" does not move the map any more.
+3. **The old point could be confirmed unseen.** "Confirmar" opens where the finger was tapping
+   "Solicitar". For this question it is off until the veil is gone and there is something to judge
+   by: the streets, or the address when they do not come.
+4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
+   the previous price was lost each time it was built again. The promo result now carries the fare it
+   was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the
+   code again, the button waits, and `confirmRide` refuses to send it. This replaces `promoRefresh.ts`.
 
 ## What it covers
 
@@ -64,10 +85,9 @@ not noted.
 ## Tests
 
 `src/screens/__tests__/oldPickup.screen.test.tsx` runs the home, the store, `useRide` and the
-confirmation map against a fake backend and a fake phone. On master 20 of its 25 cases fail. Two of
-those (readings out of order, no position at first) fail only because master keeps neither the mark
-nor the latest reading. The rules are also tested alone in `positionReading.test.ts` and
-`pickupOrigin.test.ts`.
+confirmation map against a fake backend and a fake phone, over the stand-in map of #2074. The map
+that is still moving is in `confirmLocation.screen.test.tsx`. The rules are also tested alone in
+`positionReading.test.ts`, `pickupOrigin.test.ts`, `promoOutdated.test.ts` and `userLocation.test.ts`.
 
 `scheduleRideStaleDraft.screen.test.tsx` moved the automatic pickup 330 m and left the phone behind,
 which is now a reason to ask. Its phone moves too.

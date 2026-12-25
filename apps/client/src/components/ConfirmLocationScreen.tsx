@@ -637,7 +637,8 @@ export function ConfirmLocationScreen({
 
         <View style={{ flex: 1 }}>
           {confirmHint === 'old_pickup' ? (
-            <Text variant="bodySmall" color="primary" style={{ marginBottom: 4, fontWeight: '600' }}>
+            // Very large letters stop here: on a short phone the card would cover the pin it asks about.
+            <Text variant="bodySmall" color="primary" maxFontSizeMultiplier={1.4} style={{ marginBottom: 4, fontWeight: '600' }}>
               {oldPickupPrompt}
             </Text>
           ) : (
