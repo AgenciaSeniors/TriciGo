@@ -21,15 +21,23 @@
 --
 -- WHY NOT IN THE FUNCTION
 --   Its body does not change (md5 48e76f03 in production), so this goes in any order with the open
---   migrations that patch it and stop at a body they do not know: 00840 (48e76f03 -> 93ad95e3) and
---   00847 (93ad95e3 -> 97fdd6c3). What they add for an UPDATE is about a change of company or of
---   payment method, or about the balance when the fare goes up: the WHEN lets all of it through. Also
---   in any order with 00829 and 00834, which change the recalc of the stops.
+--   migrations that patch it and stop at a body they do not know: 00840 (48e76f03 -> 93ad95e3), 00847
+--   (93ad95e3 -> 97fdd6c3) and 00848 (97fdd6c3 -> 2cd1ceec). What they add for an UPDATE is about a
+--   change of company or of payment method, or about the balance when the fare goes up: the WHEN lets
+--   all of it through. Also in any order with 00829, which does not touch this check.
+--
+-- APPLY 00834 FIRST, OR RIGHT AFTER THIS ONE
+--   Both orders apply, but until 00834 is there an ADDED stop that the company refuses is saved without
+--   its surcharge. A rider the company no longer pays for could then take a stop out (the fare goes
+--   down, now) and add it again for free. Before this migration the surcharge stayed after the first
+--   step, so only the budget and the balance allowed it. With 00834 the second step is refused.
+--   With both, a stop that adds nothing to the fare is saved: the company is not asked about it.
 --
 -- UNCHANGED
 --   * A new ride, a higher fare, another company and another payment method: every rule and message.
 --   * A company-paid ride whose fare only goes down already skipped the budget and the balance (00625).
---   * No client gains a write: the fare of a ride is written only by the server (00634).
+--   * No client gains a write: the fare of a ride is written only by the server (00634), which writes
+--     estimated_fare_trc and estimated_fare_cup together with the same amount (1 TRC = 1 CUP).
 --
 -- A later migration that adds to tg_rides_validate_corporate a rule for any other UPDATE has to widen
 -- the WHEN too. One that creates trg_rides_validate_corporate again with UPDATE in it brings the
@@ -47,11 +55,15 @@ SET lock_timeout = '500ms';
 -- The trigger is production's (read on 2026-12-25), or this one.
 DO $guard$
 BEGIN
-  -- tgtype: 1 row, 2 before, 4 insert, 8 delete, 16 update.
+  -- tgtype: 1 row, 2 before, 4 insert, 8 delete, 16 update. An UPDATE only of the three columns.
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
                   WHERE t.tgrelid = 'public.rides'::regclass AND t.tgname = 'trg_rides_validate_corporate'
                     AND t.tgfoid = to_regprocedure('public.tg_rides_validate_corporate()')
-                    AND t.tgtype IN (23, 7) AND t.tgqual IS NULL AND t.tgenabled = 'O') THEN
+                    AND t.tgqual IS NULL AND t.tgenabled = 'O'
+                    AND (t.tgtype = 7 OR (t.tgtype = 23
+                      AND (SELECT array_agg(a.attname::text ORDER BY a.attname COLLATE "C") FROM pg_catalog.pg_attribute a
+                            WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr))
+                          = ARRAY['corporate_account_id', 'estimated_fare_trc', 'payment_method']))) THEN
     RAISE EXCEPTION '00851: trg_rides_validate_corporate is missing, off or not the one expected on rides: read it again from production';
   END IF;
 END

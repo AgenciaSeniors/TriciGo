@@ -17,6 +17,7 @@ refuses 'N1 the check is off' 'ALTER TABLE public.rides DISABLE TRIGGER trg_ride
 refuses 'N2 the check is missing' 'DROP TRIGGER trg_rides_validate_corporate ON public.rides' 'is missing, off'
 refuses 'N3 the check has another shape' 'CREATE OR REPLACE TRIGGER trg_rides_validate_corporate BEFORE UPDATE ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_corporate()' 'not the one expected'
+refuses 'N3 the check looks at one more column' "${OLD/CREATE TRIGGER trg_rides_validate_corporate BEFORE INSERT OR UPDATE OF/CREATE OR REPLACE TRIGGER trg_rides_validate_corporate BEFORE INSERT OR UPDATE OF service_type,}" 'not the one expected'
 refuses 'N4 a third trigger still asks on every fare' "${OLD/trg_rides_validate_corporate BEFORE/trg_other BEFORE}" 'exactly the two checks'
 
 # Pasted from Windows (CRLF), over production's single trigger: the same two.
