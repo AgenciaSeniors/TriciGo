@@ -28,6 +28,8 @@ They wait at a stop: they know what it is to need a ride. Nobody real is behind 
 - The first time, La Parada: the four in the street, one tap each. The choice stays on the phone, for each account.
   "Cambiar" opens it again; going back without choosing changes nothing.
 - What one of them was told is not shown as said to another (`conversation.character`).
+- The recorded greeting sounds once, for who has just chosen them, and it is now or never: not with another screen on
+  top or the app away, not after waiting for the server, not during a ride (it is somebody else's car).
 - The stage, the street, the mouth and the voice are one code for the two apps: `@tricigo/ui/character`. Each app
   brings its pictures, recordings and words.
 - **`CAST` (`apps/client/src/components/assistant/looks.ts`) is null until the pictures exist.** Then there is
