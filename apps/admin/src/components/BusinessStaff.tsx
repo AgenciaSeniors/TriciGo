@@ -5,11 +5,12 @@
 
 import { useCallback, useEffect } from 'react';
 import { Users } from 'lucide-react';
-import { corporateService, type PanelPageOptions } from '@tricigo/api';
+import { businessService, corporateService, type PanelPageOptions } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { CorporateEmployeeWithUser } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { PANEL_PAGE_SIZES, usePanelList } from '@/hooks/usePanelList';
+import { useRecordSection } from '@/hooks/useRecordSection';
 import { CORPORATE_ROLE_LABEL, labelFor } from '@/lib/labels';
 
 /** The page gives it a key with the signed-in person, and starts over with another company. */
@@ -23,6 +24,17 @@ export function BusinessStaff({ accountId }: { accountId: string }) {
   const { page, pageSize } = pagination;
   const emptied = !loading && !failed && rows.length === 0 && page > 0;
   useEffect(() => { if (emptied) paginate({ page: page - 1, pageSize }); }, [emptied, page, pageSize, paginate]);
+
+  // Who may ask for the shipments of a pilot business (00843). Nothing of it for another company, or
+  // before the server has it; one that could not be read is not a no.
+  const readBookers = useCallback(async () => {
+    const [pilot, ids] = await Promise.all([
+      businessService.isPilot(accountId).catch(() => false),
+      businessService.getBookers(accountId).catch(() => undefined),
+    ]);
+    return ids !== null && (pilot || ids?.length) ? { ids } : null;
+  }, [accountId]);
+  const bookers = useRecordSection(accountId, readBookers).data;
 
   const columns: DataColumn<CorporateEmployeeWithUser>[] = [
     { id: 'name', header: t('common.name', { defaultValue: 'Nombre' }), cell: (person) => person.users.full_name || '-', primary: true },
@@ -41,6 +53,11 @@ export function BusinessStaff({ accountId }: { accountId: string }) {
       header: t('common.status', { defaultValue: 'Estado' }),
       cell: () => <span className="px-2 py-0.5 rounded text-xs bg-green-100 text-green-700">{t('common.active', { defaultValue: 'Activo' })}</span>,
     },
+    ...(bookers ? [{
+      id: 'can_book',
+      header: t('businesses.pilot_can_book'),
+      cell: (person: CorporateEmployeeWithUser) => (bookers.ids ? t(bookers.ids.includes(person.user_id) ? 'businesses.pilot_yes' : 'businesses.pilot_no') : '-'),
+    }] : []),
   ];
 
   return (

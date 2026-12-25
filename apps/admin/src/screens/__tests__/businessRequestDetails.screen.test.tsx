@@ -14,6 +14,8 @@ vi.mock('next/navigation', () => ({ useParams: () => ({ id: actor.id }), useRout
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: actor.role, loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'qa-reviewer' }) }));
 vi.mock('@tricigo/api', () => ({
+  // Not a business of the pilot.
+  businessService: { isPilot: async () => false, getPickups: async () => [], getBookers: async () => [] },
   corporateService: {
     getRequestDetails: details,
     getAccount: async () => ({

@@ -16,7 +16,7 @@ import { WebSkeleton, WebSkeletonRows } from '@/components/WebSkeleton';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Choices, ManyChoices } from '@/components/ui/Choice';
-import { FieldPair, Fields, SelectField, TextField } from '@/components/ui/Field';
+import { CheckField, FieldPair, Fields, SelectField, TextField } from '@/components/ui/Field';
 import { Card, Figures, Group, List, Row } from '@/components/ui/Group';
 import { Icon } from '@/components/ui/Icon';
 import { CardMessage } from '@/components/ui/StateMessage';
@@ -24,8 +24,10 @@ import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate, formatProfileHour } from '@/lib/profileDate';
 import { useRead } from '@/lib/useRead';
 import { CompanyInvitations } from './CompanyInvitations';
+import { CompanyPlaces } from './CompanyPlaces';
 import { downloadInvoice } from './downloadInvoice';
 import { PersonForm } from './PersonForm';
+import { useBookers } from './useBookers';
 import type { CompanyRecharge } from './useCompanyRecharge';
 
 export type CompanyWithRole = CorporateAccount & { role: CorporateEmployeeRole };
@@ -58,6 +60,9 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
   const { t } = useTranslation('web');
   const isAdmin = account.role === 'admin';
   const status = STATUS[account.status] ?? PENDING;
+  // A business of the pilot keeps its places, invites its people (00842) and says who asks for
+  // shipments (00843).
+  const pilot = useRead(isAdmin ? account.id : null, businessService.isPilot);
   return (
     <>
       <section aria-labelledby={`company-${account.id}`} className={styles.group}>
@@ -83,7 +88,8 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
         </div>
       </section>
       <PolicyGroup account={account} isAdmin={isAdmin} onSaved={onPolicies} />
-      <Employees account={account} userId={userId} isAdmin={isAdmin} />
+      {pilot.data && <CompanyPlaces accountId={account.id} />}
+      <Employees account={account} userId={userId} isAdmin={isAdmin} pilot={pilot.data} pilotUnread={pilot.failed} />
       {isAdmin && <Month accountId={account.id} userId={userId} since={account.created_at} />}
       {isAdmin && <RecentRides accountId={account.id} />}
     </>
@@ -310,13 +316,19 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
   );
 }
 
-function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; userId: string; isAdmin: boolean }) {
+function Employees({ account, userId, isAdmin, pilot, pilotUnread }: {
+  account: CompanyWithRole;
+  userId: string;
+  isAdmin: boolean;
+  /** While nobody knows, there is no button. */
+  pilot: boolean | undefined;
+  /** It cannot be known: the ordinary button. The server refuses it to a business of the pilot (00840). */
+  pilotUnread: boolean;
+}) {
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
   const people = useRead(account.id, (id) => corporateService.readEmployees(id, PEOPLE, account.role));
-  // A business of the pilot invites its people (00842). While nobody knows, there is no button; if it
-  // cannot be known, the ordinary one: the server refuses it to a business of the pilot (00840).
-  const pilot = useRead(isAdmin ? account.id : null, businessService.isPilot);
+  const bookers = useBookers(pilot ? account.id : null);
   const [more, setMore] = useState<'idle' | 'busy' | 'failed'>('idle');
   /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
   const changes = useRef(0);
@@ -381,6 +393,8 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
     try {
       await corporateService.removeEmployee(account.id, person.user_id);
       change(person, []);
+      // Their permission went with them (00843).
+      void bookers.reload();
     } catch (err) {
       console.error('Employee not removed:', err);
       setError(err instanceof AppError ? err.message : t('corporate_employee_remove_error'));
@@ -390,6 +404,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
   };
 
   // An employee reads only their own row (RLS): a count of it would say that nobody else works there.
+  const refused = people.data?.rows.find((person) => person.user_id === bookers.refused);
   const title = isAdmin && people.data ? t('account.company_employees_count', { total: people.data.total }) : t('corporate_employees_section');
   return (
     <>
@@ -416,7 +431,20 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
                   icon="person"
                   title={name}
                   detail={phone && phone !== name ? phone : undefined}
-                  state={isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
+                  state={(isBoss || bookers.list) && (
+                    <>
+                      {isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
+                      {bookers.list && (
+                        <CheckField
+                          id={`can-book-${person.id}`}
+                          label={t('business_people.can_book')}
+                          name={t('business_people.can_book_label', { name })}
+                          checked={bookers.list.includes(person.user_id)}
+                          onChange={(allowed) => { void bookers.allow(person.user_id, allowed); }}
+                        />
+                      )}
+                    </>
+                  )}
                   end={canRemove && (
                     <IconButton icon="trash" label={t('account.company_remove', { name })} busy={removing === person.id} onClick={() => { void remove(person, name); }} />
                   )}
@@ -434,7 +462,10 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
           </>
         )}
         {error && <FormMessage tone="error">{error}</FormMessage>}
-        {isAdmin && people.data && (pilot.data === false || pilot.failed) && (
+        {refused && <FormMessage tone="error">{t('business_people.can_book_error', { name: refused.users?.full_name || formatPhoneForDisplay(refused.users?.phone) || t('corporate_role_employee') })}</FormMessage>}
+        {bookers.failed && <WebErrorState compact title={t('business_people.can_book_load_error')} onRetry={bookers.reload} retrying={bookers.busy} />}
+        {people.data && bookers.list?.length === 0 && <p className={styles.groupNote}>{t('business_people.can_book_none')}</p>}
+        {isAdmin && people.data && (pilot === false || pilotUnread) && (
           <div className={styles.after}>
             {adding
               ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
@@ -446,7 +477,7 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
           </div>
         )}
       </Group>
-      {pilot.data && <CompanyInvitations account={account} onJoined={() => { changes.current += 1; void people.reload(); }} />}
+      {pilot && <CompanyInvitations account={account} onJoined={() => { changes.current += 1; void people.reload(); void bookers.reload(); }} />}
     </>
   );
 }

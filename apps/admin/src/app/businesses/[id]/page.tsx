@@ -15,6 +15,7 @@ import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { formatAdminDate } from '@/lib/formatDate';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
+import { BusinessPlaces } from '@/components/BusinessPlaces';
 import { BusinessStaff } from '@/components/BusinessStaff';
 import { FleetReview } from '@/components/FleetReview';
 import type {
@@ -350,6 +351,8 @@ function BusinessDetail({ id }: { id: string }) {
           <FleetReview corporateAccountId={account.id} canReview={can('fleets.review')} />
         </div>
       )}
+
+      <BusinessPlaces key={`places:${adminUserId}`} accountId={id} />
 
       {/* The key of the request above is its sibling: two equal keys keep the first one on the page. */}
       <BusinessStaff key={`staff:${adminUserId}`} accountId={id} />

@@ -47,11 +47,11 @@ export function FieldPair({ children }: { children: ReactNode }) {
   return <div className={styles.fieldPair}>{children}</div>;
 }
 
-/** A box to check, 44px tall with its text. */
-export function CheckField({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+/** A box to check, 44px tall with its text. `name` is what a reader hears, for one of many with the same text. */
+export function CheckField({ id, label, name, checked, onChange }: { id: string; label: string; name?: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label htmlFor={id} className={styles.check}>
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 22, height: 22, flexShrink: 0, background: 'var(--bg-card)', color: 'var(--text-primary)', accentColor: 'var(--primary)' }} />
+      <input id={id} type="checkbox" aria-label={name} checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 22, height: 22, flexShrink: 0, background: 'var(--bg-card)', color: 'var(--text-primary)', accentColor: 'var(--primary)' }} />
       <span>{label}</span>
     </label>
   );
