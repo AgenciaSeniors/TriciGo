@@ -1194,6 +1194,8 @@
     "action_approve_vehicle": "Approved vehicle",
     "action_confirm_vehicle_plate": "Confirmed vehicle plate",
     "action_reject_vehicle": "Rejected vehicle",
+    "action_approve_vehicle_sport": "Approved a sport motorbike",
+    "action_reject_vehicle_sport": "Rejected a sport motorbike",
     "target_vehicle": "Vehicle",
     "cuba_time": "Cuba time",
     "person": "Recorded person",

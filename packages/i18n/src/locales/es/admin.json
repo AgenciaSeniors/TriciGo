@@ -1194,6 +1194,8 @@
     "action_approve_vehicle": "Aprobó vehículo",
     "action_confirm_vehicle_plate": "Confirmó chapa del vehículo",
     "action_reject_vehicle": "Rechazó vehículo",
+    "action_approve_vehicle_sport": "Aprobó moto deportiva",
+    "action_reject_vehicle_sport": "Rechazó moto deportiva",
     "target_vehicle": "Vehículo",
     "cuba_time": "Hora de Cuba",
     "person": "Persona registrada",
