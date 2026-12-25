@@ -851,8 +851,7 @@ function AddressSearchInputInner({
     const zoneLike = !!item.zoneLike;
     const confirmPin = !!item.streetLike || zoneLike;
     // Generation guard for the background label upgrade below: a slow
-    // reverseGeocode (up to ~6 s, it races Overpass) can't land after the user
-    // already moved on.
+    // reverseGeocode can't land after the user already moved on.
     const selectGen = selectGenRef.current;
     onSelect(initial, { latitude: item.latitude, longitude: item.longitude }, { confirmPin, zoneLike, notes: item.notes ?? undefined });
     // Background: the street line of the point adds its corner to what the

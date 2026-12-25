@@ -1399,6 +1399,7 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
   - **Después de `map.remove()`, Mapbox lanza un error si se le pide una fuente o una capa**, y las limpiezas de React corren en el orden en que se declararon los efectos: una limpieza que toca el mapa pregunta antes `isChanging()`.
   - **Las pruebas** usan el mapa de mentira `src/screens/__tests__/support/fakeMapbox.ts`.
   - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
+  - Un servicio nuevo de la búsqueda de la dirección de un punto (`reverseGeocodeStructured`) va también en `connect-src` del CSP: lo exige `addressLookupCsp.test.ts`.
 
 ### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
 
@@ -1530,7 +1531,7 @@ La decisión está en `packages/utils/src/offlineRegion.ts` (pura) y el motor en
 | Cliente — 4 componentes search | AbortController + cache + empty state + cleanup | rider mobile, rider web, web landing. **El driver ya no tiene búsqueda de direcciones** (removida en #905) |
 | RPC `get_destination_suggestions` | 00359 (+ 00360 fix) | Predicciones de destino history-aware; servicio RPC-first con fallback cliente |
 | RPCs de dirección cubana | **00554** | `find_intersection_point` v4 + `suggest_cross_streets` v2: nombres de 1-2 caracteres por palabra completa. Antes buscar la calle "L" matcheaba las 6.883 llamadas "Calle …" y devolvía Calle K |
-| Reverse geocode | 00547 + 00550 + **00570** | `get_nearest_cross_streets` con umbral 8 m (era 20, perdía callejones); `lookup_nearest_poi_ranked` **v3**: filtra por `tricigo_category` (la lista OSM excluía el 84,6 %) + **distancia EFECTIVA a la huella del landmark** (`cuba_pois.footprint_radius_m`, 6 semillas curadas) — el pin sobre la Manzana de Gómez dice Kempinski, no "Rooftop Pool & Bar" |
+| Reverse geocode | 00547 + 00550 + **00570** | `get_nearest_cross_streets` con umbral 8 m (era 20, perdía callejones); `lookup_nearest_poi_ranked` **v3**: filtra por `tricigo_category` (la lista OSM excluía el 84,6 %) + **distancia EFECTIVA a la huella del landmark** (`cuba_pois.footprint_radius_m`, 6 semillas curadas) — el pin sobre la Manzana de Gómez dice Kempinski, no "Rooftop Pool & Bar". **El punto que marca una persona va solo a nuestra base, a Mapbox y a Nominatim** (`addressServices.test.ts`): Overpass se quitó en diciembre de 2026, porque recibía la posición exacta y la política de privacidad no lo nombra |
 | RPC `search_pois_smart` | 00362 trgm + 00550 + v2 (00583) + **00696** | Nombres tolerantes a typos; river/lake/fountain salen de la lista de exclusión. Desde 00696, sin origen, o con origen fuera de Cuba (bbox 19.3..23.7 / −85.2..−73.8), busca en todo el país: sin filtro ni término de distancia, `distance_m` NULL; con origen en Cuba, igual que antes |
 | `cuba_search_keywords` | **00551** | SOLO categorías genéricas — 10 marcas borradas (Coppelia/CADECA/ETECSA/Viazul…) porque el anti-placeholder hundía al lugar exacto buscado |
 | Resolver `searchResultEmoji` | `packages/utils/src/addressSearch.ts` | Emoji de categoría en TODO resultado: tricigo cat → calle 🛣️ / esquina 🔀 → categoría cruda → keyword del nombre → 📍 |
@@ -4179,6 +4180,15 @@ COMMIT;
 
 **Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible. (5) Hasta el 2026-11-21 la tarea no existía cuando el proceso estaba muerto (ver la sección siguiente).
 
+### Los sonidos de las apps en iPhone: el modo de audio (2026-12-25)
+
+Desde #665 (junio de 2026) ningún sonido propio de las apps sonaba en iPhone. `playSound` pedía `playsInSilentMode: false` con `duckOthers`, y `expo-audio` rechaza esa combinación en iOS (`validateAudioMode`, `ios/AudioUtils.swift`); el `catch` escondía el error. En Android no hay ese control.
+
+- **iOS usa `mixWithOthers` y Android `duckOthers`.** Con `playsInSilentMode: false`, iOS tampoco acepta `allowsRecording` ni `shouldPlayInBackground`.
+- **La oferta (`new_request`) suena también con el interruptor de silencio; los demás sonidos lo respetan** (decisión del 2026-12-25).
+- **El modo es uno para toda la app**, y la voz de la navegación (`expo-speech`) también lo usa. Por eso se pone antes de cada sonido y, cuando la oferta termina, el interruptor vuelve a mandar. Código nuevo que use `expo-audio` pone su propio modo antes de sonar.
+- Un modo rechazado no impide que suene. Pruebas: `packages/utils/src/__tests__/sounds.test.ts`, con un `expo-audio` de mentira que rechaza lo mismo que iOS. Falta oírlo en un iPhone real.
+
 ### Las ofertas de viaje van por su propio canal de Android (TG-40, 2026-12-04)
 
 Hasta TG-40, `send-push` mandaba todo por el canal `rides`, con el mismo sonido. Un conductor que silenciaba ese canal para callar los avisos de «conéctate» (21 por conductor en 28 días, contra 7 ofertas) silenciaba también las ofertas.
@@ -5789,7 +5799,7 @@ Decisión de Eduardo: un solo nombre visible, también para el saldo del conduct
 - **Una función que trabaja sobre un viaje que ya existe lee su fila de `service_type_configs` sin filtrar por `is_active`.** La fila está siempre: `rides.service_type` tiene una clave foránea con `ON DELETE RESTRICT`. Filtran solo las que eligen, cotizan o crean (`_ride_service_change_error`, `preview_stops_surcharge`, `tg_rides_validate_estimated_fare`).
 - **Cuerpos tras 00816** (md5, parche en sitio con verja; una migración que los redefina parte de estos y conserva sus líneas `-- 00816`): `complete_ride_and_pay` `736567ce…`, `accept_ride_v2` `fab412ed…`, `admin_assign_ride_to_driver` `76058720…`, `_waypoint_pricing` `eea411ce…`, `_write_ride_estimate_snapshot` `d5eb8d42…`. Ensayo: `supabase/tests/00816/run.sh`.
 - **Antes de prender `recurring_rides_enabled`:** `create_rides_for_recurring` saltea una regla que falla sin correr su próxima fecha. Con el servicio apagado, la regla queda en el pasado: al prenderlo pide enseguida un viaje de un día que ya pasó, o deja de pedir para siempre.
-- **Estado:** sin aplicar en prod.
+- **Estado:** aplicada en prod el 2026-12-24 por MCP (`20261224155600`), con el mismo md5 que el archivo. Probada después con QA Moto y QA Pasajero en un bloque revertido: aceptar, asignar desde soporte, agregar una parada y cobrar dan lo mismo con el servicio prendido y apagado.
 
 **Probar un cambio de tarifas sin dejar nada en prod:** un `DO` que aplica los `UPDATE`, llama a `recompute`, verifica y termina con `RAISE EXCEPTION '<valores>'` (la excepción deshace todo y devuelve los valores en el mensaje). Para el piso: insertar dentro de otro `DO` que termina en excepción un viaje **programado** (`scheduled_at` futuro, no se despacha a nadie) con la mínima nueva, y otro un peso por debajo, que debe rechazarse.
 
@@ -5902,6 +5912,7 @@ Hasta acá el repo no tenía cómo probar una pantalla: #1287, #1288 y #1291 (el
 - **La pantalla del viaje del conductor entera** (`DriverTripView`): `driverTripDistances.screen.test.tsx` reemplaza las acciones del viaje (`@/hooks/useDriverRide`, dejando `farPinPrompt` del store), la ubicación del pasajero (`@/hooks/useRiderLocation`, un canal de realtime), las rutas (`fetchNavigationRoute`, con un mock parcial de `@tricigo/utils`) y la suscripción a las paradas, con un `vi.spyOn` que devuelve un canal que nunca se une: así no se abre ningún socket. La ubicación del conductor se mueve con `useLocationStore.setState` dentro de `act`.
 - **Al agregar el paquete, pnpm movió el peer `react-native-webview` de `expo` de 13.16.1 a 13.16.0 en 51 líneas del lockfile.** Se dejó como estaba: el lockfile del PR solo suma el paquete, y `pnpm install --frozen-lockfile` lo acepta. Si otro cambio de dependencias vuelve a mover ese peer, revisarlo antes de commitearlo.
 - **Toda prueba empieza con el entorno vacío que tiene CI (TG-98, 2026-12-08).** El código lee su configuración de `process.env` (`EXPO_PUBLIC_*`, `NEXT_PUBLIC_*`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`). `pnpm test` pasa por turbo, que filtra las variables que una tarea no declara, pero `npx vitest` corrido directo en un paquete con el `.env` de una app cargado en la terminal hacía fallar 7 pruebas que en CI pasan (`geo.test.ts`, `ride.test.ts`, `shared-client.test.ts` y la de reservar un viaje). `tools/vitest/isolate-env.setup.ts` borra esas variables antes de cada archivo: lo corren `utils`, `api`, los proyectos `unit` del pasajero y del conductor, y las pruebas de pantalla, que después ponen el backend falso con los dos prefijos (`@tricigo/utils/geo` lee `NEXT_PUBLIC_` primero en unas funciones y `EXPO_PUBLIC_` primero en otras). **Una prueba que necesita un valor lo pone ella misma** (`vi.stubEnv` o `process.env` en un `beforeEach`). Un paquete nuevo con vitest suma ese archivo a `setupFiles`.
+- **Una prueba que mira una hora que la pantalla saca de la actual fija el reloj (2026-12-24).** «Programar viaje» de la web calculaba el día por su cuenta (ahora + 62 min) y fallaba en la CI entre las 22:55 y las 22:58 de Cuba, cuando la página ya ofrece las 00:00 del día siguiente. Se hace con `vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })` y `vi.setSystemTime(…)` en el `beforeEach`: `waitFor` y los timers de la pantalla siguen siendo reales. Se elige una hora delicada (el cambio de día) y se compara con el valor exacto escrito a mano.
 
 ### Recordatorio para Claude
 

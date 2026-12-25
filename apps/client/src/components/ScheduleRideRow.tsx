@@ -21,7 +21,7 @@ interface Props {
 /**
  * "Programar viaje" on the booking sheet (TG-86). The picker is the one the app already ships, so
  * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
- * SCHEDULE_PICKER_TIME_ZONE; Android's calendar, scheduleDayToCalendar).
+ * SCHEDULE_PICKER_TIME_ZONE; the day, scheduleDayToCalendar).
  */
 export function ScheduleRideRow({ value, onChange }: Props) {
   const { t, i18n } = useTranslation('common');
@@ -46,8 +46,11 @@ export function ScheduleRideRow({ value, onChange }: Props) {
   // Both stay the same function on every drawing. Android opens its dialog again, on the saved
   // hour, when the picker's `onChange` changes (datetimepicker 8.6.0), and this sheet is drawn
   // again every few seconds: the day just tapped went back by itself (TG-90).
-  // Android's calendar only chooses a day, and its limits need the phone's zone (scheduleDayToCalendar).
-  const calendar = editing === 'date' && Platform.OS !== 'ios';
+  // Choosing a day only chooses the day: the hour stays the saved one (scheduleWithDay). With the hour
+  // in the picker, iOS moved the whole date up to the first minute allowed as soon as that hour had
+  // passed today: 8:00 a. m. became 5:46 p. m., for tomorrow too, and nothing said so (TG-90).
+  // Android's calendar also needs its limits in the phone's zone (scheduleDayToCalendar).
+  const calendar = editing === 'date';
   const latest = useRef({ onChange, value, calendar });
   latest.current = { onChange, value, calendar };
 

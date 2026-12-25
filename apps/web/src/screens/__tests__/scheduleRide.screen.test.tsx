@@ -57,14 +57,23 @@ const CONFIG = {
 };
 const DAWN = { ...CONFIG, id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5d', min_fare_cup: 2000, per_wait_minute_rate_cup: 60, time_window_start: '03:00:00', time_window_end: '04:00:00', day_of_week: null };
 
-// Three days from now in Cuba, at 3:30 in the morning.
-const DAY = scheduleToField(new Date(Date.now() + 3 * 86_400_000)).slice(0, 10);
+// Every test starts at 22:57 in Cuba, whatever time the suite runs: an hour from then, on the next
+// five minutes, is already tomorrow. A run at that hour failed on CI while the test worked out the day
+// with its own sum. Only Date is faked, and it keeps moving with real time: waitFor and the page's own
+// timers still run.
+const NOW = new Date('2026-12-24T02:57:00Z');
+/** What the field offers first at that hour (defaultScheduleAt), on Cuba's clock. */
+const OFFERED = '2026-12-24T00:00';
+// Three days from then in Cuba, at 3:30 in the morning.
+const DAY = scheduleToField(new Date(NOW.getTime() + 3 * 86_400_000)).slice(0, 10);
 
 let backend: FakeSupabase;
 const posted = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
 const field = () => document.querySelector('input[type="datetime-local"]') as HTMLInputElement | null;
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
   navigation.router.push.mockReset();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -111,7 +120,7 @@ describe('web /book, a ride for later', () => {
   it("sends the hour of Cuba, at that hour's price, and goes to the rides", async () => {
     expect(screenText()).toContain('Hora de Cuba');
     // Starts on an hour that can be booked, about an hour from now in Cuba.
-    expect(field()!.value.slice(0, 10)).toBe(scheduleToField(new Date(Date.now() + 62 * 60_000)).slice(0, 10));
+    expect(field()!.value).toBe(OFFERED);
 
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);

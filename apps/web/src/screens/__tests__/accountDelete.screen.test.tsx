@@ -4,15 +4,24 @@
 // The page said the same number could not sign in again. It can: deleting the
 // account frees the number, and signing up with it starts a new account
 // (verify-otp/index.test.ts proves that half). Google Play links this page.
+//
+// It cannot open Apple's sheet, so an account that signs in with Apple is told
+// to remove TriciGo from its Apple Account, before deleting: the page goes to
+// the home when it is done.
 // ============================================================
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import AccountDeletePage from '@/app/account/delete/page';
 
-vi.mock('@/app/providers', () => ({ useAuth: () => ({ isAuthenticated: false, isLoading: false }) }));
+const auth = vi.hoisted(() => ({ isAuthenticated: false, isLoading: false }));
+vi.mock('@/app/providers', () => ({ useAuth: () => auth }));
+beforeEach(() => {
+  auth.isAuthenticated = false;
+});
 
 describe.each([
   { lng: 'es', text: 'Si vuelves a registrarte con el mismo número, empiezas con una cuenta nueva.', old: 'no puedes volver a iniciar sesión' },
@@ -25,6 +34,31 @@ describe.each([
     await renderScreen(AccountDeletePage);
     expect(screenText()).toContain(text);
     expect(screenText()).not.toContain(old);
+  });
+});
+
+describe('the account deletion page and Apple', () => {
+  async function openSignedIn(providers: string[]) {
+    auth.isAuthenticated = true;
+    await i18n.changeLanguage('es');
+    const backend = installFakeSupabase();
+    backend.onPath('/auth/v1/', () => json({}));
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers });
+    await renderScreen(AccountDeletePage);
+  }
+
+  it('tells an account that signs in with Apple what is left to do, with the link', async () => {
+    await openSignedIn(['phone', 'apple']);
+    await waitFor(() => expect(screenText()).toContain(tr('account_delete.apple_body', { ns: 'web' })), 3000);
+    const link = document.querySelector<HTMLAnchorElement>('a[href="https://support.apple.com/102571"]');
+    expect(link?.textContent).toBe(tr('account_delete.apple_link', { ns: 'web' }));
+  });
+
+  it('says nothing about Apple to the others', async () => {
+    await openSignedIn(['phone', 'google']);
+    await flush();
+    expect(screenText()).toContain(tr('account_delete.now_title', { ns: 'web' }));
+    expect(screenText()).not.toContain('Apple');
   });
 });
 
