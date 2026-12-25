@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Runs the real sync-weather-forecast handler (00830). Replaced: supabase-js (esm.sh) with a fake
+// Runs the real sync-weather-forecast handler (00834). Replaced: supabase-js (esm.sh) with a fake
 // client that keeps the two tables in memory, fetch (OpenWeather) and Deno.
 const db = vi.hoisted(() => ({
   config: new Map<string, unknown>(),

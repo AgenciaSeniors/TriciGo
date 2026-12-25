@@ -1,4 +1,4 @@
--- Checks of the rehearsal of migration 00832. A check that does not hold inserts a row into
+-- Checks of the rehearsal of migration 00835. A check that does not hold inserts a row into
 -- rehearsal._t_fail. The numbers: 2463 CUP without surcharge is 4187 with rain (1.7) and 3202 with
 -- drizzle (1.3).
 SET client_min_messages = warning;

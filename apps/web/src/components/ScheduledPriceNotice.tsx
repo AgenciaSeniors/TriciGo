@@ -19,7 +19,7 @@ const BUTTON = {
 } as const;
 
 /**
- * What the forecast did to the price of a ride that waits for its hour (00832): it went down, or bad
+ * What the forecast did to the price of a ride that waits for its hour (00835): it went down, or bad
  * weather is expected and the rider decides whether it goes up. It is read again whenever the detail reads
  * the ride (`ride` is another object). `onAnswered` reads the ride, whose price may be another one.
  */

@@ -278,7 +278,7 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     return;
   }
 
-  // The price of a ride for later (00832): its detail has the question. The home knows nothing of it yet.
+  // The price of a ride for later (00835): its detail has the question. The home knows nothing of it yet.
   if (isScheduledPriceNotice(data) && typeof data.ride_id === 'string') {
     router.push(`/ride/${data.ride_id}`);
     return;

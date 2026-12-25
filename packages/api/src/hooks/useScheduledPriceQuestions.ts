@@ -4,7 +4,7 @@ import { scheduledPriceService } from '../services/scheduled-price.service';
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Of a list of rides booked for later, the ones that wait for an answer about their price (00832). It is
+ * Of a list of rides booked for later, the ones that wait for an answer about their price (00835). It is
  * read again when the list is (`rides` is another array). When it cannot be read, what there was stays.
  */
 export function useScheduledPriceQuestions(rides: readonly { id: string }[]): ReadonlySet<string> {

@@ -9,7 +9,7 @@ const RIDER = '11111111-1111-4111-8111-111111111111';
 let rides: Row[] = [];
 let rpcs: string[] = [];
 let cancelAnswer: { status: number; body: unknown } = { status: 200, body: null };
-/** The weather of now, and what get_weather_surge_at (00830) answers for another hour. */
+/** The weather of now, and what get_weather_surge_at (00834) answers for another hour. */
 let weatherNow = 1;
 const NO_FORECAST = { status: 200, body: { multiplier: 1, source: 'none', condition: null } as unknown };
 let weatherAt = NO_FORECAST;
@@ -136,7 +136,7 @@ describe('the price is the one of its hour', () => {
   });
 });
 
-describe('and so is its weather (00830)', () => {
+describe('and so is its weather (00834)', () => {
   const ends = { pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
   const TUESDAY = '2026-12-29T14:00:00.000Z'; // the morning band: 1250
   /** Two prices are remembered for a moment by their hour: each case asks for another minute. */
@@ -164,7 +164,7 @@ describe('and so is its weather (00830)', () => {
     expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 1250, surge_multiplier: 1, weather_source: 'none' });
   });
 
-  it('says that the price can still follow the forecast only when the server says so (00832)', async () => {
+  it('says that the price can still follow the forecast only when the server says so (00835)', async () => {
     weatherAt = { status: 200, body: { multiplier: 1, source: 'none', condition: null, may_change: true } };
     expect((await price({ scheduled_at: another() })).weather_may_change).toBe(true);
     weatherAt = { status: 200, body: { multiplier: 1, source: 'none', condition: null, may_change: false } };

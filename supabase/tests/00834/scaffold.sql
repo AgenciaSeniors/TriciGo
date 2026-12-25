@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of migration 00830: what get_weather_surge_at() leans on, as in
+-- Scaffold of the rehearsal of migration 00834: what get_weather_surge_at() leans on, as in
 -- production after 00775 (get_weather_surge() and get_platform_config_numeric() are its bodies), with
 -- pg_cron and cron_http_post reduced to what the migration calls. Supabase's default privileges for
 -- the API roles are on, so what keeps clients out of the table is the migration's own REVOKE.

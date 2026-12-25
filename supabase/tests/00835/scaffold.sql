@@ -1,6 +1,6 @@
--- Scaffold of the rehearsal of migration 00832: the tables that its functions and the production bodies of
+-- Scaffold of the rehearsal of migration 00835: the tables that its functions and the production bodies of
 -- live-bodies.sql read, with what they call and is not under test reduced to the least. run.sh then loads
--- live-bodies.sql, triggers.sql and the real migration 00830. PostGIS is not needed: a point is a text and
+-- live-bodies.sql, triggers.sql and the real migration 00834. PostGIS is not needed: a point is a text and
 -- two of them are near when they are equal.
 SET client_min_messages = warning;
 

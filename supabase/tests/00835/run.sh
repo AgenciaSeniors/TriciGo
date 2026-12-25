@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Rehearsal of migration 00832 (the price of a scheduled ride follows the forecast), on the template's
+# Rehearsal of migration 00835 (the price of a scheduled ride follows the forecast), on the template's
 # contract. scaffold.sql has the tables, live-bodies.sql the functions of production that a change of
-# price goes through, triggers.sql their triggers; then the real 00830. tests.sql checks prices, questions,
+# price goes through, triggers.sql their triggers; then the real 00834. tests.sql checks prices, questions,
 # answers, notices and the job. In GREEN mode it also runs two sessions at once, negative proofs of the
 # migration's own assertions and a CRLF copy.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
@@ -30,9 +30,9 @@ run_tests() {
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
-M830="$(ls "$DIR"/../../migrations/00830_*.sql)" || { echo "00830 is missing"; exit 2; }
+M834="$(ls "$DIR"/../../migrations/00834_*.sql)" || { echo "00834 is missing"; exit 2; }
 # what every database of this rehearsal starts from; $1 runs psql on it
-base() { "$1" -f "$DIR/scaffold.sql" -f "$DIR/live-bodies.sql" -f "$DIR/triggers.sql" >/dev/null && "$1" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$M830" >/dev/null; }
+base() { "$1" -f "$DIR/scaffold.sql" -f "$DIR/live-bodies.sql" -f "$DIR/triggers.sql" >/dev/null && "$1" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$M834" >/dev/null; }
 base db || { echo "scaffold failed"; exit 2; }
 db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
@@ -82,9 +82,9 @@ if [ "$MIG" != none ]; then
       echo "$out" | grep -m1 ERROR
     fi
   }
-  neg "N1 without 00830 it is not applied" \
+  neg "N1 without 00834 it is not applied" \
     "DROP FUNCTION public.get_weather_surge_at(timestamptz)" \
-    "00832 needs 00739"
+    "00835 needs 00739"
   neg "N2 a body it does not know is not patched" \
     "CREATE OR REPLACE FUNCTION public.enforce_ride_update_columns() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'" \
     "enforce_ride_update_columns() is not the body"

@@ -74,7 +74,7 @@ export default defineConfig({
       // sync-weather (TG-168): the points of Havana and the multipliers; supabase-js replaced with
       // vi.mock, OpenWeather and wttr.in (fetch) stubbed, Deno stubbed.
       '../../supabase/functions/sync-weather/*.test.ts',
-      // sync-weather-forecast (00830): real handler; supabase-js mocked, fetch and Deno stubbed.
+      // sync-weather-forecast (00834): real handler; supabase-js mocked, fetch and Deno stubbed.
       '../../supabase/functions/sync-weather-forecast/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
