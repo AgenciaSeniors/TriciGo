@@ -32,12 +32,18 @@ broken "the limit of a number"               "X5"  's/^  c_per_phone CONSTANT in
 broken "the reduced name"                    "P1"  's/public._third_party_person_name\(u.full_name\) FROM/u.full_name FROM/'
 broken "the role of who is in already"       "A23" 's/^    WHERE NOT corporate_employees.is_active;/    ;/'
 broken "the push that cannot fail"           "P3"  's/^EXCEPTION WHEN OTHERS THEN/EXCEPTION WHEN division_by_zero THEN/'
+broken "the seven days"                      "I1a" "s/now\(\) \+ interval '7 days'/now() + interval '70 days'/"
+broken "the address of the push"             "P1a" 's#/functions/v1/send-push#/functions/v1/sendpush#'
+broken "the key of the push"                 "P1a" "s/, 'apikey', v_key\)/)/"
+broken "whose yes it was"                    "A12a" 's/ AND v_row.answered_by = v_uid THEN/ THEN/'
+broken "a function it calls"                 "does not exist" 's/_normalize_recipient_phone/_normalize_recipient_phones/'
 broken "the REVOKE on the table"             "has SELECT on business_invitations" 's/^REVOKE ALL ON public.business_invitations.*$//'
 broken "the REVOKE on a function"            "a client can call" 's/^REVOKE ALL ON FUNCTION public.answer_business_invitation.*$//'
 broken "the REVOKE on an inner function"     "a client can call" 's/^REVOKE ALL ON FUNCTION public._business_invitation_state.*$//'
 
 # ── Races: two real sessions. The first one keeps its transaction open until the second one waits. ──
-ANA=a0000000-0000-4000-8000-000000000001; GIL=10000000-0000-4000-8000-000000000007; A=aaaaaaaa-0000-4000-8000-00000000000a
+ANA=a0000000-0000-4000-8000-000000000001; BETO=b0000000-0000-4000-8000-000000000002; GIL=10000000-0000-4000-8000-000000000007
+A=aaaaaaaa-0000-4000-8000-00000000000a; ONE=77777777-0000-4000-8000-000000000001
 person() { echo "SELECT set_config('request.jwt.claim.sub', '$1', true); SET LOCAL ROLE authenticated;"; }
 # race FIRST SECOND -> the two transactions, the second one asked while the first is open.
 race() {
@@ -49,23 +55,35 @@ race() {
   db -v VERBOSITY=verbose -c "BEGIN; $2 COMMIT;" >"$TMP/second" 2>"$TMP/second.err"; wait "$first"
 }
 invite() { echo "$(person $ANA) SELECT public.create_business_invitation('$A', '$1');"; }
-races() {
-  fresh; apply "$MIG2" || { cat "$TMP/apply.err"; exit 1; }
-  db -c "INSERT INTO public.business_invitations (corporate_account_id, phone, role, status, invited_by)
-         SELECT '$A', '+5355' || lpad(n::text, 6, '0'), 'employee', 'revoked', '$ANA' FROM generate_series(1, 49) n" || exit 2
-  race "$(invite 50000007)" "$(invite 50000009)"
-  cp "$TMP/second.err" "$TMP/limit.err"; LAST="$(db -c "SELECT count(*) FROM public.business_invitations")"
-  db -c "DELETE FROM public.business_invitations; INSERT INTO public.business_invitations (id, corporate_account_id, phone, role, invited_by)
-         VALUES ('77777777-0000-4000-8000-000000000001', '$A', '+5350000007', 'employee', '$ANA')" || exit 2
-  race "$(person $ANA) SELECT public.revoke_business_invitation('77777777-0000-4000-8000-000000000001');" \
-       "$(person $GIL) SELECT public.answer_business_invitation('77777777-0000-4000-8000-000000000001', true);"
-  STAFF="$(db -c "SELECT count(*) FROM public.corporate_employees WHERE user_id = '$GIL'")"
-}
-MIG2="$MIG"; races
-[ "$LAST" = 50 ] && grep -q "muchas invitaciones hoy" "$TMP/limit.err" && echo "PASS two at once do not pass the limit of the day" || { echo "FAIL two at once leave $LAST invitations in a day: $(cat "$TMP/limit.err")"; bad=1; }
-[ "$STAFF" = 0 ] && grep -q "retiró esta invitación" "$TMP/second.err" && echo "PASS a yes that crosses with taking it back finds it canceled" || { echo "FAIL a yes that crosses with taking it back: $(cat "$TMP/second.err")"; bad=1; }
-# The two races see the locks: without them they fail.
-sed -E "s/ WHERE ca.id = p_account_id FOR NO KEY UPDATE;/ WHERE ca.id = p_account_id;/" "$MIG" > "$TMP/nolock.sql"; MIG2="$TMP/nolock.sql"; races
-[ "$LAST" = 51 ] && echo "PASS without the lock on the company the race passes the limit" || { echo "FAIL without the lock the race does not show: $LAST"; bad=1; }
+# One open invitation for Gil, sent by $1, and nobody else's.
+open_one() { db -c "DELETE FROM public.business_invitations; DELETE FROM public.corporate_employees WHERE user_id = '$GIL';
+  INSERT INTO public.business_invitations (id, corporate_account_id, phone, role, invited_by) VALUES ('$ONE', '$A', '+5350000007', 'employee', '$1')" || exit 2; }
+staff() { db -c "SELECT count(*) FROM public.corporate_employees WHERE user_id = '$GIL' AND is_active"; }
+YES="$(person $GIL) SELECT public.answer_business_invitation('$ONE', true);"
+BACK="$(person $ANA) SELECT public.revoke_business_invitation('$ONE');"
+use() { fresh; apply "$1" || { cat "$TMP/apply.err"; exit 1; }; }
+limit_race() { db -c "INSERT INTO public.business_invitations (corporate_account_id, phone, role, status, invited_by)
+    SELECT '$A', '+5355' || lpad(n::text, 6, '0'), 'employee', 'revoked', '$ANA' FROM generate_series(1, 49) n" || exit 2
+  race "$(invite 50000007)" "$(invite 50000009)"; LAST="$(db -c "SELECT count(*) FROM public.business_invitations")"; }
+revoke_first() { open_one $ANA; race "$BACK" "$YES"; }
+yes_first() { open_one $ANA; race "$YES" "$BACK"; STATE="$(db -c "SELECT status FROM public.business_invitations")"; }
+# What prepare_account_deletion does with the references of an account, and the end of it.
+delete_first() { open_one $BETO; race "SELECT 1 FROM public.users WHERE id = '$BETO' FOR UPDATE; SELECT public.anonymize_user_references('$BETO');" "$YES"
+  db -c "DELETE FROM public.users WHERE id = '$BETO'" 2>"$TMP/gone.err"; GONE=$?; }
+says() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1: $(cat "$TMP/second.err")"; bad=1; fi; }
+
+use "$MIG"; limit_race
+says "two at once do not pass the limit of the day" '[ "$LAST" = 50 ] && grep -q "muchas invitaciones hoy" "$TMP/second.err"'
+revoke_first; says "a yes that crosses with taking it back finds it canceled" '[ "$(staff)" = 0 ] && grep -q "retiró esta invitación" "$TMP/second.err"'
+yes_first; says "taking it back while they say yes finds them in" '[ "$(staff)" = 1 ] && [ "$STATE" = accepted ] && grep -q "ya aceptó" "$TMP/second.err"'
+delete_first; says "a yes that crosses with its sender deleting their account finds it over" '[ "$(staff)" = 0 ] && [ "$GONE" = 0 ] && grep -q "no es para este número\|ya venció" "$TMP/second.err"'
+# The races see each lock: without it they fail.
+nolock() { sed -E "$1" "$MIG" > "$TMP/nolock.sql"; cmp -s "$MIG" "$TMP/nolock.sql" && { echo "could not take a lock out" >&2; exit 2; }; use "$TMP/nolock.sql"; }
+nolock "s/ WHERE ca.id = p_account_id FOR NO KEY UPDATE;/ WHERE ca.id = p_account_id;/"; limit_race
+says "without the lock on the company the race passes the limit" '[ "$LAST" = 51 ]'
+nolock '/public.is_corp_admin\(i.corporate_account_id\)$/{n;s/  FOR UPDATE;/  ;/}'; yes_first
+says "without the lock of taking it back the race loses the yes" '[ "$STATE" = revoked ]'
+nolock 's/  WHERE i.id = p_invitation_id FOR KEY SHARE OF u;/  WHERE i.id = p_invitation_id;/'; delete_first
+says "without the lock on the sender the race leaves them in" '[ "$(staff)" = 1 ] && [ "$GONE" != 0 ]'
 [ "$bad" -eq 0 ] && echo PASS
 exit "$bad"

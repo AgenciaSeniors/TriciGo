@@ -13,12 +13,12 @@ CREATE FUNCTION cron.schedule(job_name text, schedule text, command text) RETURN
   INSERT INTO cron.job (jobname, schedule, command) VALUES (job_name, schedule, command)
   ON CONFLICT (jobname) DO UPDATE SET schedule = EXCLUDED.schedule, command = EXCLUDED.command RETURNING jobid $$;
 CREATE TABLE auth.users (id uuid PRIMARY KEY, phone text UNIQUE, phone_confirmed_at timestamptz);
-CREATE TABLE public.http_calls (n bigserial, label text, body jsonb);
+CREATE TABLE public.http_calls (n bigserial, label text, body jsonb, url text, headers jsonb);
 CREATE TABLE public.rpc_log (rpc text, target uuid, outcome text);
 REVOKE ALL ON public.http_calls, public.rpc_log FROM anon, authenticated;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT CASE WHEN current_setting('test.no_key', true) = 'x' THEN NULL ELSE 'key' END $$;
 CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb, body jsonb, timeout_milliseconds integer DEFAULT 5000) RETURNS bigint LANGUAGE sql AS $$
-  INSERT INTO public.http_calls (label, body) VALUES (p_jobname, body) RETURNING n $$;
+  INSERT INTO public.http_calls (label, body, url, headers) VALUES (p_jobname, body, url, headers) RETURNING n $$;
 CREATE FUNCTION public.log_rpc_attempt(p_rpc text, p_caller uuid, p_target uuid, p_outcome text, p_metadata jsonb) RETURNS void LANGUAGE sql AS $$
   INSERT INTO public.rpc_log VALUES (p_rpc, p_target, p_outcome) $$;
 REVOKE ALL ON FUNCTION public.get_service_role_key(), public.cron_http_post(text, text, jsonb, jsonb, integer), public.log_rpc_attempt(text, uuid, uuid, text, jsonb) FROM PUBLIC;

@@ -30,7 +30,8 @@
 --     decision of the admin (00843).
 --   * Errors carry a Spanish sentence, and a DETAIL that starts with corporate_ (see 00840).
 --
--- An ordinary company goes on adding its staff as today. Needs 00840 applied.
+-- An ordinary company goes on adding its staff as today. Needs 00840 applied, and the functions of
+-- 00598, 00635 and 00717: it checks them at the end.
 -- Rehearsal: supabase/tests/00842/run.sh.
 -- ============================================================
 
@@ -294,6 +295,9 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Indica si aceptas la invitación.', DETAIL = 'corporate_invitation_answer';
   END IF;
+  -- The sender's row first: if their account is being deleted, a yes waits, and finds it over.
+  PERFORM 1 FROM public.users u JOIN public.business_invitations i ON i.invited_by = u.id
+  WHERE i.id = p_invitation_id FOR KEY SHARE OF u;
   -- The same answer for one that does not exist and one for somebody else.
   SELECT * INTO v_row FROM public.business_invitations i
   WHERE i.id = p_invitation_id AND public._user_id_by_verified_phone(i.phone) = v_uid
@@ -382,7 +386,17 @@ DECLARE
   v_role text;
   v_priv text;
   v_fn   record;
+  v_need text;
 BEGIN
+  -- plpgsql does not look for what a body calls when it is created.
+  FOREACH v_need IN ARRAY ARRAY['public._business_pilot_enrolled(uuid)', 'public._user_id_by_verified_phone(text)',
+    'public._third_party_person_name(text)', 'public._normalize_recipient_phone(text)', 'public._normalize_cuban_phone(text)',
+    'public.is_corp_admin(uuid)', 'public.get_service_role_key()', 'public.cron_http_post(text,text,jsonb,jsonb,integer)',
+    'public.log_rpc_attempt(text,uuid,uuid,text,jsonb)'] LOOP
+    IF to_regprocedure(v_need) IS NULL THEN
+      RAISE EXCEPTION '00842: % does not exist', v_need;
+    END IF;
+  END LOOP;
   FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     FOREACH v_priv IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'] LOOP
       IF has_table_privilege(v_role, 'public.business_invitations', v_priv) THEN
