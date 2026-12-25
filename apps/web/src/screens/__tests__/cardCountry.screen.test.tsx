@@ -1,0 +1,190 @@
+// ============================================================
+// "País de la tarjeta" on tricigo.com (TG-491): NETOPIA was told "București, Romania" for everybody.
+//
+// The person who pays says the country. With an account it starts with the one of its phone; on
+// /recargar nobody's does, because the only phone on the page is of the person who receives.
+// ============================================================
+import { act, createElement, useState, type AnchorHTMLAttributes } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getField, press, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
+import i18n from 'i18next';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/wallet',
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: null, isAuthenticated: false, isLoading: false }) }));
+
+import CorporatePage from '@/app/profile/corporate/page';
+import RechargePage from '@/app/recargar/page';
+import WalletPage from '@/app/wallet/page';
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const COMPANY = {
+  id: '33333333-3333-4333-8333-333333333333', name: 'Hostal Sol', status: 'approved', created_by: USER,
+  monthly_budget_trc: 0, per_ride_cap_trc: 0, current_month_spent: 0,
+  allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null,
+};
+const MISSING = 'Elige el país de la tarjeta.';
+
+let backend: FakeSupabase;
+const payments = () => backend.calls('create-netopia-payment-intent');
+const country = () => document.querySelector<HTMLSelectElement>('select[autocomplete="billing country"]')!;
+const chosen = () => country().selectedOptions[0]?.textContent;
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  window.history.replaceState({}, '', '/wallet');
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  // /recargar is behind a flag.
+  backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
+  const account = { id: '22222222-2222-4222-8222-222222222222', user_id: USER, account_type: 'customer_cash', balance: 0, held_balance: 0 };
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(account.id));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
+  backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ id: 'e-1', role: 'admin', corporate_account_id: COMPANY.id, corporate_accounts: COMPANY }]));
+  backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
+  backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json([{ available: 1000, held: 0 }]));
+  backend.onPath('/rest/v1/rpc/get_corporate_employees', () => json([]));
+  backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
+  backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
+  backend.onFunction('resolve-recharge-recipient', () => json({ found: true, fullName: 'María P.' }));
+});
+
+describe('/wallet', { timeout: 30_000 }, () => {
+  async function open(phone: string | null) {
+    await backend.signIn({ id: USER, phone });
+    await renderScreen(WalletPage);
+    await typeInto(await waitFor(() => getField('Monto de recarga en USD')), '50');
+  }
+
+  it.each([['+5350000001', 'Cuba', 'CU'], ['+12025550140', 'Estados Unidos', 'US'], ['+59899123456', 'Uruguay', 'UY']])('starts with the country of the phone %s and pays with it', async (phone, name, code) => {
+    await open(phone);
+    await waitFor(() => expect(chosen()).toBe(name));
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, billing_country: code });
+  });
+
+  it('pays with the one the person changes it to', async () => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await selectOption(country(), 'ES');
+    expect(chosen()).toBe('España');
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
+  });
+
+  it('asks for it when the account has no phone: says so at the field and sends nothing', async () => {
+    await open(null);
+    expect(chosen()).toBe('Elige el país');
+    expect(screenText()).not.toContain(MISSING);
+    await press(getButton('Continuar al pago'));
+    expect(screenText()).toContain(MISSING);
+    expect(document.activeElement).toBe(country());
+    expect(country().getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(country().getAttribute('aria-describedby')!.split(' ')[1]!)?.textContent).toBe(MISSING);
+    expect(payments()).toHaveLength(0);
+    await selectOption(country(), 'MX');
+    expect(screenText()).not.toContain(MISSING);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX' });
+  });
+});
+
+// Every screen that asks uses this hook, in the web and in the apps.
+describe('two accounts on the same phone', () => {
+  it('does not offer the second one the country the first one chose', async () => {
+    let enter: (account: { id: string | null; phone: string | null }) => void = () => {};
+    function Recharge() {
+      const [account, setAccount] = useState<{ id: string | null; phone: string | null }>({ id: 'ana', phone: '+5350000001' });
+      enter = setAccount;
+      const { country: card, choose } = useCardCountry(account.id, account.phone);
+      return createElement('button', { onClick: () => choose('ES') }, card ?? 'none');
+    }
+    await renderScreen(Recharge);
+    const as = (id: string | null, phone: string | null) => act(async () => enter({ id, phone }));
+    expect(screenText()).toBe('CU');
+    await press(getButton('CU'));
+    expect(screenText()).toBe('ES');
+    await as(null, null);
+    expect(screenText()).toBe('none');
+    await as('beto', '+12025550140');
+    expect(screenText()).toBe('US');
+    await as('caro', null);
+    expect(screenText()).toBe('none');
+  });
+});
+
+describe('/profile/corporate', { timeout: 30_000 }, () => {
+  async function open(phone: string | null) {
+    await backend.signIn({ id: USER, phone });
+    await renderScreen(CorporatePage);
+    await press(await waitFor(() => getButton(i18n.t('web:corporate_recharge_btn'))));
+    await typeInto(document.getElementById(`recharge-${COMPANY.id}`) as HTMLInputElement, '100');
+  }
+
+  it('pays with the country of the card of the administrator', async () => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await selectOption(country(), 'PA');
+    await press(getButton(i18n.t('web:account.company_pay')));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ corporate_account_id: COMPANY.id, amount_usd: 100, billing_country: 'PA' });
+  });
+
+  it('asks for it with no phone', async () => {
+    await open(null);
+    await press(getButton(i18n.t('web:account.company_pay')));
+    expect(screenText()).toContain(MISSING);
+    expect(document.activeElement).toBe(country());
+    expect(payments()).toHaveLength(0);
+  });
+});
+
+describe('/recargar', { timeout: 30_000 }, () => {
+  const sent = () => backend.calls('create-netopia-recharge-intent');
+  async function fill() {
+    // Signed in with a Cuban phone, and the person who receives has another one: neither is the payer's card.
+    await backend.signIn({ id: USER, phone: '+5350000001' });
+    await renderScreen(RechargePage);
+    await waitFor(() => getButton('Realizar pago'));
+    await typeInto(getField('Teléfono del usuario a recargar'), '55550100');
+    await waitFor(() => expect(screenText()).toContain('Recargando a: María P.'));
+    await typeInto(getField('Monto a recargar (USD)'), '50');
+    await typeInto(getField('Tu nombre'), 'Ana Díaz');
+    await typeInto(getField('Tu email (para el comprobante)'), 'ana@example.com');
+  }
+
+  it('starts with none, and does not pay until the payer chooses it', async () => {
+    await fill();
+    expect(chosen()).toBe('Elige el país');
+    await press(getButton('Realizar pago'));
+    expect(screenText()).toContain(MISSING);
+    expect(document.activeElement).toBe(country());
+    expect(sent()).toHaveLength(0);
+
+    await selectOption(country(), 'US');
+    expect(screenText()).not.toContain(MISSING);
+    await press(getButton('Realizar pago'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', billing_country: 'US' });
+  });
+
+  it('offers the common countries first and then all of them, by name', async () => {
+    await renderScreen(RechargePage);
+    await waitFor(() => getButton('Realizar pago'));
+    const groups = [...country().querySelectorAll('optgroup')];
+    expect(groups.map((group) => group.label)).toEqual(['Países frecuentes', 'Todos los países']);
+    expect([...groups[0]!.querySelectorAll('option')].map((option) => option.textContent)).toEqual(
+      ['Cuba', 'Estados Unidos', 'España', 'México', 'Brasil', 'Italia', 'Canadá', 'Uruguay']);
+    expect(groups[1]!.querySelectorAll('option')).toHaveLength(243);
+    expect(document.querySelector('label[for="rec-country"]')?.textContent).toBe('País de la tarjeta');
+  });
+});

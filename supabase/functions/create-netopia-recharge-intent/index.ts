@@ -22,6 +22,7 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
+import { type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -68,10 +69,7 @@ async function callNetopiaCardStart(args: {
   notifyUrl: string;
   redirectUrl: string;
   language: string;
-  billing: {
-    email: string; phone: string; firstName: string; lastName: string;
-    city: string; country: number; countryName: string; state: string; postalCode: string; details: string;
-  };
+  billing: NetopiaBilling;
 }): Promise<NetopiaStartResponse> {
   const base = netopiaApiBase(args.env);
   const url = `${base}/payment/card/start`;
@@ -153,8 +151,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { phone, amount_usd, payer_email, payer_name } = (await req.json()) as {
+    const { phone, amount_usd, payer_email, payer_name, billing_country } = (await req.json()) as {
       phone?: string; amount_usd?: number; payer_email?: string; payer_name?: string;
+      /** TG-491: the country of the payer's card, ISO 3166-1 alpha-2. */
+      billing_country?: string;
     };
     // payer_name is shown in the recipient's email/push and the payer's receipt —
     // sanitize it (control chars, HTML metacharacters, length) before persisting.
@@ -170,6 +170,17 @@ Deno.serve(async (req) => {
     const amt = amount_usd as number;
     if (amt < MIN_USD) return J(400, { ok: false, error: 'amount_too_low', min_usd: MIN_USD });
     if (amt > MAX_USD) return J(400, { ok: false, error: 'amount_too_high', max_usd: MAX_USD });
+
+    // The country of the PAYER's card (TG-491). `phone` is of the person who receives, so it says
+    // nothing about the card: without a country chosen on the page, the payment does not start.
+    const cardCountry = payerCountry(billing_country, null);
+    if (!cardCountry.ok) {
+      // Only a page opened before the country was asked for sends none.
+      const detail = cardCountry.error === 'billing_country_required'
+        ? 'Vuelve a cargar la página para elegir el país de tu tarjeta.'
+        : cardCountry.detail;
+      return J(cardCountry.status, { ok: false, error: cardCountry.error, detail });
+    }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabase = createClient(supabaseUrl, getServiceKey());
@@ -251,24 +262,12 @@ Deno.serve(async (req) => {
       return J(500, { ok: false, error: 'db_error' });
     }
 
-    // Billing block: the cardholder is the PAYER (abroad), NOT the recipient — and we
-    // only collect the payer's email. Use a GENERIC billing name (the cardholder fills
-    // their real name on the NETOPIA card form). Deliberately NOT the recipient's real
-    // name: that would put it on the payer's hosted page and make this public EF a
-    // phone→full-name enumeration vector. Romania placeholders because the merchant is
-    // Romanian; the OFAC block already keeps Cuba out.
-    const billing = {
-      email: payer_email,
-      phone: '+40000000000',
-      firstName: 'TriciGo',
-      lastName: 'Recarga',
-      city: 'București',
-      country: 642, // ISO 3166-1 numeric for Romania
-      countryName: 'Romania',
-      state: 'București',
-      postalCode: '010000',
-      details: 'TriciGo wallet recharge',
-    };
+    // Billing block: the cardholder is the PAYER (abroad), NOT the recipient, with the name, the
+    // email and the country they wrote (TG-491). Deliberately nothing of the recipient: their name
+    // would go on the payer's hosted page and make this public EF a phone→full-name enumeration
+    // vector, and their phone is not the payer's.
+    const billing = netopiaBilling({ country: cardCountry.country, email: payer_email, phone: null, fullName: payerName });
+    console.log('[netopia] payer', { intent: intent.id, country: cardCountry.country.code, from: cardCountry.from, ...originHeaders(req.headers) });
 
     // Return URL: NETOPIA uses a single redirect (no ok/cancel distinction — the
     // real result arrives via the IPN). Land back on /recargar with a "processing"
@@ -301,7 +300,7 @@ Deno.serve(async (req) => {
 
     const paymentURL = netopiaResp.payment?.paymentURL;
     if (!paymentURL) {
-      const msg = netopiaResp.error?.message ?? netopiaResp.error?.code ?? 'NETOPIA did not return a paymentURL';
+      const msg = netopiaRefusal(netopiaResp.error);
       await supabase.from('payment_intents')
         .update({ status: 'failed', error_message: `netopia: ${msg}`, updated_at: new Date().toISOString() })
         .eq('id', intent.id);

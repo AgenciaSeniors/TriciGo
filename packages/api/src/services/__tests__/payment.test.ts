@@ -79,7 +79,7 @@ describe('paymentService', () => {
       error: 'region_unsupported',
       detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
     };
-    const REQUEST = { provider: 'netopia', userId: 'u1', amountUsd: 50 } as const;
+    const REQUEST = { provider: 'netopia', userId: 'u1', amountUsd: 50, billingCountry: 'ES' } as const;
 
     function answer(status: number, body: unknown) {
       Object.assign(mockSupabase, {
@@ -99,6 +99,13 @@ describe('paymentService', () => {
       expect((err as Error).message).toMatch(/^No se puede pagar con tarjeta desde tu país/);
       expect((err as Error).message).not.toMatch(/not available|region/i);
       expect(fetchMock).toHaveBeenCalledWith('https://project.example/functions/v1/create-netopia-payment-intent', expect.anything());
+    });
+
+    it('sends the country of the card the person chose (TG-491)', async () => {
+      const fetchMock = answer(200, { ok: true, intentId: 'i1', paymentURL: 'https://pay.example/1' });
+      await paymentService.createRechargeIntent(REQUEST);
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+      expect(JSON.parse(init.body)).toMatchObject({ billing_country: 'ES', amount_usd: 50 });
     });
 
     it('any other refusal keeps the server text and is not a region refusal', async () => {

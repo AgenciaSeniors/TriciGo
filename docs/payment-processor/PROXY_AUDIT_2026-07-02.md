@@ -106,6 +106,10 @@ WHERE key LIKE 'netopia_proxy_health%';   -- 'ok' | 'down' | 'unknown'
 
 ## Known debt
 
+- **The watchdog tests the tunnel from inside the VPS** (`127.0.0.1:13128`, with the VPS's own
+  secret), so it cannot see what a phone finds (TG-491, 2026-12-25). Proposal of an outside check:
+  [`2026-12-25-tg491-netopia-billing-country.md`](../superpowers/plans/2026-12-25-tg491-netopia-billing-country.md).
+
 - **B — browser fallback 403s the Cuban user.** Real fix is the in-app Stripe
   fallback (designed in `docs/superpowers/specs/2026-06-27-netopia-stripe-fallback-design.md`),
   blocked on Stripe KYC. Until then a proxy failure has no working in-app recovery

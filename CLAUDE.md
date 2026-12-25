@@ -629,6 +629,16 @@ COMMIT;
 
 El RPC es idempotente por `idempotency_key='stripe_recharge_<intent>'` — re-ejecución segura.
 
+### NETOPIA: el país de la tarjeta lo dice quien paga (TG-491, 2026-12-25)
+
+Hasta TG-491, las dos funciones que abren un pago le mandaban a NETOPIA «București, Romania» como dirección de todo el mundo, y un teléfono o un nombre inventados cuando la cuenta no tenía. Plan, con lo que hay que comprobar antes de desplegar: `docs/superpowers/plans/2026-12-25-tg491-netopia-billing-country.md`.
+
+- **En `billing` va el dato real o vacío, nunca un relleno** (`_shared/netopia-billing.ts`). Sin país el pago no empieza (422 `billing_country_required`).
+- **El país es el que la persona eligió en «País de la tarjeta».** Las apps instaladas no lo mandan: ahí sale del teléfono **confirmado** de quien paga. En `/recargar` se pregunta siempre, porque el único teléfono de la página es el de quien recibe.
+- **Una pantalla nueva que cobre con tarjeta** usa `CardCountryField` (`@tricigo/ui/CardCountry`) o `CardCountrySelect` (web), con `useCardCountry`. `billingCountry` es obligatorio en `createRechargeIntent`.
+- **La lista de países está dos veces:** `packages/utils/src/billingCountry.ts` y `supabase/functions/_shared/billing-country.ts`, iguales después de su primer comentario (`billing-country.test.ts`).
+- **La regla de región (`cf-ipcountry`) no se cambia sin la decisión de Eduardo.** Supabase documenta esa cabecera para los registros de su gateway, no para una función: la línea `[netopia] payer` de los registros dice qué llega.
+
 ### Mirror EF helpers: las Edge Functions duplican datasets de `@tricigo/utils`
 
 **Patrón verificado 2026-05-23.** Las Edge Functions corren en **Deno** y NO importan del package `@tricigo/utils` (TypeScript/Node). Cuando un dataset/helper se necesita en ambos lugares (frontend + EF), el patrón es **duplicar el archivo** con un comment cross-reference.

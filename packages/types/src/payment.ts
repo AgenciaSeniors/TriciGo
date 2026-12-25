@@ -98,6 +98,13 @@ export interface RechargeIntentRequest {
    */
   amountUsd: number;
   /**
+   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU"), as the form shows it
+   * to the person who pays: the one they chose, or the one of their phone it starts
+   * with. NETOPIA is told it as the billing country. The server refuses a
+   * code that is not in packages/utils/src/billingCountry.ts.
+   */
+  billingCountry: string;
+  /**
    * 'customer' credits the rider wallet (customer_cash).
    * 'tricicoin' credits the driver single-wallet (post-00300).
    * 'driver_quota' is a legacy alias preserved for back-compat with apps

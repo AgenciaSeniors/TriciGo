@@ -81,6 +81,10 @@ vi.mock('@tricigo/ui/EmptyState', async () => ({ EmptyState: (await import('./ta
 vi.mock('@tricigo/ui/ErrorState', async () => ({ ErrorState: (await import('./tabScreenStubs')).ErrorStateStub }));
 vi.mock('@tricigo/ui/StatusBadge', async () => ({ StatusBadge: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/RouteSummary', async () => ({ RouteSummary: (await import('./tabScreenStubs')).stub() }));
+vi.mock('@tricigo/ui/CardCountry', async () => {
+  const s = await import('./tabScreenStubs');
+  return { CardCountryField: s.stub(), CardCountryPicker: s.stub() };
+});
 vi.mock('@tricigo/ui/WalletMigrationBanner', async () => ({ WalletMigrationBanner: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/HistoryFilters', async () => {
   const { createElement: h } = await import('react');

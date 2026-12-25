@@ -12,11 +12,12 @@ import {
   RECHARGE_LIMITS,
 } from '@tricigo/utils';
 import { RechargePending } from '@/components/RechargePending';
+import { CardCountrySelect } from '@/components/CardCountrySelect';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 type Recipient = { found: boolean; fullName?: string };
 type ReturnStatus = 'ok' | 'cancel' | 'processing' | null;
-type Field = 'phone' | 'amount' | 'name' | 'email';
+type Field = 'phone' | 'amount' | 'name' | 'email' | 'country';
 type Provider = 'netopia' | 'stripe';
 
 const LIMITS = RECHARGE_LIMITS.customer;
@@ -58,6 +59,8 @@ export default function RechargePage() {
   const [amount, setAmount] = useState('');
   const [payerName, setPayerName] = useState('');
   const [email, setEmail] = useState('');
+  // The payer's, which nothing on this page says: the phone is of the person who receives (TG-491).
+  const [cardCountry, setCardCountry] = useState<string | null>(null);
   const [rate, setRate] = useState<number | null>(null);
   const [rateAgeH, setRateAgeH] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -183,6 +186,7 @@ export default function RechargePage() {
     amount: amountProblem ? t(`recharge.error_amount_${amountProblem}`, { ...LIMITS }) : null,
     name: payerName.trim().length >= 2 ? null : t('recharge.error_name'),
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : t('recharge.error_email'),
+    country: cardCountry ? null : t('common:wallet.card_country_required'),
   };
   // Leaving an empty field says nothing; trying to pay says everything.
   const leave = (field: Field, value: string) => {
@@ -195,9 +199,9 @@ export default function RechargePage() {
 
   async function handlePay() {
     setError(null);
-    const firstWrong = (['phone', 'amount', 'name', 'email'] as const).find((f) => problems[f]);
+    const firstWrong = (['phone', 'amount', 'name', 'email', 'country'] as const).find((f) => problems[f]);
     if (firstWrong || amountUsd === null || !recipient?.found) {
-      setTouched({ phone: true, amount: true, name: true, email: true });
+      setTouched({ phone: true, amount: true, name: true, email: true, country: true });
       if (lookupFailed) resolve(phone);
       if (firstWrong) document.getElementById(`rec-${firstWrong}`)?.focus();
       return;
@@ -205,7 +209,7 @@ export default function RechargePage() {
     setSubmitting(true);
     try {
       const { data, error: efErr } = await getSupabaseClient().functions.invoke(`create-${provider}-recharge-intent`, {
-        body: { phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim() },
+        body: { phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim(), billing_country: cardCountry },
       });
       // Prefer the server's own message. On a non-2xx it lives in the Response
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
@@ -490,13 +494,27 @@ export default function RechargePage() {
           <FieldError id="rec-email-error" text={shown('email')} />
         </div>
 
+        {/* 6 — the country of the payer's card */}
+        <div style={{ marginBottom: '1.4rem' }}>
+          <label htmlFor="rec-country" style={label}>{t('common:wallet.card_country')}</label>
+          <div style={fieldWrap('country', !!shown('country'))}>
+            <CardCountrySelect
+              id="rec-country" value={cardCountry} onChange={setCardCountry}
+              onFocus={() => setFocused('country')} onBlur={() => setFocused(null)}
+              aria-invalid={!!shown('country')} aria-describedby="rec-country-hint rec-country-error" style={inputBare}
+            />
+          </div>
+          <p id="rec-country-hint" style={{ ...helper, lineHeight: 1.45 }}>{t('common:wallet.card_country_hint')}</p>
+          <FieldError id="rec-country-error" text={shown('country')} />
+        </div>
+
         {error && (
           <p role="alert" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--error, #d14343)', fontSize: '0.86rem', marginBottom: '0.85rem', fontWeight: 600 }}>
             <IconX /> {error}
           </p>
         )}
 
-        {/* 5 — pay */}
+        {/* 7 — pay */}
         <button
           onClick={handlePay} disabled={submitting || resolving}
           onMouseEnter={() => setBtnHover(true)} onMouseLeave={() => setBtnHover(false)}
@@ -515,7 +533,7 @@ export default function RechargePage() {
           {submitting ? `${t('recharge.pay')}…` : t('recharge.pay')}
         </button>
 
-        {/* 6 — who takes the payment and with which cards */}
+        {/* 8 — who takes the payment and with which cards */}
         <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'var(--text-tertiary)', fontSize: '0.78rem', margin: '1rem 0 0' }}>
           <span style={{ flexShrink: 0, display: 'flex' }}><IconLock /></span> {t(`recharge.paid_with_${provider}`)}
         </p>

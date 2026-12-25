@@ -1,0 +1,114 @@
+// ============================================================
+// Who NETOPIA is told is paying (TG-491).
+//
+// Until TG-491 every payment carried "București, Romania", a Romanian phone
+// when the account had none and "TriciGo User" when it had no name. Now each
+// field is the payer's own or empty: a processor decides on these data (risk,
+// disputes, sanctions), so nothing here is ever made up.
+//
+// Used by create-netopia-payment-intent (someone signed in tops up their own
+// wallet or their company's) and create-netopia-recharge-intent (/recargar:
+// someone abroad tops up another person's).
+//
+// Pure module with no remote imports, so packages/api's vitest runs its test.
+// ============================================================
+
+import { type BillingCountry, billingCountry, countryOfPhone } from './billing-country.ts';
+
+/** `order.billing` of NETOPIA's /payment/card/start. */
+export interface NetopiaBilling {
+  email: string;
+  phone: string;
+  firstName: string;
+  lastName: string;
+  city: string;
+  /** ISO 3166-1 numeric. */
+  country: number;
+  countryName: string;
+  state: string;
+  postalCode: string;
+  details: string;
+}
+
+export type PayerCountry =
+  /** `form`: the screen sent it. It can be the one of the phone it starts with, which the person saw. */
+  | { ok: true; country: BillingCountry; from: 'form' | 'phone' }
+  | { ok: false; status: 400 | 422; error: 'invalid_billing_country' | 'billing_country_required'; detail: string };
+
+/**
+ * The country of the card: the one the person chose or, from an app that does
+ * not ask yet, the one of the phone their account confirmed. With neither, the
+ * payment does not start and the answer says what to do.
+ *
+ * `phone` is only ever the PAYER's: /recargar passes null, because the only
+ * number it has is of the person who receives.
+ */
+export function payerCountry(chosen: unknown, phone: string | null): PayerCountry {
+  if (chosen !== undefined && chosen !== null) {
+    const country = billingCountry(chosen);
+    return country
+      ? { ok: true, country, from: 'form' }
+      : { ok: false, status: 400, error: 'invalid_billing_country', detail: 'Elige el país de tu tarjeta en la lista.' };
+  }
+  const country = billingCountry(countryOfPhone(phone));
+  return country
+    ? { ok: true, country, from: 'phone' }
+    : {
+      ok: false,
+      status: 422,
+      error: 'billing_country_required',
+      // For an installed app, which does not ask: it shows this as it comes, on one line. The web does ask.
+      detail: 'Elige el país de tu tarjeta en tricigo.com.',
+    };
+}
+
+/** The phone an account proved by a code, with its "+", or null: `users.phone` does not prove anything (00599). */
+export function confirmedPhone(user: { phone?: string | null; phone_confirmed_at?: string | null }): string | null {
+  const digits = (user.phone ?? '').replace(/\D/g, '');
+  return digits && user.phone_confirmed_at ? `+${digits}` : null;
+}
+
+export function netopiaBilling(payer: {
+  country: BillingCountry;
+  email: string;
+  phone: string | null;
+  fullName: string | null | undefined;
+}): NetopiaBilling {
+  const [firstName = '', ...rest] = (payer.fullName ?? '').trim().split(/\s+/);
+  return {
+    email: payer.email,
+    phone: payer.phone ?? '',
+    firstName,
+    lastName: rest.join(' '),
+    // We ask nobody for their address: the phone says a country, not a city.
+    city: '',
+    country: payer.country.numeric,
+    countryName: payer.country.name.en,
+    state: '',
+    postalCode: '',
+    details: 'TriciGo wallet recharge',
+  };
+}
+
+/**
+ * What the function can see of where a payment comes from, for its log: the
+ * country in cf-ipcountry and the NAMES of the headers one could be in, never
+ * their values (they carry the address). Supabase documents that header for the
+ * logs of its gateway and does not say that a function receives it, and the rule
+ * that refuses some countries reads it. Anybody can send headers to /recargar,
+ * so nothing goes in as it comes: a code of two characters, and short names.
+ */
+export function originHeaders(headers: Headers): { ipcountry: string | null; names: string[] } {
+  const country = headers.get('cf-ipcountry');
+  return {
+    ipcountry: country === null || /^[A-Za-z0-9]{2}$/.test(country) ? country : 'other',
+    names: [...headers.keys()].filter((name) => /^(cf|x|sb|true|cdn|cloudfront)-[a-z-]{1,30}$/.test(name)).sort().slice(0, 25),
+  };
+}
+
+/** NETOPIA's refusal of a payment with the fields it complains about, by name and never by value. */
+export function netopiaRefusal(error: { code?: string; message?: string; details?: Array<{ field?: string }> } | undefined): string {
+  const message = error?.message ?? error?.code ?? 'NETOPIA did not return a paymentURL';
+  const fields = (error?.details ?? []).map((detail) => detail?.field).filter(Boolean);
+  return fields.length ? `${message} (${fields.join(', ')})` : message;
+}

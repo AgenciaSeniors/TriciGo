@@ -16,6 +16,9 @@ contrato.
 
 - **Entrada:** el cuerpo de `RechargeIntentRequest` (`packages/types/src/payment.ts`),
   serializado como `{ user_id, amount_cup, recharge_type, corporate_account_id? }`.
+  Desde TG-491 lleva también `billing_country` (ISO 3166-1 alfa-2, el país de la
+  tarjeta que eligió quien paga). NETOPIA lo exige o lo saca del teléfono
+  confirmado; un proveedor que pida el país en su propia página puede ignorarlo.
 - **Debe:**
   1. Validar: JWT del caller (`auth.uid()` = `user_id` o admin), región (bloqueo
      OFAC por `cf-ipcountry`), monto contra `X_min_recharge_cup` /

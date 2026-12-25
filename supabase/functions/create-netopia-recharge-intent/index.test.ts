@@ -53,7 +53,7 @@ afterEach(() => { vi.useRealTimers(); expect(unexpected).toEqual([]); });
 function call(body: Row = {}, headers: Record<string, string> = {}) {
   return handler(new Request('https://example.supabase.co/functions/v1/create-netopia-recharge-intent', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.7, 192.0.2.1', ...headers },
-    body: JSON.stringify({ phone: '+5355550101', amount_usd: 25, payer_name: 'Test Payer', payer_email: 'payer@example.com', ...body }),
+    body: JSON.stringify({ phone: '+5355550101', amount_usd: 25, payer_name: 'Test Payer', payer_email: 'payer@example.com', billing_country: 'ES', ...body }),
   }));
 }
 async function rejected(status: number, error: string, body: Row = {}, headers?: Record<string, string>) {
@@ -119,7 +119,7 @@ describe('create-netopia-recharge-intent handler', () => {
     const init = net.mock.calls[0][1]!;
     expect(init.method).toBe('POST');
     expect(init.headers).toMatchObject({ Authorization: 'test-api-key', 'Content-Type': 'application/json' });
-    const billing = { email: 'payer@example.com', phone: '+40000000000', firstName: 'TriciGo', lastName: 'Recarga', city: 'București', country: 642, countryName: 'Romania', state: 'București', postalCode: '010000', details: 'TriciGo wallet recharge' };
+    const billing = { email: 'payer@example.com', phone: '', firstName: 'Test', lastName: 'Payer', city: '', country: 724, countryName: 'Spain', state: '', postalCode: '', details: 'TriciGo wallet recharge' };
     expect(JSON.parse(String(init.body))).toEqual({
       config: { notifyUrl: 'https://example.supabase.co/functions/v1/process-netopia-webhook', redirectUrl: 'https://tricigo.com/recargar?status=processing&intent=payment_intents-1', language: 'es' },
       payment: { options: { installments: 0, bonus: 0 }, instrument: { type: 'card' }, data: {} },
@@ -127,5 +127,43 @@ describe('create-netopia-recharge-intent handler', () => {
         products: [{ name: 'TriciGo wallet recharge', code: 'WALLET_RECHARGE', category: 'service', price: 25.75, vat: 0 }], data: { tricigo_intent_id: 'payment_intents-1' } },
     });
     expect(String(init.body)).not.toContain('Ana Private Surname');
+    // Nor the recipient's phone as if it were the payer's.
+    expect(String(init.body)).not.toContain('5355550101');
+  });
+
+  // TG-491: the number on the form is of the person who receives.
+  it('never takes the country from the recipient\'s phone', async () => {
+    await rejected(422, 'billing_country_required', { billing_country: undefined });
+    expect(db.rpc).not.toHaveBeenCalled();
+    // A page that was open from before does not have the field.
+    expect(await (await call({ billing_country: undefined })).json()).toMatchObject({ detail: 'Vuelve a cargar la página para elegir el país de tu tarjeta.' });
+  });
+  it.each(['', 'España', 'es', 724, null])('does not start with %j as the country', async billing_country => {
+    await rejected(billing_country === null ? 422 : 400, billing_country === null ? 'billing_country_required' : 'invalid_billing_country', { billing_country });
+  });
+  it.each([['CU', 192, 'Cuba'], ['US', 840, 'United States'], ['RO', 642, 'Romania']])('sends the country the payer chose: %s', async (billing_country, country, countryName) => {
+    expect((await call({ billing_country })).status).toBe(200);
+    const { order } = JSON.parse(String(net.mock.calls[0][1]!.body));
+    expect(order.billing).toMatchObject({ country, countryName, phone: '', city: '' });
+    expect(order.shipping).toEqual(order.billing);
+  });
+  it.each(['CU', 'IR', 'KP', 'SY'])('still refuses a request the gateway marks as %s', async region => {
+    await rejected(451, 'region_unsupported', {}, { 'cf-ipcountry': region });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+  it('keeps which fields NETOPIA refused', async () => {
+    net.mockResolvedValueOnce(Response.json({ error: { code: '99', message: 'Validation error', details: [{ field: 'order.billing.phone' }] } }, { status: 400 }));
+    expect((await call()).status).toBe(502);
+    expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Validation error (order.billing.phone)' });
+  });
+  it('logs which headers say where a request comes from, and nobody\'s data', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await call({}, { 'cf-connecting-ip': '203.0.113.7' });
+      expect(log).toHaveBeenCalledWith('[netopia] payer', { intent: 'payment_intents-1', country: 'ES', from: 'form', ipcountry: null, names: ['cf-connecting-ip', 'x-forwarded-for'] });
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/203\.0\.113\.7|payer@example|Test Payer|5355550101/);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
