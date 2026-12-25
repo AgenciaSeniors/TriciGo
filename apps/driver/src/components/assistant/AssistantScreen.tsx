@@ -11,7 +11,7 @@ import {
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
-import { useVoice } from '@tricigo/ui/character';
+import { useCharacter } from '@tricigo/ui/character';
 import { Text } from '@tricigo/ui/Text';
 import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
@@ -22,7 +22,7 @@ import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { isFinishedTripStatus } from '@/utils/rideActionOutcome';
 import { ActionCard, factsOutsideTheCard } from './ActionCard';
-import { CharacterStage, type StageMode } from './CharacterStage';
+import { CharacterStage } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
@@ -37,9 +37,6 @@ const REGISTRATION_ROUTES: Partial<Record<Destination, string>> = { documents: '
 const EMERGENCY_GUIDE = 'guia/seguridad/ayuda';
 
 const appLocale = (language: string): AssistantLocale => (language.startsWith('en') ? 'en' : language.startsWith('pt') ? 'pt' : 'es');
-/** How long the mouth moves for a text of this length. */
-const talkingMs = (text: string) => Math.min(Math.max(text.length * 55, 2500), 6200);
-
 /**
  * La Piquera (TG-38). First the street with the four; then the one the driver chose, in their city,
  * with what matters of the account and a place to ask. `registering` is the same screen inside the
@@ -115,20 +112,6 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
 
   const headline = useMemo(() => (mine ? assistantHeadline(mine) : access === 'loading' ? null : assistantHeadline({})), [mine, access]);
 
-  // The character -------------------------------------------------------------------------------
-  const [arrived, setArrived] = useState(false);
-  const [talkingUntil, setTalkingUntil] = useState(0);
-  const [, wake] = useState(0);
-  const spoken = exchange ? exchange.answer?.text ?? (exchange.status === 'waiting' ? '' : exchange.id) : headline ? headline.kind : '';
-  useEffect(() => {
-    if (!spoken || !arrived) return;
-    const ms = talkingMs(exchange?.answer?.text ?? '');
-    setTalkingUntil(Date.now() + ms);
-    const id = setTimeout(() => wake((n) => n + 1), ms + 20);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each thing said
-  }, [spoken, arrived]);
-  const mood = exchange ? (exchange.answer?.mood ?? (exchange.status === 'answered' ? 'normal' : 'serious')) : headline?.mood ?? 'normal';
   // The field -----------------------------------------------------------------------------------
   const [draft, setDraft] = useState('');
   const [typing, setTyping] = useState(false);
@@ -138,28 +121,15 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
     return () => { show.remove(); hide.remove(); };
   }, []);
 
-  // The voice -----------------------------------------------------------------------------------
-  // The recording is always the same: it is for who has just come, with nothing serious to hear and no
-  // trip to attend. There is only one language of it.
-  const { speaking, mouth, say, stop } = useVoice(VOICES);
+  // The character -------------------------------------------------------------------------------
+  const said = exchange ? exchange.answer?.text ?? (exchange.status === 'waiting' ? '' : exchange.id) : headline ? headline.kind : '';
+  const mood = exchange ? (exchange.answer?.mood ?? (exchange.status === 'answered' ? 'normal' : 'serious')) : headline?.mood ?? 'normal';
+  // Nobody is heard over a trip that needs the driver.
   const onRoad = useDriverRideStore((state) => state.incomingRequests.length > 0 || (!!state.activeTrip && !isFinishedTripStatus(state.activeTrip.status)));
-  const canSpeak = arrived && !!mine && !closed && mood !== 'serious' && !exchange && !typing && !onRoad && appLocale(i18n.language) === 'es';
-  useEffect(() => { if (!canSpeak) stop(); }, [canSpeak, stop]);
-  const due = useRef(chosen);
-  const known = arrived && !!headline;
-  useEffect(() => {
-    if (!due.current || !known) return;
-    // Now or never: nobody starts to talk later, when the driver is doing something else.
-    due.current = false;
-    if (!canSpeak) return;
-    let here = true;
-    AccessibilityInfo.isScreenReaderEnabled().then((reader) => { if (here && !reader) say(character); }, () => {});
-    return () => { here = false; };
-  }, [known, canSpeak, character, say]);
-  const talking = Date.now() < talkingUntil;
-  // Who can be heard does not move the mouth in silence.
-  const mode: StageMode = !arrived ? 'arrive' : exchange?.status === 'waiting' ? 'think' : speaking ? 'talk' : mood === 'serious' ? 'serious'
-    : talking ? (mood === 'glad' ? 'glad' : canSpeak ? 'idle' : 'talk') : 'idle';
+  const { mode, voice, canSpeak, toggle, onArrived } = useCharacter({
+    id: character, recordings: VOICES, chosen, ready: !!headline, said, text: exchange?.answer?.text ?? '', mood, waiting: exchange?.status === 'waiting',
+    quiet: !mine || closed || !!exchange || typing || onRoad || appLocale(i18n.language) !== 'es',
+  });
 
   const scroll = useRef<ScrollView>(null);
   const waiting = exchange?.status === 'waiting';
@@ -194,7 +164,7 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
       <KeyboardAwareView>
         {/* Hidden and not removed: the character does not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
-          <CharacterStage character={character} mode={mode} height={stage} onArrived={() => setArrived(true)} voice={speaking ? { mouth, text: speaking } : undefined} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
+          <CharacterStage character={character} mode={mode} height={stage} onArrived={onArrived} voice={voice} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
         </View>
         <ScrollView
           ref={scroll}
@@ -256,7 +226,7 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
       </View>
       {canSpeak ? (
         <View style={{ position: 'absolute', top: insets.top + 6, right: 12 }}>
-          <RoundButton onStage icon={speaking ? 'stop' : 'volume-high'} label={speaking ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} onPress={() => (speaking ? stop() : say(character))} />
+          <RoundButton onStage icon={voice ? 'stop' : 'volume-high'} label={voice ? t('assistant.voice_stop') : t('assistant.voice_play', { name })} onPress={toggle} />
         </View>
       ) : null}
     </SafeAreaView>
