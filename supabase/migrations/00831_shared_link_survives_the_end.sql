@@ -17,10 +17,11 @@
 --      carries no link, and the screens show the button only when there is one.
 --   2. set_share_token_expiry also covers a link made after the ride ended. The apps can make one with
 --      the finished ride still on screen (Centro de seguridad), and with no expiry it never closed.
---      Until now a completed ride always had one, so this was only possible on a canceled ride.
+--      The ones made before this migration, if there are any, get their 48 hours from the end, too.
 --
--- MONEY: nothing changes. The line is the only one of complete_ride_and_pay that is not the same, and
---   the rehearsal compares every row and the answer with those of the body before.
+-- MONEY: nothing changes. It is one line of complete_ride_and_pay, behind the md5 of the body, and
+--   v_share_token is used only for the ride's own column and the answer. The rehearsal also charges
+--   each kind of ride with both bodies and compares every row.
 --
 -- Not touched: a ride that loses its driver and is accepted again still gets a link if it has none
 --   (generate_share_token_on_accept), also when the rider had closed it.
@@ -29,7 +30,8 @@
 -- complete_ride_and_pay has to start from the body this one leaves, and keep its line marked 00831.
 --
 -- IDEMPOTENT. LOCKS: rides, for the trigger (SHARE ROW EXCLUSIVE); gives way after 500 ms: run it again.
--- ROLLBACK: patch the line back, and run the function and the trigger of 00135 again.
+-- ROLLBACK: patch the line back, and run the function and the trigger of 00135 again. The expiry written
+--   on the rides that had none stays: a link of an ended ride was never meant to last.
 -- Rehearsal: supabase/tests/00831/run.sh
 -- ============================================================
 
@@ -107,6 +109,17 @@ CREATE OR REPLACE TRIGGER trg_set_share_token_expiry
   BEFORE UPDATE OF status, share_token ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.set_share_token_expiry();
 
+-- The ones already open for ever. Expected: none, or a few.
+UPDATE public.rides
+SET share_token_expires_at = COALESCE(completed_at, canceled_at, now()) + INTERVAL '48 hours'
+WHERE status IN ('completed', 'canceled', 'disputed')
+  AND share_token IS NOT NULL AND share_token_expires_at IS NULL;
+
+COMMENT ON COLUMN public.rides.share_token_expires_at IS
+  'When the shared link of the ride stops working: 48 hours after the end, or after the link was made if the ride had already ended (00135, 00831). Stamped by trg_set_share_token_expiry. NULL while the ride goes on.';
+COMMENT ON FUNCTION public.set_share_token_expiry() IS
+  'Stamps rides.share_token_expires_at = now() + 48 hours when a ride with a shared link ends, or when a ride that already ended gets one (00135, 00831).';
+
 -- ── Checks: abort the whole migration if anything did not land ──
 DO $check$
 DECLARE
@@ -135,6 +148,11 @@ BEGIN
         AND t.tgqual IS NULL
         AND t.tgfoid = 'public.set_share_token_expiry()'::regprocedure) IS DISTINCT FROM 'share_token,status' THEN
     RAISE EXCEPTION '00831 check: the trigger of the 48 hours is not as expected';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.rides WHERE status IN ('completed', 'canceled', 'disputed')
+             AND share_token IS NOT NULL AND share_token_expires_at IS NULL) THEN
+    RAISE EXCEPTION '00831 check: a ride that ended still has a link with no end';
   END IF;
 END
 $check$;
