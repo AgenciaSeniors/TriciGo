@@ -127,21 +127,15 @@ function ApplicationStatus({ userId }: { userId?: string }) {
           return;
         }
         setDriverStatus(profile.status);
-        setRejectionReason(null);
         setSuspensionReason(profile.status === 'suspended'
           ? (profile as { suspended_reason?: string }).suspended_reason ?? null : null);
-        if (profile.status === 'rejected') {
-          const { getSupabaseClient } = await import('@tricigo/api');
-          if (!current()) return;
-          const { data: actions } = await getSupabaseClient()
-            .from('admin_actions')
-            .select('reason')
-            .eq('target_id', profile.id)
-            .eq('action', 'reject_driver')
-            .order('created_at', { ascending: false })
-            .limit(1);
-          if (current()) setRejectionReason(actions?.[0]?.reason ?? null);
+        if (profile.status !== 'rejected') {
+          setRejectionReason(null);
+          return;
         }
+        // A read that fails keeps the reason on screen (the catch below).
+        const reason = await driverService.getMyRejectionReason();
+        if (current()) setRejectionReason(reason);
       } catch {
         // Keep the previous application on screen until a successful read.
       } finally {

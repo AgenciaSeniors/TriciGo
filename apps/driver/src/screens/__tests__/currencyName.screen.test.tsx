@@ -144,7 +144,9 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
       restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
+    // A ride has one currency (TG-102): "(= 300 TriciCoin)" is only for a ride in CUP.
+    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
+    expect(screenText()).not.toContain('(= ');
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
   }, 30000);
 });

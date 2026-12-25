@@ -74,7 +74,7 @@ const RIDE = () => ({
 
 let backend: FakeSupabase;
 const marker = () => document.querySelector('[data-testid="tracking-map"]')?.getAttribute('data-driver') ?? '';
-const positionCalls = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/get_driver_position').length;
+const positionCalls = () => backend.requests.filter((r) => r.path === '/rest/v1/rpc/get_driver_position_v2').length;
 
 beforeEach(async () => {
   status = 'in_progress';
