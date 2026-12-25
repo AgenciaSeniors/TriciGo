@@ -8,12 +8,13 @@
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
-//        · Maps URL con la ubicación reportada, o «Ubicación: no disponible»
+//        · Maps URL con la ubicación reportada, o «Ubicación no disponible»
 //          si la app no tenía posición (o mandó 0,0, donde cae una posición
 //          que falta)
 //        · Conductor y placa, solo si el que pide ayuda es el pasajero del
 //          viaje (de la base, no del request)
-//        · Ride ID para referencia, solo si el que pide ayuda es parte del viaje
+//      El id del viaje no va en el texto (TG-3): queda en `sms_log`, solo si el
+//      que pide ayuda es parte del viaje.
 //   4. Devuelve un resumen `{ contacts_notified, sms_sids }`.
 //
 // La razón para esta función dedicada (en vez de llamar send-sms desde
@@ -29,7 +30,7 @@
 // a los números que pusiera en sus contactos de confianza.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
-import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
+import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
 import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { buildSosSmsBody, cleanSmsField, smsPersonName, validCoordinates } from '../_shared/sos-message.ts';
@@ -122,10 +123,8 @@ Deno.serve(async (req) => {
         lookup = await admin.from('rides').select('id, customer_id, driver_id')
           .eq('id', body.ride_id).maybeSingle<RideContext>();
       }
-      if (lookup.error) {
-        return new Response(JSON.stringify({ error: 'Ride lookup failed' }),
-          { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
-      }
+      // The ride only adds who is driving. Without it the SOS still goes out.
+      if (lookup.error) console.error('[broadcast-emergency] ride lookup failed:', lookup.error.message);
       ride = lookup.data;
       if (ride?.customer_id === user.id && ride.requester_rides_along === false) {
         return new Response(JSON.stringify({ success: true, contacts_notified: 0 }),
@@ -138,6 +137,8 @@ Deno.serve(async (req) => {
       .eq('user_id', user.id)
       .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
+      // Nobody was texted, so the next tap must not wait out the minute.
+      await refundRateLimit(`broadcast-emergency:${user.id}`, 60 * 1000, rl.source);
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }
@@ -160,7 +161,6 @@ Deno.serve(async (req) => {
       .from('users').select('full_name').eq('id', user.id).maybeSingle();
     let driverName: string | null = null;
     let vehiclePlate: string | null = null;
-    let rideRef: string | null = null;
     let rideId: string | undefined;
     if (ride) {
       let driverUserId: string | null = null;
@@ -173,7 +173,6 @@ Deno.serve(async (req) => {
       const isDriver = !!driverUserId && driverUserId === user.id;
       if (isPassenger || isDriver) {
         rideId = ride.id;
-        rideRef = ride.id.slice(0, 8);
         // The passenger's contacts need to know who is driving. The driver's
         // contacts get the driver's own name as the sender, as before.
         if (isPassenger && ride.driver_id && driverUserId) {
@@ -197,7 +196,6 @@ Deno.serve(async (req) => {
       riderName: smsPersonName(caller?.full_name),
       driverName,
       vehiclePlate,
-      rideRef,
     }, locale);
     const sendSmsUrl = `${supabaseUrl}/functions/v1/send-sms`;
 

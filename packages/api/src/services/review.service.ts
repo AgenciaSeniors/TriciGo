@@ -11,6 +11,7 @@ import type {
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { validate, submitReviewSchema } from '../schemas';
+import { AppError, AuthError, NetworkError, isPostgrestTransportError, isServerUnavailable, isTokenRefused } from '../errors';
 
 export const reviewService = {
   /**
@@ -50,15 +51,21 @@ export const reviewService = {
     // Any "throw" path means we have exhausted all 3 layers AND there's no
     // existing review server-side — a real failure the caller must report.
 
+    // The last read below got no answer: nothing is known about the review.
+    let readUnanswered = false;
     const findExistingReview = async (): Promise<Review | null> => {
+      readUnanswered = false;
       try {
-        const { data, error } = await supabase
+        const { data, error, status } = await supabase
           .from('reviews')
           .select('*')
           .eq('ride_id', validParams.ride_id)
           .eq('reviewer_id', validParams.reviewer_id)
           .maybeSingle();
-        if (error) return null;
+        if (error) {
+          readUnanswered = isPostgrestTransportError(error) || isServerUnavailable(error, status);
+          return null;
+        }
         return data as Review | null;
       } catch {
         return null;
@@ -87,9 +94,10 @@ export const reviewService = {
 
     // Layer 2 + 3: retry loop with duplicate-key recovery
     let lastErr: unknown = null;
+    let unavailable = false;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const { data, error } = await supabase
+        const { data, error, status } = await supabase
           .from('reviews')
           .insert({
             ride_id: validParams.ride_id,
@@ -149,8 +157,11 @@ export const reviewService = {
           }
         }
         lastErr = error;
+        // A duplicate that could not be read back is not a rejection (TG-334).
+        unavailable = isServerUnavailable(error, status) || (isDuplicateError(error) && readUnanswered);
       } catch (err) {
         lastErr = err;
+        unavailable = false;
         // Network exception during INSERT. Before next retry, check if the
         // review now exists — the failed call may have actually succeeded.
         const recovered = await findExistingReview();
@@ -175,6 +186,10 @@ export const reviewService = {
     const errStr = (() => {
       try { return JSON.stringify(lastErr); } catch { return String(lastErr); }
     })();
+    // Nothing answered: the offline queue keeps it and sends it later (TG-334).
+    if (isPostgrestTransportError(lastErr as { code?: string; message?: string })) throw new NetworkError();
+    if (isTokenRefused((lastErr ?? {}) as { code?: string })) throw new AuthError();
+    if (unavailable) throw new AppError(errStr, 'SERVER_UNAVAILABLE', 503);
     throw new Error(`submitReview failed after 3 attempts: ${errStr}`);
   },
 

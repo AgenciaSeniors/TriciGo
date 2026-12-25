@@ -104,7 +104,7 @@ function SelectField({
             borderColor: midnightEmber.map.line.hairline,
           }}
         >
-          <ScrollView nestedScrollEnabled style={{ maxHeight: 192 }}>
+          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 192 }}>
             {options.map((opt) => (
               <Pressable
                 key={opt.value}

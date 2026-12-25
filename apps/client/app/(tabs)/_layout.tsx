@@ -34,6 +34,8 @@ export default function TabLayout() {
               paddingTop: 8,
               height: tabBarHeight(flowStep, route.name, insets.bottom),
             },
+        // A name has 72 points in a bar of 360: with large text they read "Mis via…" and "TriciCo…".
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',
           fontSize: 11,

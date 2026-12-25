@@ -11,6 +11,7 @@ import { makeTimeoutFetch } from './timeoutFetch';
 import { makeSessionRecovery } from './sessionRecovery';
 import { captureWebLockManager } from './webLockManager';
 import { PENDING_LOGIN_STORAGE_KEY, shouldAcceptUrlSession } from '@tricigo/utils/authCallback';
+import { setSearchClient } from '@tricigo/utils/searchRpc';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -26,6 +27,15 @@ function getClientInstance(): SupabaseClient | null {
 
 function setClientInstance(client: SupabaseClient): void {
   (globalThis as Record<string, unknown>)[GLOBAL_KEY] = client;
+  // The search box asks the database without this client: with the session of the person, the server
+  // gives it 8 s instead of 3 (P33). The address and the key are the ones of this client, never the ones
+  // of the variables, which are read here in another order: the token goes nowhere else.
+  const { supabaseUrl, supabaseKey } = client as unknown as { supabaseUrl?: string; supabaseKey?: string };
+  setSearchClient(supabaseUrl && supabaseKey ? {
+    url: supabaseUrl.trim().replace(/\/+$/, ''),
+    key: supabaseKey,
+    readToken: async () => (await client.auth.getSession()).data.session?.access_token,
+  } : null);
 }
 
 let storageAdapter: StorageAdapter | undefined =

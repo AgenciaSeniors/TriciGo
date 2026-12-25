@@ -8,6 +8,8 @@ interface NotificationState {
   isLoading: boolean;
   /** Goes up when a notice is read here: the server's answer to a question from before shows it unread. */
   readVersion: number;
+  /** Goes up when a notice that counts arrives: a count asked for before does not have it. */
+  arrivalVersion: number;
 
   setUnreadCount: (count: number) => void;
   incrementUnread: (notification: AppNotification) => void;
@@ -25,11 +27,12 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   notifications: [],
   isLoading: false,
   readVersion: 0,
+  arrivalVersion: 0,
 
   setUnreadCount: (count) => set({ unreadCount: count }),
-  incrementUnread: (notification) => set((s) => ({
-    unreadCount: s.unreadCount + (countsTowardHomeBadge(notification) ? 1 : 0),
-  })),
+  incrementUnread: (notification) => set((s) => (countsTowardHomeBadge(notification)
+    ? { unreadCount: s.unreadCount + 1, arrivalVersion: s.arrivalVersion + 1 }
+    : {})),
   setNotifications: (items) => set({ notifications: items }),
   appendNotifications: (items) =>
     set((s) => ({ notifications: [...s.notifications, ...items] })),

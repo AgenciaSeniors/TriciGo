@@ -9,6 +9,7 @@
   "exports": {
     "./android-keyboard": "./src/androidKeyboard.ts",
     "./corporateRequest": "./src/corporateRequest.ts",
+    "./animated": "./src/animated.ts",
     "./dom": "./src/dom.ts",
     "./fare-backend": "./src/fareBackend.ts",
     "./fare-rides": "./src/fareRides.ts",

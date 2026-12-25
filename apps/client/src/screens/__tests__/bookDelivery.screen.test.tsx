@@ -207,7 +207,7 @@ describe('rider books a delivery from the home screen', () => {
     await openDeliveryToHotelNacional();
     const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
     const style = getComputedStyle(sheet);
-    // TG-106 sizes a delivery's sheet (deliverySheetMaxHeight, bookingSheetHelpers.test.ts):
+    // TG-106 sizes a delivery's sheet (bookingSheetMaxHeight, bookingSheetHelpers.test.ts):
     // it grows for the long form and keeps the band where the trip shows, so it never reaches the top.
     expect(style.bottom).toBe('0px');
     expect(style.top).toBe('');
