@@ -20,8 +20,11 @@
 -- UNCHANGED: every other rule of the guard, updates and deletes, the stops that exist, and admins,
 -- support, cron, the service role and SQL sessions, which the guard lets through.
 --
--- Two stops added at the same moment, read by both apps as "the next one is 1": the second is now
--- refused (it can be sent again), instead of saved with a repeated number.
+-- NOT HERE: only the stop is checked. The two ends of the ride are on the same line, and rides does
+-- not check their place on the server (as before).
+--
+-- A repeated number is now refused (it can be sent again) instead of saved: two stops added at the
+-- same moment, both read as "the next one is 1", or app 1.8.1 when its read of the stops failed.
 --
 -- BODY: patched from the live one (md5 7435438c, read in production on 2026-12-25); any other body
 -- stops the migration. A later migration that redefines it keeps the lines marked 00852. In any order
