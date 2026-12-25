@@ -16,8 +16,10 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
+import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
 import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { DeliveryDetails } from '@tricigo/api';
 import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -31,6 +33,7 @@ import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { FareLines } from '@/components/FareLines';
+import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
@@ -63,10 +66,10 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
     if (filled) {
       setTimeout(() => {
         Animated.parallel([
-          Animated.spring(scale, { toValue: 1.3, friction: 3, useNativeDriver: true }),
-          Animated.timing(fillAnim, { toValue: 1, duration: 200, useNativeDriver: false }),
+          Motion.spring(scale, { toValue: 1.3, friction: 3, useNativeDriver: true }),
+          Motion.timing(fillAnim, { toValue: 1, duration: 200, useNativeDriver: false }),
         ]).start(() => {
-          Animated.spring(scale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
+          Motion.spring(scale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
         });
       }, delay);
     } else {
@@ -113,6 +116,8 @@ export function RideCompleteView() {
     else state.resetAll();
   };
   const userId = useAuthStore((s) => s.user?.id);
+  // TG-334: rated without a connection. It counts, so the stars are not offered again.
+  const reviewKept = useKeptReview(activeRide?.id, userId);
 
   // QA R9-05: a delivery ends with who received the package, not like a ride.
   const isDelivery = isDeliveryRide(activeRide);
@@ -166,6 +171,7 @@ export function RideCompleteView() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const tipScaleAnim = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
   const router = useRouter();
 
   // Fetch dynamic tag definitions from DB
@@ -287,17 +293,22 @@ export function RideCompleteView() {
   // Submit-success bounce animation. Hook must run before any early-return
   // to satisfy rules-of-hooks; activeRide guard is checked just below.
   useEffect(() => {
+    if (submitted && still) {
+      fadeAnim.setValue(1);
+      scaleAnim.setValue(1);
+      return;
+    }
     if (submitted) {
       // U3.1: Bigger bounce for first ride
       if (celebrate) scaleAnim.setValue(0.5);
       const anim = Animated.parallel([
-        Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
-        Animated.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
+        Motion.timing(fadeAnim, { toValue: 1, duration: 220, useNativeDriver: true }),
+        Motion.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
       ]);
       anim.start();
       return () => anim.stop();
     }
-  }, [submitted, fadeAnim, scaleAnim, celebrate]);
+  }, [submitted, still, fadeAnim, scaleAnim, celebrate]);
 
   if (!activeRide) return null;
 
@@ -348,9 +359,9 @@ export function RideCompleteView() {
       triggerHaptic('success');
       // U3.3: Tip thank-you animation (shrink → grow → settle)
       Animated.sequence([
-        Animated.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
-        Animated.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
-        Animated.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
+        Motion.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
       ]).start();
       Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
     } catch (err) {
@@ -366,7 +377,7 @@ export function RideCompleteView() {
     const submittedTags = selectedTags.filter((tag) => visibleTagOptions.includes(tag));
     setSubmitting(true);
     try {
-      await reviewService.submitReview({
+      const delivery = await sendReviewOrQueue({
         ride_id: activeRide.id,
         reviewer_id: userId,
         reviewee_id: rideWithDriver.driver_user_id,
@@ -376,6 +387,13 @@ export function RideCompleteView() {
       });
       setHasSubmitted(true);
       setSubmitted(true);
+      if (delivery === 'already') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_already', { ns: 'common' }) });
+        return;
+      }
+      if (delivery === 'queued') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
+      }
       triggerHaptic('success');
       trackEvent('ride_rated', { ride_id: activeRide.id, rating: selectedRating });
 
@@ -510,7 +528,7 @@ export function RideCompleteView() {
 
   // TG-107: the way out sits under the list, always in view. Inside the list, the comment box
   // that opens after the stars pushed "Listo" below the bottom edge.
-  const primaryAction = hasDriver ? (
+  const primaryAction = hasDriver && !reviewKept ? (
     <Button
       title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
       size="lg"
@@ -555,7 +573,7 @@ export function RideCompleteView() {
   // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
   // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
   // would discard real feedback, so it asks first.
-  const skipAction = hasDriver && !!selectedRating && !hasSubmitted ? (
+  const skipAction = hasDriver && !reviewKept && !!selectedRating && !hasSubmitted ? (
     <Pressable
       onPress={() => {
         Toast.show({
@@ -602,9 +620,11 @@ export function RideCompleteView() {
     <View ref={listContentRef} style={{ alignItems: 'center' }}>
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
-      <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
-        <Text variant="h1" color="inverse">✓</Text>
-      </View>
+      <PopIn>
+        <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+          <Text variant="h1" color="inverse">✓</Text>
+        </View>
+      </PopIn>
 
       <Text variant="h3" className="mb-2">{t(completionTitleKey(isDelivery, isFirstRide))}</Text>
       {celebrate && (
@@ -844,6 +864,11 @@ export function RideCompleteView() {
       {/* Rating + Tip */}
       {hasDriver ? (
         <>
+          {reviewKept ? (
+            <Text variant="bodySmall" color="secondary" className="text-center mb-6">
+              {t('offline_banner.review_already', { ns: 'common' })}
+            </Text>
+          ) : (<>
           {/* U3.2: Stars with cascade fill animation */}
           <View
             className="flex-row gap-2 mb-2"
@@ -881,6 +906,7 @@ export function RideCompleteView() {
                 })
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
+          </>)}
 
           {/* "Omitir" moved under the main button, in the fixed actions (TG-107). */}
           <View className="mb-4" />
@@ -1011,7 +1037,7 @@ export function RideCompleteView() {
           )}
 
           {/* Tag chips */}
-          {categorizedRatingsEnabled && selectedRating && (
+          {categorizedRatingsEnabled && selectedRating && !reviewKept && (
             <View className="w-full mb-4">
               <Text variant="bodySmall" color="secondary" className="mb-2">
                 {t('ride.rating_tags_title')}
@@ -1052,7 +1078,7 @@ export function RideCompleteView() {
             </View>
           )}
 
-          {selectedRating && (
+          {selectedRating && !reviewKept && (
             <View
               className="w-full"
               testID="rating-comment"

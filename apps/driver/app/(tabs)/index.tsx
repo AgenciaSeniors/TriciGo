@@ -7,7 +7,6 @@ import {
   View,
   FlatList,
   Image,
-  Animated,
   Dimensions,
   StyleSheet,
   Platform,
@@ -42,6 +41,7 @@ import { homeEarnings } from '@/utils/tripNetEarnings';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { StepEnter, usePressMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
@@ -255,15 +255,15 @@ function NativeDriverHomeScreen() {
     { amount: number | null; trips: number } | null
   >(null);
 
-  // DT-2: Crossfade animation for trip transitions
-  const tripFadeAnim = useRef(new Animated.Value(1)).current;
-  const prevHadTrip = useRef(!!activeTrip);
+  // The home comes in after a trip, not on the first draw (TG-457).
+  const hadTripRef = useRef(false);
+  if (activeTrip) hadTripRef.current = true;
 
   // ── HomeBottomSheet animations ──
   // V2: ring1/2/3, radarSweep and searchPulse refs were dropped together with
   // the "Ignition Portal" CTA, the radar sweep gradient, and the address-bar
-  // pulse. The new HomeBottomSheet only needs ctaScaleAnim for press feedback.
-  const ctaScaleAnim = useRef(new Animated.Value(1)).current;
+  // pulse. The new HomeBottomSheet only needs the press feedback of its CTA.
+  const ctaPress = usePressMotion();
 
   // Map ref for imperative camera control
   const mapRef = useRef<RideMapViewRef>(null);
@@ -580,29 +580,10 @@ function NativeDriverHomeScreen() {
     return () => { current = false; clearInterval(interval); };
   }, [profile?.id]);
 
-  // DT-2: Crossfade animation when activeTrip changes
-  useEffect(() => {
-    const hasTrip = !!activeTrip;
-    if (hasTrip !== prevHadTrip.current) {
-      prevHadTrip.current = hasTrip;
-      Animated.timing(tripFadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start(() => {
-        Animated.timing(tripFadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }).start();
-      });
-    }
-  }, [activeTrip, tripFadeAnim]);
-
   // V2: search pulse, ignition portal rings (3) and radar sweep effects
   // were removed together with the corresponding visuals in HomeBottomSheet.
-  // The motion vocabulary is now closed by `midnightEmber.motion` and these
+  // The motion vocabulary is now closed by `motion` in @tricigo/theme and these
   // patterns are explicitly out-of-system (theatrical, anti-Linear).
-
-  // ── HomeBottomSheet: CTA press spring ──
-  const onCtaPressIn = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 0.95, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
-  const onCtaPressOut = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
 
   // DE-1.2: Auto-launch preferred navigation when ride is accepted
   useEffect(() => {
@@ -1283,7 +1264,7 @@ function NativeDriverHomeScreen() {
   // ── Active trip — full-bleed map + DraggableSheet ────────────────────────
   if (activeTrip) {
     return (
-      <Animated.View style={[styles.container, { opacity: tripFadeAnim }]}>
+      <StepEnter key="trip" shift={0} style={styles.container}>
         {/* Layer 1: Full-screen map
             BUG-218: previously passed only `driverLocation` to RideMapView,
             so during an active trip the map showed neither pickup/dropoff
@@ -1315,7 +1296,7 @@ function NativeDriverHomeScreen() {
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
         <DriverTripView key={activeTrip.id} />
-      </Animated.View>
+      </StepEnter>
     );
   }
 
@@ -1323,7 +1304,7 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
 
   return (
-    <View style={styles.container}>
+    <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1563,9 +1544,9 @@ function NativeDriverHomeScreen() {
         onDismissWhatsapp={dismissWhatsappBanner}
         onResendEmailLink={resendEmailLink}
         onDismissEmailNotice={dismissEmailNotice}
-        ctaScaleAnim={ctaScaleAnim}
-        onCtaPressIn={onCtaPressIn}
-        onCtaPressOut={onCtaPressOut}
+        ctaScaleAnim={ctaPress.scale}
+        onCtaPressIn={ctaPress.onPressIn}
+        onCtaPressOut={ctaPress.onPressOut}
       />
 
       {/* Blocking location permission — resumes the toggle once granted */}
@@ -1601,7 +1582,7 @@ function NativeDriverHomeScreen() {
           </View>
         </View>
       )}
-    </View>
+    </StepEnter>
   );
 }
 
@@ -1647,17 +1628,20 @@ function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
           <NotificationBell />
         )}
 
-        {/* Online status pill */}
+        {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
+            360 dp (TG-389). The screen reader still says them, and the sheet below shows them. */}
         {noSignal ? (
           <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
             <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
           </View>
         ) : (
           <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-            <View style={[styles.statusDot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: isOnline ? '#4ade80' : '#9ca3af' }]}>
-              {isOnline ? t('home.online') : t('home.offline')}
-            </RNText>
+            <View style={[styles.statusDot, !isOnline && styles.statusDotAlone, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
+            {isOnline && (
+              <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: '#4ade80' }]}>
+                {t('home.online')}
+              </RNText>
+            )}
           </View>
         )}
       </View>
@@ -1734,7 +1718,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  // The only part of the header that gives way: "Fuera de línea" goes in two lines on a narrow phone.
+  // The only part of the header that gives way: with large text "En línea" goes in two lines on a narrow phone.
   statusPill: {
     flexDirection: 'row',
     flexShrink: 1,
@@ -1766,6 +1750,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  // Off shift it is alone in the circle.
+  statusDotAlone: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   statusPillText: {
     flexShrink: 1,

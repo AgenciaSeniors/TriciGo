@@ -6,6 +6,8 @@
 import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
+import { forgetOnDevice } from '../accountDeletion';
+import { currentCallerId } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -469,6 +471,8 @@ export const authService = {
    */
   async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }): Promise<{ appleRevoked: boolean }> {
     const supabase = getSupabaseClient();
+    // Read now: once the server deletes it, any other request can end the session before we are back.
+    const userId = await currentCallerId(supabase);
     const { data, error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
       body: apple ? { apple } : {},
@@ -491,8 +495,11 @@ export const authService = {
           /* body unreadable/consumed — fall through to the raw error */
         }
       }
-      throw error;
+      // The answer can be lost after the server deleted the account. GoTrue knows.
+      const { error: noUser } = await supabase.auth.getUser();
+      if (noUser?.code !== 'user_not_found') throw error;
     }
+    if (userId) await forgetOnDevice(userId);
     // Sign out locally after server hard-delete succeeds.
     await this.signOut();
     return { appleRevoked: data?.apple === 'revoked' };

@@ -612,6 +612,13 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
+        {isCompleted && review.state === 'kept' && (
+          <Card variant="elevated" padding="lg" className="mb-4">
+            <Text variant="h4" className="mb-1">{tc('offline_banner.review_already')}</Text>
+            <Text variant="bodySmall" color="secondary">{tc('offline_banner.queued_note')}</Text>
+          </Card>
+        )}
+
         {isCompleted && review.state === 'open' && userId && ride.driver_user_id && (
           <RateDriverCard
             rideId={ride.id}
