@@ -7,6 +7,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getStripe, stripeWebhookSecret } from '../_shared/stripe.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { claimFilter, unclaimedReply } from '../_shared/payment-intent-claim.ts';
+import { recoveredNotice, shortfallOf } from '../_shared/recharge-shortfall.ts';
 
 const ACK = { received: true };
 
@@ -122,13 +123,14 @@ Deno.serve(async (req) => {
   // In-app notification to the recipient (best-effort; never fail the credit).
   try {
     const amount = (existingIntent.amount_cup ?? 0).toLocaleString('es-CU');
+    const { recovers_cup: recoveredCup } = await shortfallOf(supabase, intentId);
     await fetch(`${supabaseUrl}/functions/v1/send-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': serviceRoleKey, 'Authorization': `Bearer ${serviceRoleKey}` },
       body: JSON.stringify({
         user_id: existingIntent.user_id,
         title: 'Recibiste una recarga',
-        body: `Te recargaron ${amount} TriciCoin en tu billetera.`,
+        body: `Te recargaron ${amount} TriciCoin en tu billetera.${recoveredNotice(recoveredCup, 'TriciCoin')}`,
         category: 'wallet_recharge',
         data: { type: 'wallet_recharge', success: 'true', provider: 'stripe' },
       }),

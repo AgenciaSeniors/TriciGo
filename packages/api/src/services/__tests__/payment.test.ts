@@ -137,16 +137,16 @@ describe('paymentService', () => {
   it.each([
     ['what is owed', { data: 3000, error: null }, 3000],
     ['0 when nothing is', { data: 0, error: null }, 0],
-    ['0 before the migration', { data: null, error: { code: 'PGRST202', message: 'no such function' } }, 0],
-    ['0 for an answer that is not an amount', { data: '3000', error: null }, 0],
+    ['unknown before the migration', { data: null, error: { code: 'PGRST202', message: 'no such function' } }, null],
+    ['unknown for an answer that is not an amount', { data: '3000', error: null }, null],
   ])('getRechargeShortfall is %s', async (_name, answer, cup) => {
     mockRpc.mockResolvedValue(answer);
     expect(await paymentService.getRechargeShortfall()).toBe(cup);
     expect(mockRpc).toHaveBeenCalledWith('get_my_recharge_shortfall');
   });
-  it('getRechargeShortfall is 0 offline', async () => {
+  it('getRechargeShortfall is unknown offline', async () => {
     mockRpc.mockRejectedValue(new TypeError('Network request failed'));
-    expect(await paymentService.getRechargeShortfall()).toBe(0);
+    expect(await paymentService.getRechargeShortfall()).toBeNull();
   });
 
   // ─── getRechargeResult (00736, TG-133) ───

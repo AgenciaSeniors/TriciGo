@@ -17,6 +17,30 @@ export async function rechargeShortfall(supabase: RpcClient, userId: string): Pr
   return 0;
 }
 
+interface RowClient {
+  from(table: string): {
+    select(columns: string): { eq(column: string, value: string): { maybeSingle(): PromiseLike<{ data: unknown }> } };
+  };
+}
+
+/**
+ * What this recharge covered of an earlier one, or what it left owing if it was returned. Its own read, after
+ * the RPC that writes them: before 00860 the columns do not exist, and then there is nothing to say.
+ */
+export async function shortfallOf(
+  supabase: unknown,
+  intentId: string,
+): Promise<{ recovers_cup?: number | null; shortfall_cup?: number | null }> {
+  const { data } = await (supabase as RowClient)
+    .from('payment_intents').select('recovers_cup, shortfall_cup').eq('id', intentId).maybeSingle();
+  return data ?? {};
+}
+
+/** The end of the notice of a recharge that covered an earlier one, or nothing. */
+export function recoveredNotice(cup: number | null | undefined, unit: 'CUP' | 'TriciCoin'): string {
+  return cup ? ` Se descontaron ${cup.toLocaleString('es-CU')} ${unit} de una recarga anterior que se devolvió.` : '';
+}
+
 /**
  * The answer to an app that did not say `cup` before paying: it shows it and asks again. The `detail` is what
  * an app from before TG-493 puts on screen.

@@ -193,7 +193,8 @@ function WalletView({ userId }: { userId: string }) {
   useEffect(() => {
     if (!userId || rechargeStep !== 'amount') return;
     let cancelled = false;
-    void paymentService.getRechargeShortfall().then((cup) => { if (!cancelled) { setShortfall(cup); setShortfallAsked(false); } });
+    setShortfallAsked(false);
+    void paymentService.getRechargeShortfall().then((cup) => { if (!cancelled && cup !== null) setShortfall(cup); });
     return () => { cancelled = true; };
   }, [userId, rechargeStep]);
   // RECARGA V2: track the just-completed intent so the success step can

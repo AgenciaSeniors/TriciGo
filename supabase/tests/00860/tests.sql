@@ -30,6 +30,34 @@ SELECT pg_temp.eq('R4 the e-mail says it will be covered, and not to block the a
 
 SELECT stub.wallet('bruno'), stub.recharge('old bruno', 'bruno', 50), stub.paid('old bruno'), stub.returned('old bruno');
 SELECT pg_temp.eq('R5 returned with the balance whole: nothing is owed', pg_temp.owed('bruno'), '0');
+-- The balance is revalued at night and the rate changes all day: that difference is not something they spent.
+SELECT stub.wallet('rita'), stub.recharge('old rita', 'rita', 40), stub.paid('old rita');
+SELECT stub.wallet('sara'), stub.recharge('old sara', 'sara', 40), stub.paid('old sara'), stub.spend('sara', 10000);
+SELECT stub.wallet('uma', 7000, 7000), stub.recharge('old uma', 'uma', 40), stub.paid('old uma');  -- with a promotion
+DELETE FROM stub.http_calls;
+SET app.test_rate = 1010;
+SELECT stub.returned('old rita');
+SELECT pg_temp.eq('R7 returned untouched on a day the dollar went up: nothing is owed, and nobody is told so',
+  (SELECT stub.balance('rita') || ' ' || pg_temp.owed('rita') || ' ' || (SELECT count(*) FROM stub.http_calls) || ' ' || COALESCE(error_message, '-') FROM public.payment_intents WHERE id = stub.id('old rita')), '0 0 0 -');
+SELECT stub.returned('old sara');
+SELECT pg_temp.eq('R8 10 dollars were spent: that is what is owed, at the rate of the refund', stub.balance('sara') || ' ' || pg_temp.owed('sara'), '0 10100');
+SELECT stub.returned('old uma');
+SELECT pg_temp.eq('R9 and the promotion they had is still all theirs', (SELECT unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('uma') FROM public.wallet_accounts WHERE user_id = stub.id('uma')), '7000 0.00 0');
+RESET app.test_rate;
+SET app.test_rate = 990;
+SELECT stub.wallet('vera'), stub.recharge('old vera', 'vera', 40), stub.paid('old vera');
+SET app.test_rate = 663.7;
+SELECT stub.returned('old vera');
+SELECT pg_temp.eq('R10 on a day it went down nothing is owed either', pg_temp.owed('vera'), '0');
+RESET app.test_rate;
+
+-- With a promotion in the balance, and 10 dollars of the recharge spent.
+SELECT stub.wallet('wilma', 30000, 30000), stub.recharge('old wilma', 'wilma', 40), stub.paid('old wilma'), stub.spend('wilma', 10000), stub.returned('old wilma');
+SELECT pg_temp.eq('R11 the balance gives them, and what is behind it goes down by the same',
+  (SELECT balance || ' ' || unbacked_cup || ' ' || pg_temp.owed('wilma') FROM public.wallet_accounts WHERE user_id = stub.id('wilma')), '20000 20000 0');
+SELECT stub.wallet('xenia', 5000, 5000), stub.recharge('old xenia', 'xenia', 40), stub.paid('old xenia'), stub.spend('xenia', 10000), stub.returned('old xenia');
+SELECT pg_temp.eq('R12 it gives what it has, and only the rest is owed', stub.balance('xenia') || ' ' || pg_temp.owed('xenia'), '0 5000');
+
 SELECT stub.wallet('diego', 0, 0, 'tricicoin'), stub.recharge('old diego', 'diego', 50, 'tricicoin'), stub.paid('old diego');
 UPDATE public.wallet_accounts SET balance = 0 WHERE user_id = stub.id('diego');
 SELECT stub.returned('old diego');
@@ -80,6 +108,12 @@ RESET app.test_rate;
 SELECT stub.recharge('new hugo', 'hugo', 60), pg_temp.agree('new hugo', 50000), stub.paid('new hugo'), stub.returned('new hugo');
 SELECT pg_temp.eq('G7 the recharge that covered it is returned too: the same is owed, not twice', stub.balance('hugo') || ' ' || pg_temp.owed('hugo'), '0 50000');
 
+SELECT stub.owes('tina', 'old tina', 20);
+UPDATE public.wallet_accounts SET balance = 25000, unbacked_cup = 25000 WHERE user_id = stub.id('tina');  -- a promotion
+SELECT stub.recharge('new tina', 'tina', 20), pg_temp.agree('new tina', 20000), stub.paid('new tina'), stub.returned('new tina');
+SELECT pg_temp.eq('G9 the recharge that covered it is returned and a promotion pays for it: the night does not give it back',
+  (SELECT balance || ' ' || (anchor_usd_cents / 100 * 1000 + unbacked_cup)::integer || ' ' || pg_temp.owed('tina') FROM public.wallet_accounts WHERE user_id = stub.id('tina')), '5000 5000 0');
+
 SELECT stub.recharge('new diego', 'diego', 60, 'tricicoin'), pg_temp.agree('new diego', 10), stub.paid('new diego');
 SELECT pg_temp.eq('G8 nothing is taken from a driver''s recharge', (SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id('diego')), 10000);
 
@@ -100,6 +134,9 @@ SELECT pg_temp.eq('L1 the movements of a recharge add up to its balance: the cre
      AND pi.recharge_type = 'customer'), 0::bigint);
 SELECT pg_temp.eq('L2 what was covered is what was taken', (SELECT sum((to_jsonb(pi) ->> 'shortfall_recovered_cup')::integer) FROM public.payment_intents pi)::bigint,
   (SELECT -sum(e.amount) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.reference_type = 'recharge_shortfall')::bigint);
+
+SELECT pg_temp.eq('L3 the balance of every rider is what is behind it: the night changes nothing', (SELECT string_agg(w.user_id::text, ' ') FROM public.wallet_accounts w
+   WHERE w.account_type = 'customer_cash' AND abs(w.balance - (w.anchor_usd_cents / 100 * 1000 + w.unbacked_cup)) > 1 AND w.user_id <> ALL (ARRAY[stub.id('uma'), stub.id('vera')])), NULL);
 
 -- ── Who can do what ──────────────────────────────────────────
 CREATE TEMP TABLE seen (k text, v text); GRANT ALL ON seen TO PUBLIC;

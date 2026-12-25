@@ -1151,7 +1151,7 @@ function NativeWalletScreen() {
     rechargeFormTop.current = 0;
     setRechargeFormLeftAt(0);
     setShortfallAsked(false);
-    void paymentService.getRechargeShortfall().then(setShortfall);
+    void paymentService.getRechargeShortfall().then((cup) => { if (cup !== null) setShortfall(cup); });
     setRechargeSheetVisible(true);
   };
 
@@ -1340,7 +1340,8 @@ function NativeWalletScreen() {
         setShortfall(err.shortfallCup);
         setShortfallAsked(true);
         setRechargeFormLeftAt(0);
-        setRechargeSheetVisible(true);
+        // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
+        setTimeout(() => setRechargeSheetVisible(true), 350);
         return;
       }
       logger.error('netopia_recharge_failed', { error: String(err) });

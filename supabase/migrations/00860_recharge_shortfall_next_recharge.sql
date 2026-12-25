@@ -13,7 +13,7 @@
 --     own in the history. Never more than the recharge: a gift, or any balance that was there, is not touched;
 --   * a recharge paid by somebody else (tricigo.com/recargar) carries no recovers_cup, so it arrives whole.
 --
--- Drivers and companies are out: their wallets go below zero (00639), so any credit covers it by itself.
+-- Only riders: the wallets of drivers and companies go below zero (00639).
 --
 -- If taking the part fails, the recharge is credited all the same: the card was already charged. It stays in
 -- rpc_attempt_log and is owed for the next one.
@@ -196,7 +196,38 @@ $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
 $p$]);
 
 -- ── D. The refund writes what is left owing ──────────────────
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '1c7d8bc08838e8bdb71ddcd8b0a27740', ARRAY[
+-- Two things of 00639 change with it, because now somebody pays what it says is missing:
+--   * the refund takes dollars at the rate of now, and the balance is revalued once a night. The difference is
+--     not something the person spent;
+--   * a recharge that covered another one no longer has its dollars in the wallet. If there is a promotion in the
+--     balance, the refund took it from there but left it in unbacked_cup, and the night gave it back.
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'a0f77c5a3bebd63d95d2a3ec250d85d0', ARRAY[
+$p$  v_shortfall integer := 0;
+BEGIN
+$p$,
+$p$  v_shortfall integer := 0;
+  v_anchor numeric;    -- 00860
+  v_unbacked integer;  -- 00860
+BEGIN
+$p$,
+$p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
+  IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
+    v_shortfall := v_debit_cup - GREATEST(v_bal_before, 0);
+$p$,
+$p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
+    FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
+  -- 00860: the dollars of this recharge that are not in the wallet any more come out of the unbacked part of
+  -- the balance. The anchor stops at 0, and the revaluation of the night would give them back.
+  IF v_account_type = 'customer_cash' AND v_orig_usd_cents > v_anchor THEN
+    v_metadata := jsonb_set(v_metadata, '{anchor_directives,0,unbacked_cup_delta}',
+      to_jsonb(-ROUND((v_orig_usd_cents - v_anchor) / 100.0 * v_rate_today)::int));
+  END IF;
+  IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
+    -- 00860: what is missing is what the wallet is not worth at the rate of now, which is the one of the debit.
+    -- The balance is revalued once a night: somebody who spent nothing owes nothing. 1 is a rounding.
+    v_shortfall := v_debit_cup - GREATEST(v_bal_before, ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked, 0);
+    IF v_shortfall <= 1 THEN v_shortfall := 0; END IF;
+$p$,
 $p$      ELSE error_message END,
     updated_at = NOW() WHERE id = p_payment_intent_id;$p$,
 $p$      ELSE error_message END,

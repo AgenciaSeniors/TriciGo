@@ -16,10 +16,10 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 | Where | What |
 |---|---|
 | `payment_intents` (00860) | `shortfall_cup` and `shortfall_recovered_cup` on the recharge that was returned; `recovers_cup` on the one that covers it |
-| `process_recharge_refund` | also writes `shortfall_cup` |
+| `process_recharge_refund` | also writes `shortfall_cup`, and counts what is missing at the rate of now (rules 7 and 8) |
 | `process_recharge_payment` | credits the whole recharge, then `_recover_recharge_shortfall` takes the agreed part as a second movement |
 | `create-netopia-payment-intent`, `create-stripe-payment-intent` | read `_recharge_shortfall`. If the app did not send that same amount in `shortfall_cup`, they answer 409 `recharge_shortfall` with it and open nothing |
-| `process-netopia-webhook` | the notice of the credit says what was deducted, and the one of the refund says what is left |
+| `process-netopia-webhook`, `process-stripe-webhook` | the notice of the credit says what was deducted; the one of the refund, what is left |
 | Rider app and `/wallet` | say, before paying, what comes out of the recharge, what arrives and what stays for the next one |
 | History | "Descuento por una recarga devuelta", under Recargas |
 
@@ -37,10 +37,22 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    credited at once cover it once.
 6. **If the covering recharge is returned too,** its own refund takes its whole amount back, so what it had covered is
    owed again, on that one, and not twice.
+7. **Somebody who spent nothing owes nothing.** The refund takes dollars at the rate of now, and the balance is revalued
+   once a night. On a day the dollar goes up, the wallet has fewer TriciCoin than the refund takes, with the same dollars
+   behind them. Until 00860 that difference was only a line in an e-mail; now it would have been charged. What is owed is
+   what the wallet is not worth at that rate.
+8. **The dollars of a recharge that covered another one are not in the wallet any more.** If it is returned and there is a
+   promotion in the balance, the refund takes it from there, and `unbacked_cup` goes down with it. Without that, the
+   revaluation of the night gave the promotion back and nobody owed anything.
 
 ## Out
 
-- **Drivers and companies.** Their wallets go below zero (00639), so any credit covers them.
+- **Drivers and companies.** Their wallets go below zero (00639). Found while doing this, and not changed here: the
+  revaluation of the night (`revalue_anchored_wallets`) sets a wallet to what is behind it, so it would put such a
+  wallet back at 0 and forgive the debt. It has never happened: there were no refunds and no wallet below zero on
+  2026-12-25. It is a task of its own.
+- **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
+  not change. What arrives afterwards is not touched.
 - **A recharge somebody else pays** (tricigo.com/recargar, or an admin). It arrives whole. Taking part of it would mean
   telling the payer about the debt of another person. **Eduardo decides** whether that should change: today it is also
   a way to recharge without covering what is owed.
@@ -59,7 +71,7 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 
 1. PR 2157 (TG-491).
 2. 00860. Before the functions exist it changes nothing: no intent has `recovers_cup`.
-3. `create-netopia-payment-intent`, `create-stripe-payment-intent` and `process-netopia-webhook`.
+3. `create-netopia-payment-intent`, `create-stripe-payment-intent`, `process-netopia-webhook` and `process-stripe-webhook`.
 4. Web (the merge) and the OTA of the rider app.
 
 Any other order also works. Functions first: `PGRST202` counts as nothing owed. Apps first: they read 0 and send nothing.
@@ -68,4 +80,4 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
 
 - `supabase/tests/00860/run.sh none` fails; with the migration it passes, applied twice, pasted with CRLF, on an unknown
   body (it stops) and with a race of two credits.
-- Tests of the three functions, the service, the shared helpers and the two screens.
+- Tests of the four functions, the service, the shared helpers and the two screens.

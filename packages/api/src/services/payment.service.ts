@@ -225,15 +225,15 @@ export const paymentService = {
 
   /**
    * TriciCoin that will come out of the caller's next recharge, to cover one that was returned after its
-   * balance was spent (00860, TG-493). Never throws, and 0 also when it could not be read: if there was
-   * something, createRechargeIntent says it before opening the payment.
+   * balance was spent (00860, TG-493). Never throws. `null`: it could not be read, and the screen keeps what it
+   * says. If there was something, createRechargeIntent says it before opening the payment.
    */
-  async getRechargeShortfall(): Promise<number> {
+  async getRechargeShortfall(): Promise<number | null> {
     try {
       const { data, error } = await getSupabaseClient().rpc('get_my_recharge_shortfall');
-      return !error && typeof data === 'number' && data > 0 ? data : 0;
+      return !error && typeof data === 'number' ? data : null;
     } catch {
-      return 0;
+      return null;
     }
   },
 

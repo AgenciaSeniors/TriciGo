@@ -39,6 +39,7 @@ import { translateNetopiaError } from '../_shared/netopia-errors.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { requeryNetopiaStatus } from '../_shared/netopia-status.ts';
 import { claimFilter, unclaimedReply } from '../_shared/payment-intent-claim.ts';
+import { recoveredNotice, shortfallOf } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -810,19 +811,6 @@ Deno.serve(async (req) => {
 });
 
 /**
- * What this recharge covered of an earlier one, or what it left owing if it was returned (00860, TG-493).
- * Its own read, after the RPC that writes them: before the migration the columns do not exist.
- */
-async function shortfallOf(
-  supabase: ReturnType<typeof createClient>,
-  intentId: string,
-): Promise<{ recovers_cup?: number | null; shortfall_cup?: number | null }> {
-  const { data } = await supabase
-    .from('payment_intents').select('recovers_cup, shortfall_cup').eq('id', intentId).maybeSingle();
-  return data ?? {};
-}
-
-/**
  * Send a push notification about recharge result. Mirrors the Stripe
  * implementation so users get the same UX regardless of provider.
  *
@@ -857,7 +845,7 @@ async function sendPaymentNotification(
       body = payerName
         ? `${payerName} te recargó ${formattedAmount} CUP a tu billetera.`
         : `Tu recarga de ${formattedAmount} CUP ha sido acreditada a tu wallet.`
-          + (recoveredCup ? ` Se descontaron ${recoveredCup.toLocaleString('es-CU')} CUP de una recarga anterior que se devolvió.` : '');
+          + recoveredNotice(recoveredCup, 'CUP');
     } else if (payerName) {
       // Diaspora failure: the recipient is a third party to the payment. Name who
       // tried, but do NOT surface the payer's card-decline reason (their private
