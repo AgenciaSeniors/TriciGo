@@ -3607,6 +3607,7 @@
     "done_release": "El viaje volvió a buscar conductor",
     "done_advance": "Viaje actualizado",
     "done_complete": "Viaje terminado: se cobró {{total}}",
+    "error_company_stopped_paying": "La empresa ya no paga este viaje, así que no se le puede dar a otro conductor.",
     "error_ride_changed": "El viaje cambió mientras lo mirabas. Revisa los datos y vuelve a intentarlo.",
     "error_amount_changed": "El monto cambió mientras lo mirabas. Revisa los datos y vuelve a intentarlo.",
     "error_ride_not_releasable": "Este viaje ya no se puede devolver a búsqueda.",

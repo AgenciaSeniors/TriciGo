@@ -69,6 +69,13 @@ export default function BusinessDetailPage() {
     );
     return () => { left = true; };
   }, [showSuspendModal, id]);
+  const suspendRides = openRides === 'loading' ? t('businesses.suspend_rides_loading')
+    : openRides === 'failed' ? t('businesses.suspend_rides_failed')
+    : openRides ? [
+      ...(openRides.to_cancel > 0 ? [t('businesses.suspend_cancels', { count: openRides.to_cancel })] : []),
+      ...(openRides.to_pay > 0 ? [t('businesses.suspend_pays', { count: openRides.to_pay })] : []),
+    ].join('\n') || t('businesses.suspend_no_rides')
+    : undefined;
 
   async function fetchData() {
     if (!id) return;
@@ -454,6 +461,7 @@ export default function BusinessDetailPage() {
       <AdminDialog
         open={showSuspendModal}
         title={t('businesses.suspend')}
+        description={suspendRides}
         onClose={closeSuspend}
         busy={actionLoading}
         actions={
@@ -463,17 +471,6 @@ export default function BusinessDetailPage() {
           </>
         }
       >
-        <div role="status" className="mb-3 space-y-1 text-sm text-ink-muted">
-          {openRides === 'loading' ? <p>{t('businesses.suspend_rides_loading')}</p>
-            : openRides === 'failed' ? <p>{t('businesses.suspend_rides_failed')}</p>
-            : openRides && (
-              <>
-                {openRides.to_cancel > 0 && <p>{t('businesses.suspend_cancels', { count: openRides.to_cancel })}</p>}
-                {openRides.to_pay > 0 && <p>{t('businesses.suspend_pays', { count: openRides.to_pay })}</p>}
-                {openRides.to_cancel + openRides.to_pay === 0 && <p>{t('businesses.suspend_no_rides')}</p>}
-              </>
-            )}
-        </div>
         <textarea
           className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm"
           rows={3}

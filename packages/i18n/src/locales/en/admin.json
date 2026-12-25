@@ -3607,6 +3607,7 @@
     "done_release": "The ride is searching for a driver again",
     "done_advance": "Ride updated",
     "done_complete": "Ride finished: {{total}} charged",
+    "error_company_stopped_paying": "The company no longer pays for this ride, so it cannot be given to another driver.",
     "error_ride_changed": "The ride changed while you were looking. Check it and try again.",
     "error_amount_changed": "The amount changed while you were looking. Check it and try again.",
     "error_ride_not_releasable": "This ride can no longer go back to search.",

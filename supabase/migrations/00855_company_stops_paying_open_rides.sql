@@ -21,15 +21,16 @@
 --   3. The rule runs where the row changes, not in an app: triggers on
 --      corporate_employees and corporate_accounts. App 1.8.1 removes a person with
 --      a plain UPDATE, and the panel suspends a company with another.
---   4. rides_company_still_pays: a ride nobody pays is not given to a driver. It
---      covers a ride that was being booked at that same moment.
---   5. cancel_unpaid_company_rides(), every minute: a ride that comes back to
---      searching later (its driver canceled), or booked at that same moment.
+--   4. A ride that loses its driver later: dispatch_ride does not offer it, it cancels
+--      it, and accept_ride_v2 does the same with one that was being booked at that same
+--      moment. If its driver only lost signal, it waits for them the 15 minutes of
+--      00686: they had it when the person was removed, so it is still theirs to finish.
+--   5. Two nets: rides_company_still_pays (no driver is given a ride nobody pays,
+--      whoever writes it) and cancel_unpaid_company_rides(), every minute.
 --   6. corporate_open_rides() and remove_corporate_employee(): who removes somebody
 --      sees both numbers first, and the removal is tied to the numbers it showed.
---   7. The push says why (notify_ride_status_change), and "Sin chofer" does not
---      count these rides (_missed_rider_summary): the person would get an apology
---      and a coupon for a driver that was never the problem.
+--   7. The push and the SMS say why, and "Sin chofer" and the apology coupon leave
+--      these rides out: a driver was never the problem.
 --
 -- It reads and changes no row when it is applied. Production has no approved
 -- company and no company ride yet (2026-12-25).
@@ -55,6 +56,38 @@ AS $function$
       AND ce.user_id = p_user_id
       AND ce.is_active
   );
+$function$;
+
+-- What the person reads, in the push and in the SMS. The day tells which ride it is.
+CREATE OR REPLACE FUNCTION public._company_stopped_paying_text(p_ride public.rides)
+ RETURNS text
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT 'Tu empresa ya no paga ' || CASE WHEN p_ride.ride_mode = 'cargo' THEN 'el envío' ELSE 'el viaje' END
+    || CASE WHEN p_ride.is_scheduled AND t.at IS NOT NULL
+            THEN to_char(t.at, '" del "DD/MM" a las "FMHH12:MI') || CASE WHEN extract(hour FROM t.at) < 12 THEN ' a. m.' ELSE ' p. m.' END
+            ELSE '.' END
+    || ' Puedes pedirlo de nuevo y pagarlo por tu cuenta.'
+  FROM (SELECT p_ride.scheduled_at AT TIME ZONE public.cuba_tz(p_ride.scheduled_at) AS at) AS t;
+$function$;
+
+-- The driver who lost signal and can still get this ride back (_reclaim_released_ride, 00686).
+CREATE OR REPLACE FUNCTION public._ride_silent_driver(p_ride_id uuid)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT d.driver_profile_id
+  FROM dead_driver_releases d
+  WHERE d.ride_id = p_ride_id
+    AND d.reclaimed_at IS NULL
+    AND d.released_at > now() - make_interval(mins =>
+          COALESCE(public.get_platform_config_numeric('dead_driver_reclaim_window_min', 15), 15)::integer)
+    AND NOT EXISTS (SELECT 1 FROM ride_driver_exclusions x
+                    WHERE x.ride_id = d.ride_id AND x.driver_profile_id = d.driver_profile_id);
 $function$;
 
 CREATE OR REPLACE FUNCTION public._cancel_unpaid_company_ride(p_ride_id uuid, p_cause text)
@@ -99,6 +132,27 @@ BEGIN
 END;
 $function$;
 
+-- For whoever is about to offer or give a searching ride to a driver: true if it is a
+-- company ride nobody pays any more, and then it must go to no one. It is canceled here,
+-- unless the driver who had it can still come back for it.
+CREATE OR REPLACE FUNCTION public._refuse_unpaid_company_ride(p_ride public.rides)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF p_ride.payment_method <> 'corporate'
+     OR public._company_pays_for(p_ride.corporate_account_id, p_ride.customer_id) THEN
+    RETURN false;
+  END IF;
+  IF public._ride_silent_driver(p_ride.id) IS NULL THEN
+    PERFORM public._cancel_unpaid_company_ride(p_ride.id, 'found_unpaid');
+  END IF;
+  RETURN true;
+END;
+$function$;
+
 -- All or nothing on purpose: it runs in the transaction that removes the person or
 -- suspends the company.
 CREATE OR REPLACE FUNCTION public._cancel_unpaid_company_rides(p_account_id uuid, p_user_id uuid, p_cause text)
@@ -111,6 +165,16 @@ DECLARE
   v_id    uuid;
   v_count integer := 0;
 BEGIN
+  -- Every ride first, and only then their offers: closing an offer writes its driver's row
+  -- (00412), and that driver may be accepting another of these rides.
+  PERFORM 1 FROM rides r
+   WHERE r.corporate_account_id = p_account_id
+     AND (p_user_id IS NULL OR r.customer_id = p_user_id)
+     AND r.payment_method = 'corporate'
+     AND r.status = 'searching'
+   ORDER BY r.id
+   FOR NO KEY UPDATE;
+
   FOR v_id IN
     SELECT r.id
     FROM rides r
@@ -156,7 +220,10 @@ BEGIN
 END;
 $function$;
 
--- ── 4. A ride nobody pays is not given to a driver ──────────
+-- ── 5. The nets ─────────────────────────────────────────────
+
+-- dispatch_ride and accept_ride_v2 ask before (section 7). This is for any other writer:
+-- support assigning a driver, or a function that does not exist yet.
 
 CREATE OR REPLACE FUNCTION public.tg_rides_company_still_pays()
  RETURNS trigger
@@ -165,7 +232,8 @@ CREATE OR REPLACE FUNCTION public.tg_rides_company_still_pays()
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  IF NOT public._company_pays_for(NEW.corporate_account_id, NEW.customer_id) THEN
+  IF NOT public._company_pays_for(NEW.corporate_account_id, NEW.customer_id)
+     AND NEW.driver_id IS DISTINCT FROM COALESCE(public._ride_silent_driver(NEW.id), '00000000-0000-0000-0000-000000000000') THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'La empresa ya no paga este viaje.',
       DETAIL = 'corporate_no_longer_pays';
@@ -194,8 +262,6 @@ CREATE OR REPLACE TRIGGER trg_corporate_employees_cancel_rides
   WHEN (OLD.is_active)
   EXECUTE FUNCTION public.tg_corporate_employees_cancel_rides();
 
--- ── 5. What comes back to searching later ───────────────────
-
 CREATE OR REPLACE FUNCTION public.cancel_unpaid_company_rides()
  RETURNS integer
  LANGUAGE plpgsql
@@ -214,12 +280,13 @@ BEGIN
     WHERE r.payment_method = 'corporate'
       AND r.status = 'searching'
       AND NOT public._company_pays_for(r.corporate_account_id, r.customer_id)
+      AND public._ride_silent_driver(r.id) IS NULL
     ORDER BY r.id
     LIMIT 200
   LOOP
     -- One ride that fails does not hold the others.
     BEGIN
-      IF public._cancel_unpaid_company_ride(v_id, 'sweep') THEN
+      IF public._cancel_unpaid_company_ride(v_id, 'found_unpaid') THEN
         v_count := v_count + 1;
       END IF;
     EXCEPTION WHEN OTHERS THEN
@@ -314,6 +381,9 @@ $function$;
 
 REVOKE ALL ON FUNCTION
   public._company_pays_for(uuid, uuid),
+  public._company_stopped_paying_text(public.rides),
+  public._ride_silent_driver(uuid),
+  public._refuse_unpaid_company_ride(public.rides),
   public._cancel_unpaid_company_ride(uuid, text),
   public._cancel_unpaid_company_rides(uuid, uuid, text),
   public.cancel_unpaid_company_rides(),
@@ -325,6 +395,9 @@ REVOKE ALL ON FUNCTION
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION
   public._company_pays_for(uuid, uuid),
+  public._company_stopped_paying_text(public.rides),
+  public._ride_silent_driver(uuid),
+  public._refuse_unpaid_company_ride(public.rides),
   public._cancel_unpaid_company_ride(uuid, text),
   public._cancel_unpaid_company_rides(uuid, uuid, text),
   public.cancel_unpaid_company_rides(),
@@ -336,7 +409,7 @@ GRANT EXECUTE ON FUNCTION
   public.remove_corporate_employee(uuid, uuid, integer, integer)
   TO authenticated;
 
--- ── 7. Two live bodies, each changed in one place ───────────
+-- ── 7. Six live bodies, each changed in one place ───────────
 
 DO $patch$
 DECLARE
@@ -346,19 +419,14 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.notify_ride_status_change()',
-     '5c674aa03360086d2ed4979e3213aaff', '78e7b430d0ca6f7fa121f4864aeadfad',
+     '5c674aa03360086d2ed4979e3213aaff', '80550451c12466cc2f26f65c1c4e2280',
      $old$        v_body := 'Tu viaje fue cancelado';
 $old$,
      $new$        v_body := 'Tu viaje fue cancelado';
         -- 00855: nobody canceled this one: the company stopped paying (TG-492).
         IF NEW.cancellation_reason = 'company_no_longer_pays' THEN
           v_title := CASE WHEN v_is_delivery THEN 'Envío cancelado' ELSE 'Viaje cancelado' END;
-          v_body := 'Tu empresa ya no paga ' || CASE WHEN v_is_delivery THEN 'el envío' ELSE 'el viaje' END
-            || COALESCE(CASE WHEN NEW.is_scheduled THEN to_char(NEW.scheduled_at AT TIME ZONE public.cuba_tz(NEW.scheduled_at),
-                 '" del "DD/MM" a las "FMHH12:MI')
-                 || CASE WHEN extract(hour FROM NEW.scheduled_at AT TIME ZONE public.cuba_tz(NEW.scheduled_at)) < 12
-                         THEN ' a. m.' ELSE ' p. m.' END END, '.')
-            || ' Puedes pedirlo de nuevo y pagarlo por tu cuenta.';
+          v_body := public._company_stopped_paying_text(NEW);
         END IF;
 $new$),
     ('public._missed_rider_summary(uuid)',
@@ -367,6 +435,49 @@ $new$),
 $old$,
      $new$       AND r.driver_id IS NULL
        AND r.cancellation_reason IS DISTINCT FROM 'company_no_longer_pays'  -- 00855: not for lack of a driver
+$new$),
+    ('public.grant_missed_ride_apologies()',
+     '9898fe15d11b1baaff4b7d6387f8c7dd', '2f1219b7eda987c115217bcafedd64fb',
+     $old$       AND r.driver_id IS NULL
+$old$,
+     $new$       AND r.driver_id IS NULL
+       AND r.cancellation_reason IS DISTINCT FROM 'company_no_longer_pays'  -- 00855: not for lack of a driver
+$new$),
+    ('public.notify_ride_status_sms()',
+     '50830d9e7aeb8b728922086e28068bda', '07010b71e01ec5e3bef469d1c893f94b',
+     $old$ v_event_type := 'canceled_by_driver';
+$old$,
+     $new$ v_event_type := 'canceled_by_driver';
+        -- 00855: nobody canceled this one. Without accents, like the rest of the SMS.
+        IF NEW.cancellation_reason = 'company_no_longer_pays' THEN
+          v_body := 'TriciGo: ' || translate(public._company_stopped_paying_text(NEW), 'áéíóúñ', 'aeioun');
+          v_event_type := 'company_stopped_paying';
+        END IF;
+$new$),
+    ('public.dispatch_ride(uuid, integer)',
+     'e8e31b6d01bb285d9409b87ab7605f03', '6295e36fefa021c852f8e7d843406685',
+     $old$    RETURN jsonb_build_object('error','ride_not_searching','status',v_ride.status);
+  END IF;
+$old$,
+     $new$    RETURN jsonb_build_object('error','ride_not_searching','status',v_ride.status);
+  END IF;
+  -- 00855: a ride its company no longer pays is offered to nobody (TG-492).
+  IF public._refuse_unpaid_company_ride(v_ride) THEN
+    RETURN jsonb_build_object('error','company_no_longer_pays');
+  END IF;
+$new$),
+    ('public.accept_ride_v2(uuid, uuid)',
+     'fab412ede27ebb45ffd501b9e23da164', 'e99d4ae15154ade38ec905228cc012f3',
+     $old$    RETURN jsonb_build_object('error','ride_already_taken','status',v_ride.status);
+  END IF;
+$old$,
+     $new$    RETURN jsonb_build_object('error','ride_already_taken','status',v_ride.status);
+  END IF;
+  -- 00855: the company stopped paying it. For every app it is a ride that is gone (TG-492).
+  IF public._refuse_unpaid_company_ride(v_ride) THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'company_no_longer_pays', v_log_meta);
+    RETURN jsonb_build_object('error','ride_already_taken','status','canceled');
+  END IF;
 $new$)
   ) AS t(fn, before_md5, after_md5, old_text, new_text)
   LOOP
@@ -392,7 +503,8 @@ $new$)
   FOR r IN
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
-      AND p.proname IN ('_company_pays_for', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
+      AND p.proname IN ('_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver',
+                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
                         'cancel_unpaid_company_rides', 'tg_corporate_employees_cancel_rides',
                         'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
                         'corporate_open_rides', 'remove_corporate_employee')
@@ -412,7 +524,8 @@ BEGIN
     ('public.rides',               'rides_company_still_pays',             'public.tg_rides_company_still_pays()'),
     ('public.corporate_accounts',  'trg_corporate_accounts_cancel_rides',  'public.tg_corporate_accounts_cancel_rides()'),
     ('public.corporate_employees', 'trg_corporate_employees_cancel_rides', 'public.tg_corporate_employees_cancel_rides()'),
-    ('public.rides',               'trg_push_ride_status',                 'public.notify_ride_status_change()')
+    ('public.rides',               'trg_push_ride_status',                 'public.notify_ride_status_change()'),
+    ('public.rides',               'trg_sms_ride_status',                  'public.notify_ride_status_sms()')
   ) AS t(rel, trg, fn)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = r.rel::regclass AND tgname = r.trg
@@ -427,12 +540,14 @@ BEGIN
            has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_x
     FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname IN ('_company_pays_for', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
+      AND p.proname IN ('_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver',
+                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
                         'cancel_unpaid_company_rides', 'tg_corporate_employees_cancel_rides',
                         'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
                         'corporate_open_rides', 'remove_corporate_employee')
   LOOP
-    IF NOT r.prosecdef OR r.anon_x OR r.auth_x <> r.for_apps THEN
+    -- The text runs with the rights of who calls it: it reads nothing.
+    IF (NOT r.prosecdef AND r.fn <> 'public._company_stopped_paying_text(public.rides)'::regprocedure) OR r.anon_x OR r.auth_x <> r.for_apps THEN
       RAISE EXCEPTION '00855: wrong permissions on %', r.fn;
     END IF;
   END LOOP;

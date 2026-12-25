@@ -3607,6 +3607,7 @@
     "done_release": "A corrida voltou a buscar motorista",
     "done_advance": "Corrida atualizada",
     "done_complete": "Corrida finalizada. Valor cobrado: {{total}}",
+    "error_company_stopped_paying": "A empresa não paga mais esta corrida, então ela não pode ser dada a outro motorista.",
     "error_ride_changed": "A corrida mudou enquanto você olhava. Confira e tente de novo.",
     "error_amount_changed": "O valor mudou enquanto você olhava. Confira e tente de novo.",
     "error_ride_not_releasable": "Esta corrida não pode mais voltar à busca.",

@@ -277,14 +277,20 @@ DECLARE v_ride uuid; v_code text; v_res jsonb;
 BEGIN
   PERFORM seed.reset();
   v_ride := rehearsal.late();
+  PERFORM seed.as('driver');
+  v_res := public.accept_ride_v2(v_ride, seed.id('profile'));
+  RESET ROLE;
+  PERFORM rehearsal.ok('H1 the driver who accepts it reads that it is gone, and it is canceled',
+    v_res = '{"error": "ride_already_taken", "status": "canceled"}' AND seed.status(v_ride) = 'canceled', v_res::text);
+
+  -- Any other writer: support assigning a driver, or the server itself.
+  PERFORM seed.reset();
+  v_ride := rehearsal.late();
   BEGIN
-    PERFORM seed.as('driver');
-    v_res := public.accept_ride_v2(v_ride, seed.id('profile'));
+    UPDATE rides SET status = 'accepted', driver_id = seed.id('profile') WHERE id = v_ride;
   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_code = PG_EXCEPTION_DETAIL;
   END;
-  RESET ROLE;
-  PERFORM rehearsal.ok('H1 no driver is given a ride nobody pays', v_code = 'corporate_no_longer_pays'
-    AND seed.status(v_ride) = 'searching', coalesce(v_code, v_res::text));
+  PERFORM rehearsal.ok('H4 nobody else can give it to a driver', v_code = 'corporate_no_longer_pays' AND seed.status(v_ride) = 'searching', v_code);
 
   PERFORM seed.reset();
   v_ride := seed.ride('ana', 'company');
@@ -327,6 +333,94 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.ok('I', false, SQLSTATE || ' ' || SQLERRM);
 END $t$;
 
+-- ── M. Its driver leaves after she was removed ──────────────
+-- rehearsal.orphan(): removed while a driver had the ride; then the ride is searching again, as
+-- cancel_ride (p_silent false) or release_rides_from_dead_drivers (true) leaves it.
+CREATE FUNCTION rehearsal.orphan(p_silent boolean) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_id uuid;
+BEGIN
+  PERFORM seed.reset();
+  v_id := seed.ride('ana', 'company', 'driver_en_route');
+  UPDATE corporate_employees SET is_active = false WHERE corporate_account_id = seed.id('company') AND user_id = seed.id('ana');
+  UPDATE rides SET status = 'searching', driver_id = NULL, accepted_at = NULL, last_dispatched_at = NULL WHERE id = v_id;
+  IF p_silent THEN
+    INSERT INTO dead_driver_releases (ride_id, driver_profile_id, accepted_at, released_at) VALUES (v_id, seed.id('profile'), now(), now() - interval '5 minutes');
+  ELSE
+    INSERT INTO ride_driver_exclusions VALUES (v_id, seed.id('profile'));
+  END IF;
+  TRUNCATE net.sent;
+  RETURN v_id;
+END $$;
+
+DO $t$
+DECLARE v_ride uuid; v_res jsonb; v_back uuid; v_code text; v_n integer;
+BEGIN
+  v_ride := rehearsal.orphan(false);
+  v_res := public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M1 her driver canceled: nobody else is rung, and the ride is canceled',
+    seed.status(v_ride) = 'canceled' AND NOT EXISTS (SELECT 1 FROM ride_offers) AND v_res = '{"error": "company_no_longer_pays"}', v_res::text);
+  PERFORM rehearsal.ok('M2 and she is told', (SELECT count(*) FROM net.sent WHERE body ->> 'body' LIKE 'Tu empresa ya no paga%') = 1);
+
+  -- Its driver lost signal: they had it when she was removed, and most come back within minutes (00686).
+  v_ride := rehearsal.orphan(true);
+  v_res := public.dispatch_ride(v_ride);
+  v_n := public.cancel_unpaid_company_rides();
+  PERFORM rehearsal.ok('M3 it waits for the driver who lost signal, and is offered to nobody',
+    seed.status(v_ride) = 'searching' AND v_n = 0 AND NOT EXISTS (SELECT 1 FROM ride_offers), seed.status(v_ride) || ' ' || v_n);
+  BEGIN
+    UPDATE rides SET status = 'accepted', driver_id = seed.id('profile2') WHERE id = v_ride;
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_code = PG_EXCEPTION_DETAIL;
+  END;
+  PERFORM rehearsal.ok('M4 and nobody else can be given it', v_code = 'corporate_no_longer_pays', v_code);
+  PERFORM seed.as('driver');
+  RESET ROLE;   -- update_driver_position and driver_heartbeat call it as their owner
+  v_back := public._reclaim_released_ride(seed.id('profile'));
+  PERFORM set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);
+  PERFORM rehearsal.ok('M5 back with signal, the driver has the ride again and the company pays it', v_back = v_ride AND status = 'accepted'
+    AND driver_id = seed.id('profile') AND payment_method = 'corporate', status::text) FROM rides WHERE id = v_ride;
+  v_n := public.cancel_unpaid_company_rides();
+  PERFORM rehearsal.ok('M6 and it goes on', seed.status(v_ride) = 'accepted' AND v_n = 0);
+
+  v_ride := rehearsal.orphan(true);
+  UPDATE dead_driver_releases SET released_at = now() - interval '16 minutes';
+  v_n := public.cancel_unpaid_company_rides();
+  PERFORM rehearsal.ok('M7 the driver did not come back in time: it is canceled', v_n = 1 AND seed.status(v_ride) = 'canceled');
+
+  v_ride := rehearsal.orphan(true);
+  INSERT INTO platform_config VALUES ('dead_driver_reclaim_window_min', '0');
+  PERFORM public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M8 with the return of rides turned off it does not wait', seed.status(v_ride) = 'canceled');
+  DELETE FROM platform_config WHERE key = 'dead_driver_reclaim_window_min';
+
+  v_ride := rehearsal.orphan(true);
+  INSERT INTO ride_driver_exclusions VALUES (v_ride, seed.id('profile'));
+  PERFORM public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M9 nor for a driver who cannot have it back', seed.status(v_ride) = 'canceled');
+
+  v_ride := rehearsal.orphan(true);
+  UPDATE dead_driver_releases SET reclaimed_at = now();   -- they came back, and then support took the ride from them
+  PERFORM public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M13 nor for one who already came back', seed.status(v_ride) = 'canceled');
+
+  -- She is removed while the ride waits for the driver: at that moment it has none, and the question said so.
+  v_ride := rehearsal.orphan(true);
+  UPDATE corporate_employees SET is_active = true WHERE user_id = seed.id('ana');
+  PERFORM seed.as('owner');
+  v_res := public.remove_corporate_employee(seed.id('company'), seed.id('ana'), 1, 0);
+  RESET ROLE;
+  PERFORM rehearsal.ok('M10 removed while the driver is silent', v_res ->> 'removed' = 'true' AND seed.status(v_ride) = 'canceled', v_res::text);
+
+  -- A ride somebody pays is offered as before.
+  PERFORM seed.reset();
+  v_ride := seed.ride('ana', 'company');
+  v_res := public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M11 a company ride goes out to drivers', (v_res ->> 'offers_created')::integer = 2, v_res::text);
+  v_ride := seed.ride('beto', NULL);
+  v_res := public.dispatch_ride(v_ride);
+  PERFORM rehearsal.ok('M12 and one its rider pays', (v_res ->> 'offers_created')::integer = 2, v_res::text);
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.ok('M', false, SQLSTATE || ' ' || SQLERRM);
+END $t$;
+
 CREATE FUNCTION rehearsal.tg_break() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN IF NEW.pickup_address = 'broken' THEN RAISE EXCEPTION 'broken ride'; END IF; RETURN NEW; END $$;
 CREATE TRIGGER rehearsal_break BEFORE UPDATE OF status ON public.rides FOR EACH ROW EXECUTE FUNCTION rehearsal.tg_break();
@@ -364,7 +458,7 @@ DROP TRIGGER rehearsal_break ON public.rides;
 
 -- ── J. It is not "nobody took your ride" ────────────────────
 DO $t$
-DECLARE v_ride uuid;
+DECLARE v_ride uuid; v_old uuid;
 BEGIN
   PERFORM seed.reset();
   v_ride := seed.ride('ana', 'company');
@@ -378,6 +472,21 @@ BEGIN
   PERFORM rehearsal.ok('J2 a search nobody took still counts', EXISTS (SELECT 1 FROM _missed_rider_summary(seed.id('ana')) s WHERE s.eligible));
   UPDATE rides SET cancellation_reason = NULL WHERE id = v_ride;
   PERFORM rehearsal.ok('J3 and one without a reason', EXISTS (SELECT 1 FROM _missed_rider_summary(seed.id('ana'))));
+
+  -- Somebody with an older search nobody took: the coupon is for that kind of ride, not for this one.
+  PERFORM seed.reset();
+  v_old := seed.ride('ana', 'company');
+  UPDATE rides SET status = 'canceled', cancellation_reason = 'searching_abandoned', created_at = now() - interval '5 days', canceled_at = now() - interval '5 days' WHERE id = v_old;
+  v_ride := seed.ride('ana', 'company');
+  UPDATE rides SET created_at = now() - interval '10 minutes' WHERE id = v_ride;
+  PERFORM seed.as('owner');
+  UPDATE corporate_employees SET is_active = false WHERE corporate_account_id = seed.id('company') AND user_id = seed.id('ana');
+  RESET ROLE;
+  PERFORM public.grant_missed_ride_apologies();
+  PERFORM rehearsal.ok('J4 the automatic apology skips it', seed.status(v_ride) = 'canceled' AND NOT EXISTS (SELECT 1 FROM missed_ride_auto_apologies));
+  UPDATE rides SET cancellation_reason = 'searching_abandoned' WHERE id = v_ride;
+  PERFORM public.grant_missed_ride_apologies();
+  PERFORM rehearsal.ok('J5 and still goes to a search nobody took', EXISTS (SELECT 1 FROM missed_ride_auto_apologies WHERE ride_id = v_ride AND outcome = 'granted'));
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.ok('J', false, SQLSTATE || ' ' || SQLERRM);
 END $t$;
 
@@ -397,13 +506,44 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.ok('K', false, SQLSTATE || ' ' || SQLERRM);
 END $t$;
 
+-- ── O. The SMS ──────────────────────────────────────────────
+DO $t$
+DECLARE r record; v_ride uuid;
+BEGIN
+  PERFORM seed.reset();
+  UPDATE users SET phone = '+5355550133' WHERE id = seed.id('ana');
+  PERFORM seed.ride('ana', 'company');
+  PERFORM seed.ride('ana', 'company', 'searching', '2027-02-01 01:05:00+00', 2000, 'cargo');
+  PERFORM seed.as('owner');
+  UPDATE corporate_employees SET is_active = false WHERE corporate_account_id = seed.id('company') AND user_id = seed.id('ana');
+  RESET ROLE;
+  FOR r IN SELECT * FROM (VALUES
+      ('TriciGo: Tu empresa ya no paga el viaje. Puedes pedirlo de nuevo y pagarlo por tu cuenta.'),
+      ('TriciGo: Tu empresa ya no paga el envio del 31/01 a las 9:05 p. m. Puedes pedirlo de nuevo y pagarlo por tu cuenta.')) AS t(body) LOOP
+    PERFORM rehearsal.ok('O1 the SMS says why', EXISTS (SELECT 1 FROM net.sent s WHERE s.url LIKE '%/send-sms'
+      AND s.body ->> 'body' = r.body AND s.body ->> 'phone' = '+5355550133' AND s.body ->> 'event_type' = 'company_stopped_paying'),
+      (SELECT string_agg(s.body ->> 'body', ' | ') FROM net.sent s WHERE s.url LIKE '%/send-sms'));
+  END LOOP;
+  PERFORM rehearsal.ok('O2 in one message each, with no accents', bool_and(length(s.body ->> 'body') <= 160
+    AND octet_length(s.body ->> 'body') = length(s.body ->> 'body')) AND count(*) = 2) FROM net.sent s WHERE s.url LIKE '%/send-sms';
+
+  PERFORM seed.reset();
+  UPDATE users SET phone = '+5355550133' WHERE id = seed.id('ana');
+  v_ride := seed.ride('ana', NULL);
+  UPDATE rides SET status = 'canceled', cancellation_reason = 'admin_cancel' WHERE id = v_ride;
+  PERFORM rehearsal.ok('O3 the other cancellations say what they said', min(s.body ->> 'body') = 'TriciGo: Tu viaje fue cancelado.'
+    AND min(s.body ->> 'event_type') = 'canceled_by_driver', min(s.body ->> 'body')) FROM net.sent s WHERE s.url LIKE '%/send-sms';
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.ok('O', false, SQLSTATE || ' ' || SQLERRM);
+END $t$;
+
 -- ── L. Who may call what ────────────────────────────────────
 DO $t$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._company_pays_for(uuid,uuid)', false), ('public._cancel_unpaid_company_ride(uuid,text)', false),
-      ('public._cancel_unpaid_company_rides(uuid,uuid,text)', false), ('public.cancel_unpaid_company_rides()', false),
+      ('public._cancel_unpaid_company_rides(uuid,uuid,text)', false), ('public._refuse_unpaid_company_ride(rides)', false),
+      ('public._ride_silent_driver(uuid)', false), ('public._company_stopped_paying_text(rides)', false), ('public.cancel_unpaid_company_rides()', false),
       ('public.corporate_open_rides(uuid,uuid)', true), ('public.remove_corporate_employee(uuid,uuid,integer,integer)', true)
     ) AS t(fn, apps)
   LOOP

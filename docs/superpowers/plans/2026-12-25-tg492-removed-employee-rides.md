@@ -26,11 +26,14 @@ the panel suspends a company with another, so a function the new screens call wo
    transaction. Deleting the row counts too.
 2. `_cancel_unpaid_company_ride` locks the ride and looks again. `accept_ride_v2` locks the same row: if the
    driver gets there first the ride has a driver and goes on; if not, the driver reads `canceled`.
-3. `rides_company_still_pays` refuses to give a driver to a ride nobody pays. It closes the instant in which a ride
-   is being booked while the person is removed.
-4. `cancel_unpaid_company_rides()` runs every minute for a ride that loses its driver later, or that was booked at
-   that same instant.
-5. `corporate_open_rides` gives the two numbers, and `remove_corporate_employee` removes the person only if they are
+3. A ride that loses its driver later is handled where it would go out again: `dispatch_ride` cancels it instead of
+   offering it, in the same transaction in which the driver leaves it. `accept_ride_v2` does the same with one that was
+   being booked at the instant of the removal, and the driver reads that the ride is gone.
+4. If its driver only lost signal (00686), the ride waits for them the same 15 minutes any other ride does. They had
+   it when the person was removed, and most come back within minutes. Meanwhile it is offered to nobody.
+5. Two nets: `rides_company_still_pays` refuses a driver to a ride nobody pays, whoever writes it (support, or a function
+   that does not exist yet), and `cancel_unpaid_company_rides()` runs every minute.
+6. `corporate_open_rides` gives the two numbers, and `remove_corporate_employee` removes the person only if they are
    still the ones the question showed.
 
 Not `cancel_ride` nor `admin_cancel_ride`: both decide by the role of who calls, and the caller here is an
@@ -40,21 +43,27 @@ canceled the ride; who caused it is in `rpc_attempt_log` (`company_ride_canceled
 
 `corporate_accounts` is not locked when a ride is booked. Ending a company ride writes `rides` and then
 `corporate_accounts`, and `handle_corporate_ride_completion` hides its errors: a deadlock there would be a ride
-that is never charged. The accept guard and the task of every minute cover that instant instead.
+that is never charged. `accept_ride_v2`, the guard and the task of every minute cover that instant instead.
+
+A suspension locks every ride first and only then closes their offers. Closing an offer writes its driver's row
+(00412), and that driver may be accepting another ride of the same company: in the other order it was a deadlock.
 
 ## What the person sees
 
-- Push and in-app notice: the company no longer pays this ride, and they can ask for it again and pay it.
+- Push, SMS and in-app notice: the company no longer pays this ride, and they can ask for it again and pay it. The SMS
+  counts: almost every account has it on, and most cannot get a push.
 - The reason in the detail of the ride. The app shows only this reason: what an admin types may be an internal
   note (TG-95).
-- "Sin chofer" and the apology coupon leave these rides out: a driver was never the problem.
+- "Sin chofer" and the automatic apology leave these rides out: a driver was never the problem.
+- If their driver cancels, they read "Buscamos otro" and right after it that the company no longer pays. The first one
+  comes from `cancel_ride`, which this does not change.
 
 ## Decisions that are easy to miss
 
-- A ride with a driver goes on. If that driver cancels later, it has no driver and nobody who pays: it is canceled
-  within a minute, not sent to other drivers at the company's cost.
-- The same if its driver's app goes silent for 12 minutes and the ride is released (00686). The driver can take it
-  back only until the next run of the task, and the accept guard refuses it.
+- A ride with a driver goes on. If that driver cancels later, or support takes the ride from them, it has no driver and
+  nobody who pays: it is canceled, not sent to other drivers at the company's cost.
+- Somebody removed while their ride waits for a driver who lost signal: at that moment it has no driver, the question
+  counts it as canceled, and it is.
 - `rejected` and `pending` count like suspended: only an approved company pays.
 - Making a removed person an employee again, or reactivating the company, does not bring the rides back.
 

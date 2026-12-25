@@ -48,10 +48,11 @@ CREATE TYPE public.user_role AS ENUM ('customer', 'driver', 'admin', 'super_admi
 CREATE TYPE public.driver_gps_status AS ENUM ('healthy', 'degraded', 'unavailable');
 
 CREATE TABLE public.users (id uuid PRIMARY KEY, role public.user_role NOT NULL DEFAULT 'customer',
-  is_active boolean NOT NULL DEFAULT true, is_test boolean NOT NULL DEFAULT false, full_name text);
+  is_active boolean NOT NULL DEFAULT true, is_test boolean NOT NULL DEFAULT false, full_name text,
+  phone text, sms_notifications_enabled boolean NOT NULL DEFAULT true);
 CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.users(id),
   status text NOT NULL DEFAULT 'approved', is_online boolean NOT NULL DEFAULT true,
-  last_heartbeat_at timestamptz, custom_per_km_rate_cup integer);
+  last_heartbeat_at timestamptz, custom_per_km_rate_cup integer, acceptance_rate numeric);
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
 CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, base_fare_cup integer, per_km_rate_cup integer,
   per_minute_rate_cup integer, min_fare_cup integer);
@@ -63,6 +64,18 @@ CREATE TABLE public.corporate_rides (corporate_account_id uuid NOT NULL, fare_tr
 CREATE TABLE public.driver_fleets (id uuid PRIMARY KEY, corporate_account_id uuid);
 CREATE TABLE public.fleet_members (fleet_id uuid, driver_id uuid, status text);
 CREATE TABLE public.ride_driver_exclusions (ride_id uuid, driver_profile_id uuid);
+CREATE TABLE public.dead_driver_releases (ride_id uuid PRIMARY KEY, driver_profile_id uuid NOT NULL, accepted_at timestamptz,
+  driver_custom_rate_cup integer, proximity_pickup_notified_at timestamptz, released_at timestamptz NOT NULL, reclaimed_at timestamptz);
+CREATE TABLE public.vehicles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid, is_active boolean);
+CREATE TABLE public.customer_profiles (user_id uuid, rating_avg numeric);
+CREATE TABLE public.user_blocks (blocker_id uuid, blocked_id uuid);
+CREATE TABLE public.delivery_details (ride_id uuid, package_category text, estimated_weight_kg numeric, package_length_cm integer,
+  package_width_cm integer, package_height_cm integer);
+CREATE TABLE public.missed_ride_auto_apologies (ride_id uuid PRIMARY KEY, user_id uuid, outcome text, grant_id uuid, ticket_id uuid);
+CREATE TABLE public.promotion_grants (id uuid DEFAULT gen_random_uuid(), promotion_id uuid, user_id uuid, source text, granted_by uuid);
+CREATE TABLE public.support_tickets (id uuid DEFAULT gen_random_uuid(), user_id uuid, ride_id uuid, category text, subject text, status text, priority text);
+CREATE TABLE public.ticket_messages (ticket_id uuid, sender_id uuid, message text, is_admin boolean);
+CREATE TABLE auth.users (id uuid, phone text, phone_confirmed_at timestamptz);
 CREATE TABLE public.ride_disputes (ride_id uuid, opened_by uuid, status text);
 CREATE TABLE public.valid_transitions (from_status public.ride_status, to_status public.ride_status, allowed_roles public.user_role[]);
 INSERT INTO public.valid_transitions VALUES
@@ -168,6 +181,25 @@ ALTER TABLE public.ride_offers ADD PRIMARY KEY (id), ADD FOREIGN KEY (ride_id) R
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'key'::text $$;
 CREATE FUNCTION public.driver_can_afford_commission(p_driver uuid, p_fare integer) RETURNS jsonb LANGUAGE sql STABLE AS
 $$ SELECT '{"ok": true}'::jsonb $$;
+-- Who the ride is offered to: every driver online. Where it is does not matter here (points are text).
+CREATE DOMAIN public.geometry AS text;
+CREATE FUNCTION public.ST_X(p public.geometry) RETURNS double precision LANGUAGE sql IMMUTABLE AS $$ SELECT -82.36::double precision $$;
+CREATE FUNCTION public.ST_Y(p public.geometry) RETURNS double precision LANGUAGE sql IMMUTABLE AS $$ SELECT 23.13::double precision $$;
+CREATE FUNCTION public.find_best_drivers(double precision, double precision, text, integer, integer, boolean, integer, text, numeric,
+    integer, integer, integer, uuid) RETURNS TABLE (id uuid, user_id uuid, composite numeric, distance_m double precision) LANGUAGE sql AS
+$$ SELECT dp.id, dp.user_id, 1::numeric, 100::double precision FROM public.driver_profiles dp WHERE dp.is_online $$;
+CREATE FUNCTION public._ride_refused_by_mode(r public.rides, d uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+CREATE FUNCTION public._chosen_vehicle_carries(r public.rides, d uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION public._vehicle_serves_ride(v uuid, d uuid, s text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+-- The SMS goes to whoever has a phone, and the coupon to everybody.
+CREATE FUNCTION public.can_send_sms(p_user uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION public._sms_abroad_allowed(a text, b text, c uuid, d uuid, e text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}', body jsonb DEFAULT '{}') RETURNS bigint
+  LANGUAGE sql AS $$ SELECT net.http_post(url, headers, body) $$;
+CREATE FUNCTION public._missed_ride_current_coupon() RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+CREATE FUNCTION public._apology_discount_text(p uuid) RETURNS text LANGUAGE sql AS $$ SELECT '10 % de descuento'::text $$;
+CREATE FUNCTION public._claim_reward(p_user uuid, p_claim text) RETURNS text LANGUAGE sql AS $$ SELECT 'claimed'::text $$;
+CREATE FUNCTION public._third_party_person_name(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;
 
 \ir live-bodies.sql
 
@@ -175,7 +207,8 @@ $$ SELECT '{"ok": true}'::jsonb $$;
 REVOKE ALL ON FUNCTION public.log_rpc_attempt(text, uuid, uuid, text, jsonb), public.get_driver_user_id(uuid),
   public._missed_rider_summary(uuid), public.get_platform_config_numeric(text, numeric), public.get_service_role_key(),
   public._ride_search_started_at(public.rides), public.driver_can_afford_commission(uuid, integer),
-  public.notify_ride_status_change() FROM PUBLIC, anon, authenticated;
+  public.notify_ride_status_change(), public.notify_ride_status_sms(), public.dispatch_ride(uuid, integer),
+  public._reclaim_released_ride(uuid), public.grant_missed_ride_apologies() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.is_corp_admin(uuid), public.accept_ride_v2(uuid, uuid), public.current_user_role() FROM PUBLIC, anon;
 
 -- Production's triggers, with their names (BEFORE triggers fire in name order).
@@ -193,6 +226,14 @@ CREATE TRIGGER trg_rides_validate_corporate BEFORE INSERT OR UPDATE OF corporate
   ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_corporate();
 CREATE TRIGGER trg_push_ride_status AFTER UPDATE OF status ON public.rides
   FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.notify_ride_status_change();
+CREATE TRIGGER trg_sms_ride_status AFTER UPDATE OF status ON public.rides
+  FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.notify_ride_status_sms();
+-- Production's tg_ride_offer_refresh_acceptance (00412) computes a rate; what counts here is that
+-- closing an offer writes the row of its driver.
+CREATE FUNCTION public.tg_ride_offer_refresh_acceptance() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS
+$$ BEGIN UPDATE public.driver_profiles SET acceptance_rate = 1 WHERE id = NEW.driver_profile_id; RETURN NEW; END $$;
+CREATE TRIGGER ride_offers_refresh_acceptance AFTER UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_refresh_acceptance();
 
 -- Production's policies on the two tables a client writes here.
 ALTER TABLE public.corporate_accounts ENABLE ROW LEVEL SECURITY;
@@ -242,6 +283,11 @@ BEGIN
     ('notify_ride_status_change', '5c674aa03360086d2ed4979e3213aaff'),
     ('_missed_rider_summary', 'bce7b2e283f1ff68f6565d9036aa00c1'),
     ('accept_ride_v2', 'fab412ede27ebb45ffd501b9e23da164'),
+    ('dispatch_ride', 'e8e31b6d01bb285d9409b87ab7605f03'),
+    ('_reclaim_released_ride', '5c4bb71b291c097363c24e24442f9e06'),
+    ('_ride_search_open', '45df993e0015ed486664e351c8203626'),
+    ('notify_ride_status_sms', '50830d9e7aeb8b728922086e28068bda'),
+    ('grant_missed_ride_apologies', '9898fe15d11b1baaff4b7d6387f8c7dd'),
     ('tg_corporate_employees_protect_creator', '61ee78d1a57cb9cefa8de5965923f857'),
     ('tg_corporate_accounts_protect_admin_fields', 'a8263f1d55d0af6ade45d972b21e6800')
   ) AS e(name, want)
@@ -279,13 +325,18 @@ SELECT i.id, (CASE i.name WHEN 'boss' THEN 'driver' WHEN 'driver' THEN 'driver' 
 FROM seed.id i WHERE i.id::text LIKE 'a%';
 INSERT INTO public.driver_profiles (id, user_id, last_heartbeat_at) VALUES
   (seed.id('profile'), seed.id('driver'), now()), (seed.id('profile2'), seed.id('driver2'), now());
+INSERT INTO public.vehicles (driver_id, is_active) VALUES (seed.id('profile'), true), (seed.id('profile2'), true);
+INSERT INTO auth.users SELECT id, '53' || right(id::text, 8), now() FROM public.users;
+INSERT INTO public.platform_config VALUES ('missed_ride_auto_apology_since', '"2026-01-01T00:00:00Z"');
 
 CREATE FUNCTION seed.reset() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);
   TRUNCATE public.rides, public.ride_offers, public.corporate_employees, public.corporate_accounts, public.wallet_accounts,
-           public.ride_transitions, public.rpc_attempt_log, net.sent;
-  UPDATE public.driver_profiles SET last_heartbeat_at = now();
+           public.ride_transitions, public.rpc_attempt_log, net.sent, public.dead_driver_releases, public.ride_driver_exclusions,
+           public.missed_ride_auto_apologies, public.support_tickets;
+  UPDATE public.driver_profiles SET last_heartbeat_at = now(), is_online = true;
+  UPDATE public.users SET phone = NULL;
   INSERT INTO public.corporate_accounts (id, name, contact_phone, status, created_by) VALUES
     (seed.id('company'), 'Empresa', '+5350000001', 'approved', seed.id('owner')),
     (seed.id('other'), 'Otra', '+5350000002', 'approved', seed.id('stranger'));

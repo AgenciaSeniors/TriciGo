@@ -62,7 +62,10 @@ the screen that removes them:
   pays it.
 - Without a driver, scheduled or searching, it is canceled with the reason
   `company_no_longer_pays`. That frees the money it held, and the person
-  gets a push. It never becomes a ride they pay.
+  gets a push and an SMS. It never becomes a ride they pay.
+- If its driver leaves it later, `dispatch_ride` cancels it instead of
+  offering it to others. If the driver only lost signal, it waits for
+  them like any other ride (00686).
 
 The app and the web read `corporate_open_rides` first and show both
 numbers in the question. `remove_corporate_employee` removes the person
