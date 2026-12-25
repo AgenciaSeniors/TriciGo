@@ -1410,27 +1410,6 @@ describe('driverService', () => {
     });
   });
 
-  // ==================== checkEligibility ====================
-  describe('checkEligibility', () => {
-    it('calls rpc and returns boolean', async () => {
-      mockRpc.mockResolvedValueOnce({ data: true, error: null });
-
-      const result = await driverService.checkEligibility('d-1');
-
-      expect(mockRpc).toHaveBeenCalledWith('check_driver_eligibility', {
-        p_driver_id: 'd-1',
-      });
-      expect(result).toBe(true);
-    });
-
-    it('throws on rpc error', async () => {
-      const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
-
-      await expect(driverService.checkEligibility('d-1')).rejects.toEqual(err);
-    });
-  });
-
   // ==================== getEligibilityStatus ====================
   describe('getEligibilityStatus', () => {
     it('returns eligibility status for driver', async () => {

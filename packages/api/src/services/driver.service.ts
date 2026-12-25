@@ -1508,19 +1508,8 @@ export const driverService = {
   // ==================== ELIGIBILITY ====================
 
   /**
-   * Check and update driver financial eligibility.
-   */
-  async checkEligibility(driverId: string): Promise<boolean> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('check_driver_eligibility', {
-      p_driver_id: driverId,
-    });
-    if (error) throw error;
-    return data as boolean;
-  },
-
-  /**
-   * Get eligibility status for the driver.
+   * Whether an admin left this driver without offers for money owed. The server no longer
+   * decides it on its own (00833): accept_ride_v2 asks for the commission of each ride.
    */
   async getEligibilityStatus(driverId: string): Promise<{
     is_eligible: boolean;
@@ -1543,7 +1532,7 @@ export const driverService = {
    * Accept a ride with eligibility check.
    *
    * Historically this made a pre-RPC `check_accept_ride_eligibility` call
-   * based on the is_financially_eligible flag (24h-grace, -50 CUP threshold).
+   * based on the is_financially_eligible flag.
    * Migration 00153 moves the authoritative balance gate inside
    * `accept_ride_v2` itself — the RPC now rejects with error
    * 'insufficient_balance' when driver_cash < estimated commission.
@@ -1556,7 +1545,7 @@ export const driverService = {
     const supabase = getSupabaseClient();
 
     // Fast coarse pre-filter — only catches drivers admins have flagged
-    // as financially ineligible via the 24h-grace mechanism. Missing or
+    // as financially ineligible. Missing or
     // transient failures fall through to the RPC (which has the real gate).
     //
     // Time-boxed for the same reason getProfileResilient is: on the networks
