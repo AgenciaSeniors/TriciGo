@@ -167,9 +167,13 @@ export function createChatQueue(
   // What this app has seen waiting and not been told about since. An entry that
   // goes away by itself was sent or dropped by another tab.
   const known = new Map<string, QueuedChatMessage>();
-  // Sent or dropped here: a list that was on its way must not bring it back.
-  const finished = new Set<string>();
-  const know = (item: QueuedChatMessage) => { if (!finished.has(item.localId)) known.set(item.localId, item); };
+  // Sent or dropped here, numbered: a list that was on its way then must not bring it back.
+  const finished = new Map<string, number>();
+  let lastFinished = 0;
+  const finish = (localId: string) => {
+    known.delete(localId);
+    finished.set(localId, ++lastFinished);
+  };
   // What could not be read, an entry's key or a whole list: since when, and the last look.
   const unreadSince = new Map<string, { since: number; last: number }>();
   // Accounts deleted while the app is open: nothing of theirs is kept.
@@ -219,8 +223,7 @@ export function createChatQueue(
   async function settle(item: QueuedChatMessage): Promise<void> {
     settled.add(item.localId);
     unsaved.delete(item.localId);
-    known.delete(item.localId);
-    finished.add(item.localId);
+    finish(item.localId);
     await erase(item);
   }
 
@@ -276,6 +279,8 @@ export function createChatQueue(
   /** What `userId` has waiting. */
   async function pendingItems(userId: string): Promise<Pending> {
     const prefix = `${name}:${userId}:`;
+    const from = lastFinished;
+    const isOver = (localId: string) => settled.has(localId) || (finished.get(localId) ?? 0) > from;
     const unread: string[] = [];
     // Entries of messages already sent or dropped that are still on the phone.
     let leftovers = false;
@@ -299,7 +304,7 @@ export function createChatQueue(
         // Read before, or written in this run: the copy in memory is the same.
         const copy = read ? undefined : known.get(localId.join(':'));
         if (copy) found.set(copy.localId, copy);
-        else if (!read && finished.has(localId.join(':'))) leftovers = true;
+        else if (!read && isOver(localId.join(':'))) leftovers = true;
         else if (!read) unread.push(key);
         if (read || copy) unreadSince.delete(key);
       }
@@ -309,8 +314,10 @@ export function createChatQueue(
     const unreadRides = new Set(unread.filter((key) => stillHolds(key, true)).map((key) => key.slice(prefix.length).split(':')[0]!));
     const hidesAll = [stillHolds('the entries', !listed), stillHolds('the old list', !oldListLeft)].some(Boolean);
     const stuck = (oldListLeft ?? []).filter((m) => m.senderId === userId);
+    const items = [...found.values()].filter((m) => !isOver(m.localId)).sort(inOrder);
+    for (const m of items) known.set(m.localId, m);
     return {
-      items: [...found.values()].filter((m) => !finished.has(m.localId)).sort(inOrder),
+      items,
       complete: listed && unread.length === 0 && !oldListWaits && !leftovers,
       isBehindUnread: (item) => hidesAll || unreadRides.has(item.rideId)
         || stuck.some((m) => m.rideId === item.rideId && inOrder(m, item) < 0 && stillHolds(`old:${m.localId}`, true)),
@@ -402,7 +409,6 @@ export function createChatQueue(
         const batch: QueuedChatMessage[] = [];
         const waiting = userId ? await pendingItems(userId) : null;
         for (const m of waiting?.items ?? []) {
-          know(m);
           if (attempted.get(m.localId) === connectionGeneration || waiting!.isBehindUnread(m)) held.add(m.rideId);
           else if (!held.has(m.rideId)) batch.push(m);
         }
@@ -466,8 +472,8 @@ export function createChatQueue(
           if (!watched.has(item.rideId)) { known.delete(item.localId); continue; }
           try {
             const saved = await limited(() => chatService.getMessageByKey(item.senderId, item.localId), REQUEST_LIMIT);
-            if (!(await isSignedIn(item.senderId)) || !known.delete(item.localId)) continue;
-            finished.add(item.localId);
+            if (!(await isSignedIn(item.senderId)) || !known.has(item.localId)) continue;
+            finish(item.localId);
             notify(item, saved);
           } catch {
             allTold = false;
@@ -502,7 +508,7 @@ export function createChatQueue(
   async function enqueue(item: QueuedChatMessage): Promise<void> {
     if (draining) drainRequested = true;
     unsaved.set(item.localId, item);
-    know(item);
+    known.set(item.localId, item);
     // A second try right away: a single failure should not leave the message
     // only in memory, where closing the app would lose it.
     if (!(await persist(item))) await persist(item);
@@ -558,7 +564,6 @@ export function createChatQueue(
       void moveOldList().then(() => pendingItems(userId)).then(({ items }) => {
         if (!open) return;
         const mine = items.filter((m) => m.rideId === rideId && !done.has(m.localId));
-        mine.forEach(know);
         watcher.onPending(mine);
         // Another tab may have taken one since it was read.
         if (!draining && mine.length) void catchUp().then(retryLater);

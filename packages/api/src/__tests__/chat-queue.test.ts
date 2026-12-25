@@ -857,7 +857,7 @@ describe('chat queue: another tab took the message (TG-471)', () => {
     await vi.waitFor(() => expect(heard).toEqual(['pending A,B', 'rejected B', 'rejected A']));
   });
 
-  it('a list that was on its way when the message went out does not bring it back', async () => {
+  it.each(['before', 'after'] as const)('a list that was on its way when the message went out does not bring it back: read %s it is removed', async (order) => {
     const d = device(item('A'), { ...item('B'), queuedAt: 2 });
     const queue = queueOn(d);
     const reading = deferred();
@@ -874,13 +874,27 @@ describe('chat queue: another tab took the message (TG-471)', () => {
     const draining = queue.drain();
     await vi.waitFor(() => expect(sentKeys()).toEqual(['A']));
     await idle();
-    reading.resolve();
+    (order === 'before' ? reading : removing).resolve();
     await idle();
+    reading.resolve();
     removing.resolve();
     await draining;
     await idle();
+    await queue.drain(); // looks again at what it knows is waiting
+    await idle();
     expect(heard.filter((h) => h.endsWith(' A') || h.startsWith('sent A'))).toEqual(['sent A row-A']);
     expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('only that list: what is kept later under the same id goes out', async () => {
+    const d = device(item('A'));
+    const queue = queueOn(d);
+    await queue.drain();
+    expect(await queue.send(item('A'))).toBe('sent');
+    d.items.set(keyOf(item('A')), JSON.stringify(item('A')));
+    void queue.drain();
+    await vi.waitFor(() => expect(sentKeys()).toEqual(['A', 'A', 'A']));
+    await vi.waitFor(() => expect(d.ids()).toEqual([]));
   });
 
   it('with that chat closed here it says nothing: the other tab told its reader', async () => {
