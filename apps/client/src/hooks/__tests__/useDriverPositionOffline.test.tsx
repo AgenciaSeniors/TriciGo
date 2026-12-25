@@ -7,7 +7,7 @@
 // ============================================================
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState, Text } from 'react-native';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { setOnlineStatus } from '@tricigo/api';
 import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -119,7 +119,7 @@ describe('the app knows it is offline', () => {
     expect(backend.inFlight(RPC)).toBe(0);
   });
 
-  it('asks within a second of being back, and then once a second', async () => {
+  it('asks as soon as it is back, and then once a second', async () => {
     network = 'down';
     await renderScreen(Probe);
     await advance(60_000);
@@ -127,7 +127,7 @@ describe('the app knows it is offline', () => {
     await advance(60_000);
     network = 'up';
     setOnlineStatus(true);
-    expect(await during(1_000)).toBe(1);
+    expect(await during(50)).toBe(1);
     expect(screenText()).toBe('23.1357 live');
     expect(await during(10_000)).toBe(10);
   });
@@ -144,6 +144,140 @@ describe('the app knows it is offline', () => {
     expect(await during(1_100)).toBeGreaterThanOrEqual(1);
     expect(screenText()).toBe('23.1357 live');
     expect(backend.maxInFlight(RPC)).toBe(1);
+  });
+});
+
+// Codex, rider-position-offline (B1, R1). The connection was looked at once a second.
+describe('a request that hangs and a cut shorter than a second', () => {
+  const lat = (value: number) => json([{ latitude: value, longitude: -82.3666, heading: 90, speed: 5, recorded_at: new Date().toISOString(), age_s: 1 }]);
+  /** The next request hangs until it is told what to answer, even after the app canceled it. */
+  function hangNext() {
+    let settle!: (response: Response) => void;
+    const late = new Promise<Response>((done) => { settle = done; });
+    backend.onPath(RPC, () => { backend.onPath(RPC, answer); return late; });
+    return (value: number) => settle(lat(value));
+  }
+  async function hanging() {
+    await renderScreen(Probe);
+    await advance(2_900);
+    const settle = hangNext();
+    await advance(200); // it goes out at 3 s
+    expect(backend.inFlight(RPC)).toBe(1);
+    return settle;
+  }
+  const status = (online: boolean) => act(async () => { setOnlineStatus(online); });
+
+  it('asks again at once, one at a time, and the canceled answer is not used', async () => {
+    const settle = await hanging();
+    const before = calls();
+    await status(false);
+    await advance(300);
+    await status(true);
+    await advance(50);
+    expect(calls() - before).toBe(1);
+    expect(screenText()).toBe('23.1357 live');
+    settle(10);
+    await advance(50);
+    expect(screenText()).toBe('23.1357 live');
+    expect(await during(10_000)).toBe(10);
+    expect(backend.maxInFlight(RPC)).toBe(1);
+  });
+
+  it('two cuts in a row: the second one drops what the first one asked', async () => {
+    await hanging();
+    network = 'hangs';
+    const before = calls();
+    for (let i = 0; i < 2; i++) {
+      await status(false);
+      await advance(100);
+      if (i === 1) network = 'up';
+      await status(true);
+      await advance(50);
+    }
+    expect(calls() - before).toBe(2);
+    expect(backend.maxInFlight(RPC)).toBe(1);
+    expect(screenText()).toBe('23.1357 live');
+    expect(await during(10_000)).toBe(10);
+  });
+
+  it('two cuts before the canceled request is over: one question', async () => {
+    await hanging();
+    const before = calls();
+    await act(async () => { for (const online of [false, true, false, true]) setOnlineStatus(online); });
+    await advance(50);
+    expect(calls() - before).toBe(1);
+    expect(await during(10_000)).toBe(10);
+  });
+
+  it('back to the front, and offline before the hanging request is canceled: nothing goes out until it is back', async () => {
+    await hanging();
+    const before = calls();
+    await act(async () => { void toFront(); setOnlineStatus(false); });
+    expect(await during(10_000)).toBe(0);
+    expect(calls()).toBe(before);
+    expect(backend.inFlight(RPC)).toBe(0);
+    await status(true);
+    await advance(50);
+    expect(calls() - before).toBe(1);
+    expect(screenText()).toBe('23.1357 live');
+  });
+
+  it('the same while it was finding out who drives', async () => {
+    backend.onPath('/rest/v1/rides', () => new Promise<Response>(() => {}));
+    await renderScreen(Probe);
+    await advance(1_100);
+    const rides = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides')).length;
+    expect(rides()).toBe(1);
+    await act(async () => { void toFront(); setOnlineStatus(false); });
+    await advance(10_000);
+    expect(rides()).toBe(1);
+  });
+
+  it('offline while the ride\'s driver was being read: the position is not asked for', async () => {
+    let answerRide!: (response: Response) => void;
+    backend.onPath('/rest/v1/rides', () => new Promise<Response>((done) => { answerRide = done; }));
+    await renderScreen(Probe);
+    await advance(1_100);
+    await status(false);
+    await act(async () => { answerRide(json([{ driver_id: 'drv-1' }])); });
+    await advance(5_000);
+    expect(calls()).toBe(0);
+  });
+
+  it.each(['the ride ends', 'the screen closes'])('%s with a request hanging: nothing more, whatever comes', async (how) => {
+    let setRide!: (id: string | null) => void;
+    function Ride() {
+      const [ride, set] = useState<string | null>('ride-1');
+      setRide = set;
+      const { position } = useDriverPositionWithCache(ride);
+      return <Text>{position ? String(position.latitude) : 'none'}</Text>;
+    }
+    const { unmount } = await renderScreen(Ride);
+    await advance(2_900);
+    const settle = hangNext();
+    await advance(200);
+    const before = calls();
+    await act(async () => { if (how === 'the ride ends') setRide(null); else unmount(); });
+    expect(backend.inFlight(RPC)).toBe(0);
+    settle(10);
+    await status(false);
+    await status(true);
+    await toFront();
+    await advance(5_000);
+    expect(calls()).toBe(before);
+    if (how === 'the ride ends') expect(screenText()).toBe('none');
+  });
+
+  it('another driver took the ride during the cut: it asks for that one', async () => {
+    await hanging();
+    const asked = (id: string) => backend.requests.filter((r) => r.path === RPC && (r.body as { p_driver_id: string }).p_driver_id === id).length;
+    backend.onPath('/rest/v1/rides', () => json([{ driver_id: 'drv-2' }]));
+    backend.onPath(RPC, (req) => ((req.body as { p_driver_id: string }).p_driver_id === 'drv-2' ? lat(22.5) : json({ code: '42501', message: 'forbidden' }, { status: 403 })));
+    await status(false);
+    await status(true);
+    await advance(4_000);
+    expect(screenText()).toBe('22.5 live');
+    expect(asked('drv-1')).toBe(4); // two answers, the canceled one and the refusal
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { AppState } from 'react-native';
-import { getOnlineStatus, getSupabaseClient } from '@tricigo/api';
+import { getOnlineStatus, getSupabaseClient, onDeviceReconnect } from '@tricigo/api';
 import {
   cacheDriverPosition,
   getCachedDriverPosition,
@@ -126,8 +126,9 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
 
     hasRealtimeRef.current = false;
 
+    let current = true;
     getCachedDriverPosition(rideId).then((cached) => {
-      if (cached && !hasRealtimeRef.current) {
+      if (current && cached && !hasRealtimeRef.current) {
         setState({
           position: {
             latitude: cached.latitude,
@@ -140,6 +141,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         });
       }
     }).catch(() => { /* best effort */ });
+    return () => { current = false; };
   }, [rideId]);
 
   // BUG-277 — Realtime DISABLED. Polling-only architecture.
@@ -193,7 +195,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     //     two rounds of that, one request each time, further and further apart
     //   - Nothing while the app knows it is offline
     //   - Back online, or back to the front: asks at once, and does not wait for a request that
-    //     was left hanging
+    //     was left hanging. "Back online" is told (onDeviceReconnect), not looked at: a cut shorter
+    //     than a second also leaves a request hanging
     //   - Keep last known position on failure (caller's dedup handles it)
     //   - Leaving the screen aborts the open request.
     // The question that is out, with its retries. Cancelled to ask again now (askNow).
@@ -251,7 +254,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       const tries = failures < LOST_REQUESTS ? 3 : 1;
       for (let attempt = 0; attempt < tries; attempt++) {
         if (signal.aborted) return null;
-        if (attempt > 0 && !getOnlineStatus()) break;
+        if (!getOnlineStatus()) break;
         try {
           let result = await callOnce();
           if (signal.aborted) return null;
@@ -262,8 +265,10 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           }
           const { error, data: rows, sent } = result;
           if (isForbidden(error)) {
-            // The same question gets the same answer: no retry, the poll loop backs off.
+            // The same question gets the same answer: no retry, the poll loop backs off. The ride may
+            // have another driver by now, so the next one asks who it is.
             refused = true;
+            driverIdCache = null;
             return null;
           }
           if (!error && rows) {
@@ -341,12 +346,11 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     let refusals = 0;
     let failures = 0;
     let skipPolls = 0;
-    let online = getOnlineStatus();
     let askAgain = false;
 
     /** Something changed: whatever the last questions got, ask now. */
     const askNow = () => {
-      if (!online) return;
+      if (!getOnlineStatus()) return;
       // Not from zero: a signal is not an answer. One that says "back" every 5 seconds with no
       // internet would keep the quick tries going for the whole ride.
       failures = Math.min(failures, LOST_REQUESTS + 1);
@@ -440,10 +444,10 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         console.warn('[useDriverPosition] poll failed', String(err));
       } finally {
         inFlight = false;
-        if (askAgain && !cancelled) {
-          askAgain = false;
-          void ask();
-        }
+        const again = askAgain;
+        askAgain = false;
+        // Offline again meanwhile: it goes out when the connection is back.
+        if (again && !cancelled && getOnlineStatus()) void ask();
       }
     };
 
@@ -451,13 +455,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       pollSeq += 1;
       // The age grows with no new sample, and with no answer at all.
       refreshStale();
-      const wasOnline = online;
-      online = getOnlineStatus();
-      if (online && !wasOnline) {
-        askNow();
-        return;
-      }
-      if (!online || inFlight) return;
+      if (!getOnlineStatus() || inFlight) return;
       if (skipPolls > 0) {
         skipPolls -= 1;
         return;
@@ -465,15 +463,15 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       void ask();
     }, 1_000);
     const appState = AppState.addEventListener('change', (next) => {
-      if (next !== 'active') return;
-      online = getOnlineStatus();
-      askNow();
+      if (next === 'active') askNow();
     });
+    const stopListening = onDeviceReconnect(askNow);
 
     return () => {
       cancelled = true;
       clearInterval(pollInterval);
       appState.remove();
+      stopListening();
       question.abort();
     };
   }, [rideId]);
