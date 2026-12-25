@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
   registerAllOfflineMutations,
+  setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
 import { useNotificationSetup } from '@/hooks/useNotifications';
@@ -63,6 +64,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
+  // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).
+  useEffect(() => { setOfflineQueueAccount(user?.id ?? null); }, [user?.id]);
 
   useEffect(() => {
     (async () => {
@@ -78,7 +81,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryClientProvider client={queryClient}>
         <OfflineBanner />
-        {children}
+        {/* Its own measure: with a notice above, the pages do not start under the clock,
+            and counting that space again left an empty strip below the notice (TG-334). */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {children}
+        </SafeAreaProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

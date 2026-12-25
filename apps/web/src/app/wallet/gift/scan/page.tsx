@@ -23,6 +23,8 @@ import { useAuth } from '@/app/providers';
 import { createQrDetector } from '@/lib/qrDetector';
 import { giftCodeFromQr } from '@/lib/giftQr';
 import { hardNavigate } from '@/lib/hardNavigate';
+import { FieldError } from '@/components/FormField';
+import '../gift.css';
 
 type ScanState = 'starting' | 'scanning' | 'found' | 'denied' | 'no_camera' | 'camera_error' | 'unsupported';
 
@@ -160,45 +162,36 @@ export default function GiftScanPage() {
             : null;
   const showFrame = state === 'starting' || state === 'scanning' || state === 'found';
 
-  const outlineButton: React.CSSProperties = {
-    display: 'block', width: '100%', marginTop: '0.75rem', padding: '0.7rem', borderRadius: '0.6rem', textAlign: 'center',
-    border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary-text, var(--primary))',
-    fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', textDecoration: 'none', boxSizing: 'border-box',
-  };
-
   return (
-    <main className="page-main">
-      <div className="page-container" style={{ maxWidth: 520 }}>
-        <a href="/wallet/gift" style={{ color: 'var(--primary-text, var(--primary))', textDecoration: 'none', fontSize: '0.875rem' }}>
-          &larr; {t('back', { ns: 'common', defaultValue: 'Volver' })}
+    <main className="page-main gift-page">
+      <div className="page-container">
+        <a href="/wallet/gift" className="gift-back">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+          {t('back', { ns: 'common', defaultValue: 'Volver' })}
         </a>
-        <h1 style={{ fontSize: 'clamp(1.4rem,4vw,1.9rem)', fontWeight: 800, margin: '1rem 0 1rem' }}>
-          {t('gift.scan_title', { defaultValue: 'Escanear el QR de un regalo' })}
-        </h1>
+        <h1 className="gift-title">{t('gift.scan_title', { defaultValue: 'Escanear el QR de un regalo' })}</h1>
 
         {/* The camera view stays mounted in every state, failures included: a
             retry asks for the camera at once, and a camera that answers before
             React renders again must still find the <video> to play into. A
             failure is shown on top of it, as the app's scanner does. */}
-        <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1', borderRadius: '1rem', overflow: 'hidden', background: '#000' }}>
+        <div className="gift-camera">
           <video
             ref={videoRef}
             muted
             playsInline
             autoPlay
             aria-label={t('gift.scan_video_label', { defaultValue: 'Vista de la cámara' })}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
           {showFrame ? (
-            <div aria-hidden="true" style={{ position: 'absolute', inset: '15%', border: '3px solid #FF4D00', borderRadius: '1.25rem' }} />
+            <div aria-hidden="true" className="gift-camera-frame" />
           ) : null}
           {failure ? (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.9rem', padding: '1.5rem', background: '#0a0a0a', color: '#fff', textAlign: 'center' }}>
+            <div className="gift-camera-failure">
               <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
-              <p role="alert" style={{ margin: 0, fontSize: '0.95rem', lineHeight: 1.5, maxWidth: '26rem' }}>{failure}</p>
+              <p role="alert">{failure}</p>
               {state !== 'unsupported' ? (
-                <button type="button" onClick={() => setAttempt((n) => n + 1)}
-                  style={{ padding: '0.65rem 1.2rem', borderRadius: '0.6rem', border: '1px solid #fff', background: 'transparent', color: '#fff', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer' }}>
+                <button type="button" onClick={() => setAttempt((n) => n + 1)}>
                   {t('gift.scan_retry', { defaultValue: 'Intentar de nuevo' })}
                 </button>
               ) : null}
@@ -206,24 +199,22 @@ export default function GiftScanPage() {
           ) : null}
         </div>
 
-        <div aria-live="polite" style={{ margin: '0.85rem 0 0', fontSize: '0.9rem', textAlign: 'center' }}>
+        <div aria-live="polite" className="gift-camera-state">
           {state === 'starting' ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t('gift.scan_starting', { defaultValue: 'Abriendo la cámara…' })}</p>
+            <p>{t('gift.scan_starting', { defaultValue: 'Abriendo la cámara…' })}</p>
           ) : state === 'scanning' ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t('gift.scan_hint', { defaultValue: 'Apunta la cámara al código QR de tu amigo.' })}</p>
+            <p>{t('gift.scan_hint', { defaultValue: 'Apunta la cámara al código QR de tu amigo.' })}</p>
           ) : state === 'found' ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t('gift.scan_found', { defaultValue: 'Código leído. Abriendo el regalo…' })}</p>
+            <p>{t('gift.scan_found', { defaultValue: 'Código leído. Abriendo el regalo…' })}</p>
           ) : null}
         </div>
 
         {state === 'scanning' && notGift ? (
-          <p role="alert" style={{ margin: '0.6rem 0 0', fontSize: '0.85rem', textAlign: 'center', color: 'var(--error, #dc2626)' }}>
-            {t('gift.scan_not_gift', { defaultValue: 'Ese QR no es un código de regalo de TriciGo. Prueba con otro.' })}
-          </p>
+          <FieldError>{t('gift.scan_not_gift', { defaultValue: 'Ese QR no es un código de regalo de TriciGo. Prueba con otro.' })}</FieldError>
         ) : null}
 
         {state !== 'found' ? (
-          <a href="/wallet/gift" style={outlineButton}>
+          <a href="/wallet/gift" className="gift-link">
             {t('gift.scan_type_code', { defaultValue: 'Escribir el código' })}
           </a>
         ) : null}

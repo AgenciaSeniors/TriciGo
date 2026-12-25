@@ -101,14 +101,14 @@ beforeEach(async () => {
 describe('web "¿Llegaste a tu destino?"', () => {
   it('a TriciCoin ride: "unos" and TriciCoin, and the cash fallback after a minute', async () => {
     await showFinishCard();
-    expect(screenText()).toContain(wt('track.finish_body', { driverName: 'Tu chofer', amount: formatTRC(1544) }));
+    expect(screenText()).toContain(wt('track.finish_body', { driverName: wt('track.finish_driver_fallback'), amount: formatTRC(1544) }));
     expect(wt('track.finish_body', { driverName: 'X', amount: 'Y' })).toMatch(/unos Y/);
     expect(screenText()).toContain(wt('track.finish_cash_fallback'));
   });
 
   it('a company ride: in CUP and no cash fallback', async () => {
     await showFinishCard({ payment_method: 'corporate', corporate_account_id: '77777777-7777-4777-8777-777777777777' });
-    expect(screenText()).toContain(wt('track.finish_body', { driverName: 'Tu chofer', amount: formatCUP(1544) }));
+    expect(screenText()).toContain(wt('track.finish_body', { driverName: wt('track.finish_driver_fallback'), amount: formatCUP(1544) }));
     expect(screenText()).not.toContain(wt('track.finish_cash_fallback'));
   });
 
@@ -131,8 +131,8 @@ describe('web "¿Llegaste a tu destino?"', () => {
     await press(no);
     await waitFor(() => expect(screenText()).not.toContain(wt('track.finish_title')));
     expect(lines()).toHaveLength(1);
-    // Its usual place, right under the steps.
-    expect(lines()[0]!.previousElementSibling?.textContent).toContain(wt('track.step_completed'));
+    // Its usual place, right under the state of the ride.
+    expect(lines()[0]!.previousElementSibling?.textContent).toContain(wt('track.step_in_progress'));
   });
 
   it('the same below "¿Ya llegaste a tu destino?", the question for an arrival the GPS places far away', async () => {

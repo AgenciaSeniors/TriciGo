@@ -7,7 +7,6 @@ import {
   View,
   FlatList,
   Image,
-  Animated,
   Dimensions,
   StyleSheet,
   Platform,
@@ -42,6 +41,7 @@ import { homeEarnings } from '@/utils/tripNetEarnings';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { StepEnter, usePressMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
@@ -255,15 +255,15 @@ function NativeDriverHomeScreen() {
     { amount: number | null; trips: number } | null
   >(null);
 
-  // DT-2: Crossfade animation for trip transitions
-  const tripFadeAnim = useRef(new Animated.Value(1)).current;
-  const prevHadTrip = useRef(!!activeTrip);
+  // The home comes in after a trip, not on the first draw (TG-457).
+  const hadTripRef = useRef(false);
+  if (activeTrip) hadTripRef.current = true;
 
   // ── HomeBottomSheet animations ──
   // V2: ring1/2/3, radarSweep and searchPulse refs were dropped together with
   // the "Ignition Portal" CTA, the radar sweep gradient, and the address-bar
-  // pulse. The new HomeBottomSheet only needs ctaScaleAnim for press feedback.
-  const ctaScaleAnim = useRef(new Animated.Value(1)).current;
+  // pulse. The new HomeBottomSheet only needs the press feedback of its CTA.
+  const ctaPress = usePressMotion();
 
   // Map ref for imperative camera control
   const mapRef = useRef<RideMapViewRef>(null);
@@ -580,29 +580,10 @@ function NativeDriverHomeScreen() {
     return () => { current = false; clearInterval(interval); };
   }, [profile?.id]);
 
-  // DT-2: Crossfade animation when activeTrip changes
-  useEffect(() => {
-    const hasTrip = !!activeTrip;
-    if (hasTrip !== prevHadTrip.current) {
-      prevHadTrip.current = hasTrip;
-      Animated.timing(tripFadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start(() => {
-        Animated.timing(tripFadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }).start();
-      });
-    }
-  }, [activeTrip, tripFadeAnim]);
-
   // V2: search pulse, ignition portal rings (3) and radar sweep effects
   // were removed together with the corresponding visuals in HomeBottomSheet.
-  // The motion vocabulary is now closed by `midnightEmber.motion` and these
+  // The motion vocabulary is now closed by `motion` in @tricigo/theme and these
   // patterns are explicitly out-of-system (theatrical, anti-Linear).
-
-  // ── HomeBottomSheet: CTA press spring ──
-  const onCtaPressIn = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 0.95, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
-  const onCtaPressOut = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
 
   // DE-1.2: Auto-launch preferred navigation when ride is accepted
   useEffect(() => {
@@ -1283,7 +1264,7 @@ function NativeDriverHomeScreen() {
   // ── Active trip — full-bleed map + DraggableSheet ────────────────────────
   if (activeTrip) {
     return (
-      <Animated.View style={[styles.container, { opacity: tripFadeAnim }]}>
+      <StepEnter key="trip" shift={0} style={styles.container}>
         {/* Layer 1: Full-screen map
             BUG-218: previously passed only `driverLocation` to RideMapView,
             so during an active trip the map showed neither pickup/dropoff
@@ -1315,7 +1296,7 @@ function NativeDriverHomeScreen() {
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
         <DriverTripView key={activeTrip.id} />
-      </Animated.View>
+      </StepEnter>
     );
   }
 
@@ -1323,7 +1304,7 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
 
   return (
-    <View style={styles.container}>
+    <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1563,9 +1544,9 @@ function NativeDriverHomeScreen() {
         onDismissWhatsapp={dismissWhatsappBanner}
         onResendEmailLink={resendEmailLink}
         onDismissEmailNotice={dismissEmailNotice}
-        ctaScaleAnim={ctaScaleAnim}
-        onCtaPressIn={onCtaPressIn}
-        onCtaPressOut={onCtaPressOut}
+        ctaScaleAnim={ctaPress.scale}
+        onCtaPressIn={ctaPress.onPressIn}
+        onCtaPressOut={ctaPress.onPressOut}
       />
 
       {/* Blocking location permission — resumes the toggle once granted */}
@@ -1602,7 +1583,7 @@ function NativeDriverHomeScreen() {
           </View>
         </View>
       )}
-    </View>
+    </StepEnter>
   );
 }
 

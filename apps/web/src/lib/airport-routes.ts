@@ -12,7 +12,7 @@ export interface RouteFaq {
 /**
  * A trip from Terminal 3, measured on the roads for cars of OpenStreetMap (OSRM) on
  * 2026-12-23, without traffic. It starts at the street of the terminal (22.99803,
- * -82.40797) and ends at `stop`, where a car stops next to the place. To change a
+ * -82.40797, AIRPORT_PICKUP) and ends at `stop`, where a car stops next to the place. To change a
  * place, measure it again: the texts below are checked against these numbers.
  */
 export interface AirportTrip {
@@ -22,6 +22,9 @@ export interface AirportTrip {
   metres: number;
   seconds: number;
 }
+
+/** Where every AirportTrip starts. */
+export const AIRPORT_PICKUP: readonly [latitude: number, longitude: number] = [22.99803, -82.40797];
 
 export interface AirportRoute {
   /** URL slug: /transporte/aeropuerto-la-habana/<slug> */

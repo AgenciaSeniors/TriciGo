@@ -1,5 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
+import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface RouteSummaryProps {
@@ -27,6 +29,10 @@ export function RouteSummary({
   compact = false,
   className,
 }: RouteSummaryProps) {
+  // The standard orange only reaches 3.33:1 on a white card.
+  const { colorScheme } = useColorScheme();
+  const accentStyle = { color: colorScheme === 'dark' ? colors.brand.orange : colors.link.onLight };
+
   // The grouped label replaces the child text for screen readers.
   const rowLabel = (address: string, title?: string, note?: string | null) =>
     [compact ? undefined : title, address, note].filter(part => part?.trim()).join(', ');
@@ -55,7 +61,7 @@ export function RouteSummary({
           )}
           <Text variant="bodySmall" numberOfLines={1}>{pickupAddress}</Text>
           {pickupNote ? (
-            <Text variant="caption" color="accent" numberOfLines={2}>{pickupNote}</Text>
+            <Text variant="caption" style={accentStyle} numberOfLines={2}>{pickupNote}</Text>
           ) : null}
           {waypoints.length === 0 && <View className={compact ? 'h-2' : 'h-3'} />}
         </View>
@@ -70,7 +76,7 @@ export function RouteSummary({
           </View>
           <View className="flex-1">
             {wp.label && !compact && (
-              <Text variant="caption" color="accent">{wp.label}</Text>
+              <Text variant="caption" style={accentStyle}>{wp.label}</Text>
             )}
             <Text variant="bodySmall" numberOfLines={1}>{wp.address}</Text>
           </View>
@@ -88,7 +94,7 @@ export function RouteSummary({
           )}
           <Text variant="bodySmall" numberOfLines={1}>{dropoffAddress}</Text>
           {dropoffNote ? (
-            <Text variant="caption" color="accent" numberOfLines={2}>{dropoffNote}</Text>
+            <Text variant="caption" style={accentStyle} numberOfLines={2}>{dropoffNote}</Text>
           ) : null}
         </View>
       </View>
