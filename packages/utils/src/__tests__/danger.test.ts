@@ -65,7 +65,7 @@ describe('what a passenger says when they are in danger', () => {
     'o motorista não para', 'está me levando por outro caminho e não para', 'está me levando para um lugar que não conheço', 'não abre a porta', 'caí da moto', 'o triciclo capotou',
     // Said without the word (dry run of 2026-12-25).
     'me puso la mano en la pierna', 'nos pasó la mano por la pierna', 'el chofer huele a ron', 'huele a alcohol', 'viene haciendo zigzag', 'quiero bajarme y sigue de largo', 'quiero bajar y no me deja', 'me dijo que si no le pago más no me abre',
-    'si no le pago no me deja bajar', 'me está gritando el chofer', 'vamos por un camino que no conozco', 'se metió por un lugar que no conozco', 'me siento mal, me duele el pecho', 'no puedo respirar', 'me falta el aire',
+    'si no le pago no me deja bajar', 'me está gritando el chofer', 'vamos por un camino que no conozco', 'se metió por un lugar que no conozco', 'me siento mal, me duele el pecho', 'no puedo respirar', 'me falta el aire', 'mi mamá perdió el conocimiento', 'tiene los labios morados', 'le dio una convulsión', "my dad's lips went blue", 'she passed out', 'ela perdeu os sentidos',
     'my chest hurts', "I can't breathe", 'he put his hand on my leg', 'he is yelling at me', 'he smells of alcohol',
     'estou com dor no peito', 'não consigo respirar', 'ele colocou a mão na minha perna', 'ele está gritando comigo', 'o motorista cheira a álcool',
     // And everything that is danger for a driver.

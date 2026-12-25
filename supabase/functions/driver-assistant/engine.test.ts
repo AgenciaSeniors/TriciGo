@@ -494,6 +494,9 @@ describe('the mood is decided by the facts', () => {
     // One of the two is enough, wherever it put it: they go together and before anything else.
     const { result } = await run([answer({ frases: ['animo', 'entiendo', 'equipo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
     expect(result.answer).toMatchObject({ text: `${safety} ${phrase('equipo')}`, mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    // Nor are they asked what they see on the screen.
+    const { result: asked } = await run([answer({ frases: ['a_salvo', 'explica', 'elige', 'solo_tu_cuenta'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
+    expect(asked.answer!.text).toBe(safety);
     // The app knows by this id when to show the button that dials 106.
     expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });
