@@ -147,6 +147,39 @@ describe('the app knows it is offline', () => {
   });
 });
 
+it('a phone that says every 5 seconds that it is back, with nobody answering, gets one request each time', async () => {
+  network = 'down';
+  await renderScreen(Probe);
+  await advance(30_000);
+  const before = calls();
+  for (let i = 0; i < 24; i++) {
+    setOnlineStatus(false);
+    await advance(1_000);
+    setOnlineStatus(true);
+    await advance(4_000);
+  }
+  expect(calls() - before).toBeLessThanOrEqual(24);
+});
+
+it('on a connection that loses one request in three, the driver is seen as often as before', async () => {
+  let sent = 0;
+  let seen = 0;
+  backend.onPath(RPC, async () => {
+    sent += 1;
+    if (sent % 3 === 0) {
+      await new Promise((done) => { setTimeout(done, 2_000); });
+      throw new TypeError('Network request failed');
+    }
+    seen += 1;
+    network = 'up';
+    return answer();
+  });
+  await renderScreen(Probe);
+  await advance(120_000);
+  // One second for each answer, three for the lost one, and its second try.
+  expect(seen).toBeGreaterThanOrEqual(55);
+});
+
 describe('the app comes back to the front', () => {
   it('asks at once, whatever it was waiting for', async () => {
     network = 'down';

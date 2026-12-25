@@ -53,7 +53,9 @@ export const FORBIDDEN_BACKOFF_POLLS = [2, 4, 8, 16, 30] as const;
  * asking again: with three quick tries every second, a ride without internet sent some three
  * requests a second. An answer goes back to one poll a second.
  */
-export const FAILED_BACKOFF_POLLS = [1, 2, 4, 8, 15] as const;
+export const FAILED_BACKOFF_POLLS = [1, 1, 2, 4, 8, 15] as const;
+/** After so many failures in a row it is not one lost request: no more quick tries. */
+const LOST_REQUESTS = 2;
 
 /** How long to wait after so many in a row: the last step repeats. */
 const pollsToSkip = (steps: readonly number[], inARow: number) => steps[Math.min(inARow, steps.length) - 1]!;
@@ -187,8 +189,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     //     real fetch), and the next try starts only after that request has settled. TG-356 B1:
     //     a 3 s Promise.race used to stop waiting without cancelling, so a slow server had two or
     //     more requests open, and a refusal that arrived after 3 s never fed the backoff.
-    //   - The first failure is tried again after 200 and 400 ms: often it is one lost request.
-    //     If that fails too, one request each time, further and further apart
+    //   - A failure is tried again after 200 and 400 ms: often it is one lost request. After
+    //     two rounds of that, one request each time, further and further apart
     //   - Nothing while the app knows it is offline
     //   - Back online, or back to the front: asks at once, and does not wait for a request that
     //     was left hanging
@@ -246,7 +248,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         }
       };
 
-      const tries = failures === 0 ? 3 : 1;
+      const tries = failures < LOST_REQUESTS ? 3 : 1;
       for (let attempt = 0; attempt < tries; attempt++) {
         if (signal.aborted) return null;
         if (attempt > 0 && !getOnlineStatus()) break;
@@ -345,7 +347,9 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     /** Something changed: whatever the last questions got, ask now. */
     const askNow = () => {
       if (!online) return;
-      failures = 0;
+      // Not from zero: a signal is not an answer. One that says "back" every 5 seconds with no
+      // internet would keep the quick tries going for the whole ride.
+      failures = Math.min(failures, LOST_REQUESTS + 1);
       skipPolls = 0;
       if (!inFlight) {
         void ask();
