@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import en from '@tricigo/i18n/locales/en/rider.json';
 import es from '@tricigo/i18n/locales/es/rider.json';
@@ -121,7 +121,7 @@ it.each([[1, '0'], [1.15, '40%'], [2, '40%']])('with text at %s each vehicle of 
 
 // For a company or a scheduled ride the locked row says a whole sentence beside the name, at any
 // text size: it left the name 5 points of 360, one letter to a line.
-it.each([1, 2])('the locked Moto Deportiva of a scheduled ride keeps room for its name with text at %s', async (scale) => {
+it.each([1, 2])('the locked Moto Deportiva of a scheduled ride keeps room for its name, and its lock, with text at %s', async (scale) => {
   moto = { status: 'available', waiting: false };
   await openSheet(scale);
   await waitFor(() => getByText('Moto Deportiva'));
@@ -134,6 +134,12 @@ it.each([1, 2])('the locked Moto Deportiva of a scheduled ride keeps room for it
   expect(parseFloat(name.minWidth)).toBeGreaterThanOrEqual(9 * LETTER * scale);
   // The rows beside it are the ones of their text size.
   expect(rowOf('Moto').row.flexWrap === 'wrap').toBe(scale > 1);
+  // And it is still locked: a tap would leave who chose an Auto with a Moto, at another price.
+  await press(getByText('Auto').closest('[role="button"]') as HTMLElement);
+  const locked = getByText('Moto Deportiva').closest('[role="button"]') as HTMLElement;
+  expect(isDisabled(locked)).toBe(true);
+  await press(locked);
+  expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
 }, 30_000);
 
 it('no vehicle has a word longer than that room in any language', () => {

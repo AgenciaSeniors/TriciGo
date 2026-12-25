@@ -34,8 +34,8 @@ it('the names of the tabs read on the bar and do not grow out of their place', a
   }
 });
 
-// With five tabs a name has 72 points on a phone of 360: «Minhas viagens» needs 80 on Android and 86
-// on an iPhone, so it was cut at any text size (TG-480). The page keeps its whole title.
+// Five tabs in a bar of 360 leave 62 points to each name, and «Minhas viagens» needs 80 in Roboto: it
+// was cut at any text size (TG-480). The page keeps its whole title.
 it.each([
   ['es', 'Mis viajes', 'Mis viajes'],
   ['en', 'My trips', 'My trips'],

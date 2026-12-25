@@ -39,8 +39,9 @@ describe('changing tabs in the rider app', () => {
   });
 });
 
-// A name has 72 points in a bar of 360: «Minhas viagens» needs 77 on Android and 88 on an iPhone, and
-// it was cut at any text size (TG-480). The page keeps its whole title.
+// Four tabs in a bar of 360 leave 80 points to each name. «Minhas viagens» needs 77 in Roboto at the
+// normal size and more in the wider font of an iPhone, so any larger text cut it (TG-480). The page
+// keeps its whole title.
 describe('the name of the trips tab', () => {
   afterEach(() => act(async () => { await i18n.changeLanguage('es'); }));
 
