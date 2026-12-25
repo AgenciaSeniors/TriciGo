@@ -11,14 +11,15 @@
 --   "Recogida: <dirección> · Viaje 3.2 km · 2,000 CUP · +500 CUP de promoción, los paga TriciGo"
 -- Eduardo, 2026-12-24: the push and the card name the same currency, TriciCoin on a TriciCoin ride:
 --   "Recogida: <dirección> · Viaje 3.2 km · 2,500 TriciCoin"
+-- Eduardo, 2026-12-25: TriciCoin too on a split TriciCoin ride and on one a company pays.
 -- Until now both said CUP on every ride, and the push without commas ("2500 CUP"). The card changes in
 -- the same PR (driverRideAmount, packages/utils/src/farePresentation.ts), and one table of cases,
 -- supabase/tests/00821/card-cases.psv, is read by the rehearsal (this push) and by
 -- offerCardCurrency.screen.test.tsx (the card), so neither changes its currency, its fare or what
 -- TriciGo adds alone.
 --
--- The currency (_ride_amount_text): TriciCoin when payment_method is 'tricicoin', CUP on any other
--- (cash, mixed, corporate). A split ride too: it is what the driver reads at the end of the trip.
+-- The currency (_ride_amount_text): TriciCoin when payment_method is 'tricicoin', split or not, or
+-- 'corporate': both reach the driver's TriciCoin balance. CUP on any other (cash, mixed, card).
 --
 -- Which discounts the driver gets back (complete_ride_and_pay, the block 00481 added and 00560
 -- opened): promo_disc = discount_amount_cup - shared_ride_discount_cup, paid when promo_disc > 0 AND
@@ -80,7 +81,7 @@ AS $fn$
     ELSE 0 END
 $fn$;
 
--- An amount of the ride in the currency the rider pays with, as driverRideAmount writes it on the card:
+-- An amount of the ride in the currency it reaches the driver in, as driverRideAmount writes it on the card:
 -- "2,000 CUP", "2,000 TriciCoin".
 CREATE OR REPLACE FUNCTION public._ride_amount_text(p_ride public.rides, p_cup integer)
 RETURNS text
@@ -89,7 +90,7 @@ STABLE
 SET search_path = public, pg_catalog
 AS $fn$
   SELECT to_char(round(COALESCE(p_cup, 0)), 'FM999,999,999,990')
-      || CASE WHEN p_ride.payment_method::text = 'tricicoin' THEN ' TriciCoin' ELSE ' CUP' END
+      || CASE WHEN p_ride.payment_method::text IN ('tricicoin', 'corporate') THEN ' TriciCoin' ELSE ' CUP' END
 $fn$;
 
 -- The fare the rider pays and, when TriciGo pays the discount back, what it adds.

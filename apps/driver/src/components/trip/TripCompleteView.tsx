@@ -359,7 +359,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               key={row.word}
               label={t(`trip.${row.word}`, row.vars)}
               // The commission in TriciCoin too: that is the balance it comes off (1 TriciCoin = 1 CUP).
-              amount={row.word.startsWith('platform_commission') && !isTrc
+              amount={row.word.startsWith('platform_commission') && unit === 'CUP'
                 ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
                 : row.amount}
             />

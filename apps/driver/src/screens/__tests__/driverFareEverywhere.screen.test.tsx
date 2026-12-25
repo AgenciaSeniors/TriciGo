@@ -46,8 +46,8 @@ import { useDriverRideStore } from '@/stores/ride.store';
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
-/** An amount of the ride as the driver's trip screens say it (TG-102): in TriciCoin on a TriciCoin ride. */
-const ofRide = (c: FareRideCase, cup: string) => (c.ride.payment_method === 'tricicoin' ? cup.replace(/CUP$/, 'TriciCoin') : cup);
+/** An amount of the ride as the driver's trip screens say it (TG-102): in TriciCoin on a TriciCoin or company ride. */
+const ofRide = (c: FareRideCase, cup: string) => (['tricicoin', 'corporate'].includes(c.ride.payment_method) ? cup.replace(/CUP$/, 'TriciCoin') : cup);
 
 /** The amount next to a line's words, without its TriciCoin equivalent. Undefined when the line is not shown. */
 function amountOf(label: string): number | undefined {

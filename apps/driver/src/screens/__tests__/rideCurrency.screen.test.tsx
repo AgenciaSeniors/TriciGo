@@ -1,5 +1,5 @@
-// A ride has one currency wherever the driver reads it (TG-102): TriciCoin when the passenger pays
-// with TriciCoin, CUP in cash, mixed or paid by a company. The offer and the end of the trip said
+// A ride has one currency wherever the driver reads it (TG-102): TriciCoin when it reaches the driver's
+// TriciCoin balance (paid with TriciCoin, split or not, or by a company), CUP in cash or mixed. The offer and the end of the trip said
 // TriciCoin while the trip, "Ya terminé el viaje", the detail and the list said CUP.
 // The offer has its own test, offerCardCurrency.screen.test.tsx, with the cases of its push.
 import type { ComponentType } from 'react';
@@ -53,8 +53,9 @@ beforeEach(async () => {
   useDriverStore.setState({ profile: { id: 'driver-1', user_id: FARE_DRIVER_USER_ID } } as never);
 });
 
-const inTriciCoin = PAID_FARE_RIDES.filter((c) => c.ride.payment_method === 'tricicoin');
-const split = { ...inTriciCoin[0]!, name: 'split, in TriciCoin', ride: { ...inTriciCoin[0]!.ride, is_split: true } };
+const inTriciCoin = PAID_FARE_RIDES.filter((c) => ['tricicoin', 'corporate'].includes(c.ride.payment_method));
+const paidWithTriciCoin = inTriciCoin.find((c) => c.ride.payment_method === 'tricicoin')!;
+const split = { ...paidWithTriciCoin, name: 'split, in TriciCoin', ride: { ...paidWithTriciCoin.ride, is_split: true } };
 const SCREENS = [
   ['the detail', TripDetailScreen, () => getByText('Te quedas con')],
   ['the end of the trip', TripCompleteView, () => getByText('Te quedas con')],
@@ -69,9 +70,15 @@ describe('a charged ride', () => {
       await waitFor(ready);
       await flush();
       expect(units()).toEqual(new Set(['TriciCoin']));
+      // The commission is already in TriciCoin: "-570 TriciCoin (= 570 TriciCoin)" says it twice.
+      expect(screenText()).not.toContain('(= ');
     });
 
-  it.each(['cash', 'mixed', 'corporate'].flatMap((method) => SCREENS.map(([where, Screen, ready]) => [method, where, Screen, ready] as const)))(
+  it('covers a ride a company pays', () => {
+    expect(inTriciCoin.some((c) => c.ride.payment_method === 'corporate')).toBe(true);
+  });
+
+  it.each(['cash', 'mixed'].flatMap((method) => SCREENS.map(([where, Screen, ready]) => [method, where, Screen, ready] as const)))(
     'paid with %s: %s says what is left in CUP', async (method, _, Screen, ready) => {
       const c = PAID_FARE_RIDES.find((r) => r.ride.payment_method === method)!;
       show(c);
@@ -106,7 +113,7 @@ describe('"Ya terminé el viaje"', () => {
     dropoffAddress: 'Hotel Nacional', fareCup: 2500, rideShortCode: 'e1000000',
     onConfirm: () => {}, onCollectCash: () => {}, onClose: () => {}, onCancelAnyway: () => {},
   };
-  it.each([['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 CUP']])(
+  it.each([['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 TriciCoin']])(
     'paid with %s: the agreed price is %s', async (paymentMethod, price) => {
       await renderScreen(FinishRideSheet, { ...props, phase: 'confirm', paymentMethod });
       await waitFor(() => getByText(tr('trip.finish_confirm_amount', D)));
@@ -122,7 +129,7 @@ describe('"Ya terminé el viaje"', () => {
 
 describe('the wait at the pickup', () => {
   const rules = { freeMinutes: 5, maxBillableMinutes: 20, serviceRate: 79, bands: [] };
-  it.each([['tricicoin', '79 TriciCoin'], ['cash', '79 CUP'], [undefined, '79 CUP']])('paid with %s: %s a minute', async (paymentMethod, rate) => {
+  it.each([['tricicoin', '79 TriciCoin'], ['corporate', '79 TriciCoin'], ['cash', '79 CUP'], [undefined, '79 CUP']])('paid with %s: %s a minute', async (paymentMethod, rate) => {
     await renderScreen(WaitTimer, { startsAt: new Date(Date.now() - 8 * 60_000).toISOString(), rules, paymentMethod });
     await waitFor(() => expect(screenText()).toContain(rate));
     expect(units().size).toBe(1);

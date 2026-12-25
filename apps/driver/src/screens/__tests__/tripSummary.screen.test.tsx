@@ -639,7 +639,7 @@ describe('a charged trip stays pending until its summary is closed (cross-review
   // TG-102: nothing to collect, so the total is said in the ride's currency; what to collect is always CUP.
   it.each([
     ['tricicoin', 'Total: 2,974 TriciCoin.'],
-    ['corporate', 'Total: 2,974 CUP.'],
+    ['corporate', 'Total: 2,974 TriciCoin.'],
     ['cash', 'Cobra 2,974 CUP en efectivo.'],
   ])('F2: the notice of the last ride, paid with %s', async (payment_method, said) => {
     const first = await openTrip();

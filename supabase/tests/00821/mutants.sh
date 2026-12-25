@@ -39,11 +39,11 @@ mutant 'a partner discount with a shared ride is not paid back' 'COALESCE(p_ride
 '
 mutant 'more than the fare is paid back' 'LEAST(COALESCE(p_ride.discount_amount_cup, 0), COALESCE(p_ride.estimated_fare_cup, 0))' 'COALESCE(p_ride.discount_amount_cup, 0)'
 mutant 'the shared-ride discount is paid back' '                  - COALESCE(p_ride.shared_ride_discount_cup, 0), 0)' '                  - 0, 0)'
-mutant 'a split TriciCoin ride says CUP' "= 'tricicoin' THEN" "= 'tricicoin' AND NOT p_ride.is_split THEN"
-mutant 'a mixed ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'mixed') THEN"
-mutant 'a delivery says CUP' "= 'tricicoin' THEN" "= 'tricicoin' AND p_ride.ride_mode <> 'cargo' THEN"
-mutant 'a split ride in cash says TriciCoin' "= 'tricicoin' THEN" "= 'tricicoin' OR p_ride.is_split THEN"
-mutant 'a corporate ride says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'corporate') THEN"
+mutant 'a split TriciCoin ride says CUP' "IN ('tricicoin', 'corporate') THEN" "IN ('tricicoin', 'corporate') AND NOT p_ride.is_split THEN"
+mutant 'a mixed ride says TriciCoin' "IN ('tricicoin', 'corporate') THEN" "IN ('tricicoin', 'corporate', 'mixed') THEN"
+mutant 'a delivery says CUP' "IN ('tricicoin', 'corporate') THEN" "IN ('tricicoin', 'corporate') AND p_ride.ride_mode <> 'cargo' THEN"
+mutant 'a split ride in cash says TriciCoin' "IN ('tricicoin', 'corporate') THEN" "IN ('tricicoin', 'corporate') OR p_ride.is_split THEN"
+mutant 'a corporate ride says CUP' "IN ('tricicoin', 'corporate') THEN" "= 'tricicoin' THEN"
 mutant 'every ride says CUP' "THEN ' TriciCoin' ELSE ' CUP' END" "THEN ' CUP' ELSE ' CUP' END"
 mutant 'the amount loses its commas' "'FM999,999,999,990'" "'FM999999999990'"
 mutant 'the push shows the gross fare' 'GREATEST(COALESCE(p_ride.estimated_fare_cup, 0) - COALESCE(p_ride.discount_amount_cup, 0), 0)' 'COALESCE(p_ride.estimated_fare_cup, 0)'
@@ -72,7 +72,7 @@ mutant 'the owner of the pushes is not checked' "pg_get_userbyid(v_fn.proowner) 
 mutant 'the grants of the offer push are not checked' "     OR has_function_privilege('authenticated', 'public.notify_driver_new_offer()', 'EXECUTE')" ''
 mutant 'the grants of the assignment are not checked' "     OR has_function_privilege('anon', 'public.admin_assign_ride_to_driver(uuid,uuid,text)', 'EXECUTE')" ''
 mutant 'the assignment may lose its grant' "     OR NOT has_function_privilege('authenticated', 'public.admin_assign_ride_to_driver(uuid,uuid,text)', 'EXECUTE')" ''
-mutant 'a card payment says TriciCoin' "= 'tricicoin' THEN" "IN ('tricicoin', 'stripe') THEN"
+mutant 'a card payment says TriciCoin' "IN ('tricicoin', 'corporate') THEN" "IN ('tricicoin', 'corporate', 'stripe') THEN"
 mutant 'other settings are refused' "(SELECT count(*) FROM unnest(v_fn.proconfig) c WHERE c LIKE 'search_path=%') <> 1" "array_length(v_fn.proconfig, 1) <> 1"
 mutant 'the body of 00816 is not known' "'71499ed45801a9d1fa7f3140ef9b4691', '76058720386155402c9f2786ad449202'" "'71499ed45801a9d1fa7f3140ef9b4691', 'unknown'"
 mutant 'the owner of the helpers is not checked' "AND has_function_privilege('postgres', p.oid, 'EXECUTE')) <> 6" ') <> 6'

@@ -2,11 +2,11 @@ ride_mode|payment_method|is_split|estimated|discount|shared|partner|promo_code|f
 passenger|cash|f|2500|0|0|0|f|2,500 CUP|
 passenger|tricicoin|f|2500|0|0|0|f|2,500 TriciCoin|
 passenger|mixed|f|2500|0|0|0|f|2,500 CUP|
-passenger|corporate|f|2500|0|0|0|f|2,500 CUP|
+passenger|corporate|f|2500|0|0|0|f|2,500 TriciCoin|
 passenger|cash|f|2500|500|0|0|t|2,000 CUP|500 CUP
 passenger|tricicoin|f|2500|500|0|0|t|2,000 TriciCoin|500 TriciCoin
 passenger|mixed|f|2500|500|0|0|t|2,000 CUP|500 CUP
-passenger|corporate|f|2500|500|0|0|t|2,000 CUP|500 CUP
+passenger|corporate|f|2500|500|0|0|t|2,000 TriciCoin|500 TriciCoin
 passenger|cash|t|2500|0|0|0|f|2,500 CUP|
 passenger|tricicoin|t|2500|0|0|0|f|2,500 TriciCoin|
 passenger|tricicoin|t|2500|500|0|0|t|2,000 TriciCoin|500 TriciCoin
