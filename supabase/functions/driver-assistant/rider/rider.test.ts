@@ -87,6 +87,16 @@ describe('the words of the passenger app', () => {
     expect(requests[0]!.messages[0]!.content).toContain(`hola ${RIDER_OPENINGS.hola!.chago!.es}`);
     expect(requests[0]!.messages[0]!.content).not.toContain(RIDER_OPENINGS.hola!.nena!.es);
   });
+  it('no fixed number of seats: how many people fit in a tricycle depends on its model', () => {
+    expect(RIDER_PHRASES.triciclo_modelo!.text).toEqual({
+      es: 'Cuántas personas caben en un triciclo depende del modelo. Cuando un conductor acepte, toca Mensaje y dile cuántos van.',
+      en: 'How many people fit in a tricycle depends on the model. Once a driver accepts, tap Message and tell them how many you are.',
+      pt: 'Quantas pessoas cabem em um triciclo depende do modelo. Quando um motorista aceitar, toque em Mensagem e diga quantos vão.',
+    });
+    for (const [id, { text }] of Object.entries(RIDER_PHRASES)) {
+      for (const locale of LOCALES) expect(text[locale], id).not.toMatch(/\b(dos|tres|cuatro|seis|two|three|four|six|dois|três|quatro|seis) (personas|pasajeros|people|passengers|pessoas|passageiros)\b/i);
+    }
+  });
   it('nobody is told about the driver app, except who asks to work', () => {
     for (const [id, { text }] of Object.entries(RIDER_PHRASES)) if (id !== 'ser_conductor') expect(text.es).not.toMatch(/comisión|conectarte|en línea|solicitud/i);
   });
@@ -341,7 +351,7 @@ describe('danger', () => {
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' } });
   });
   it('nobody in danger is told to write to the driver, or to cancel and ask for another', async () => {
-    const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });
+    const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'triciclo_modelo', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });
     expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!].map((one) => one.text.es).join(' '));
   });
   it('with a trip, the ticket is about it: nobody in danger is sent to look at a receipt', async () => {

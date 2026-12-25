@@ -74,8 +74,8 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 /** The two sentences that say what to do in danger. With either, the guide and the serious face. */
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
-/** What nobody in danger is told: to look at the screen, to choose a subject, that we cannot see it, or how to wait for a driver. */
-const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'faq/late_driver'];
+/** What nobody in danger is told: to look at the screen, to choose a subject, that we cannot see it, or how to wait for a driver or write to one. */
+const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'triciclo_modelo', 'faq/late_driver'];
 
 /** The guide with the numbers to call: the two apps have one with this name. */
 const SAFETY_GUIDE = 'seguridad/ayuda';
