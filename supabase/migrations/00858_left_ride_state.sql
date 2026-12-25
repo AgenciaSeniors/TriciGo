@@ -8,7 +8,8 @@
 -- ride did not come back with it (Codex, chat-queue-everywhere-v3, B2).
 --
 -- get_left_ride_state(ride) tells them apart, only to someone the server already told about that
--- ride: its rider or driver, or a driver with an offer, a release, a step or a message in it.
+-- ride: its rider or driver, or a driver who accepted it, or has a release, a step or a message in it.
+-- One who only got an offer learns nothing (00711 hides from him who has the ride).
 --   mine     it is the caller's now
 --   waiting  it can still be his: it looks for a driver, or his release can still be undone (00686),
 --            also while another driver has it, because that one can leave it
@@ -48,7 +49,7 @@ AS $$
     AND auth.uid() IS NOT NULL
     AND (r.customer_id = auth.uid()
       OR now_driver.user_id = auth.uid()
-      OR EXISTS (SELECT 1 FROM public.ride_offers o WHERE o.ride_id = r.id AND o.driver_profile_id = me.id)
+      OR EXISTS (SELECT 1 FROM public.ride_offers o WHERE o.ride_id = r.id AND o.driver_profile_id = me.id AND o.status = 'accepted')
       OR EXISTS (SELECT 1 FROM public.dead_driver_releases d WHERE d.ride_id = r.id AND d.driver_profile_id = me.id)
       OR EXISTS (SELECT 1 FROM public.ride_transitions x WHERE x.ride_id = r.id AND x.actor_id = auth.uid())
       OR EXISTS (SELECT 1 FROM public.ride_messages m WHERE m.ride_id = r.id AND m.sender_id = auth.uid()));

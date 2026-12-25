@@ -93,12 +93,15 @@ saved it or the chat is known to be over. Not knowing is waiting.
   whole ride: its key says the ride, not when it was written. With the list
   itself failing, everything waits. A message still inside the old list holds the
   ones written after it. The other rides go out.
+  For five minutes: with storage that never works again, a message out of order is
+  better than no chat. What this run wrote or read before needs no reading.
 - **B2, "not theirs" is never counted.** Heartbeats say yes also when the ride
   did not come back, so no number of them is a proof. The server says it:
   `get_left_ride_state` (00858) answers `taken` or `over`, the only two that drop
   the message. While the ride looks for a driver, or the release can still be
   undone, it answers `waiting`. Without the migration, or without an answer, the
-  message waits.
+  message waits. If the server knows nothing of this person in that ride, it is
+  given up after a day.
 - **B3, trip points after a sign-out.** The session of a deleted account can end
   before the answer arrives, and that empties the profile. The buffer remembers
   the driver id of each account it has seen since the app opened.
