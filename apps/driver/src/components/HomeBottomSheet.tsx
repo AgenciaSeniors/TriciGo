@@ -1413,7 +1413,7 @@ function HomeSummary({
       ]}
     >
       <View style={{ flex: 1 }} onLayout={(e) => setColumnW(Math.floor(e.nativeEvent.layout.width))}>
-        <RNText style={label} numberOfLines={1} adjustsFontSizeToFit={creditStale}>
+        <RNText style={label} numberOfLines={1} adjustsFontSizeToFit>
           {creditStale
             ? t('home.balance_last_known', { defaultValue: 'Último saldo TriciCoin' })
             : t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
