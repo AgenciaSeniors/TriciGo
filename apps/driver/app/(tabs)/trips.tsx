@@ -38,7 +38,7 @@ import {
   formatTime,
   riderChargedTotal,
   rideCharge,
-  rideAmountFormatter,
+  driverRideAmount,
   useWalletExchangeRate,
   readErrorKey,
 } from '@tricigo/utils';
@@ -469,9 +469,8 @@ function NativeTripsScreen() {
     const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
-    // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail:
-    // TriciCoin for a trip paid in full with TriciCoin, CUP for cash, mixed, corporate and split.
-    const fmtAmount = rideAmountFormatter(item);
+    // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail (driverRideUnit).
+    const fmtAmount = (cup: number) => driverRideAmount(item, cup);
     const unpaidText = charge.kind === 'not_charged'
       ? t('common:ride_charge.not_charged')
       : charge.kind === 'cancellation_fee'

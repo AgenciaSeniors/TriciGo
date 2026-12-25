@@ -12,7 +12,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideAmountFormatter, rideAmountsInTriciCoin, rideCharge, TRICICOIN_NAME } from '@tricigo/utils';
+import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge, TRICICOIN_NAME } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -172,9 +172,9 @@ export default function TripDetailScreen() {
   const charge = rideCharge(ride);
   const paid = charge.kind === 'charged' && isPaidTrip(ride);
   const fare = paid ? (ride.final_fare_cup ?? 0) : charge.cup;
-  // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the trips list: TriciCoin
-  // for a trip paid in full with TriciCoin, CUP for the rest.
-  const fmtAmount = rideAmountFormatter(ride);
+  // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the trips list
+  // (driverRideUnit): TriciCoin when it goes to the driver's TriciCoin balance, CUP in cash or mixed.
+  const fmtAmount = (cup: number) => driverRideAmount(ride, cup);
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
   const rowStatus = tripHistoryStatus(ride.status);
@@ -194,8 +194,9 @@ export default function TripDetailScreen() {
   });
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
-  const inTriciCoin = rideAmountsInTriciCoin(ride);
-  const lines = (paid ? driverFareRows(income, inTriciCoin ? TRICICOIN_NAME : undefined) : []).map((row) => ({
+  const unit = driverRideUnit(ride);
+  const inTriciCoin = unit === TRICICOIN_NAME;
+  const lines = (paid ? driverFareRows(income, unit) : []).map((row) => ({
     key: row.word,
     label: t(`trip.${row.word}`, row.vars),
     // The commission comes off the driver's TriciCoin balance. On a trip whose amounts are in

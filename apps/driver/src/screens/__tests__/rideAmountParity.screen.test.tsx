@@ -5,9 +5,10 @@
 // TriciCoin" on the trip summary, "Tarifa total 4,268 CUP" and "Propina +40
 // CUP" on its detail, and "Cobrado al cliente: 4,308 CUP" in the trips list.
 //
-// The rule (formatRideAmount, @tricigo/utils): a trip paid in full with
-// TriciCoin and not split shows its fare, its breakdown, the tip and the totals
-// in TriciCoin; cash, mixed, corporate and split in CUP. The number always comes
+// The rule (driverRideUnit, @tricigo/utils): a trip that goes to the driver's
+// TriciCoin balance (paid with TriciCoin, split or not, or by a company; Eduardo,
+// 25/12) shows its fare, its breakdown, the tip and the totals in TriciCoin;
+// cash and mixed in CUP. The number always comes
 // from the CUP fields. The commission comes off the driver's TriciCoin balance
 // whatever the method: on a TriciCoin trip it reads "-X TriciCoin", on the
 // others "-X CUP (= X TriciCoin)" (Eduardo, 23/12).
@@ -22,6 +23,7 @@ import type { Ride } from '@tricigo/types';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { tr } from '@tricigo/screen-test/i18n';
 import { exchangeRateService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -54,6 +56,8 @@ const LEGACY = { ...BASE, estimated_fare_trc: 466, final_fare_trc: 435 };
 const CASES = [
   { name: 'tricicoin', ride: BASE, unit: 'TriciCoin' },
   { name: 'tricicoin, legacy *_trc', ride: LEGACY, unit: 'TriciCoin' },
+  { name: 'split tricicoin', ride: { ...BASE, is_split: true }, unit: 'TriciCoin' },
+  { name: 'corporate', ride: { ...BASE, payment_method: 'corporate' }, unit: 'TriciCoin' },
   { name: 'cash', ride: { ...BASE, payment_method: 'cash' }, unit: 'CUP' },
   { name: 'mixed', ride: { ...BASE, payment_method: 'mixed' }, unit: 'CUP' },
 ] as const;
@@ -122,7 +126,7 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     expect(screenText()).toContain(`Incluye propina +40 ${unit}`);
     expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(amounts()).not.toMatch(LEGACY_NUMBERS);
-    const method = { tricicoin: 'TriciCoin', cash: 'Efectivo', mixed: 'Mixto' }[ride.payment_method];
+    const method = { tricicoin: 'TriciCoin', corporate: tr('payment.corporate', { ns: 'driver' }), cash: 'Efectivo', mixed: 'Mixto' }[ride.payment_method];
     expect(screenText()).toMatch(new RegExp(`propina \\+40 ${unit}${method}`));
   }, 30000);
 

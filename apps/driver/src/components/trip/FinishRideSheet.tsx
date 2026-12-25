@@ -23,7 +23,7 @@ interface FinishRideSheetProps {
   fromCancel: boolean;
   pickupAddress: string;
   dropoffAddress: string;
-  /** The agreed price in the trip's unit (formatRideAmount). */
+  /** The agreed price in the trip's unit (driverRideAmount). */
   fareText: string;
   /** The same price as cash, for "Cobrar … en efectivo". */
   fareCup: number;

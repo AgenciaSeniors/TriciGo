@@ -1678,14 +1678,16 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
 });
 
 // TG-102 R1-02: "Vas a ganar" on an accepted trip is in the trip's unit, as the summary, the detail
-// and the trips list (rideAmountParity.screen.test.tsx): TriciCoin for a trip paid in full with
-// TriciCoin, CUP for the rest. The number is the CUP field: the "~X TriciCoin" line under it read
+// and the trips list (rideAmountParity.screen.test.tsx): TriciCoin for a trip that goes to
+// the driver's TriciCoin balance, CUP in cash or mixed. The number is the CUP field: the "~X TriciCoin" line under it read
 // estimated_fare_trc, which holds USD cents on rides from before 00379 (466 for 4,568).
 describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 30_000 }, () => {
   const earned = () => screenText().match(/Vas a ganar([\d,]+ (?:TriciCoin|CUP))/)?.[1];
   it.each([
     ['tricicoin', { payment_method: 'tricicoin', estimated_fare_trc: 4568 }, 'TriciCoin'],
     ['tricicoin with a legacy estimated_fare_trc', { payment_method: 'tricicoin', estimated_fare_trc: 466 }, 'TriciCoin'],
+    ['split tricicoin', { payment_method: 'tricicoin', is_split: true, estimated_fare_trc: 4568 }, 'TriciCoin'],
+    ['corporate', { payment_method: 'corporate', estimated_fare_trc: 4568 }, 'TriciCoin'],
     ['cash', { payment_method: 'cash', estimated_fare_trc: 4568 }, 'CUP'],
     ['mixed', { payment_method: 'mixed', estimated_fare_trc: 4568 }, 'CUP'],
   ] as const)('a %s trip', async (_name, fields, unit) => {

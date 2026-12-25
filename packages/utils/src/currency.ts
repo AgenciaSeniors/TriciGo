@@ -159,15 +159,16 @@ export function formatCUP(cupPesos: number): string {
 // A ride's money: one unit on every screen (TG-102)
 // ──────────────────────────────────────────────
 
-/** What decides the unit a ride's amounts are shown in. */
+/** What decides the unit a ride's amounts are shown in to its rider. */
 export interface RideAmountUnitInput {
   payment_method?: string | null;
   is_split?: boolean | null;
 }
 
 /**
- * True when a ride's amounts are shown in TriciCoin: paid in full with
+ * True when the rider reads a ride's amounts in TriciCoin: paid in full with
  * TriciCoin and not split. Cash, mixed, corporate and split rides show CUP.
+ * The driver's rule is another one: driverRideUnit, farePresentation.ts.
  */
 export function rideAmountsInTriciCoin(ride: RideAmountUnitInput): boolean {
   return ride.payment_method === 'tricicoin' && ride.is_split !== true;

@@ -12,7 +12,7 @@ import { useColorScheme } from 'nativewind';
 import * as Print from 'expo-print';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
-import { DRIVER_FARE_WORDS, FARE_WORDS, generateReceiptHTML, rideAmountsInTriciCoin, sayDriverFare } from '@tricigo/utils';
+import { DRIVER_FARE_WORDS, FARE_WORDS, driverRideUnit, generateReceiptHTML, sayDriverFare } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -46,8 +46,8 @@ import { useDriverRideStore } from '@/stores/ride.store';
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
-/** An amount as Mis viajes writes it: a trip paid in full with TriciCoin is in TriciCoin (TG-102). Ganancias adds up every trip, in CUP. */
-const inTripUnit = (c: FareRideCase, cup: string) => (rideAmountsInTriciCoin(c.ride) ? cup.replace(' CUP', ' TriciCoin') : cup);
+/** An amount as Mis viajes writes it: a trip that goes to the driver's TriciCoin balance is in TriciCoin (TG-102). Ganancias adds up every trip, in CUP. */
+const inTripUnit = (c: FareRideCase, cup: string) => (driverRideUnit(c.ride) === 'TriciCoin' ? cup.replace(' CUP', ' TriciCoin') : cup);
 
 /** The amount next to a line's words, without its TriciCoin equivalent. Undefined when the line is not shown. */
 function amountOf(label: string): number | undefined {

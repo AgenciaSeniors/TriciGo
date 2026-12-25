@@ -10,6 +10,7 @@
 // include `tip_amount` (the `add_tip` RPC updates only `tip_amount`
 // without recomputing `final_fare_cup`).
 // ============================================================
+import { TRICICOIN_NAME } from './currency';
 
 /**
  * Minimum DB shape needed to tell the rider what a ride costs them.
@@ -767,6 +768,21 @@ export function driverExpectedFare(
   const share = Math.min(wholeCup(ride.shared_ride_discount_cup), discount);
   const own = quoted - share;
   return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup: discount - share };
+}
+
+/**
+ * The currency a driver reads a ride's amounts in: the one it reaches them in. TriciCoin on a ride
+ * paid with TriciCoin, split or not, and on one a company pays, because both go to the driver's
+ * TriciCoin balance (Eduardo, 2026-12-25). CUP on any other. Cash to collect is always CUP.
+ * The rider's rule is another one: rideAmountsInTriciCoin, currency.ts.
+ */
+export function driverRideUnit(ride: { payment_method?: string | null }): string {
+  return ride.payment_method === 'tricicoin' || ride.payment_method === 'corporate' ? TRICICOIN_NAME : 'CUP';
+}
+
+/** "2,500 TriciCoin" on a TriciCoin or company ride, "2,500 CUP" on any other. */
+export function driverRideAmount(ride: { payment_method?: string | null }, cup: number): string {
+  return fareAmount(cup, driverRideUnit(ride));
 }
 
 // ──────────────────────────────────────────────

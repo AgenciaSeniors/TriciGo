@@ -4,6 +4,7 @@ import {
   driverExpectedFare,
   driverFare,
   driverFareRows,
+  driverRideAmount,
   fareLineAmount,
   fareLinePhrase,
   fareReasonPhrases,
@@ -202,6 +203,14 @@ describe("the driver's side of a charged ride", () => {
     expect(driverFareRows(fare, 'TriciCoin').map((row) => [sayDriverFare('en', row), row.amount])).toEqual([
       ['Trip fare', '2,000 TriciCoin'], ['Waiting charge', '+200 TriciCoin'], ['Total fare', '2,200 TriciCoin'], ['TriciGo commission', '-330 TriciCoin'],
     ]);
+  });
+});
+
+describe('driverRideAmount: an amount of a ride for its driver, in the currency it reaches them in', () => {
+  it.each([
+    ['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 TriciCoin'], [undefined, '2,500 CUP'],
+  ])('%s', (payment_method, said) => {
+    expect(driverRideAmount({ payment_method }, 2500)).toBe(said);
   });
 });
 

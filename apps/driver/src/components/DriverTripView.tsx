@@ -35,7 +35,7 @@ import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
-  formatRideAmount,
+  driverRideAmount,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -1684,7 +1684,7 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatRideAmount(activeTrip, expected.keepsCup)}`}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, expected.keepsCup)}`}
         >
           <Text
             variant="bodySmall"
@@ -1697,9 +1697,8 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {/* TG-102 R1-02: once, in the trip's unit (TriciCoin for a trip paid in full with
-                  TriciCoin, CUP for the rest), as the offer, the summary and the detail. */}
-              {formatRideAmount(activeTrip, expected.keepsCup)}
+              {/* TG-102 R1-02: once, in the trip's unit (driverRideUnit), as the offer, the summary and the detail. */}
+              {driverRideAmount(activeTrip, expected.keepsCup)}
             </Text>
           </View>
         </View>
@@ -1798,7 +1797,7 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareText={formatRideAmount(activeTrip, expected.fareCup)}
+        fareText={driverRideAmount(activeTrip, expected.fareCup)}
         fareCup={expected.fareCup}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
