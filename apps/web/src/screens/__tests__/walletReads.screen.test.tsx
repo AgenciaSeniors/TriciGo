@@ -941,8 +941,13 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
       data, read: true, created_at: '2026-12-10T12:00:00Z',
     }]));
     await renderScreen(NotificationsPage);
-    await press(await waitFor(() => getButton('Recibiste un regalo')));
-    expect(router.push).toHaveBeenCalledWith(href);
+    // Each notification is a link (TG-17): it opens in another tab too.
+    const link = await waitFor(() => {
+      const found = [...document.querySelectorAll('main ul a')].find((a) => a.textContent?.includes('Recibiste un regalo'));
+      expect(found).toBeDefined();
+      return found!;
+    });
+    expect(link.getAttribute('href')).toBe(href);
   });
 
   it('shows it above the history, however old it is', async () => {

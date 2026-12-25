@@ -32,10 +32,12 @@ import {
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { useDriverFareMoney } from '@tricigo/api/hooks/useDriverFareMoney';
+import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
+import { TripOffShift } from './TripOffShift';
 import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
 import { isPaidTrip } from '@/utils/tripHistoryStatus';
@@ -162,11 +164,13 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
     }
   }
 
+  // Rated without a connection: there is nothing left to fill in (TG-334).
+  const rated = useKeptReview(activeTrip?.id, driverProfile?.user_id);
   if (!activeTrip) return null;
 
   const ratingShown = !showExcessSheet && showRating && !!rideWithRider && !!driverProfile?.user_id;
   /** The excess-distance reason or the rider's rating is still on screen, with its own button. */
-  const awaitingInput = showExcessSheet || ratingShown;
+  const awaitingInput = showExcessSheet || (ratingShown && !rated);
 
   const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
   // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
@@ -278,6 +282,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
       topInset={sheetTopInset}
     >
       {sheetMeasure?.(sheetTopInset)}
+      <TripOffShift />
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (

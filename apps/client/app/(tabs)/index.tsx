@@ -14,6 +14,7 @@ import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
+import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
 import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
@@ -2347,7 +2348,7 @@ function WebHomeScreen() {
                     borderRadius: 8,
                     border: 'none',
                     backgroundColor: colors.brand.orange,
-                    color: '#fff',
+                    color: colors.neutral[950],
                     fontSize: 13,
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -2423,27 +2424,17 @@ function NativeHomeScreen() {
     }
   }, [flowStep, picker]);
 
-  // Crossfade animation between flow steps
-  const flowFadeAnim = useRef(new Animated.Value(1)).current;
-  const prevFlowStepRef = useRef(flowStep);
-
-  useEffect(() => {
-    if (prevFlowStepRef.current !== flowStep) {
-      prevFlowStepRef.current = flowStep;
-      const sequence = Animated.sequence([
-        Animated.timing(flowFadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
-        Animated.timing(flowFadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]);
-      sequence.start();
-      return () => sequence.stop();
-    }
-  }, [flowStep, flowFadeAnim]);
+  // The home does not come in on the first draw, only when a flow ends (TG-457).
+  const leftHomeRef = useRef(false);
+  if (flowStep !== 'idle') leftHomeRef.current = true;
 
   // Onboarding overlay — shows once on first app launch. 'checking' until the
   // flag is read: the home sheets (push soft-ask, marketing question) wait for
   // 'done' so they never open on top of the tour (TG-74).
   const [onboardingState, setOnboardingState] = useState<'checking' | 'showing' | 'done'>('checking');
-  const showOnboarding = onboardingState === 'showing';
+  // The tour is a Modal, a window of its own: it waits for the opening to leave (TG-457).
+  const openingCovers = useOpeningCovers();
+  const showOnboarding = onboardingState === 'showing' && !openingCovers;
   useEffect(() => {
     AsyncStorage.getItem('@tricigo/onboarding_completed')
       .then((v) => setOnboardingState(v ? 'done' : 'showing'))
@@ -2531,11 +2522,13 @@ function NativeHomeScreen() {
     return (
       <>
         <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
-          <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
+          {/* Keyed by step: each panel mounts transparent and comes in once. The
+              ones with a map fade without moving. */}
+          <StepEnter key={flowStep} style={{ flex: 1 }} shift={flowStep === 'completed' ? undefined : 0}>
             {flowStep === 'searching' && <SearchingView key={selectedRideId ?? undefined} />}
             {flowStep === 'active' && <RideActiveView key={assignmentKey} />}
             {flowStep === 'completed' && <RideCompleteView key={selectedRideId ?? undefined} />}
-          </Animated.View>
+          </StepEnter>
           {showOnboarding && (
             <OnboardingOverlay onComplete={completeOnboarding} />
           )}
@@ -2555,9 +2548,9 @@ function NativeHomeScreen() {
   // Idle: Uber-style fullscreen map layout
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
-      <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
+      <StepEnter style={{ flex: 1 }} shift={0} skip={!leftHomeRef.current}>
         <IdleView online={online} />
-      </Animated.View>
+      </StepEnter>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
           neither opens on top of it (TG-74). The marketing sheet skips
@@ -4895,7 +4888,7 @@ function SelectingView({ openPicker }: {
       {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
         <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
-          <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
+          <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
         </View>
@@ -4979,7 +4972,7 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                <PressSink key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
                   <View style={{ flex: 1 }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
@@ -5032,7 +5025,7 @@ function SelectingView({ openPicker }: {
                       />
                     ) : null}
                   </View>
-                </Pressable>
+                </PressSink>
               );
             })}
 
@@ -5503,22 +5496,18 @@ function RadarPulseAnimation() {
   const ring2 = useRef(new Animated.Value(0)).current;
   const ring3 = useRef(new Animated.Value(0)).current;
   const rings = [ring1, ring2, ring3];
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    rings.forEach((ring, i) => {
-      const loop = () => {
-        ring.setValue(0);
-        Animated.timing(ring, {
-          toValue: 1,
-          duration: 2000,
-          delay: i * 600,
-          useNativeDriver: true,
-        }).start(({ finished }) => { if (finished) loop(); });
-      };
-      loop();
-    });
-    return () => rings.forEach((r) => r.stopAnimation());
-  }, []);
+    if (still) return;
+    // A sequence, so each round waits its delay again.
+    const loops = rings.map((ring, i) => Motion.loop(Animated.sequence([
+      Motion.timing(ring, { toValue: 1, duration: 2000, delay: i * 600, useNativeDriver: true }),
+    ])));
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop, i) => { loop.stop(); rings[i]!.setValue(0); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [still]);
 
   return (
     <View style={{ width: 100, height: 100, alignItems: 'center', justifyContent: 'center' }}>
@@ -5545,7 +5534,7 @@ function RadarPulseAnimation() {
         shadowColor: colors.brand.orange, shadowOpacity: 0.35,
         shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8,
       }}>
-        <Ionicons name="car" size={22} color="#fff" />
+        <Ionicons name="car" size={22} color={colors.neutral[950]} />
       </View>
     </View>
   );
@@ -5666,10 +5655,10 @@ function SearchingView() {
   const searchFadeAnim = useRef(new Animated.Value(1)).current;
 
   const fadeAndSetPhase = useCallback((phase: number) => {
-    Animated.timing(searchFadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+    Motion.timing(searchFadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
       if (!finished) return; // Component unmounted or animation interrupted
       setSearchPhase(phase);
-      Animated.timing(searchFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+      Motion.timing(searchFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
     });
   }, [searchFadeAnim]);
 

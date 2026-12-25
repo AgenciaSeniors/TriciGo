@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -128,16 +129,57 @@ it.each(['overlap', 'empty'])('keeps the first page after a short final page (%s
   expect(queryAllButtons(/Origen de prueba 21\b/)).toHaveLength(kind === 'overlap' ? 1 : 0);
 });
 
-it('retries the first page with the same status after a failed next page', async () => {
+// TG-390: a failed "Cargar más" replaced the rides on screen with the error, in the server's words.
+const schemaCache = () => json({ code: 'PGRST002', message: 'Could not query the database for the schema cache' }, { status: 503 });
+
+it('keeps the rides after a failed next page, and retries that same page', async () => {
   await openCanceledPage();
-  replies.push(json({ message: 'Sin conexión' }, { status: 503 }), json([ride(40)]));
+  replies.push(schemaCache(), json([ride(20), ride(21)]));
   await press(getButton(more));
-  expect(screenText()).toContain(label('error_title'));
-  await press(getButton(tr('retry')));
-  expect(getButton(/Origen de prueba 40/)).toBeTruthy();
+  const retry = await waitFor(() => getButton(tr('retry')));
+  expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(screenText()).toContain(tr('ui.error_state.description'));
+  expect(screenText()).not.toContain('schema cache');
+  // One button for the next page, not two.
   expect(queryAllButtons(more)).toHaveLength(0);
-  expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(0);
-  expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 0]]);
+
+  await press(retry);
+  await waitFor(() => getButton(/Origen de prueba 21\b/));
+  expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 20]]);
+});
+
+it('another filter after a failed next page starts without its notice', async () => {
+  await openCanceledPage();
+  replies.push(schemaCache(), json([ride(41, 'completed')]));
+  await press(getButton(more));
+  await waitFor(() => getButton(tr('retry')));
+  await chooseStatus('completed');
+  await waitFor(() => getButton(/Origen de prueba 41/));
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [completed, 0]]);
+});
+
+it('a failed first page says it in the app language, and its retry reads it again', async () => {
+  replies.push(schemaCache(), json([ride(40)]));
+  await renderScreen(RidesScreen);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  expect(screenText()).not.toContain('schema cache');
+  try {
+    for (const language of ['es', 'en', 'pt']) {
+      await act(async () => { await i18n.changeLanguage(language); });
+      expect(screenText()).toContain(String(i18n.t('common:ui.error_state.description')));
+    }
+  } finally {
+    await act(async () => { await i18n.changeLanguage('es'); });
+  }
+  await press(getButton(tr('retry')));
+  await waitFor(() => getButton(/Origen de prueba 40/));
+  expectPages([[all, 0], [all, 0]]);
 });
 
 it('drops the old second page when the rider switches status before it arrives', async () => {

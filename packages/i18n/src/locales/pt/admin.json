@@ -1532,7 +1532,7 @@
     "error_amount_high": "É alto demais: o máximo é {{max}}.",
     "error_passengers": "Digite um número inteiro, de 0 a {{max}}.",
     "deactivate_title": "Desativar {{name}}?",
-    "deactivate_confirm": "O app e o site deixam de dar preço, então ninguém poderá pedir. As corridas deste serviço que já foram pedidas não poderão ser aceitas nem cobradas até você ativar de novo: espere elas terminarem.",
+    "deactivate_confirm": "O app e o site deixam de dar preço e ninguém poderá pedir. As corridas deste serviço que já foram pedidas continuam: podem ser aceitas e cobradas.",
     "activate_title": "Ativar {{name}}?",
     "activate_confirm": "O app e o site voltam a dar preço. Se o serviço tiver outras condições, como um piloto online, elas continuam valendo."
   },
@@ -4258,9 +4258,27 @@
     "manual_off_confirm": "As novas viagens voltam à taxa que o clima marcar. As viagens já pedidas mantêm o preço."
   },
   "pois": {
+    "result_one": "{{formatted}} resultado.",
+    "result_other": "{{formatted}} resultados.",
+    "result_many": "{{formatted}} resultados.",
+    "edit_hint": "As atualizações automáticas não alteram os locais editados pela equipe.",
+    "empty_filtered": "Nenhum local corresponde a estes filtros",
+    "empty": "Não há locais ativos",
+    "reset": "Limpar filtros",
     "deactivate": "Desativar"
   },
   "poi_submissions": {
+    "description": "Motoristas e passageiros sugerem locais pelo app. Os locais aprovados aparecem no mapa.",
+    "filter_label": "Status da sugestão",
+    "filter_pending": "Pendentes",
+    "filter_approved": "Aprovadas",
+    "filter_rejected": "Rejeitadas",
+    "filter_all": "Todas",
+    "empty_pending": "Não há sugestões pendentes",
+    "empty_approved": "Não há sugestões aprovadas",
+    "empty_rejected": "Não há sugestões rejeitadas",
+    "empty_all": "Ainda não há sugestões",
+    "view_all": "Ver todas as sugestões",
     "approve": "Aprovar",
     "reject": "Rejeitar",
     "approve_title": "Aprovar este lugar",

@@ -11,13 +11,14 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { Skeleton } from '@tricigo/ui/Skeleton';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
-import { cubaTimeZone, formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { cubaTimeZone, formatTriciCoinName, triggerHaptic, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -61,6 +62,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Shows the mark for a moment after a code is applied (TG-457). */
+  const [applied, setApplied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,7 +109,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
       if (base !== null && base > 0) setOffer({ base, welcome });
     } catch (err) {
       if (!isCurrent()) return;
-      setError(getErrorMessage(err));
+      setError(readErrorKey(err, 'rider.referral'));
     } finally {
       if (isCurrent()) {
         setLoading(false);
@@ -172,6 +175,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
       });
       setInputCode('');
       setHasBeenReferred(true);
+      setApplied(true);
       fetchData();
     } catch (err) {
       if (!isCurrentRider()) return;
@@ -219,13 +223,14 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setApplied(false); fetchData(); }} />
         </View>
       </Screen>
     );
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
@@ -327,5 +332,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         />
       </View>
     </Screen>
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={() => setApplied(false)} /> : null}
+    </View>
   );
 }
