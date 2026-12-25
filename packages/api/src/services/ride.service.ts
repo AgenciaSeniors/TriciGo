@@ -2023,7 +2023,7 @@ export const rideService = {
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
         const rideVehicleId = rideData.vehicle_id ?? null;
         if (!hasVehicleColumn || rideVehicleId) {
-          // '*': sport_status (00855) is read when the column exists, without failing before it.
+          // '*': sport_status (00856) is read when the column exists, without failing before it.
           const vehicleQuery = supabase
             .from('vehicles')
             .select('*');

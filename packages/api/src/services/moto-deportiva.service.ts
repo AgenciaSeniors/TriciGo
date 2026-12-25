@@ -2,7 +2,7 @@ import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { parseMotoDeportivaStatus, type MotoDeportivaStatus } from '@tricigo/utils';
 
-/** 00855: a sport moto (approved or pending) and its driver. */
+/** 00856: a sport moto (approved or pending) and its driver. */
 export interface MotoDeportivaPilot {
   driver_profile_id: string; full_name: string | null; is_online: boolean; status: string;
   vehicle_id: string; make: string | null; model: string | null; plate_number: string | null;
@@ -11,7 +11,7 @@ export interface MotoDeportivaPilot {
 export interface MotoDeportivaOverview {
   /** visible: false when the panel hid the card (00680); absent before that migration. */
   active: boolean; visible?: boolean; status: string; waitlist_count: number; last_notice_at: string | null; pilots: MotoDeportivaPilot[];
-  /** 00855: sport marks waiting for review, and whether any approved sport moto exists (else the card hides). */
+  /** 00856: sport marks waiting for review, and whether any approved sport moto exists (else the card hides). */
   pending_count?: number; has_sport_motos?: boolean;
 }
 export interface MotoDeportivaMetrics {

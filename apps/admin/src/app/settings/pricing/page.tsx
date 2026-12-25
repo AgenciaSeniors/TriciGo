@@ -35,7 +35,7 @@ const SERVICE_TAB_KEYS = [
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
-  // 00855: priced from its own rules, like any service.
+  // 00856: priced from its own rules, like any service.
   'moto_deportiva',
   'auto_standard',
   'auto_confort',

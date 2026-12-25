@@ -1,4 +1,4 @@
--- Scaffold of the rehearsal of 00855: the objects it touches. The functions it patches or replaces
+-- Scaffold of the rehearsal of 00856: the objects it touches. The functions it patches or replaces
 -- are the live production bodies of 2026-12-25 (pg_get_functiondef); the rest are minimal stand-ins.
 SET client_min_messages = warning;
 DO $roles$
@@ -730,7 +730,7 @@ REVOKE ALL ON FUNCTION public._md_driver_allowed(uuid, text) FROM PUBLIC, anon, 
 REVOKE ALL ON FUNCTION public._moto_deportiva_raw_status() FROM PUBLIC, anon, authenticated;
 
 -- A stand-in for the client guard: sends an approved vehicle back to review when its type or plate
--- changes (what 00745 does), so the trigger order of 00855 is exercised.
+-- changes (what 00745 does), so the trigger order of 00856 is exercised.
 CREATE FUNCTION public.tg_vehicles_client_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND auth.uid() IS NOT NULL AND NOT public.is_admin()

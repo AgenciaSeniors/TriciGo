@@ -30,7 +30,7 @@ export function shouldOfferMotoFallback(p: { serviceType: string | null | undefi
 }
 
 /**
- * 00855: a sport moto can take a regular moto request, and the rider of that ride is told the driver
+ * 00856: a sport moto can take a regular moto request, and the rider of that ride is told the driver
  * comes on a sport motorbike. Not for a Moto Deportiva request (he asked for it) nor a delivery.
  */
 export function showsSportMotoNotice(ride: {

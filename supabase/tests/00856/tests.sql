@@ -1,4 +1,4 @@
--- Checks of 00855. Each case records what does not hold in rehearsal._t_fail; an error inside a case
+-- Checks of 00856. Each case records what does not hold in rehearsal._t_fail; an error inside a case
 -- (the column or a function missing before the migration) records the case as failed.
 SET client_min_messages = warning;
 CREATE FUNCTION pg_temp.t(p_name text, p_ok boolean, p_detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS

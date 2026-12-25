@@ -310,7 +310,7 @@ describe('panel: vehicle review queue', () => {
     });
   });
 
-  // 00855: the Moto Deportiva mark of an approved moto is decided on its own.
+  // 00856: the Moto Deportiva mark of an approved moto is decided on its own.
   describe('a moto marked as sport', () => {
     const sportCard = () => pendingCard({
       id: 'veh-9', type: 'moto', make: 'Yamaha', model: 'R6', plate_number: 'M900900', is_active: true,

@@ -179,7 +179,7 @@ async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
     .map((v) => v.id);
   if (rejected.length === 0) return vehicles;
   const sportToo = vehicles.some((v) => v.sport_status === 'rejected');
-  // 00855: the sport reason is a column of its own; before the migration only the review reason.
+  // 00856: the sport reason is a column of its own; before the migration only the review reason.
   const { data, error } = await getSupabaseClient()
     .from('vehicle_review_notes')
     .select(sportToo ? 'vehicle_id, review_reason, sport_review_reason' : 'vehicle_id, review_reason')
@@ -201,7 +201,7 @@ async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
   });
 }
 
-/** 00855 not applied yet: the columns the server does not have are left out and the rest saved. */
+/** 00856 not applied yet: the columns the server does not have are left out and the rest saved. */
 function withoutMissing<T extends object>(row: T, error: { code?: string; message?: string } | null | undefined): T | null {
   for (const column of ['has_plate', 'sport_status'] as const) {
     if (column in row && isMissingColumn(error, column)) {
@@ -557,7 +557,7 @@ export const driverService = {
       .insert(vehicle)
       .select()
       .single();
-    // 00745 / 00855 not applied yet: no "Sin chapa" or sport mark without their columns.
+    // 00745 / 00856 not applied yet: no "Sin chapa" or sport mark without their columns.
     for (let row = withoutMissing(vehicle, error); error && row; row = withoutMissing(row, error)) {
       ({ data, error } = await supabase.from('vehicles').insert(row).select().single());
     }
@@ -643,7 +643,7 @@ export const driverService = {
     photo_url?: string | null;
     /** 00745: false for a moto or triciclo without a plate. */
     has_plate?: boolean;
-    /** 00855: 'pending' asks for the Moto Deportiva mark (an approved one stays), null takes it off. */
+    /** 00856: 'pending' asks for the Moto Deportiva mark (an approved one stays), null takes it off. */
     sport_status?: 'pending' | null;
   }): Promise<Vehicle> {
     const supabase = getSupabaseClient();
@@ -653,7 +653,7 @@ export const driverService = {
       .eq('id', vehicleId)
       .select()
       .single();
-    // 00745 / 00855 not applied yet: save the rest.
+    // 00745 / 00856 not applied yet: save the rest.
     for (let row = withoutMissing(updates, error); error && row; row = withoutMissing(row, error)) {
       ({ data, error } = await supabase.from('vehicles').update(row).eq('id', vehicleId).select().single());
     }

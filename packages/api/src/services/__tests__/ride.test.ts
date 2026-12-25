@@ -253,7 +253,7 @@ describe('rideService.getLocalFareEstimate', () => {
       });
     }
 
-    // 00855: the same price as the moto, from its own rates, editable like any service.
+    // 00856: the same price as the moto, from its own rates, editable like any service.
     it('costs the same as the moto when its rates are the moto\'s', async () => {
       routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva' });
       const moto = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_standard' });

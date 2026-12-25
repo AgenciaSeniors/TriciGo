@@ -31,7 +31,7 @@ interface VehicleDraft {
   max_cargo_width_cm: string;
   max_cargo_height_cm: string;
   accepted_cargo_categories: PackageCategory[];
-  /** 00855: "Es una moto deportiva". Optional: drafts saved before it do not have it. */
+  /** 00856: "Es una moto deportiva". Optional: drafts saved before it do not have it. */
   sport?: boolean;
 }
 

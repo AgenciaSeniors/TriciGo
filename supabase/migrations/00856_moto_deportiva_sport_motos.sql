@@ -1,4 +1,4 @@
--- 00855_moto_deportiva_sport_motos.sql
+-- 00856_moto_deportiva_sport_motos.sql
 -- Moto Deportiva without a pilot list (decided by Eduardo on 2026-12-25).
 -- Plan: docs/superpowers/plans/2026-12-25-moto-deportiva-self-serve.md
 --
@@ -31,16 +31,16 @@ DO $guard$
 DECLARE r record; v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public._md_driver_allowed(uuid,text)', '05d838b86f232c27e1009a24400ee503', '83cbcb42e9dfc692124a74685a042aa3'),
-    ('public._moto_deportiva_raw_status()', '581e11222b5ec618940afe99845abbc8', '5f8db4e4bf305f3353225638d188a7ad'),
-    ('public.admin_moto_deportiva_overview()', 'd5200bdd8be7175644ac3fe7c1f3fd97', '7783b12a0109380c9ac31af183ca1336'),
-    ('public.admin_add_moto_deportiva_pilot(text)', '1e49369a4303d6bd9ac9892ebcbf494a', '447826fba96d960e5466e876ae8f87c5'),
-    ('public.admin_remove_moto_deportiva_pilot(uuid)', '9e887ad102b765d31ebdc9a921ed1f89', '40e0379339218570a0b757b87293a004')
+    ('public._md_driver_allowed(uuid,text)', '05d838b86f232c27e1009a24400ee503', 'f22d1ceb1fecda5792b7453901a03db6'),
+    ('public._moto_deportiva_raw_status()', '581e11222b5ec618940afe99845abbc8', 'b8713a82e056b08fa50708763fbf74c4'),
+    ('public.admin_moto_deportiva_overview()', 'd5200bdd8be7175644ac3fe7c1f3fd97', '35acee1463b2a67ddc715a24fcd8a2ed'),
+    ('public.admin_add_moto_deportiva_pilot(text)', '1e49369a4303d6bd9ac9892ebcbf494a', '73e05aa0ba962711853eea00f5e9978b'),
+    ('public.admin_remove_moto_deportiva_pilot(uuid)', '9e887ad102b765d31ebdc9a921ed1f89', '282abddb4b126482e28a567aca899406')
   ) AS t(fn, old_md5, new_md5)
   LOOP
     SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v IS DISTINCT FROM r.old_md5 AND v IS DISTINCT FROM r.new_md5 THEN
-      RAISE EXCEPTION '00855: % is not the expected body (md5 %): read it again before replacing it', r.fn, v;
+      RAISE EXCEPTION '00856: % is not the expected body (md5 %): read it again before replacing it', r.fn, v;
     END IF;
   END LOOP;
 END
@@ -49,7 +49,7 @@ $guard$;
 -- ── A. Column, notes, guard trigger ───────────────────────────
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS sport_status text;
 COMMENT ON COLUMN public.vehicles.sport_status IS
-  '00855: Moto Deportiva mark of a moto. NULL = not sport; pending = the driver asked; approved = gets Moto Deportiva requests (and every moto request); rejected = see vehicle_review_notes.sport_review_reason.';
+  '00856: Moto Deportiva mark of a moto. NULL = not sport; pending = the driver asked; approved = gets Moto Deportiva requests (and every moto request); rejected = see vehicle_review_notes.sport_review_reason.';
 DO $c$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.vehicles'::regclass
@@ -70,7 +70,7 @@ CREATE OR REPLACE FUNCTION public.tg_vehicles_sport()
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  -- 00855. Runs after trg_vehicles_client_guard (by name), which may send the vehicle back to review.
+  -- 00856. Runs after trg_vehicles_client_guard (by name), which may send the vehicle back to review.
   IF NEW.type::text <> 'moto' THEN
     NEW.sport_status := NULL;
     RETURN NEW;
@@ -115,7 +115,7 @@ CREATE OR REPLACE FUNCTION public._md_driver_allowed(p_driver_profile_id uuid, p
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  -- 00855: Moto Deportiva goes to a driver whose chosen vehicle is an approved sport moto. A sport
+  -- 00856: Moto Deportiva goes to a driver whose chosen vehicle is an approved sport moto. A sport
   -- moto is a moto: every other request is allowed (each caller still checks the vehicle type).
   SELECT CASE
     WHEN p_service_type = 'moto_deportiva' THEN
@@ -132,7 +132,7 @@ CREATE OR REPLACE FUNCTION public._moto_deportiva_has_sport_motos()
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  -- 00855: at least one approved sport moto chosen by an approved driver of the caller's world (test
+  -- 00856: at least one approved sport moto chosen by an approved driver of the caller's world (test
   -- accounts and real ones never dispatch to each other, 00685). Without one the card hides.
   SELECT EXISTS (SELECT 1 FROM public.vehicles v
                    JOIN public.driver_profiles dp ON dp.id = v.driver_id
@@ -151,7 +151,7 @@ CREATE OR REPLACE FUNCTION public._moto_deportiva_raw_status()
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  -- 00855: available while a sport moto is online, fresh and free, like any vehicle. No "busy".
+  -- 00856: available while a sport moto is online, fresh and free, like any vehicle. No "busy".
   IF NOT public._moto_deportiva_is_on() THEN
     RETURN 'off';
   END IF;
@@ -181,7 +181,7 @@ CREATE OR REPLACE FUNCTION public.admin_moto_deportiva_overview()
 AS $function$
 BEGIN
   IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
-  -- 00855: the pilots are the sport motos (approved and pending), not a list.
+  -- 00856: the pilots are the sport motos (approved and pending), not a list.
   RETURN jsonb_build_object(
     'active', public._moto_deportiva_is_on(),
     'visible', public._moto_deportiva_card_visible(),
@@ -214,7 +214,7 @@ CREATE OR REPLACE FUNCTION public.admin_add_moto_deportiva_pilot(p_phone text)
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  -- 00855: a driver marks his moto as sport; it is reviewed with the vehicles.
+  -- 00856: a driver marks his moto as sport; it is reviewed with the vehicles.
   RETURN jsonb_build_object('error', 'pilots_are_automatic');
 END
 $function$;
@@ -226,7 +226,7 @@ CREATE OR REPLACE FUNCTION public.admin_remove_moto_deportiva_pilot(p_driver_pro
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
 BEGIN
-  -- 00855: reject the moto's sport mark instead (ops_review_vehicle_sport).
+  -- 00856: reject the moto's sport mark instead (ops_review_vehicle_sport).
   RETURN jsonb_build_object('error', 'pilots_are_automatic');
 END
 $function$;
@@ -249,7 +249,7 @@ DECLARE
   v_title text;
   v_body text;
 BEGIN
-  -- 00855: the Moto Deportiva mark of a moto, bound to the card the reviewer saw.
+  -- 00856: the Moto Deportiva mark of a moto, bound to the card the reviewer saw.
   IF NOT public.is_ops_staff() THEN
     RETURN jsonb_build_object('error', 'forbidden');
   END IF;
@@ -333,75 +333,84 @@ DECLARE
   v_src text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.get_moto_deportiva_status()', '637758198156c3968273a11ed25252e0', '959bc38d664c9dc68535ceb65217abe0',
+    ('public.get_moto_deportiva_status()', '637758198156c3968273a11ed25252e0', '8c5c79893632bcb77bfa05f41333fab5',
      $f$  v_status := public._moto_deportiva_raw_status();$f$,
-     $r$  -- 00855: no approved sport moto anywhere: nothing to offer, the card hides.
+     $r$  -- 00856: no approved sport moto anywhere: nothing to offer, the card hides.
   IF NOT public._moto_deportiva_has_sport_motos() THEN
     RETURN jsonb_build_object('status', 'hidden', 'waiting', v_waiting);
   END IF;
-  v_status := public._moto_deportiva_raw_status();$r$),
-    ('public.tg_moto_deportiva_pilot_online()', '7202a74f24208a83967e6e5b3abd7be3', '85a81832d0b1486bc3853f0889588fde',
+  v_status := public._moto_deportiva_raw_status();$r$, '{}'::text[]),
+    ('public.tg_moto_deportiva_pilot_online()', '7202a74f24208a83967e6e5b3abd7be3', 'bc6b784f670dbc6d38859ba1d0b6ab27',
      $f$     OR NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = NEW.id) THEN$f$,
-     $r$     OR NOT public._md_driver_allowed(NEW.id, 'moto_deportiva')  -- 00855: a sport moto,
-     OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = NEW.user_id AND u.is_test) THEN  -- of a real driver$r$),
-    ('public.admin_set_moto_deportiva(boolean)', '83268b75e4518ed4345a1551babbb8e2', '38f5707d1e327fb4e6a573e10a7a04f9',
+     $r$     OR NOT public._md_driver_allowed(NEW.id, 'moto_deportiva')  -- 00856: a sport moto,
+     OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = NEW.user_id AND u.is_test) THEN  -- of a real driver$r$, '{}'::text[]),
+    ('public.admin_set_moto_deportiva(boolean)', '83268b75e4518ed4345a1551babbb8e2', 'd0532acd9ffccb52315e55371bf01dc7',
      $f$    SELECT 1 FROM public.moto_deportiva_pilots mp
     JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
     WHERE dp.is_online AND dp.status = 'approved') THEN$f$,
      $r$    SELECT 1 FROM public.driver_profiles dp
     WHERE dp.is_online AND dp.status = 'approved'
-      AND public._md_driver_allowed(dp.id, 'moto_deportiva')) THEN  -- 00855: a sport moto$r$),
-    ('public.admin_moto_deportiva_metrics(integer)', '6c8cebff24c33abfabf63dd8b155d0da', '6b6105858c124701f9efef8aec24b430',
+      AND public._md_driver_allowed(dp.id, 'moto_deportiva')) THEN  -- 00856: a sport moto$r$, '{}'::text[]),
+    ('public.admin_moto_deportiva_metrics(integer)', '6c8cebff24c33abfabf63dd8b155d0da', '7d35f6b6a9acdc84b006e0d7b0fde99f',
      $f$        JOIN public.moto_deportiva_pilots mp ON mp.driver_profile_id = h.driver_profile_id$f$,
      $r$        JOIN (SELECT DISTINCT driver_id FROM public.vehicles WHERE sport_status = 'approved') sv
-          ON sv.driver_id = h.driver_profile_id  -- 00855: drivers with an approved sport moto$r$),
-    ('public.ops_vehicles(uuid)', 'e4f50bd99ed2b2994b8ce96756b04576', '99fb3e4762be4a40106629d4b340a211',
+          ON sv.driver_id = h.driver_profile_id  -- 00856: drivers with an approved sport moto$r$, '{}'::text[]),
+    ('public.ops_vehicles(uuid)', 'e4f50bd99ed2b2994b8ce96756b04576', 'ba4fb4db5065c38386355347eea4ad85',
      $f$                AND (v.review_status = 'pending'
                      OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$f$,
      $r$                AND (v.review_status = 'pending'
-                     OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00855
-                     OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$),
-    ('public.ops_vehicles_to_review()', '0bba4fa894a79972a2a386ebcffc1d34', '4a19560ed94879df2457cec3ea2d24dd',
+                     OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00856
+                     OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$, '{}'::text[]),
+    ('public.ops_vehicles_to_review()', '0bba4fa894a79972a2a386ebcffc1d34', 'bc61729eb91f86b0795bd2440af9ff2e',
      $f$             AND (v.review_status = 'pending'
                   OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$f$,
      $r$             AND (v.review_status = 'pending'
-                  OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00855
-                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$),
-    ('public._vehicle_review_card(uuid)', '7a29ca43f088a921cf55d62084df5da2', 'b154176ad6150072ee31a0aed565978f',
+                  OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00856
+                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$, '{}'::text[]),
+    ('public._vehicle_review_card(uuid)', '7a29ca43f088a921cf55d62084df5da2', '31b3e0c360b85f9aa655b84c74e6b5ae',
      $f$           'is_active', v.is_active, 'review_status', v.review_status,$f$,
      $r$           'is_active', v.is_active, 'review_status', v.review_status,
-           'sport_status', v.sport_status,  -- 00855
+           'sport_status', v.sport_status,  -- 00856
            'sport_reason', CASE WHEN v.sport_status = 'rejected'
-                                THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$),
-    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', 'c0821087a46d2828508159fd2da206ac',
+                                THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$, '{}'::text[]),
+    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', '5b5cf3de09a5febb400780e99982f509',
      $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
      $r$      v_body := 'Un conductor aceptó tu viaje';
-      -- 00855: a sport moto took a regular passenger ride: the rider is told.
+      -- 00856: a sport moto took a regular passenger ride: the rider is told.
       IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false)
          AND EXISTS (SELECT 1 FROM public.vehicles sv WHERE sv.id = NEW.vehicle_id AND sv.sport_status = 'approved') THEN
         v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
-      END IF;$r$)
-  ) AS t(fn, old_md5, new_md5, find, repl)
+      END IF;$r$, ARRAY['80550451c12466cc2f26f65c1c4e2280', '2cb65dad72e2c51b21f51505d66b68e8']),
+    -- The same patch over the body PR #2160 (TG-492, company stops paying) leaves, if it goes first.
+    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '2cb65dad72e2c51b21f51505d66b68e8',
+     $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
+     $r$      v_body := 'Un conductor aceptó tu viaje';
+      -- 00856: a sport moto took a regular passenger ride: the rider is told.
+      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false)
+         AND EXISTS (SELECT 1 FROM public.vehicles sv WHERE sv.id = NEW.vehicle_id AND sv.sport_status = 'approved') THEN
+        v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
+      END IF;$r$, ARRAY['5c674aa03360086d2ed4979e3213aaff', '5b5cf3de09a5febb400780e99982f509'])
+  ) AS t(fn, old_md5, new_md5, find, repl, handled_by_other_row)
   LOOP
     -- A copy pasted with CRLF line ends: the texts are compared as LF, like the live bodies.
     r.find := replace(r.find, chr(13), '');
     r.repl := replace(r.repl, chr(13), '');
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
-    IF v_md5 = r.new_md5 THEN
+    IF v_md5 = r.new_md5 OR v_md5 = ANY (r.handled_by_other_row) THEN
       CONTINUE;
     END IF;
     IF v_md5 IS DISTINCT FROM r.old_md5 THEN
-      RAISE EXCEPTION '00855: % is not the expected body (md5 %)', r.fn, v_md5;
+      RAISE EXCEPTION '00856: % is not the expected body (md5 %)', r.fn, v_md5;
     END IF;
     v_def := pg_get_functiondef(r.fn::regprocedure);
     SELECT prosrc INTO v_src FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF (length(v_src) - length(replace(v_src, r.find, ''))) / length(r.find) <> 1 THEN
-      RAISE EXCEPTION '00855: the patch text of % is not there exactly once', r.fn;
+      RAISE EXCEPTION '00856: the patch text of % is not there exactly once', r.fn;
     END IF;
     EXECUTE replace(v_def, r.find, r.repl);
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v_md5 IS DISTINCT FROM r.new_md5 THEN
-      RAISE EXCEPTION '00855: % patched to an unexpected body (md5 %)', r.fn, v_md5;
+      RAISE EXCEPTION '00856: % patched to an unexpected body (md5 %)', r.fn, v_md5;
     END IF;
   END LOOP;
 END
@@ -475,27 +484,31 @@ DO $check$
 DECLARE r record; v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public._md_driver_allowed(uuid,text)', '83cbcb42e9dfc692124a74685a042aa3'),
-    ('public._moto_deportiva_has_sport_motos()', '0cb33bf1f768243123c9a6b3ab9d463b'),
-    ('public._moto_deportiva_raw_status()', '5f8db4e4bf305f3353225638d188a7ad'),
-    ('public.admin_moto_deportiva_overview()', '7783b12a0109380c9ac31af183ca1336'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', '997352a1f73ee4dbafdad3ac93ed2c05'),
-    ('public.tg_vehicles_sport()', '32319d5d34feb3405244e4ef5a297c1a')) AS t(fn, m)
+    ('public._md_driver_allowed(uuid,text)', 'f22d1ceb1fecda5792b7453901a03db6'),
+    ('public._moto_deportiva_has_sport_motos()', '1b77558cdf1f963d69f5c5d60bdf9c0b'),
+    ('public._moto_deportiva_raw_status()', 'b8713a82e056b08fa50708763fbf74c4'),
+    ('public.admin_moto_deportiva_overview()', '35acee1463b2a67ddc715a24fcd8a2ed'),
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', '7fcfbf1da501ebf0fa395c258c065a98'),
+    ('public.tg_vehicles_sport()', 'd311acf32da4dc98609642146f6a1984')) AS t(fn, m)
   LOOP
     SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
-    IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00855: % has md5 %, expected %', r.fn, v, r.m; END IF;
+    IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00856: % has md5 %, expected %', r.fn, v, r.m; END IF;
   END LOOP;
+  SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure;
+  IF v NOT IN ('5b5cf3de09a5febb400780e99982f509', '2cb65dad72e2c51b21f51505d66b68e8') THEN
+    RAISE EXCEPTION '00856: notify_ride_status_change has md5 %, without the sport notice', v;
+  END IF;
   IF EXISTS (SELECT 1 FROM public.moto_deportiva_pilots) THEN
-    RAISE EXCEPTION '00855: the pilot list is not empty';
+    RAISE EXCEPTION '00856: the pilot list is not empty';
   END IF;
   IF has_function_privilege('anon', 'public.ops_review_vehicle_sport(uuid,text,text,text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._moto_deportiva_has_sport_motos()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._md_driver_allowed(uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '00855: a client can execute an internal function';
+    RAISE EXCEPTION '00856: a client can execute an internal function';
   END IF;
   -- trg_vehicles_sport must run after the client guard, which may send the vehicle back to review.
   IF 'trg_vehicles_sport' COLLATE "C" <= 'trg_vehicles_client_guard' COLLATE "C" THEN
-    RAISE EXCEPTION '00855: trigger order';
+    RAISE EXCEPTION '00856: trigger order';
   END IF;
   IF EXISTS (SELECT 1 FROM public.pricing_rules d WHERE d.service_type = 'moto_deportiva' AND d.is_active
               AND NOT EXISTS (SELECT 1 FROM public.pricing_rules m WHERE m.service_type = 'moto_standard' AND m.is_active
@@ -503,7 +516,7 @@ BEGIN
                                AND m.time_window_end IS NOT DISTINCT FROM d.time_window_end
                                AND m.day_of_week IS NOT DISTINCT FROM d.day_of_week
                                AND m.min_fare_usd = d.min_fare_usd AND m.per_km_rate_usd = d.per_km_rate_usd)) THEN
-    RAISE EXCEPTION '00855: a Moto Deportiva band does not match the moto';
+    RAISE EXCEPTION '00856: a Moto Deportiva band does not match the moto';
   END IF;
   IF EXISTS (SELECT 1 FROM public.pricing_rules m WHERE m.service_type = 'moto_standard' AND m.is_active
               AND NOT EXISTS (SELECT 1 FROM public.pricing_rules d WHERE d.service_type = 'moto_deportiva' AND d.is_active
@@ -511,7 +524,7 @@ BEGIN
                                AND d.time_window_end IS NOT DISTINCT FROM m.time_window_end
                                AND d.day_of_week IS NOT DISTINCT FROM m.day_of_week
                                AND d.min_fare_usd = m.min_fare_usd AND d.per_km_rate_usd = m.per_km_rate_usd)) THEN
-    RAISE EXCEPTION '00855: a moto band has no matching Moto Deportiva band';
+    RAISE EXCEPTION '00856: a moto band has no matching Moto Deportiva band';
   END IF;
 END
 $check$;

@@ -212,7 +212,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
-  // 00855: the Moto Deportiva mark, decided on its own once the vehicle is approved.
+  // 00856: the Moto Deportiva mark, decided on its own once the vehicle is approved.
   const [sportBusy, setSportBusy] = useState(false);
   const [sportRejecting, setSportRejecting] = useState(false);
   const [sportReason, setSportReason] = useState('');
@@ -573,7 +573,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
         </div>
       )}
 
-      {/* 00855: the Moto Deportiva mark, once the moto itself is approved. */}
+      {/* 00856: the Moto Deportiva mark, once the moto itself is approved. */}
       {canReview && sportReviewable && (
         <div className="mt-3 border-t border-line pt-3" data-testid="sport-review">
           <p className="mb-2 text-[12px] text-ink-muted">{t('vehicle_review.sport_review_hint')}</p>

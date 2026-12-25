@@ -182,7 +182,7 @@ describe('Agregar vehículo', () => {
     expect(getField(driver('onboarding.plate_number'))).toBeTruthy();
   });
 
-  // 00855: a moto can be marked as sport; the mark goes to review with the moto.
+  // 00856: a moto can be marked as sport; the mark goes to review with the moto.
   it('sends a moto marked as sport to review as sport, and an auto never', async () => {
     const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
     vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc' } as never);

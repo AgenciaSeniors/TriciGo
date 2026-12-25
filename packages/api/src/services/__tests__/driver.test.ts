@@ -1822,7 +1822,7 @@ describe('driverService: several vehicles (00745)', () => {
       expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
     });
 
-    // 00855: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
+    // 00856: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
     it('adds the sport reason to a moto whose sport mark was rejected', async () => {
       const rows = [{ id: 'v-3', is_active: true, review_status: 'approved', sport_status: 'rejected' }];
       const notes = createMockQueryChain({

@@ -639,7 +639,7 @@ describe('scrolling the panel', () => {
   }, 15_000);
 });
 
-// 00855: a sport moto can take a regular moto request; the rider of that ride is told.
+// 00856: a sport moto can take a regular moto request; the rider of that ride is told.
 describe('a sport moto took a regular moto ride', { timeout: 30_000 }, () => {
   async function startWith(sport: boolean, service = 'moto_standard') {
     useRideStore.getState().setActiveRide(ride('accepted', { service_type: service }) as never);

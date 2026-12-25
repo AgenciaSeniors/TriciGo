@@ -5,7 +5,7 @@
 import type { VehicleType, PackageCategory } from './enums';
 
 /** 00745: each vehicle is reviewed on its own. */
-/** 00855. */
+/** 00856. */
 export type VehicleSportStatus = 'pending' | 'approved' | 'rejected';
 
 export type VehicleReviewStatus = 'pending' | 'approved' | 'rejected';
@@ -45,7 +45,7 @@ export interface Vehicle {
   review_reason?: string | null;
   reviewed_at?: string | null;
   /**
-   * 00855: the Moto Deportiva mark of a moto. null = not sport; pending = the driver asked;
+   * 00856: the Moto Deportiva mark of a moto. null = not sport; pending = the driver asked;
    * approved = gets Moto Deportiva requests besides the moto ones; rejected = see sport_reason.
    * Optional: absent until the migration runs.
    */

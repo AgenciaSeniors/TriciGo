@@ -91,7 +91,7 @@ export interface VehicleReviewCard {
   review_token: string;
   /** Approved, with a real plate that is not confirmed yet: approving it again confirms the plate. */
   plate_to_confirm: boolean;
-  /** 00855: the Moto Deportiva mark of a moto (absent before the migration). */
+  /** 00856: the Moto Deportiva mark of a moto (absent before the migration). */
   sport_status?: VehicleSportStatus | null;
   /** Why the sport mark was rejected. */
   sport_reason?: string | null;
@@ -156,7 +156,7 @@ export const vehicleReviewService = {
   },
 
   /**
-   * 00855: approve or reject a moto's Moto Deportiva mark, as the card showed it. Only for an
+   * 00856: approve or reject a moto's Moto Deportiva mark, as the card showed it. Only for an
    * approved vehicle whose mark is pending. A rejection needs a reason the driver reads.
    */
   async reviewSport(

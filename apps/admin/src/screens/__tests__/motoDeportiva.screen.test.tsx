@@ -80,7 +80,7 @@ describe('Moto Deportiva overview', () => {
     await open();
     expect(tableRow('Pilot A').slice(0, 4)).toEqual(['Pilot A', 'Yamaha · R6 · M100', label('mark_approved'), label('yes')]);
     expect(tableRow('Pilot B').slice(0, 4)).toEqual(['Pilot B', `Honda · CBR · ${label('no_plate')}`, label('mark_pending'), label('no')]);
-    // 00855: no pilot is added by phone any more; the marks are reviewed with the vehicles.
+    // 00856: no pilot is added by phone any more; the marks are reviewed with the vehicles.
     expect(screenText()).not.toContain(tr('moto_deportiva.pilot_phone', { ns: 'admin' }));
     expect(screenText()).toContain(label('pilots_how'));
     expect(queryAllButtons(label('hide_card'))).toHaveLength(1);
