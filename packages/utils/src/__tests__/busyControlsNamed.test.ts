@@ -60,7 +60,10 @@ function tsxFiles(dir: string): string[] {
 describe('a control that says it is busy', () => {
   it('has its own name, in the two apps and in what they share', () => {
     const results = ROOTS.flatMap((root) => tsxFiles(join(REPO, root)))
-      .map((path) => check(relative(REPO, path), readFileSync(path, 'utf8')));
+      .map((path) => ({ file: relative(REPO, path), source: readFileSync(path, 'utf8') }))
+      // Only the files with the word are parsed: all of them took over 5 s on a loaded CI machine.
+      .filter(({ source }) => source.includes('busy'))
+      .map(({ file, source }) => check(file, source));
     expect(results.flatMap((r) => r.problems)).toEqual([]);
     // It is looking at them: the two login buttons of each app, the shared Button, the offer...
     expect(results.reduce((n, r) => n + r.found, 0)).toBeGreaterThanOrEqual(12);
