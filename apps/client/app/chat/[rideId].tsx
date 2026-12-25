@@ -27,11 +27,12 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
+import { useThemeStore } from '@/stores/theme.store';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -40,6 +41,7 @@ export default function ChatScreen() {
   const messages = useChatStore((s) => s.messages);
   // Realtime presence: does the driver have THIS chat open right now?
   const driverInChat = useChatStore((s) => s.remotePresent);
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -432,8 +434,12 @@ export default function ChatScreen() {
               onChangeText={(v) => { setText(v); notifyTyping(); }}
               placeholder={t('chat.placeholder')}
               accessibilityLabel={t('chat.placeholder')}
-              className="flex-1 bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
-              placeholderTextColor={colors.neutral[400]}
+              className="flex-1 rounded-full px-4 py-2 text-base"
+              style={isDark
+                ? { backgroundColor: cubanDark.bg.elev1, color: colors.neutral[100] }
+                : { backgroundColor: colors.neutral[100], color: colors.neutral[900] }}
+              // 6.8:1 on the light field and 7:1 on the dark one; neutral 400 read at 2.2:1 on the light.
+              placeholderTextColor={isDark ? colors.neutral[400] : colors.neutral[600]}
               multiline
               maxLength={500}
             />

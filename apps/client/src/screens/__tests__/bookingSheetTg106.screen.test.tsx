@@ -222,6 +222,18 @@ describe('the vehicle selected before a tap', () => {
     getButton(/^Solicitar viaje Auto/);
   }, 30000);
 
+  it('sharing is choosing the Triciclo: saying that one person less goes does not change it for the Moto', async () => {
+    useRideStore.getState().setPassengerCount(2);
+    await chooseHotelNacional();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo/));
+    await press(shareSwitch());
+    const seats = getByText('¿Cuántos van contigo?').parentElement!;
+    await press(Array.from(seats.querySelectorAll('*')).find((el) => !el.children.length && el.textContent === '−')!.closest('[tabindex]')!);
+    await sleep(0);
+    expect(useRideStore.getState().draft).toMatchObject({ passengerCount: 1, shareRide: true, serviceType: 'triciclo_basico' });
+    getButton(/^Solicitar viaje Triciclo/);
+  }, 30000);
+
   it('while the other prices are on their way the button prices nothing: the selection may still move', async () => {
     const release = hold('moto_standard');
     await renderScreen(HomeScreen);
