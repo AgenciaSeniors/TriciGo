@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
@@ -64,6 +64,8 @@ import {
   withNextPage,
   type LoadedHistory,
 } from '@/lib/walletHistory';
+import { creditColor, ROW_AMOUNT, ROW_BODY, rowWords } from '@/lib/walletRow';
+import { OpenedGift, useOpenedGift } from '@/components/OpenedGift';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -117,20 +119,6 @@ const QUICK_ACTION = {
 /** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
 const ON_ORANGE = colors.neutral[950];
 const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
-
-// The words of a movement and its amount: side by side while both fit, and the amount under the words
-// when they do not (large text left the words one letter wide).
-const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 } as const;
-/**
- * The minimum width is what sends the amount under the words. Yoga gives a base of 0 to the only child of
- * a row that grows and shrinks, whatever its `flexBasis`, so without it the amount always "fits" beside
- * them. It holds the longest word of a title, and grows with the text up to where `Text` stops (200 %).
- */
-const rowWords = (fontScale: number) => ({ flex: 1, minWidth: 100 * Math.min(Math.max(fontScale, 1), 2) });
-const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
-
-/** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
-const creditColor = (isDark: boolean) => (isDark ? '#4ADE80' : '#15803D');
 
 /** A wallet nothing is known about yet. */
 const NO_BALANCE = {
@@ -187,6 +175,7 @@ function WebWalletScreen() {
     anchorUsdCents: null,
   });
   const [accountId, setAccountId] = useState<string | null>(null);
+  const openedGift = useOpenedGift(userId);
   const [balanceRead, setBalanceRead] = useState(false);
   const noGiftBalance = balanceRead && balance.available <= 0;
   // What is loaded for the chip that is chosen; null until it is read.
@@ -477,6 +466,7 @@ function WebWalletScreen() {
           <Text variant="h4" className="mb-2">
             {t('wallet.history', { defaultValue: 'Historial' })}
           </Text>
+          <OpenedGift lookup={openedGift} accountId={accountId} />
           {!filtersOff && <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
             <View className="flex-row gap-2">
               {FILTERS.map(({ key, labelKey, label }) => ({ key, label: t(labelKey, { defaultValue: label }) })).map((opt) => (
@@ -517,7 +507,7 @@ function WebWalletScreen() {
               icon="cloud-offline-outline"
               title={t('wallet.movements_load_failed')}
               description={t('wallet.movements_load_failed_desc')}
-              action={{ label: t('retry'), onPress: () => { void fetchData(); } }}
+              action={{ label: t('retry'), onPress: () => { if (openedGift.failed) openedGift.retry(); void fetchData(); } }}
             />
           ) : movements.length === 0 && !history?.next ? (
             activeFilter !== 'all' ? (
@@ -1064,11 +1054,14 @@ function NativeWalletScreen() {
     if (cameBack && loadFailed) void fetchData({ keepLoadedPages: true });
   }, [online, loadFailed, fetchData]);
 
-  const onRefresh = useCallback(async () => {
+  const openedGift = useOpenedGift(userId);
+
+  const onRefresh = async () => {
     setRefreshing(true);
+    if (openedGift.failed) openedGift.retry();
     await fetchData();
     setRefreshing(false);
-  }, [fetchData]);
+  };
 
   // Load the next page on reaching the list end (infinite scroll).
   const loadMore = useCallback(async () => {
@@ -1104,22 +1097,6 @@ function NativeWalletScreen() {
       if (mine === moreSeqRef.current) setLoadingMore(false);
     }
   }, [accountId, loadingMore, showHistory]);
-
-  // A gift opened from its notification (?gift=<transfer id>&opened=<tap>). The history moves on (the
-  // daily exchange rate adjustment adds rows), and the gift of a driver goes to the driver's wallet,
-  // which is not this one. It stays until the person leaves the tab.
-  const { gift: giftId, opened: giftTap } = useLocalSearchParams<{ gift?: string; opened?: string }>();
-  const [openedGift, setOpenedGift] = useState<WalletMovement | null>(null);
-  useEffect(() => {
-    setOpenedGift(null);
-    if (!userId || !giftId) return;
-    let canceled = false;
-    walletService.getGiftMovement(giftId)
-      .then((movement) => { if (!canceled) setOpenedGift(movement); })
-      .catch((err) => logger.warn('The gift could not be read', { error: String(err) }));
-    return () => { canceled = true; };
-  }, [userId, giftId, giftTap]);
-  useFocusEffect(useCallback(() => () => setOpenedGift(null), []));
 
   // Recharge handlers
   const handleRecharge = () => {
@@ -1569,7 +1546,7 @@ function NativeWalletScreen() {
             "RECIENTES" / "SERVICIOS" mono labels of the home. */}
         <View className="flex-row items-center justify-between mb-4" style={{ paddingHorizontal: GUTTER }}>
           <View className="flex-row items-center gap-2">
-            <Image source={tricoinLogo} style={{ width: 26, height: 26 }} resizeMode="contain" />
+            <Image source={tricoinSmall} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
               {t('wallet.title', { defaultValue: 'TriciCoin' })}
             </Text>
@@ -1764,49 +1741,7 @@ function NativeWalletScreen() {
                 <View style={{ flex: 1, height: 1, backgroundColor: tokens.line, marginLeft: 12 }} />
               </View>
 
-              {openedGift && (
-                <View
-                  accessible
-                  style={{
-                    flexDirection: 'row',
-                    backgroundColor: tokens.bg.elev1,
-                    borderRadius: 14,
-                    borderWidth: 1.5,
-                    borderColor: tokens.accent.orange,
-                    padding: 14,
-                    marginBottom: 12,
-                  }}
-                >
-                  <View style={ROW_BODY}>
-                    <View style={words}>
-                      <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
-                        {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
-                      </Text>
-                      {openedGift.gift_note && (
-                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>{openedGift.gift_note}</Text>
-                      )}
-                      {openedGift.gift_reversed && (
-                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                          {t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}
-                        </Text>
-                      )}
-                      {openedGift.account_id !== accountId && openedGift.account_type === 'tricicoin' && (
-                        <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                          {t('wallet.gift_opened_driver', { defaultValue: 'Este regalo está en tu saldo de conductor: lo ves en la app TriciGo Conductor.' })}
-                        </Text>
-                      )}
-                      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                        {getRelativeDay(openedGift.created_at, t('today'), t('yesterday'))}
-                      </Text>
-                    </View>
-                    <View style={ROW_AMOUNT}>
-                      <Text style={{ color: creditColor(isDark), fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
-                        +{formatTriciCoin(openedGift.net_amount)}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              )}
+              <OpenedGift lookup={openedGift} accountId={accountId} />
 
               {/* Filter chips — clean implementation that doesn't fight the
                   parent layout. Wrapping the ScrollView in a fixed-height

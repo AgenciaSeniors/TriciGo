@@ -282,6 +282,15 @@ describe('TG-450 returning to a mounted wallet', { timeout: 30_000 }, () => {
   });
 });
 
+// Seen on an iPhone 17: the large coin has «TriciCoin» written on it, and nobody can read that at 26 points.
+it('the header draws the coin without letters: the name is beside it', async () => {
+  await renderScreen(WalletScreen);
+  await waitFor(() => {
+    const title = queryAllByText('TriciCoin').find((el) => getComputedStyle(el).fontSize === '28px');
+    expect(title?.parentElement?.querySelector('img')?.getAttribute('src')).toMatch(/tricoin-small\.png$/);
+  });
+});
+
 describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {
     await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 2251, anchorUsdCents: null }));
@@ -933,5 +942,128 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
     expect(screenText()).not.toContain(TITLE);
+  });
+
+  describe.each(['android', 'web'])('when it cannot be read, on %s', (os) => {
+    const FAILED = 'No pudimos mostrar el regalo que abriste';
+    const before = Platform.OS;
+    /** Answers the question about the gift; the history always answers. */
+    let answer: () => Response | Promise<Response>;
+    const found = () => json([gift('g', 'Feliz cumple', 600)]);
+    const down = () => json({ message: 'upstream unavailable' }, { status: 503 });
+    const questions = () => backend.requests.filter((r) => (r.body as { p_gift_transfer_id?: string } | undefined)?.p_gift_transfer_id).length;
+    beforeEach(() => {
+      Object.assign(Platform, { OS: os });
+      answer = down;
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? answer() : json([RIDE_PAYMENT])));
+      setSearchParams({ gift: TRANSFER, opened: '1' });
+    });
+    afterEach(() => { Object.assign(Platform, { OS: before }); });
+
+    it('shows it at once when the server answers', async () => {
+      answer = found;
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('+600 TriciCoin'));
+      expect(screenText()).toContain('Feliz cumple');
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it('says so, and Reintentar brings it with one question for two taps', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      const retry = getButton('Reintentar');
+      expect(parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
+      await press(retry);
+      await press(retry);
+      expect(questions()).toBe(2);
+      await act(async () => release(found()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('with the history failing too, the retry of the history brings both', async () => {
+      backend.onPath(MOVEMENTS, () => answer());
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await waitFor(() => expect(queryAllButtons('Reintentar')).toHaveLength(2));
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? found() : json([RIDE_PAYMENT])));
+      await press(queryAllButtons('Reintentar')[1]!);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('asks again on coming back to the tab, and not once it was seen', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+      await act(async () => { refocusScreens(); });
+      await flush();
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again when the connection returns', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await connectionDropsAndReturns();
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again by itself when the connection returned while the question was failing', async () => {
+      let fail!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { fail = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      await connectionDropsAndReturns();
+      answer = found;
+      await act(async () => fail(down()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('is only of the account that opened it: the next one gets neither its answer nor its error', async () => {
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      const reads = () => backend.requests.filter((r) => r.path.startsWith(MOVEMENTS)).length;
+      const before = reads();
+      answer = down;
+      await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await act(async () => release(found()));
+      await flush();
+      expect(screenText()).not.toContain(TITLE);
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it.each([
+      ['repeats the gift', { gift: [TRANSFER, TRANSFER], opened: '1' }],
+      ['carries an id that is not one', { gift: 'otro', opened: '1' }],
+    ])('a link that %s asks for no gift, and blames nothing', async (_what, params) => {
+      setSearchParams(params);
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await flush();
+      expect(questions()).toBe(0);
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('a link that repeats the tap asks once', async () => {
+      setSearchParams({ gift: TRANSFER, opened: ['1', '2'] });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await flush();
+      expect(questions()).toBe(1);
+    });
   });
 });

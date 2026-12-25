@@ -310,7 +310,7 @@ describe('TG-65 returned search', () => {
     row = { ...row, status: 'searching', driver_id: null, driver_redispatch_at: newAt, updated_at: newAt };
     await advance(3100);
     expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', rideWithDriver: null });
-    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).toContain('El conductor canceló. Buscamos otro.');
     expect(screenText()).toContain('1,500');
     expect(getButton('Cancelar viaje')).toBeTruthy();
     expect(screenText()).not.toContain('Viaje cancelado');
@@ -319,9 +319,9 @@ describe('TG-65 returned search', () => {
   it('recovers the notice after reopening but an ordinary search has none', async () => {
     useRideStore.setState({ activeRide: { ...RIDE, driver_redispatch_at: '2026-12-12T18:01:00Z' } as never });
     await renderScreen(HomeScreen);
-    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).toContain('El conductor canceló. Buscamos otro.');
     await act(async () => { useRideStore.setState({ activeRide: { ...RIDE } as never }); });
-    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).not.toContain('El conductor canceló. Buscamos otro.');
   });
 });
 
@@ -348,7 +348,7 @@ describe('TG-65 frozen search confirmations', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.body).toMatchObject({ p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: null });
     expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
-    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).toContain('El conductor canceló. Buscamos otro.');
     // The sheet is closing (react-native-web keeps it while it slides out): a second tap on it sends nothing.
     await press(getButton('Cancelar búsqueda')); await flush();
     expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(1);
@@ -369,7 +369,7 @@ describe('TG-65 frozen search confirmations', () => {
     expect(queryAllButtons('Cancelar búsqueda')).toHaveLength(1);
     row = { ...row, updated_at: newAt, driver_redispatch_at: newAt };
     await act(async () => { useRideStore.getState().updateRideFromRealtime(row as never); }); await flush();
-    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).toContain('El conductor canceló. Buscamos otro.');
     // The sheet is closing (react-native-web keeps it while it slides out): a tap on it sends nothing.
     await press(getButton('Cancelar búsqueda')); await flush();
     expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(0);

@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { View, Text as RNText, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
-import { cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 
 export interface BalanceHeroCardProps {
   /**
@@ -105,7 +105,9 @@ export function BalanceHeroCard({
           <RNText style={[styles.unit, stacked && styles.unitUnder, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
         </View>
         {balanceTc !== null && balanceUsd !== null && (
-          <RNText style={[styles.usd, { color: tokens.accent.warm }]} numberOfLines={1}>
+          // The warm accent is for the dark card (8:1); on the light one it read at 1.6:1.
+          // The dollars of the TriciCoin tab have the same two colours.
+          <RNText style={[styles.usd, { color: mode === 'dark' ? tokens.accent.warm : colors.warning.dark }]} numberOfLines={1}>
             {formatUsd(balanceUsd)} USD
           </RNText>
         )}
