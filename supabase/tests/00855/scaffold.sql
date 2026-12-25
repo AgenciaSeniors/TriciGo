@@ -286,7 +286,7 @@ BEGIN
     ('dispatch_ride', 'e8e31b6d01bb285d9409b87ab7605f03'),
     ('_reclaim_released_ride', '5c4bb71b291c097363c24e24442f9e06'),
     ('_ride_search_open', '45df993e0015ed486664e351c8203626'),
-    ('notify_ride_status_sms', '50830d9e7aeb8b728922086e28068bda'),
+    ('notify_ride_status_sms', '723b357bd4b6e80c07bbe9fb891d9fb4'),
     ('grant_missed_ride_apologies', '9898fe15d11b1baaff4b7d6387f8c7dd'),
     ('tg_corporate_employees_protect_creator', '61ee78d1a57cb9cefa8de5965923f857'),
     ('tg_corporate_accounts_protect_admin_fields', 'a8263f1d55d0af6ade45d972b21e6800')

@@ -513,19 +513,20 @@ BEGIN
   PERFORM seed.reset();
   UPDATE users SET phone = '+5355550133' WHERE id = seed.id('ana');
   PERFORM seed.ride('ana', 'company');
-  PERFORM seed.ride('ana', 'company', 'searching', '2027-02-01 01:05:00+00', 2000, 'cargo');
+  PERFORM seed.ride('ana', 'company', 'searching', '2027-02-01 02:05:00+00', 2000, 'cargo');
   PERFORM seed.as('owner');
   UPDATE corporate_employees SET is_active = false WHERE corporate_account_id = seed.id('company') AND user_id = seed.id('ana');
   RESET ROLE;
   FOR r IN SELECT * FROM (VALUES
       ('TriciGo: Tu empresa ya no paga el viaje. Puedes pedirlo de nuevo y pagarlo por tu cuenta.'),
-      ('TriciGo: Tu empresa ya no paga el envio del 31/01 a las 9:05 p. m. Puedes pedirlo de nuevo y pagarlo por tu cuenta.')) AS t(body) LOOP
+      ('TriciGo: Tu empresa ya no paga el envío del 31/01 a las 10:05 p. m. Puedes pedirlo de nuevo y pagarlo por tu cuenta.')) AS t(body) LOOP
     PERFORM rehearsal.ok('O1 the SMS says why', EXISTS (SELECT 1 FROM net.sent s WHERE s.url LIKE '%/send-sms'
       AND s.body ->> 'body' = r.body AND s.body ->> 'phone' = '+5355550133' AND s.body ->> 'event_type' = 'company_stopped_paying'),
       (SELECT string_agg(s.body ->> 'body', ' | ') FROM net.sent s WHERE s.url LIKE '%/send-sms'));
   END LOOP;
-  PERFORM rehearsal.ok('O2 in one message each, with no accents', bool_and(length(s.body ->> 'body') <= 160
-    AND octet_length(s.body ->> 'body') = length(s.body ->> 'body')) AND count(*) = 2) FROM net.sent s WHERE s.url LIKE '%/send-sms';
+  -- An SMS goes out in UCS-2 (00819): 134 characters in two parts. The second text is the longest there is.
+  PERFORM rehearsal.ok('O2 in two parts at most', max(length(s.body ->> 'body')) <= 134 AND count(*) = 2,
+    string_agg(length(s.body ->> 'body')::text, ', ')) FROM net.sent s WHERE s.url LIKE '%/send-sms';
 
   PERFORM seed.reset();
   UPDATE users SET phone = '+5355550133' WHERE id = seed.id('ana');

@@ -1279,15 +1279,16 @@ BEGIN
   IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
     RETURN NEW;
   END IF;
+  -- 00819: with their accents; an SMS goes out in UCS-2 anyway (70 characters in one part), so they cost nothing.
   CASE NEW.status
-    WHEN 'accepted' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Un conductor acepto tu viaje.'; v_event_type := 'accepted';
-    WHEN 'arrived_at_pickup' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Tu conductor llego al punto de recogida.'; v_event_type := 'arrived_at_pickup';
+    WHEN 'accepted' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Un conductor aceptó tu viaje.'; v_event_type := 'accepted';
+    WHEN 'arrived_at_pickup' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Tu conductor llegó al punto de recogida.'; v_event_type := 'arrived_at_pickup';
     -- 00704: a delivery (ride_mode = cargo) gets package copy; its sender is usually not in the car (QA R9-05).
-    WHEN 'completed' THEN v_recipient_id := NEW.customer_id; v_body := CASE WHEN COALESCE(NEW.ride_mode, '') = 'cargo' THEN 'TriciGo: Tu paquete fue entregado. Gracias!' ELSE 'TriciGo: Viaje completado. Gracias!' END; v_event_type := 'completed';
+    WHEN 'completed' THEN v_recipient_id := NEW.customer_id; v_body := CASE WHEN COALESCE(NEW.ride_mode, '') = 'cargo' THEN 'TriciGo: Tu paquete fue entregado. ¡Gracias!' ELSE 'TriciGo: Viaje completado. ¡Gracias!' END; v_event_type := 'completed';
     WHEN 'canceled' THEN
       IF NEW.canceled_by = NEW.customer_id THEN
         IF NEW.driver_id IS NOT NULL THEN
-          v_recipient_id := get_driver_user_id(NEW.driver_id); v_body := 'TriciGo: El pasajero cancelo el viaje.'; v_event_type := 'canceled_by_rider';
+          v_recipient_id := get_driver_user_id(NEW.driver_id); v_body := 'TriciGo: El pasajero canceló el viaje.'; v_event_type := 'canceled_by_rider';
         ELSE RETURN NEW; END IF;
       ELSE
         v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Tu viaje fue cancelado.'; v_event_type := 'canceled_by_driver';

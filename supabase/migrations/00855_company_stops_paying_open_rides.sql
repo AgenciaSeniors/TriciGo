@@ -32,6 +32,7 @@
 --   7. The push and the SMS say why, and "Sin chofer" and the apology coupon leave
 --      these rides out: a driver was never the problem.
 --
+-- After 00819: the SMS starts from the body it leaves, with accents.
 -- It reads and changes no row when it is applied. Production has no approved
 -- company and no company ride yet (2026-12-25).
 -- If it fails with 55P03 (a lock), nothing changed: run it again.
@@ -433,13 +434,13 @@ $old$,
        AND r.cancellation_reason IS DISTINCT FROM 'company_no_longer_pays'  -- 00855: not for lack of a driver
 $new$),
     ('public.notify_ride_status_sms()',
-     '50830d9e7aeb8b728922086e28068bda', '07010b71e01ec5e3bef469d1c893f94b',
+     '723b357bd4b6e80c07bbe9fb891d9fb4', '025b1e953bdbb327648ad0d4413290b6',  -- over the body 00819 leaves
      $old$ v_event_type := 'canceled_by_driver';
 $old$,
      $new$ v_event_type := 'canceled_by_driver';
-        -- 00855: nobody canceled this one. Without accents, like the rest of the SMS.
+        -- 00855: nobody canceled this one. Two parts at most, as the texts of 00819 (134 characters in UCS-2).
         IF NEW.cancellation_reason = 'company_no_longer_pays' THEN
-          v_body := 'TriciGo: ' || translate(public._company_stopped_paying_text(NEW), 'áéíóúñ', 'aeioun');
+          v_body := 'TriciGo: ' || public._company_stopped_paying_text(NEW);
           v_event_type := 'company_stopped_paying';
         END IF;
 $new$),
