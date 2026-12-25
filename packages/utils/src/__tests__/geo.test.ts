@@ -1363,25 +1363,23 @@ describe('search RPC proximity (Bug 1a — never fall back to Havana center)', (
 });
 
 describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
-  it.each(['cross', 'overpass'] as const)('keeps explicit street types distinct in %s (TG-88)', (layer) => {
+  it('keeps explicit street types distinct (TG-88)', () => {
     for (const type of ['Avenida', 'Calzada', 'Paseo', 'Carretera', 'Callejón', 'Autopista', 'Boulevard', 'Camino', 'Sendero', 'Pasaje']) {
       const result = composeStructuredAddress({
-        cross: null, overpass: null, metadata: null, nearestStreet: null, poi: null,
-        [layer]: { mainStreet: 'Calle 1', crossStreets: [`${type} 1`, 'Calle 3'] },
+        cross: { mainStreet: 'Calle 1', crossStreets: [`${type} 1`, 'Calle 3'] },
+        metadata: null, nearestStreet: null, poi: null,
       });
       expect(result?.street).toBe(`Calle 1 e/ ${type} 1 y Calle 3`);
     }
   });
 
   it.each([
-    ['cross', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']],
-    ['overpass', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']],
-    ['cross', ['Avenida de los Presidentes', 'Avenida de los Presidentes']],
-    ['overpass', ['Avenida de los Presidentes', 'Avenida de los Presidentes']],
-  ] as const)('deduplicates names and aliases from %s without claiming an exact pin', (layer, crossStreets) => {
+    ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes'],
+    ['Avenida de los Presidentes', 'Avenida de los Presidentes'],
+  ])('deduplicates %s and %s without claiming an exact pin', (...crossStreets) => {
     const result = composeStructuredAddress({
-      cross: null, overpass: null, metadata: null, nearestStreet: null, poi: null,
-      [layer]: { mainStreet: 'Línea', crossStreets: [...crossStreets] },
+      cross: { mainStreet: 'Línea', crossStreets },
+      metadata: null, nearestStreet: null, poi: null,
     });
     expect(result?.street).toBe('Línea y ' + crossStreets[0]);
     expect(result?.source).toBe('nearest_street');
@@ -1397,7 +1395,7 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   ] as const)('removes repeated segments of %s', (mainStreet, crossStreets, street) => {
     const result = composeStructuredAddress({
       cross: { mainStreet, crossStreets: [...crossStreets] },
-      overpass: null, metadata: null, nearestStreet: null, poi: null,
+      metadata: null, nearestStreet: null, poi: null,
     });
     expect(result?.street).toBe(street);
     expect(pinConfidence(result?.source)).toBe('near');
@@ -1409,7 +1407,6 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   it('layer 1: cross-streets win and prefer the Mapbox municipality over the corrupt Supabase one', () => {
     const s = composeStructuredAddress({
       cross: { mainStreet: 'Belascoaín', crossStreets: ['San Lázaro', 'San Rafael'], municipality: 'Cojimar', province: 'La Habana' },
-      overpass: null,
       metadata: META({ municipality: 'Centro Habana', province: 'La Habana' }),
       nearestStreet: null,
       poi: null,
@@ -1421,16 +1418,16 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   });
 
   it('includes the POI as poiName only when within the threshold', () => {
-    const base = { cross: { mainStreet: 'Brasil', crossStreets: ['San José', 'Dragones'] }, overpass: null, metadata: META(), nearestStreet: null };
+    const base = { cross: { mainStreet: 'Brasil', crossStreets: ['San José', 'Dragones'] }, metadata: META(), nearestStreet: null };
     const near = composeStructuredAddress({ ...base, poi: { name: 'Capitolio', distance_m: 12 } });
     expect(near!.poiName).toBe('Capitolio');
     const far = composeStructuredAddress({ ...base, poi: { name: 'Capitolio', distance_m: POI_INCLUSION_THRESHOLD_M + 5 } });
     expect(far!.poiName).toBeUndefined();
   });
 
-  it('layer 4: falls to the nearest single street when no cross-streets / overpass / road', () => {
+  it('layer 3: falls to the nearest single street when no cross-streets / road', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null,
+      cross: null,
       metadata: META({ municipality: 'Camajuaní', province: 'Villa Clara' }),
       nearestStreet: { mainStreet: 'Calle Martí', municipality: 'Camajuaní', province: 'Villa Clara' },
       poi: null,
@@ -1439,9 +1436,9 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
     expect(s!.street).toBe('Calle Martí');
   });
 
-  it('layer 5: locality-only when only municipality / province are known', () => {
+  it('layer 4: locality-only when only municipality / province are known', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null,
+      cross: null,
       metadata: META({ municipality: 'Camajuaní', province: 'Villa Clara' }),
       nearestStreet: null, poi: null,
     });
@@ -1450,9 +1447,9 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
     expect(s!.municipality).toBe('Camajuaní');
   });
 
-  it('layer 6: POI-only when nothing else and a close POI exists', () => {
+  it('layer 5: POI-only when nothing else and a close POI exists', () => {
     const s = composeStructuredAddress({
-      cross: null, overpass: null, metadata: META(), nearestStreet: null,
+      cross: null, metadata: META(), nearestStreet: null,
       poi: { name: 'Farmacia 23', distance_m: 6 },
     });
     expect(s!.source).toBe('poi_only');
@@ -1461,7 +1458,7 @@ describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
   });
 
   it('returns null when there is no signal at all (screen keeps lat,lng)', () => {
-    expect(composeStructuredAddress({ cross: null, overpass: null, metadata: META(), nearestStreet: null, poi: null })).toBeNull();
+    expect(composeStructuredAddress({ cross: null, metadata: META(), nearestStreet: null, poi: null })).toBeNull();
   });
 });
 
