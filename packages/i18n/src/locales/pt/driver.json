@@ -289,6 +289,7 @@
     "tip_received": "Você recebeu uma gorjeta de {{amount}}!",
     "surge_active": "Tarifa por mau tempo {{multiplier}}x",
     "not_found": "Viagem não encontrada",
+    "not_found_body": "Pode ser de outra conta. Suas viagens estão em Minhas viagens.",
     "distance": "Distância",
     "duration": "Duração",
     "payment": "Pagamento",
@@ -950,6 +951,12 @@
   },
 
   "chat": {
+    "not_sent": "Pode não ter sido enviada: “{{message}}”",
+    "not_sent_count_one": "{{count}} mensagem pode não ter sido enviada",
+    "not_sent_count_many": "{{count}} mensagens podem não ter sido enviadas",
+    "not_sent_count_other": "{{count}} mensagens podem não ter sido enviadas",
+    "not_sent_closed": "O chat já foi encerrado. Toque para ver.",
+    "not_sent_open": "Toque para abrir o chat.",
     "title": "Chat",
     "in_chat": "No chat",
     "rider": "Passageiro",
@@ -986,7 +993,6 @@
     "no_messages_hint": "Toque em uma resposta rápida ou escreva abaixo",
     "queued": "Mensagem na fila",
     "queued_hint": "Será enviada quando a conexão voltar",
-    "audio_message_a11y": "Mensagem de áudio",
     "send_message_a11y": "Enviar mensagem"
   },
 

@@ -887,11 +887,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**

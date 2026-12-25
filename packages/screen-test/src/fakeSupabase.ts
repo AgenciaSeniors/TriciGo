@@ -52,6 +52,8 @@ export interface FakeSupabase {
   maxInFlight(prefix: string): number;
   /** Requests to a path starting with `prefix` open right now. */
   inFlight(prefix: string): number;
+  /** The device cannot read its stored session during that time: each read brings nothing, as a failed one does. */
+  failSessionReads(ms: number): void;
   /**
    * Starts a session for this user, as after a login: supabase-js gets an
    * unsigned access token for `userId` (valid for an hour) and /auth/v1/user
@@ -249,6 +251,12 @@ export function installFakeSupabase(options: FakeSupabaseOptions = {}): FakeSupa
     requests,
     maxInFlight: maxOpenFor,
     inFlight: openFor,
+    failSessionReads(ms) {
+      const { storage } = client.auth as unknown as { storage: { getItem: (key: string) => unknown } };
+      const read = storage.getItem;
+      const until = Date.now() + ms;
+      storage.getItem = (key) => (Date.now() < until ? null : read.call(storage, key));
+    },
     async signIn(user) {
       const now = Math.floor(Date.now() / 1000);
       const authUser = {
