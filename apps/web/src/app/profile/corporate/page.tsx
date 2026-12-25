@@ -273,7 +273,7 @@ export default function CorporatePage() {
 
       {pageLive && userId && <MyInvitations key={userId} userId={userId} onJoined={() => { void loadAccounts(userId); }} onOpen={setInvited} />}
       {/* Above the invitation it read as if saying yes needed a company of one's own. */}
-      {pageLive && branch === 'form' && invited && <p className={`${styles.text} ${styles.pageNotice}`}>{t('corporate_form.intro')}</p>}
+      {pageLive && branch === 'form' && invited && <div className={styles.pageNotice}><p className={styles.text}>{t('corporate_form.intro')}</p></div>}
 
       {branch === 'hidden' ? null : authLoading || branch === 'loading' || !userId ? (
         <WebSkeletonRows count={4} />

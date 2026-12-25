@@ -2094,6 +2094,18 @@ Ensayo: `supabase/tests/00675/run.sh` (RED: 29 fallos con la recursión; GREEN 5
 
 **Estado: aplicada en prod el 2026-11-05** por MCP (`20261105122829`). Verificado por objeto: cuerpo `61ee78d1…/693` sin retornos de carro, las dos políticas nuevas y el trigger activo. Probado después en un bloque revertido: el segundo admin quita y vuelve a agregar a un empleado, y se le rechaza quitar a quien creó la empresa. La app del pasajero necesita un OTA: hasta entonces, en la app quitar funciona, pero volver a agregar a alguien responde "ya es empleada" y la ✕ sigue en la fila de quien creó la empresa.
 
+### Personas de un negocio del piloto: entran con una invitación (00842, TG-444)
+
+En una empresa del piloto de Negocios (00840) nadie agrega a una persona directamente: el administrador invita un número desde `/profile/corporate` y la persona dice que sí. Una empresa común sigue agregando como siempre. Ensayo: `supabase/tests/00842/run.sh`.
+
+- **`business_invitations` es una tabla-candado.** Se escribe solo con `create_business_invitation`, `revoke_business_invitation` y `answer_business_invitation`, y se lee con `get_business_invitations` (administradores de la empresa) y `get_my_business_invitations` (quien puede responder). El servicio es `businessService` (`@tricigo/api`).
+- **La invitación es de quien confirmó ese número con un código** en el momento de responder (`_user_id_by_verified_phone`, 00598), nunca de `users.phone`. El administrador recibe la misma respuesta haya o no una cuenta con ese número.
+- **Lo que vale lo dice `_business_invitation_state()`, no la columna `status`:** una `pending` ya no vale a los 7 días, ni cuando quien la mandó dejó de ser administrador, fue bloqueado o borró su cuenta.
+- **`invited_by` y `answered_by` son `ON DELETE CASCADE` a propósito.** Al borrar una cuenta, `anonymize_user_references` pasa su fila de `corporate_employees` a `…0099`, que queda como administrador activo: una invitación que pasara con ella seguiría abierta. **Una tabla nueva que dependa de que alguien siga siendo administrador tiene el mismo problema.**
+- **Límites:** 50 invitaciones por empresa y día, 3 por número y empresa en 30 días. Las filas se borran a los 31 días (tarea `prune-business-invitations`).
+- **No sale ningún SMS:** el administrador le escribe a la persona por WhatsApp con el texto que arma la página. Quien ya tiene cuenta recibe además un push (etiqueta `business-invitation`), que no lleva nada escrito por la empresa.
+- **Aceptar solo suma a la persona.** No le da permiso para pedir envíos ni forma de cobrarle al negocio.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
