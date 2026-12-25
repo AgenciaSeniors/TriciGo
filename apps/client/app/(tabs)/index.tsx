@@ -2,7 +2,7 @@ import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
 import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
-import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
+import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
@@ -3756,6 +3756,9 @@ const VEHICLE_ICONS: Record<string, any> = {
   bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
+/** Room for the longest word of a vehicle's name at the normal text size: "Motorcycle" is 70 points on Android and 77 on iPhone. */
+const VEHICLE_NAME_ROOM = 80;
+
 // ── Selecting View ─────────────────────────────────────────
 
 /** The fade over the end of the booking sheet's list: its last line clears it, scrolled to the end. */
@@ -3777,6 +3780,12 @@ function SelectingView({ openPicker }: {
   // `key` prop in RideMapView remounts cleanly on each update.
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
+  // TG-480: with larger text, a vehicle keeps room for a whole word of its name and the price goes
+  // under it when both do not fit ("Mensajer|ía" at 200 %). A minimum width, and not a basis: Yoga
+  // ignores the basis when only one part of a row can grow. `Text` grows up to twice.
+  const { fontScale } = useWindowDimensions();
+  const vehicleRowLargeText = fontScale > 1 ? ({ flexWrap: 'wrap', justifyContent: 'flex-end' } as const) : null;
+  const vehicleNameLargeText = fontScale > 1 ? { minWidth: VEHICLE_NAME_ROOM * Math.min(fontScale, 2) } : null;
   const mapRef = useRef<RideMapViewHandle>(null);
   // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
   // Android): the sheet sits on the keyboard while it is open. Android counts the
@@ -4979,9 +4988,9 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...vehicleRowLargeText, opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, ...vehicleNameLargeText }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
                     <Text variant="caption" color="tertiary">
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}

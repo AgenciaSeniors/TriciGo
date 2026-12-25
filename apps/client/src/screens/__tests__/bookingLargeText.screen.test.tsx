@@ -1,0 +1,105 @@
+// TG-480, from the Android emulator with the phone's text at 200 %: in the booking sheet
+// «Mensajería» read «Mensajer» and «ía», because «Según vehículo» shares its row.
+// jsdom does not lay out, so this checks the styles that decide it on the real sheet. The room
+// itself was measured with Yoga, the engine that lays out the app (see the pull request).
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Dimensions } from 'react-native';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import en from '@tricigo/i18n/locales/en/rider.json';
+import es from '@tricigo/i18n/locales/es/rider.json';
+import pt from '@tricigo/i18n/locales/pt/rider.json';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import HomeScreen from '../../../app/(tabs)/index';
+
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
+  role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null,
+} as const;
+const PLACE = {
+  id: 1, name: 'Hotel Nacional', display_name: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado',
+  latitude: 23.1375, longitude: -82.3964, category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+};
+const VEHICLES = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'];
+
+/** Points of a name per letter at the normal size, with the widest letters of both phones («Motorcycle», 77 in 10). */
+const LETTER = 7.7;
+
+beforeEach(async () => {
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => json(JSON.stringify(req.body).includes(PLACE.name) ? [PLACE] : []));
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1] ?? '';
+    return restRowsResponse(req, [{
+      id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1,
+      min_fare_cup: 1250, max_passengers: slug === 'triciclo_basico' ? 4 : null,
+    }]);
+  });
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  useRideStore.getState().resetAll();
+  useRideStore.setState({ guestRidesEnabled: false, trackingRideSlots: false });
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+afterEach(() => vi.restoreAllMocks());
+
+/** The booking sheet with the prices, on a phone 360 points wide with this font size setting. */
+async function openSheet(fontScale: number) {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale });
+  await renderScreen(HomeScreen);
+  await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+  await waitFor(() => getByText('Lugares populares'));
+  await press(getByText(PLACE.name));
+  await waitFor(() => getByText('Según vehículo'));
+  await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+}
+
+/** The row of a vehicle, and the part of it that holds the name. */
+function rowOf(vehicle: string) {
+  const name = getByText(vehicle);
+  const row = name.closest('[role="button"]') as HTMLElement;
+  return { row: getComputedStyle(row), name: getComputedStyle(name.parentElement as HTMLElement) };
+}
+
+it.each([1.15, 1.3, 2])('with text at %s every vehicle keeps room for a whole word of its name, and the price can go under it', async (scale) => {
+  await openSheet(scale);
+  for (const vehicle of VEHICLES) {
+    const { row, name } = rowOf(vehicle);
+    expect(row.flexWrap, vehicle).toBe('wrap');
+    // Alone in its line, the price stays on the right.
+    expect(row.justifyContent, vehicle).toBe('flex-end');
+    expect(parseFloat(name.minWidth), vehicle).toBeGreaterThanOrEqual(10 * LETTER * scale);
+  }
+}, 30_000);
+
+it('past 200 % the names do not grow any more, and neither does their room', async () => {
+  await openSheet(3.1);
+  expect(parseFloat(rowOf('Mensajería').name.minWidth)).toBe(160);
+}, 30_000);
+
+it('at the normal size the rows are as they were', async () => {
+  await openSheet(1);
+  for (const vehicle of VEHICLES) {
+    const { row, name } = rowOf(vehicle);
+    expect(row.flexWrap, vehicle).not.toBe('wrap');
+    expect(row.justifyContent, vehicle).not.toBe('flex-end');
+    expect(['', '0px', 'auto'], vehicle).toContain(name.minWidth);
+  }
+}, 30_000);
+
+it('no vehicle has a word longer than that room in any language', () => {
+  for (const { service_type } of [es, en, pt]) {
+    for (const slug of ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const) {
+      for (const word of service_type[slug].split(' ')) expect(word.length, word).toBeLessThanOrEqual(10);
+    }
+  }
+});
