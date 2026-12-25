@@ -674,6 +674,36 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
       expect(scrollTo).toHaveBeenCalledTimes(2);
     });
 
+    // That second move takes the buttons from under a finger on its way, like a card that comes over another.
+    it.each([
+      { card: 'the raise', button: /^\+10 %/, rpc: 'raise_ride_fare' },
+      { card: 'the proposal', button: text('home.support_proposal_accept'), rpc: 'respond_ride_service_proposal' },
+    ] as const)('and $card lets a tap on its way go by, counted from then', async ({ card, button, rpc }) => {
+      backend.onPath('/rest/v1/rpc/raise_ride_fare', () => json({ fare_cup: 1943, raise_pct: 10, raise_cup: 177, offers_notified: 1 }));
+      backend.onPath('/rest/v1/rpc/respond_ride_service_proposal', () => json({ status: 'accepted' }));
+      const asked = () => backend.requests.filter((req) => req.path.startsWith(`/rest/v1/rpc/${rpc}`)).length;
+      await arrive(card);
+      await advance(900);
+      await getMargins();
+      await advance(500);
+      await press(getButton(button));
+      expect(asked()).toBe(0);
+      await advance(200);
+      await press(getButton(button));
+      expect(asked()).toBe(1);
+    });
+
+    it('a list that changes without moving the card does not hold a tap', async () => {
+      backend.onPath('/rest/v1/rpc/respond_ride_service_proposal', () => json({ status: 'accepted' }));
+      await arrive('the proposal');
+      await getMargins();
+      await advance(700);
+      await listLaidOut();
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      await press(getButton(text('home.support_proposal_accept')));
+      expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/respond_ride_service_proposal'))).toHaveLength(1);
+    });
+
     it('but not from under the finger of a rider who has moved the list', async () => {
       await arrive('the raise');
       await drag();

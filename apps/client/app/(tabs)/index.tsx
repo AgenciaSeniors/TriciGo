@@ -5607,8 +5607,11 @@ function SearchingView() {
   // "Cancelar viaje" (iPhone 17). Each card that arrives is brought into view once, when it does.
   /** The search whose raise card arrived: the card can go and come back in the same one. */
   const [fareRaiseArrival, setFareRaiseArrival] = useState<number | null>(null);
-  const fareRaiseReveal = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM);
-  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, fareRaiseReveal);
+  /** When the buttons of the two cards last changed places (`performance.now()`). */
+  const cardsMovedAtRef = useRef(-Infinity);
+  const onCardsMoved = () => { cardsMovedAtRef.current = performance.now(); };
+  const fareRaiseReveal = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM, { onMovedAgain: onCardsMoved });
+  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, { list: fareRaiseReveal });
   const onFareRaiseShown = () => {
     // Never away from a proposal the rider is answering: "+30 %" came to rest under "Aceptar".
     if (activeRide && !proposalRef.current) setFareRaiseArrival(searchStartedAtMs(activeRide));
@@ -5618,11 +5621,10 @@ function SearchingView() {
   // comes, "Aceptar" lands where "+10 %" was. Neither asks for a confirmation, so while the raise has just
   // moved, both cards let a tap go by. A card that comes up alone moves nothing and answers at once.
   const raiseTopRef = useRef<number | null>(null);
-  const cardsMovedAtRef = useRef(-Infinity);
   const onRaiseLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     const moved = raiseTopRef.current !== null && Math.abs(layout.y - raiseTopRef.current) >= 1;
     raiseTopRef.current = layout.y;
-    if (moved && layout.height > 0) cardsMovedAtRef.current = performance.now();
+    if (moved && layout.height > 0) onCardsMoved();
   };
   const cardsJustMoved = () => performance.now() - cardsMovedAtRef.current < MOVED_CARD_HOLD_MS;
   const onProposalDone = useCallback(

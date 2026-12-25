@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { Platform, type ScrollView, type View } from 'react-native';
 import { withFocusedField } from '@tricigo/ui/useRevealFocusedField';
 
@@ -8,9 +8,14 @@ type ListRef = ScrollView & Pick<View, 'measure'> & { getInnerViewRef?: () => Vi
 /**
  * Scrolls `scrollView` until `section`, anywhere inside it, is in view, with `roomBelow`
  * points under it. A section already in view does not move the list, and one taller than
- * the list keeps its start in view.
+ * the list keeps its start in view. `onMoved` says that the list was moved.
  */
-export function revealSection(scrollView: ScrollView | null, section: View | null, roomBelow: number): void {
+export function revealSection(
+  scrollView: ScrollView | null,
+  section: View | null,
+  roomBelow: number,
+  onMoved?: () => void,
+): void {
   const list = scrollView as ListRef | null;
   const content = list?.getInnerViewRef?.() ?? null;
   if (!list || !content || !section) return;
@@ -19,7 +24,9 @@ export function revealSection(scrollView: ScrollView | null, section: View | nul
       list.measure((_lx, _ly, _lw, listHeight, _lpx, listTop) => {
         const covered = top + height + roomBelow - (listTop + listHeight);
         const move = Math.min(covered, top - listTop);
-        if (move > 0) list.scrollTo({ y: listTop - contentTop + move, animated: true });
+        if (move <= 0) return;
+        list.scrollTo({ y: listTop - contentTop + move, animated: true });
+        onMoved?.();
       });
     });
   });
@@ -42,36 +49,37 @@ interface RevealList {
  *
  * `open` is whether the section is open or, where one can follow another, which
  * one is: a value that is another for each, like an id. A second section of the same
- * list takes what the first one returned as `shared`.
+ * list takes what the first one returned as `list`.
  *
  * A screen is first drawn without its safe margins, so a section that opens with the
  * screen is measured in a list taller than it will be, and stayed 96 points short on an
  * iPhone (TG-34). With `listProps` on the ScrollView, the section comes into view again
- * when the list changes right after, unless the rider has moved the list.
+ * when the list changes right after, unless the rider has moved the list. `onMovedAgain`
+ * says when that moved it: its buttons left the place a finger was going to.
  */
 export function useRevealOnOpen(
   open: boolean | number | string | null | undefined,
   roomBelow: number,
-  shared?: RevealList,
+  { list, onMovedAgain }: { list?: RevealList; onMovedAgain?: () => void } = {},
 ) {
   const ownListRef = useRef<ScrollView>(null);
   const ownLastRef: RevealList['lastRef'] = useRef(null);
-  const listRef = shared?.listRef ?? ownListRef;
-  const lastRef = shared?.lastRef ?? ownLastRef;
+  const listRef = list?.listRef ?? ownListRef;
+  const lastRef = list?.lastRef ?? ownLastRef;
   const sectionRef = useRef<View>(null);
   useEffect(() => {
     if (!open) return;
     lastRef.current = { sectionRef, roomBelow, at: performance.now() };
     revealSection(listRef.current, sectionRef.current, roomBelow);
   }, [open, roomBelow, listRef, lastRef]);
-  const listProps = useMemo(() => ({
+  const listProps = {
     onLayout: () => {
       const last = lastRef.current;
       if (!last || performance.now() - last.at > LIST_SETTLES_MS) return;
-      revealSection(listRef.current, last.sectionRef.current, last.roomBelow);
+      revealSection(listRef.current, last.sectionRef.current, last.roomBelow, onMovedAgain);
     },
     onScrollBeginDrag: () => { lastRef.current = null; },
-  }), [listRef, lastRef]);
+  };
   return { listRef, sectionRef, lastRef, listProps };
 }
 
