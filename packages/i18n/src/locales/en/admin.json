@@ -554,6 +554,7 @@
     "reject_reason_title": "Rejection reason",
     "suspend_reason_title": "Suspension reason",
     "explain_reason_placeholder": "Explain the reason...",
+    "reason_read_by_driver": "The driver reads this reason in the app and by e-mail.",
     "driver_not_found": "Driver not found",
     "doc_uploaded_at": "Uploaded:",
     "actions_section": "Actions",

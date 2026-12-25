@@ -22,6 +22,7 @@ import {
   StyleSheet,
   useColorScheme,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -33,7 +34,7 @@ import {
   isUsableUsdCupRate,
   formatTRC,
   formatUSDWithCode,
-  formatCUP,
+  driverRideAmount,
   generateHistoryCSV,
   getRelativeDay,
   formatTime,
@@ -457,8 +458,8 @@ function NativeTripsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
-            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : formatCUP(netEarningsCup))
-            : formatCUP(chargedCup)
+            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : driverRideAmount(item, netEarningsCup))
+            : driverRideAmount(item, chargedCup)
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -567,7 +568,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {netEarningsCup === null ? '—' : formatCUP(netEarningsCup)}
+                  {netEarningsCup === null ? '—' : driverRideAmount(item, netEarningsCup)}
                 </Text>
                 <Text
                   style={{
@@ -577,16 +578,16 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {formatCUP(chargedCup)}
+                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {driverRideAmount(item, chargedCup)}
                 </Text>
                 {(item.tip_amount ?? 0) > 0 && (
                   <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{formatCUP(item.tip_amount ?? 0)}
+                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{driverRideAmount(item, item.tip_amount ?? 0)}
                   </Text>
                 )}
                 {(item.promo_subsidy_cup === null || (item.promo_subsidy_cup ?? 0) > 0) && (
                   <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${formatCUP(item.promo_subsidy_cup)}`}
+                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${driverRideAmount(item, item.promo_subsidy_cup)}`}
                   </Text>
                 )}
               </>
@@ -600,7 +601,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {formatCUP(chargedCup)}
+                  {driverRideAmount(item, chargedCup)}
                 </Text>
                 {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
@@ -649,10 +650,10 @@ function NativeTripsScreen() {
   // Re-trigger on every first-page read (filter change, refresh).
   useEffect(() => {
     fadeAnim.forEach((a) => a.setValue(0));
-    Animated.stagger(
+    Motion.stagger(
       80,
       fadeAnim.map((a) =>
-        Animated.timing(a, {
+        Motion.timing(a, {
           toValue: 1,
           duration: 360,
           useNativeDriver: true,
