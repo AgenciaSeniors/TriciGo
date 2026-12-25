@@ -1,6 +1,7 @@
 // TG-13 item 7. Exercise the real completion view and review service.
 // A synthetic ride, a controlled category flag and fake HTTP keep the flow local.
-import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -96,4 +97,23 @@ it('switching from three to four stars only submits the visible positive selecti
   await press(checkbox('great_conversation')!);
   expect(checkbox('great_conversation')).not.toBeNull();
   expect(await submit(4)).toEqual([[{ review_id: 'review-qa', tag_id: 'great_conversation-id' }]]);
+});
+
+// Seen on the emulator (P16): one star, and "¿Qué destacó?" over "Vehículo sucio".
+describe.each([
+  ['es', '¿Qué salió mal?', '¿Qué destacó?'],
+  ['en', 'What went wrong?', 'What stood out?'],
+  ['pt', 'O que deu errado?', 'O que se destacou?'],
+])('the question over the tags in %s', (language, wrong, right) => {
+  afterEach(async () => { await i18n.changeLanguage('es'); });
+
+  it('asks what went wrong with the tags of a low rating, and what stood out with a high one', async () => {
+    await i18n.changeLanguage(language);
+    await renderScreen(RideCompleteView);
+    for (const [stars, asked, other] of [[1, wrong, right], [2, wrong, right], [5, right, wrong], [3, wrong, right], [4, right, wrong]] as const) {
+      await press(document.querySelectorAll<HTMLElement>('[role="radio"]')[stars - 1]!);
+      expect(screenText(), `${stars}`).toContain(asked);
+      expect(screenText(), `${stars}`).not.toContain(other);
+    }
+  });
 });

@@ -151,6 +151,20 @@ describe('driver page header', () => {
     expect(sent('ops_set_driver_status')).toHaveLength(0);
   });
 
+  // TG-3: the driver reads what is written here, in the app and by e-mail. The operator has to know.
+  it.each([
+    ['reject', 'under_review', 'drivers.action_reject'],
+    ['suspend', 'approved', 'drivers.action_suspend'],
+  ] as const)('to %s, says that the driver reads the reason, and ties it to the field', async (_, status, action) => {
+    serve(status);
+    await open();
+    await press(getButton(MORE()));
+    await press(getButton(at(action)));
+    const field = getField(/motivo/i);
+    const hint = document.getElementById(field.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(at('drivers.reason_read_by_driver'));
+  });
+
   it('a suspended driver: "Volver a aprobar" is visible and still asks before approving', async () => {
     serve('suspended');
     rpc('ops_set_driver_status', () => ({ success: true, status: 'approved', bonus: null }));

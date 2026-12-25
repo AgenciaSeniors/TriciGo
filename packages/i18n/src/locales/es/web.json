@@ -881,6 +881,7 @@
     "ride_completed": "¡Viaje completado!",
     "rate_driver": "¿Cómo fue tu experiencia con el conductor?",
     "rating_tags_title": "¿Qué destacó?",
+    "rating_tags_title_low": "¿Qué salió mal?",
     "review_placeholder": "Comentario opcional...",
     "submitting_review": "Enviando...",
     "submit_review": "Enviar calificación",
@@ -1612,6 +1613,22 @@
   },
   "auth": {
     "authenticating": "Autenticando..."
+  },
+  "email_optout": {
+    "loading": "Un momento…",
+    "title": "¿Quieres dejar de recibir nuestros correos?",
+    "desc": "Si lo confirmas, dejamos de mandarte promociones y novedades. Los recibos y los avisos de tu cuenta te siguen llegando.",
+    "confirm": "Dejar de recibirlos",
+    "saving": "Guardando…",
+    "done_title": "Listo, no te vamos a mandar más",
+    "done_desc": "Si cambias de idea, activa «{{setting}}» en la Configuración de tu perfil.",
+    "bad_link_title": "Este enlace ya no funciona",
+    "bad_link_desc": "Puede estar incompleto o ser de un correo viejo. Escríbenos y te damos de baja, o comprueba que «{{setting}}» esté apagado en la Configuración de tu perfil:",
+    "failed_title": "No pudimos guardar tu elección",
+    "failed_desc": "Vuelve a intentarlo en unos minutos. Si sigue pasando, escríbenos y te damos de baja:",
+    "network_title": "No pudimos conectarnos",
+    "network_desc": "Revisa tu conexión a internet y vuelve a intentarlo.",
+    "retry": "Intentar de nuevo"
   },
   "email_confirmed": {
     "verifying": "Confirmando tu correo…",

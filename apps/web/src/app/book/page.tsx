@@ -15,7 +15,7 @@ import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsB
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -336,7 +336,14 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   // TG-478: why the vehicle does not take everyone, or null. Not before the trip is set, when
   // there is nothing to request yet.
   const noRoom = pickup && dropoff ? noRoomReason(serviceType, passengerCount) : null;
-  const sharePreview = serviceType === 'triciclo_basico' && shareRide && shareTerms && !noRoom
+  // More people than a shared trip takes (up to 6 fit in a triciclo): sharing is not offered, and
+  // one turned on before the group grew goes off, like the app.
+  const canShare = passengerCount <= (shareTerms ? maxSharedOccupied(shareTerms) : 3);
+  const offersSharing = serviceType === 'triciclo_basico' && canShare;
+  useEffect(() => {
+    if (!canShare) setShareRide(false);
+  }, [canShare]);
+  const sharePreview = offersSharing && shareRide && shareTerms
     ? shareRideDiscount({ base: discountBase, occupied: passengerCount, terms: shareTerms })
     : null;
   const shareDiscountCup = sharePreview?.discount ?? 0;
@@ -1611,9 +1618,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     : null;
   const noRoomText = noRoom === null ? null
     : noRoom === 'any'
-      ? t('rider:ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' })
-      : noRoom === 'triciclo'
-        ? t('rider:ride.no_room_triciclo', { defaultValue: 'En triciclo caben 3 personas. Elige otro vehículo.' })
+      ? t('rider:ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 6 personas. Baja el número de pasajeros.' })
+      : noRoom === 'auto'
+        ? t('rider:ride.no_room_auto', { defaultValue: 'En auto caben 4 personas. Elige otro vehículo.' })
         : t('rider:ride.no_room_moto', { defaultValue: 'En moto cabe 1 persona. Elige otro vehículo.' });
   const requestNotices = (
     <>
@@ -2403,10 +2410,10 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
           </div>
 
           {/* ═══ Trip options — parity con app móvil ═══ */}
-          {selectedEstimate && (serviceType === 'triciclo_basico' || ridePreferencesEnabled) && (
+          {selectedEstimate && (offersSharing || ridePreferencesEnabled) && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {/* Compartir viaje (solo triciclo) */}
-              {serviceType === 'triciclo_basico' && (
+              {offersSharing && (
                 <div>
                   <button type="button" className="book-option" onClick={() => setShareRide((v) => !v)} aria-pressed={shareRide}>
                     <SeatsIcon />

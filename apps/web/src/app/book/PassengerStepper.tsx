@@ -1,9 +1,7 @@
 'use client';
 
 import { useTranslation } from '@tricigo/i18n/web';
-
-/** The most the app asks for too. A vehicle takes up to MAX_SEATS; past it the page says so. */
-export const MAX_PASSENGERS = 6;
+import { MAX_SEATS } from '@tricigo/utils';
 
 interface Props {
   value: number;
@@ -11,7 +9,7 @@ interface Props {
   disabled?: boolean;
 }
 
-/** "Pasajeros" on /book (TG-478): how many people travel, the rider included. */
+/** "Pasajeros" on /book (TG-478): how many people travel, the rider included. Up to what a triciclo takes. */
 export function PassengerStepper({ value, onChange, disabled = false }: Props) {
   const { t } = useTranslation('web');
   return (
@@ -32,7 +30,7 @@ export function PassengerStepper({ value, onChange, disabled = false }: Props) {
           type="button"
           className="book-mark"
           onClick={() => onChange(value + 1)}
-          disabled={disabled || value >= MAX_PASSENGERS}
+          disabled={disabled || value >= MAX_SEATS}
           aria-label={t('book.passengers_more_aria', { defaultValue: 'Más pasajeros' })}
         >
           <span aria-hidden="true">+</span>

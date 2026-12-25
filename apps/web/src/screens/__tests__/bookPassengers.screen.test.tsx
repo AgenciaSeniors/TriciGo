@@ -9,7 +9,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { tr } from '@tricigo/screen-test/i18n';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }));
@@ -94,6 +94,7 @@ describe('/book, how many people travel', () => {
   it.each([
     { service: 'moto_standard', extra: 0 },
     { service: 'triciclo_basico', extra: 2 },
+    { service: 'triciclo_basico', extra: 5 },
     { service: 'auto_standard', extra: 3 },
   ])('$service with $extra more: the ride keeps the number', async ({ service, extra }) => {
     await openBook(service);
@@ -107,8 +108,8 @@ describe('/book, how many people travel', () => {
 
   it.each([
     { service: 'moto_standard', extra: 1, reason: 'no_room_moto' },
-    { service: 'triciclo_basico', extra: 3, reason: 'no_room_triciclo' },
-    { service: 'auto_confort', extra: 4, reason: 'no_room_any' },
+    { service: 'auto_standard', extra: 4, reason: 'no_room_auto' },
+    { service: 'auto_confort', extra: 5, reason: 'no_room_auto' },
   ])('$service with $extra more: it says why and requests nothing', async ({ service, extra, reason }) => {
     await openBook(service);
     await add(extra);
@@ -134,8 +135,10 @@ describe('/book, how many people travel', () => {
     await add(1);
     expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([false, true, false, false]);
     await add(2);
-    expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([true, true, false, false]);
+    expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([false, true, false, false]);
     expect(isDisabled(getRequestButton())).toBe(false);
+    await add(1);
+    expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([false, true, true, true]);
   });
 
   it('goes from 1 to 6', async () => {
@@ -156,12 +159,20 @@ describe('/book, how many people travel', () => {
     expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: true, shared_ride_seats_occupied: 2, passenger_count: 2 });
   });
 
-  it('a shared triciclo without room for everyone promises no saving', async () => {
+  it('more people than a shared trip takes: it is not offered, and one turned on goes off', async () => {
     await openBook('triciclo_basico');
     await press(getButton(/Compartir viaje/));
     await waitFor(() => expect(getButton(/Compartir viaje/).textContent).toContain('Ahorras'), WAIT_MS);
+    await add(4);
+    expect(queryAllButtons(/Compartir viaje/)).toHaveLength(0);
+    expect(count()).toBe('5');
+    await press(fewer());
+    await press(fewer());
+    expect(getButton(/Compartir viaje/).getAttribute('aria-pressed')).toBe('false');
     await add(3);
-    expect(getButton(/Compartir viaje/).textContent).not.toContain('Ahorras');
+    await press(getRequestButton());
+    await waitFor(() => expect(ridesPosted()).toHaveLength(1), WAIT_MS);
+    expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: false, shared_ride_seats_occupied: null, passenger_count: 6 });
   });
 
   it('before the trip is set there is nothing to request, so it does not ask for another vehicle', async () => {
