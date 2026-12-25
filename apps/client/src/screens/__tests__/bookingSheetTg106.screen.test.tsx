@@ -1865,6 +1865,22 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       }
     });
 
+    // On a delivery the sign-up discount does not count and «Aplicar» is off: nothing to try again.
+    it('is not shown where the sign-up code does not apply, and is back where it does', async () => {
+      backend.onPath('/rest/v1/rpc/validate_promo_code', outage);
+      backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([{
+        code: 'VIGO10', type: 'percentage', discount_percent: 10, discount_fixed_cup: null,
+        first_ride_only: false, valid_until: null, signup_code: 'VIGO',
+      }]));
+      await chooseHotelNacional();
+      await waitFor(() => expect(failedLineShown('VIGO10')).toBe(true));
+      await press(card('Mensajería'));
+      await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+      expect(failedLineShown('VIGO10')).toBe(false);
+      await press(card('Triciclo'));
+      await waitFor(() => expect(failedLineShown('VIGO10')).toBe(true));
+    });
+
     it('stays after the map and back: the code is still unchecked', async () => {
       await homeCheckFails();
       await waitFor(() => expect(failedLineShown('HOME10')).toBe(true));

@@ -5475,8 +5475,9 @@ function SelectingView({ openPicker, homePromoCode }: {
                   })}
             </Text>
           )}
-          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. */}
-          {selectedEstimate && !tooClose && <PromoCheckFailedLine onPress={showPromoField} />}
+          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
+              where the sign-up code does not apply: «Aplicar» is off there. */}
+          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine onPress={showPromoField} />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
