@@ -21,6 +21,7 @@ import {
   Easing,
   StyleSheet,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
@@ -649,10 +650,10 @@ function NativeTripsScreen() {
   // Re-trigger on every first-page read (filter change, refresh).
   useEffect(() => {
     fadeAnim.forEach((a) => a.setValue(0));
-    Animated.stagger(
+    Motion.stagger(
       80,
       fadeAnim.map((a) =>
-        Animated.timing(a, {
+        Motion.timing(a, {
           toValue: 1,
           duration: 360,
           useNativeDriver: true,

@@ -9,11 +9,10 @@ export type { ThemeMode, ThemeState, ContextMode } from './theme-store';
 export {
   TOUCH_TARGET_MIN,
   TOUCH_SPACING_MIN,
-  animation,
-  spring,
-  pressScale,
+  motion,
   stateOpacity,
 } from './interaction';
+export type { MotionLevel } from './interaction';
 
 // ============================================================
 // Midnight Ember — Driver formal design system
@@ -29,7 +28,6 @@ export {
   midnightEmberState,
   midnightEmberTripPhase,
   driverText,
-  driverMotion,
   driverRadius,
   driverShadow,
 } from './midnight-ember';
@@ -40,7 +38,6 @@ export type {
   MidnightEmberState,
   MidnightEmberTripPhase,
   DriverTextVariant,
-  DriverMotionPreset,
   DriverRadiusToken,
   DriverShadowToken,
   MidnightEmberToken,

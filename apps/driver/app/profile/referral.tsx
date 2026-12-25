@@ -11,6 +11,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
@@ -55,6 +56,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** The notice of the code just applied: the mark shows for a moment, then this (TG-457). */
+  const [applied, setApplied] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [rewards, setRewards] = useState<{ rider: number | null; driver: number | null; welcome: number | null; invited: number | null } | null>(null);
   const rider = rewards?.rider ?? 0;
@@ -126,12 +129,10 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
-      Alert.alert(
-        t('profile.referral_success_title'),
-        welcome > 0 ? t('profile.referral_success_message') : t('profile.referral_accepted_neutral_rider'),
-      );
       setInputCode('');
       setHasBeenReferred(true);
+      // Chosen now: the amounts are read again while the mark shows.
+      setApplied(welcome > 0 ? t('profile.referral_success_message') : t('profile.referral_accepted_neutral_rider'));
       fetchData();
     } catch (err) {
       const message = err instanceof Error ? err.message : t('profile.referral_error');
@@ -170,7 +171,14 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
     );
   };
 
+  // After the mark, not over it: this notice waits for the person.
+  const showAppliedNotice = () => {
+    setApplied(null);
+    if (applied) Alert.alert(t('profile.referral_success_title'), applied);
+  };
+
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader
@@ -271,5 +279,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         />
       </View>
     </Screen>
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={showAppliedNotice} /> : null}
+    </View>
   );
 }

@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
+import { ArticleBody } from '@tricigo/ui/ArticleBody';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
@@ -145,13 +146,13 @@ export default function BlogScreen() {
       <BottomSheet visible={!!selectedPost} onClose={() => setSelectedPost(null)}>
         {selectedPost && (
           <ScrollView style={{ maxHeight: 500 }}>
-            <Text variant="h3" color="primary" className="mb-2">{getTitle(selectedPost)}</Text>
+            <Text variant="h3" color="primary" accessibilityRole="header" className="mb-2">{getTitle(selectedPost)}</Text>
             {selectedPost.published_at && (
               <Text variant="caption" color="tertiary" className="mb-4">
                 {formatTimestamp(selectedPost.published_at, 'absolute')}
               </Text>
             )}
-            <Text variant="body" color="primary" className="leading-6">{getBody(selectedPost)}</Text>
+            <ArticleBody body={getBody(selectedPost)} />
           </ScrollView>
         )}
       </BottomSheet>

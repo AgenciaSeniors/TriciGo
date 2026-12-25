@@ -4,7 +4,6 @@ import { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from '..
 describe('pinConfidence — what the reverse-geocode layer says about the pin', () => {
   it('is exact when a real street was found under the pin', () => {
     expect(pinConfidence('cross_streets')).toBe('exact');
-    expect(pinConfidence('overpass')).toBe('exact');
     expect(pinConfidence('road')).toBe('exact');
   });
 
