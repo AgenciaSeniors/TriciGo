@@ -29,6 +29,7 @@ import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
+import { rechargeShortfall, shortfallNotShown } from '../_shared/recharge-shortfall.ts';
 import { confirmedPhone, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -62,6 +63,11 @@ interface CreateIntentRequest {
   recharge_type?: 'customer' | 'driver_quota' | 'tricicoin';
   corporate_account_id?: string;
   device_fingerprint?: string;
+  /**
+   * TG-493: what the app told the person that comes out of this recharge, to cover one that was
+   * returned after they spent it. The payment opens only when it is what is owed.
+   */
+  shortfall_cup?: number;
   /**
    * Optional base URL the processor redirects to after settlement; the edge
    * function appends `?intent=<id>` server-side. Used by mobile apps so the
@@ -511,6 +517,18 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Only the recharge a rider pays for themselves: the wallets of drivers and companies go below zero
+    // and any credit covers them, and what somebody else pays arrives whole.
+    const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
+    const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
+    if (shortfallCup > 0 && body.shortfall_cup !== shortfallCup) {
+      return new Response(
+        JSON.stringify(shortfallNotShown(shortfallCup)),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+    const recoversCup = Math.min(shortfallCup, amountCupCredited);
+
     const intentRow: Record<string, unknown> = {
       user_id,
       // RECARGA V2 semantic:
@@ -538,6 +556,7 @@ Deno.serve(async (req) => {
     if (corporate_account_id) {
       intentRow.corporate_account_id = corporate_account_id;
     }
+    if (recoversCup > 0) intentRow.recovers_cup = recoversCup;
 
     const { data: intent, error: insertError } = await supabase
       .from('payment_intents').insert(intentRow).select().single();
@@ -729,6 +748,7 @@ Deno.serve(async (req) => {
         feeUsd,
         chargeUsd,
         amountCupCredited,
+        recoversCup: recoversCup || undefined,
         exchangeRate,
         redirectUrl: netopiaResp.payment.paymentURL,
         environment: env,

@@ -52,6 +52,7 @@ beforeEach(() => {
   };
   db.getUser.mockReset().mockResolvedValue({ data: { user: { id: USER, phone: '5355550101', phone_confirmed_at: '2026-10-01T00:00:00Z' } }, error: null });
   db.rpc.mockReset().mockImplementation(async (name: string) => {
+    if (name === '_recharge_shortfall') return { data: 0, error: null };
     if (name !== 'check_topup_velocity') throw new Error(`Unexpected RPC: ${name}`);
     return { data: { allowed: true }, error: null };
   });
@@ -237,6 +238,64 @@ describe('create-netopia-payment-intent handler', () => {
       db.tables.users[0].full_name = null;
       expect((await call({ billing_country: 'CU' })).status).toBe(200);
       expect(sent().billing).toMatchObject({ firstName: '', lastName: '', phone: '' });
+    });
+  });
+
+  // TG-493: what is left to cover of a recharge that was returned after the person spent it.
+  describe('with an earlier recharge left to cover', () => {
+    let owed: unknown;
+    let failure: { code?: string; message: string } | null;
+    beforeEach(() => {
+      owed = 3000; failure = null;
+      db.rpc.mockImplementation(async (name: string) => {
+        if (name === 'check_topup_velocity') return { data: { allowed: true }, error: null };
+        if (name === '_recharge_shortfall') return { data: failure ? null : owed, error: failure };
+        throw new Error(`Unexpected RPC: ${name}`);
+      });
+    });
+    const inserted = () => db.queries.find(q => q.table === 'payment_intents' && q.op === 'insert')?.values;
+
+    it.each([undefined, 0, 2999, 3001, '3000'])('does not open the payment when the app said %j: it answers with the amount', async shortfall_cup => {
+      const res = await call({ shortfall_cup });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
+      expect(inserted()).toBeUndefined();
+      expect(net).not.toHaveBeenCalled();
+      expect(db.rpc).toHaveBeenCalledWith('_recharge_shortfall', { p_user_id: USER });
+    });
+    it('opens it when the app said that amount, and writes down what it covers', async () => {
+      const res = await call({ shortfall_cup: 3000 });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ amountCupCredited: 10000, recoversCup: 3000 });
+      expect(inserted()).toMatchObject({ amount_cup: 10000, recovers_cup: 3000 });
+    });
+    it('covers up to the whole recharge', async () => {
+      owed = 25000;
+      const res = await call({ shortfall_cup: 25000 });
+      expect(await res.json()).toMatchObject({ recoversCup: 10000 });
+      expect(inserted()).toMatchObject({ recovers_cup: 10000 });
+    });
+    it.each([
+      ['nothing is owed', () => { owed = 0; }],
+      ['00860 is not applied', () => { failure = { code: 'PGRST202', message: 'no such function' }; }],
+      ['it cannot be read', () => { failure = { code: '57014', message: 'timeout' }; }],
+    ])('recharges as always when %s', async (_label, given) => {
+      given();
+      const res = await call({ shortfall_cup: 3000 });
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty('recoversCup');
+      expect(inserted()).not.toHaveProperty('recovers_cup');
+    });
+    it.each(['tricicoin', 'driver_quota'])('does not ask for a %s recharge', async recharge_type => {
+      expect((await call({ recharge_type })).status).toBe(200);
+      expect(db.rpc).not.toHaveBeenCalledWith('_recharge_shortfall', expect.anything());
+    });
+    it('does not ask when somebody else pays, nor for a company', async () => {
+      db.tables.users[0].role = 'admin';
+      expect((await call({ user_id: 'other-user' })).status).toBe(200);
+      db.tables.corporate_accounts = [{ id: CORP, status: 'approved', created_by: USER }];
+      expect((await call({ corporate_account_id: '00000000-0000-4000-8000-000000000001', amount_usd: 100 })).status).toBe(200);
+      expect(db.rpc).not.toHaveBeenCalledWith('_recharge_shortfall', expect.anything());
     });
   });
 

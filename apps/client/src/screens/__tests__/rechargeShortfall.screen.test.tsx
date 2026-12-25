@@ -1,0 +1,113 @@
+// ============================================================
+// Before paying in the rider app, the form says what comes out of the recharge to cover an earlier one that was
+// returned after its balance was spent, and what arrives (TG-493). The server opens the payment only
+// when that amount was on screen.
+// ============================================================
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import Toast from 'react-native-toast-message';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { setOnlineStatus } from '@tricigo/api';
+
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+  PaymentLoadingOverlay: () => null,
+}));
+
+import { useAuthStore } from '@/stores/auth.store';
+import WalletScreen from '../../../app/(tabs)/wallet';
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const ACCOUNT = {
+  id: '22222222-2222-4222-8222-222222222222', user_id: USER, account_type: 'customer_cash', balance: 100, held_balance: 0,
+  balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null,
+};
+const OWED = /De esta recarga se descuentan/;
+
+let backend: FakeSupabase;
+let owed: () => Response;
+const payments = () => backend.calls('create-netopia-payment-intent');
+
+async function open() {
+  await renderScreen(WalletScreen);
+  await waitFor(() => expect(screenText()).toMatch(/100 TriciCoin/));
+  await press(getButton('Recargar'));
+}
+
+beforeEach(async () => {
+  setOnlineStatus(true);
+  setSearchParams({});
+  owed = () => json(0);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT.id));
+  backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => owed());
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ACCOUNT]));
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
+  backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
+  await backend.signIn({ id: USER, phone: '+5350000001' });
+  useAuthStore.getState().setUser({ id: USER, phone: '+5350000001', full_name: 'Ana', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never);
+});
+
+describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, () => {
+  it('says what it covers and what arrives, and pays with that amount', async () => {
+    owed = () => json(3000);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 3,000 TriciCoin: una recarga anterior se devolvió a la tarjeta cuando ya habías usado ese saldo.'));
+    // 20 USD at 500.
+    expect(screenText()).toContain('Te llegan 7,000 TriciCoin.');
+    expect(screenText()).not.toMatch(/para la próxima|Si estás de acuerdo/);
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 20, shortfall_cup: 3000 });
+  });
+
+  it('says what stays for the next one when the recharge does not cover it all', async () => {
+    owed = () => json(25000);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 10,000 TriciCoin'));
+    expect(screenText()).toContain('Te llegan 0 TriciCoin.');
+    expect(screenText()).toContain('Quedan 15,000 TriciCoin para la próxima.');
+  });
+
+  it('says it when the server is the first to know, without paying, and pays when pressed again', async () => {
+    owed = () => json({ message: 'timeout' }, { status: 503 });
+    backend.onFunction('create-netopia-payment-intent', (req) => (req.body as { shortfall_cup?: number }).shortfall_cup === 3000
+      ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
+      : json({ ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' }, { status: 409 }));
+    await open();
+    expect(screenText()).not.toMatch(OWED);
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(screenText()).toContain('Te llegan 7,000 TriciCoin.'));
+    expect(screenText()).toContain('Si estás de acuerdo, continúa con el pago.');
+    expect(vi.mocked(Toast.show)).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(payments()).toHaveLength(1);
+    // useDebouncePress takes one press a second.
+    await new Promise((done) => setTimeout(done, 1000));
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall_cup: 3000 });
+  });
+
+  it('says nothing when nothing is owed', async () => {
+    await open();
+    await waitFor(() => expect(backend.requests.some((r) => r.path.endsWith('/get_my_recharge_shortfall'))).toBe(true));
+    expect(screenText()).not.toMatch(OWED);
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).not.toHaveProperty('shortfall_cup');
+  });
+
+  it('is named in the history', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([{
+      account_id: '22222222-2222-4222-8222-222222222222', account_type: 'customer_cash', transaction_id: '44444444-4444-4444-8444-444444444444',
+      created_at: '2026-12-20T15:00:00Z', txn_type: 'refund', txn_status: 'posted', reference_category: null, kind: 'recharge_recovery',
+      net_amount: -3000, leg_amounts: [-3000], ride_id: null, payment_intent_id: null, gift_note: null, gift_reversed: null,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Descuento por una recarga devuelta'));
+    expect(screenText()).toMatch(/[-−]\s?3,000/);
+  });
+});

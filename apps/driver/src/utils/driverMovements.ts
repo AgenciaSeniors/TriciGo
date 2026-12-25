@@ -11,7 +11,7 @@ export function movementView(row: WalletMovement): WalletTxnView {
     isCredit: signedAmount > 0,
     direction: signedAmount > 0 ? 'in' : 'out',
     isZero: false,
-    kind: row.kind === 'gift_reversal' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
+    kind: row.kind === 'gift_reversal' || row.kind === 'recharge_recovery' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
   };
 }
 

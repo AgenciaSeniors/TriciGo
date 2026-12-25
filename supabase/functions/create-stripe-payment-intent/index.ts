@@ -29,6 +29,7 @@ import { realEmail } from '../_shared/email-guard.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
+import { rechargeShortfall, shortfallNotShown } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -62,6 +63,8 @@ interface CreateIntentRequest {
   recharge_type?: 'customer' | 'driver_quota' | 'tricicoin';
   corporate_account_id?: string;
   device_fingerprint?: string;
+  /** TG-493: see create-netopia-payment-intent. */
+  shortfall_cup?: number;
   return_url_base?: string;
 }
 
@@ -216,6 +219,13 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Only the recharge a rider pays for themselves: the wallets of drivers and companies go below zero
+    // and any credit covers them, and what somebody else pays arrives whole.
+    const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
+    const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
+    if (shortfallCup > 0 && body.shortfall_cup !== shortfallCup) return J(409, shortfallNotShown(shortfallCup));
+    const recoversCup = Math.min(shortfallCup, amountCupCredited);
+
     // payment_intents row: user_id = the authenticated caller.
     const intentRow: Record<string, unknown> = {
       user_id,
@@ -235,6 +245,7 @@ Deno.serve(async (req) => {
       client_ip: clientIP,
     };
     if (corporate_account_id) intentRow.corporate_account_id = corporate_account_id;
+    if (recoversCup > 0) intentRow.recovers_cup = recoversCup;
 
     const { data: intent, error: insertError } = await supabase
       .from('payment_intents').insert(intentRow).select().single();
@@ -305,6 +316,7 @@ Deno.serve(async (req) => {
       feeUsd,
       chargeUsd,
       amountCupCredited,
+      recoversCup: recoversCup || undefined,
       exchangeRate,
       redirectUrl: session.url,
     });

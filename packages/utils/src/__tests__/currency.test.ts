@@ -26,6 +26,7 @@ import {
   RECHARGE_LIMITS,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  splitRechargeCup,
   checkRechargeAmount,
   walletUsdBreakdown,
 } from '../currency';
@@ -431,6 +432,20 @@ describe('checkRechargeAmount (TG-133)', () => {
     ['500.01', 'too_high'], ['1000000', 'too_high'],
   ])('refuses %j as %s, with no amount', (raw, problem) => {
     expect(checkRechargeAmount(raw)).toEqual({ amountUsd: null, problem });
+  });
+});
+
+describe('splitRechargeCup (TG-493)', () => {
+  it.each([
+    [10000, 0, 0, 10000, 0],
+    [10000, 3000, 3000, 7000, 0],
+    [10000, 10000, 10000, 0, 0],
+    [10000, 25000, 10000, 0, 15000],
+    [0, 3000, 0, 0, 3000],
+    [10000, -5, 0, 10000, 0],
+    [NaN, 3000, 0, 0, 3000],
+  ])('%d with %d owed covers %d, brings %d and leaves %d', (credited, owed, covers, arrives, stillOwed) => {
+    expect(splitRechargeCup(credited, owed)).toEqual({ covers, arrives, stillOwed });
   });
 });
 

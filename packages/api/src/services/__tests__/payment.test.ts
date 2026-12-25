@@ -21,7 +21,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock
-import { paymentService, isCardRegionRefusal } from '../payment.service';
+import { paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '../payment.service';
 
 describe('paymentService', () => {
   beforeEach(() => {
@@ -115,11 +115,38 @@ describe('paymentService', () => {
       expect((err as Error).message).toBe('El monto máximo es 500 USD por recarga.');
     });
 
+    it('for a recharge left to cover: the amount for the screen to say before asking again (TG-493)', async () => {
+      const fetchMock = answer(409, { ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isRechargeShortfallNotShown(err) && err.shortfallCup).toBe(3000);
+      expect(isCardRegionRefusal(err)).toBe(false);
+      const sent = () => JSON.parse(String((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body));
+      expect(sent()).not.toHaveProperty('shortfall_cup');
+      await paymentService.createRechargeIntent({ ...REQUEST, shortfallCup: 3000 }).catch(() => {});
+      expect(sent()).toMatchObject({ shortfall_cup: 3000 });
+    });
+
     it('isCardRegionRefusal reads only that code', () => {
       expect(isCardRegionRefusal(new Error('region_unsupported'))).toBe(false);
       expect(isCardRegionRefusal({ code: 'region_unsupported' })).toBe(false);
       expect(isCardRegionRefusal(null)).toBe(false);
     });
+  });
+
+  // ─── getRechargeShortfall (00860, TG-493) ───
+  it.each([
+    ['what is owed', { data: 3000, error: null }, 3000],
+    ['0 when nothing is', { data: 0, error: null }, 0],
+    ['0 before the migration', { data: null, error: { code: 'PGRST202', message: 'no such function' } }, 0],
+    ['0 for an answer that is not an amount', { data: '3000', error: null }, 0],
+  ])('getRechargeShortfall is %s', async (_name, answer, cup) => {
+    mockRpc.mockResolvedValue(answer);
+    expect(await paymentService.getRechargeShortfall()).toBe(cup);
+    expect(mockRpc).toHaveBeenCalledWith('get_my_recharge_shortfall');
+  });
+  it('getRechargeShortfall is 0 offline', async () => {
+    mockRpc.mockRejectedValue(new TypeError('Network request failed'));
+    expect(await paymentService.getRechargeShortfall()).toBe(0);
   });
 
   // ─── getRechargeResult (00736, TG-133) ───

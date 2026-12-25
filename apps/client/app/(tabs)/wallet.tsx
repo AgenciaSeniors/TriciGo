@@ -12,7 +12,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
   formatTriciCoinUsd,
@@ -57,6 +57,7 @@ import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaC
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { defaultRechargeAmountUsd, rechargeAmountIssue } from '@/lib/rechargeAmount';
 import { movementTitle } from '@/lib/transactionTitle';
+import { RechargeShortfallNotice } from '@/components/RechargeShortfallNotice';
 import {
   HISTORY_MAX_PAGES,
   historyErrorCode,
@@ -344,7 +345,7 @@ function WebWalletScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString()} TriciCoin`,
+          text2: `+${((intent.amount_cup ?? 0) - (intent.recovers_cup ?? 0)).toLocaleString()} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -816,6 +817,9 @@ function NativeWalletScreen() {
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
+  // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
+  const [shortfall, setShortfall] = useState(0);
+  const [shortfallAsked, setShortfallAsked] = useState(false);
   // Full-screen "redirecting to secure payment" overlay shown during the gap
   // between tapping Pay and the payment surface appearing (createRechargeIntent
   // + proxy prewarm) — so the screen never goes blank. Hidden via present()'s
@@ -1129,6 +1133,8 @@ function NativeWalletScreen() {
     setRechargeAmount(defaultRechargeAmountUsd(RECHARGE_PRESETS_USD, MIN_RECHARGE_USD));
     setCountryMissing(false);
     setChoosingCountry(false);
+    setShortfallAsked(false);
+    void paymentService.getRechargeShortfall().then(setShortfall);
     setRechargeSheetVisible(true);
   };
 
@@ -1195,6 +1201,7 @@ function NativeWalletScreen() {
           userId,
           amountUsd: usd,
           billingCountry: cardCountry,
+          shortfallCup: shortfall || undefined,
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
@@ -1234,7 +1241,7 @@ function NativeWalletScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${result.amountCupCredited.toLocaleString()} TriciCoin`,
+          text2: `+${(result.amountCupCredited - (final.recovers_cup ?? 0)).toLocaleString()} TriciCoin`,
         });
         setRecharged(true);
         await fetchData();
@@ -1308,6 +1315,13 @@ function NativeWalletScreen() {
         });
       }
     } catch (err) {
+      // Something is owed that the sheet had not said (TG-493): it says it now, and the person decides.
+      if (isRechargeShortfallNotShown(err)) {
+        setShortfall(err.shortfallCup);
+        setShortfallAsked(true);
+        setRechargeSheetVisible(true);
+        return;
+      }
       logger.error('netopia_recharge_failed', { error: String(err) });
       // A card paid from Cuba: the function's own text is English, and a toast shows one line,
       // so the reason and where a relative can pay go in a dialog.
@@ -1321,7 +1335,7 @@ function NativeWalletScreen() {
       setRechargeSubmitting(false);
       setIsProcessing(false);
     }
-  }, [userId, rechargeAmount, cardCountry, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeAmount, cardCountry, shortfall, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
@@ -2043,6 +2057,11 @@ function NativeWalletScreen() {
               </View>
             );
           })()}
+          <RechargeShortfallNotice
+            owedCup={shortfall}
+            creditedCup={parseFloat(rechargeAmount) > 0 && isUsableUsdCupRate(exchangeRate) ? Math.round(parseFloat(rechargeAmount) * exchangeRate) : null}
+            asked={shortfallAsked}
+          />
           <CardCountryField
             value={cardCountry}
             onPress={() => setChoosingCountry(true)}

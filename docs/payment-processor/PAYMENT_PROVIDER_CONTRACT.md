@@ -19,6 +19,10 @@ contrato.
   Desde TG-491 lleva también `billing_country` (ISO 3166-1 alfa-2, el país de la
   tarjeta que eligió quien paga). NETOPIA lo exige o lo saca del teléfono
   confirmado; un proveedor que pida el país en su propia página puede ignorarlo.
+  Desde TG-493 (00860) puede llevar `shortfall_cup`: lo que la pantalla dijo que se
+  descuenta de esta recarga para cubrir una anterior que se devolvió. Si no es lo que
+  la persona debe, responde 409 `recharge_shortfall` con el monto y no abre el pago
+  (`_shared/recharge-shortfall.ts`). Un proveedor nuevo tiene que hacer lo mismo.
 - **Debe:**
   1. Validar: JWT del caller (`auth.uid()` = `user_id` o admin), región (bloqueo
      OFAC por `cf-ipcountry`), monto contra `X_min_recharge_cup` /

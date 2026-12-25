@@ -55,6 +55,8 @@ export interface PaymentIntent {
   exchange_rate: number | null;
   /** Fee charged in USD (e.g., $2 fixed) */
   fee_usd: number | null;
+  /** TriciCoin of this recharge that covered an earlier one that was returned (00860, TG-493). */
+  recovers_cup?: number | null;
 
   status: PaymentIntentStatus;
 
@@ -113,6 +115,12 @@ export interface RechargeIntentRequest {
    */
   rechargeType?: 'customer' | 'driver_quota' | 'tricicoin';
   corporateAccountId?: string;
+  /**
+   * TG-493: what the screen says comes out of this recharge, to cover one that was returned after its
+   * balance was spent (paymentService.getRechargeShortfall). The server opens the payment only when it is
+   * what is owed: nobody pays without having read it.
+   */
+  shortfallCup?: number;
   /** Phase B6: basic device fingerprint of the payer's browser, for fraud analysis. */
   deviceFingerprint?: string;
   /**
@@ -152,6 +160,8 @@ export interface RechargeIntentResult {
   chargeUsd: number;
   /** TC credited to the wallet (= amountUsdRequested × exchangeRate, in CUP). */
   amountCupCredited: number;
+  /** Of those, the TC that cover an earlier recharge that was returned (TG-493). */
+  recoversCup?: number;
   exchangeRate: number;
   /** Redirect-based providers (NETOPIA, EuPlatesc): URL to send the payer to. */
   redirectUrl?: string;

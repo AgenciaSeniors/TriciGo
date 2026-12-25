@@ -458,6 +458,15 @@ export function computeRechargeChargeUsd(amountUsd: number): number {
   return Number((safeNum(amountUsd) + fee).toFixed(2));
 }
 
+/**
+ * What a recharge brings to somebody who owes `owedCup` from one that was returned after they spent it
+ * (00860, TG-493): it covers that first, up to the whole recharge, and the rest reaches the wallet.
+ */
+export function splitRechargeCup(creditedCup: number, owedCup: number): { covers: number; arrives: number; stillOwed: number } {
+  const covers = Math.min(Math.max(safeNum(owedCup), 0), Math.max(safeNum(creditedCup), 0));
+  return { covers, arrives: safeNum(creditedCup) - covers, stillOwed: Math.max(safeNum(owedCup), 0) - covers };
+}
+
 export type RechargeAmountProblem = 'empty' | 'invalid' | 'too_low' | 'too_high';
 
 /**

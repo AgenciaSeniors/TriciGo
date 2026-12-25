@@ -221,8 +221,8 @@ import {
 } from '../ledger';
 
 describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () => {
-  const rows = readFileSync(join(__dirname, '../../../../supabase/tests/00778/kinds.psv'), 'utf8')
-    .split(/\r?\n/)
+  const rows = ['00778', '00860']
+    .flatMap((n) => readFileSync(join(__dirname, `../../../../supabase/tests/${n}/kinds.psv`), 'utf8').split(/\r?\n/))
     .filter((l) => l !== '' && !l.startsWith('#'))
     .map((l) => l.split('|'));
 

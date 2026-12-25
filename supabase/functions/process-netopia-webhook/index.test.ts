@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real process-netopia-webhook handler on the paid path. Replaced:
 //  - supabase-js (esm.sh): an in-memory payment_intents table and platform_config;
@@ -41,6 +41,8 @@ const db = vi.hoisted(() => ({
   rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   rpcError: null as { message: string } | null,
   rpcCommitsThenFails: false,
+  /** What process_recharge_payment / _refund leave in the row (00860). */
+  rpcWrites: {} as Record<string, unknown>,
 }));
 
 type Row = Record<string, unknown>;
@@ -123,10 +125,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       rpc: async (fn: string, args: Record<string, unknown>) => {
         db.rpcCalls.push({ fn, args });
-        if (fn !== 'process_recharge_payment') throw new Error(`unexpected rpc ${fn}`);
+        if (fn !== 'process_recharge_payment' && fn !== 'process_recharge_refund') throw new Error(`unexpected rpc ${fn}`);
         if (db.rpcError) return { data: null, error: db.rpcError };
         const intent = db.intents.get(String(args.p_payment_intent_id))!;
-        intent.status = 'completed';
+        intent.status = fn === 'process_recharge_refund' ? 'refunded' : 'completed';
+        Object.assign(intent, db.rpcWrites);
         if (db.rpcCommitsThenFails) return { data: null, error: { message: 'connection reset' } };
         return { data: 'txn-1', error: null };
       },
@@ -146,13 +149,14 @@ const ORDER = '8c1b25c4-9c44-4f05-b2a2-fa261f7611aa';
 const NTP = '525385531';
 const USER = '00000000-0000-4000-8000-0000000000aa';
 
-const net = vi.fn(async (input: unknown) => {
+const answers = async (input: unknown) => {
   const url = String(input);
   if (url.includes('/operation/status')) {
     return new Response(JSON.stringify({ payment: { status: 3 } }), { status: 200 });
   }
   return new Response('{}', { status: 200 });
-});
+};
+const net = vi.fn(answers);
 
 let handler: (req: Request) => Promise<Response>;
 
@@ -172,6 +176,7 @@ beforeEach(() => {
   db.rpcCalls = [];
   db.rpcError = null;
   db.rpcCommitsThenFails = false;
+  db.rpcWrites = {};
   net.mockClear();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -290,5 +295,38 @@ describe('process-netopia-webhook paid path', () => {
     expect(res.status).toBe(500);
     expect(credits()).toBe(1);
     expect(db.intents.get(ORDER)!.status).toBe('completed');
+  });
+
+  // TG-493: a recharge that covers an earlier one says so, and one that was returned says what is left.
+  describe('the notice to the person', () => {
+    afterEach(() => { net.mockImplementation(answers); });
+    const body = () => {
+      const push = (net.mock.calls as unknown as [unknown, RequestInit | undefined][]).find(([url]) => String(url).includes('/send-push'));
+      return JSON.parse(String(push?.[1]?.body)).body as string;
+    };
+
+    it.each([
+      [{}, 'Tu recarga de 15,400 CUP ha sido acreditada a tu wallet.'],
+      [{ recovers_cup: 0 }, 'Tu recarga de 15,400 CUP ha sido acreditada a tu wallet.'],
+      [{ recovers_cup: 3000 }, 'Tu recarga de 15,400 CUP ha sido acreditada a tu wallet. Se descontaron 3,000 CUP de una recarga anterior que se devolvió.'],
+    ])('of a credit that left %j', async (writes, text) => {
+      seed('pending');
+      db.rpcWrites = writes;
+      expect((await handler(paidIpn())).status).toBe(200);
+      expect(body()).toBe(text);
+    });
+
+    it.each([
+      [{ shortfall_cup: null }, 'Tu recarga de 15,400 CUP fue reembolsada. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
+      [{ shortfall_cup: 9000 }, 'Tu recarga de 15,400 CUP fue reembolsada. Ya habías usado 9,000 CUP: se descuentan de tu próxima recarga. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
+    ])('of a refund that left %j', async (writes, text) => {
+      seed('completed');
+      db.rpcWrites = writes;
+      net.mockImplementation(async (input: unknown) => new Response(
+        String(input).includes('/operation/status') ? JSON.stringify({ payment: { status: 8 } }) : '{}', { status: 200 }));
+      const res = await handler(paidIpn({ status: 8 }));
+      expect(res.status).toBe(200);
+      expect(body()).toBe(text);
+    });
   });
 });

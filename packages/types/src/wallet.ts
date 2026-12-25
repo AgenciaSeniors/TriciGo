@@ -158,7 +158,7 @@ export type WalletHistoryAccountKind = 'customer_cash' | 'tricicoin' | 'driver_c
 
 /** TG-122: kind of one wallet movement, as 00778 classifies it (mirrored in @tricigo/utils). */
 export type WalletMovementKind =
-  | 'recharge' | 'ride' | 'commission' | 'gift' | 'gift_reversal' | 'tip' | 'penalty'
+  | 'recharge' | 'recharge_recovery' | 'ride' | 'commission' | 'gift' | 'gift_reversal' | 'tip' | 'penalty'
   | 'bonus' | 'refund' | 'adjustment' | 'fx' | 'transfer' | 'insurance' | 'other';
 
 /** TG-122: the history filters. "all" shows every nonzero movement. */

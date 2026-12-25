@@ -82,6 +82,20 @@ export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
 }
 
 /**
+ * Thrown by createRechargeIntent when the person owes something from a recharge that was returned after they
+ * spent it, and the screen did not say that amount before paying (HTTP 409, TG-493). The screen shows
+ * `shortfallCup` and lets them press again.
+ */
+export interface RechargeShortfallNotShown extends Error {
+  code: 'recharge_shortfall';
+  shortfallCup: number;
+}
+
+export function isRechargeShortfallNotShown(err: unknown): err is RechargeShortfallNotShown {
+  return err instanceof Error && (err as RechargeShortfallNotShown).code === 'recharge_shortfall';
+}
+
+/**
  * The words of get_recharge_result (00736). 'canceled' (the payer canceled), 'declined' and 'closed'
  * mean that NETOPIA said the payment ended without a charge, and only after them may a page offer to
  * pay again. After
@@ -210,6 +224,20 @@ export const paymentService = {
   // ==================== RECHARGE INTENTS ====================
 
   /**
+   * TriciCoin that will come out of the caller's next recharge, to cover one that was returned after its
+   * balance was spent (00860, TG-493). Never throws, and 0 also when it could not be read: if there was
+   * something, createRechargeIntent says it before opening the payment.
+   */
+  async getRechargeShortfall(): Promise<number> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_recharge_shortfall');
+      return !error && typeof data === 'number' && data > 0 ? data : 0;
+    } catch {
+      return 0;
+    }
+  },
+
+  /**
    * Create a wallet recharge intent through a payment provider.
    * Provider-agnostic: routes to the `create-<provider>-payment-intent`
    * edge function. See docs/payment-processor/PAYMENT_PROVIDER_CONTRACT.md.
@@ -258,6 +286,7 @@ export const paymentService = {
           billing_country: req.billingCountry,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
+          shortfall_cup: req.shortfallCup,
           device_fingerprint: req.deviceFingerprint,
           return_url_base: req.returnUrl,
           language: req.language,
@@ -275,6 +304,12 @@ export const paymentService = {
     }
     if (!res.ok || !json.ok) {
       const errorMsg = json.detail ?? json.error ?? 'Failed to create recharge intent';
+      if (json.error === 'recharge_shortfall' && typeof json.shortfall_cup === 'number') {
+        const notShown = new Error(errorMsg) as RechargeShortfallNotShown;
+        notShown.code = 'recharge_shortfall';
+        notShown.shortfallCup = json.shortfall_cup;
+        throw notShown;
+      }
       logger.error('recharge_intent_failed', {
         provider: req.provider,
         userId: req.userId,
