@@ -555,6 +555,88 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, next, newAt, driver_id);
     expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
     expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
-    if (step) expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+    if (step) {
+      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+      // The badge names the same step: it said "Viaje en curso" from the moment of the accept.
+      expect(document.querySelector('.track-status-badge')?.textContent).toBe(web(step));
+    }
+  });
+});
+
+// TG-160: the driver's arrival request on /track/[id], answered with its UUID (00783).
+describe('the arrival request on /track/[id] (TG-160)', () => {
+  const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
+  const R = 'c0ffee00-1234-4abc-9def-0123456789ab';
+  const ask = (target: 'pickup' | 'destination', extra: Record<string, unknown> = {}) => ride({
+    status: target === 'pickup' ? 'driver_en_route' : 'in_progress', gps_override_requested_at: '2026-12-18T05:43:00Z',
+    gps_override_confirmed_at: null, gps_check_distance_m: 260, gps_override_request_id: Q, gps_override_target: target,
+    gps_override_rejection_id: null, gps_override_rejected_at: null, version: 10, ...extra,
+  });
+  const answers = () => calls('/rest/v1/rpc/rider_respond_driver_arrival');
+  const card = () => document.querySelector('[data-testid="arrival-request-card"]');
+
+  function serverAnswers() {
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', (req) => {
+      const b = req.body as { p_request_id: string; p_confirm: boolean; p_reverses_rejection_id: string | null };
+      if (b.p_request_id !== row.gps_override_request_id) return json({ error: 'request_changed' });
+      if (b.p_confirm && (row.gps_override_rejection_id ?? null) !== b.p_reverses_rejection_id) return json({ error: 'refusal_changed' });
+      const version = Number(row.version) + 1;
+      row = b.p_confirm
+        ? { ...row, gps_override_confirmed_at: '2026-12-18T05:44:00Z', version }
+        : { ...row, gps_override_rejection_id: R, gps_override_rejected_at: '2026-12-18T05:43:25Z', version };
+      return json({ request_id: b.p_request_id, target: row.gps_override_target, answer: b.p_confirm ? 'confirmed' : 'rejected',
+        rejection_id: row.gps_override_rejection_id, confirmed_at: row.gps_override_confirmed_at ?? null,
+        rejected_at: row.gps_override_rejected_at ?? null, ride_version: version });
+    });
+  }
+
+  it('pickup: the yes names request Q and closes the card; arrival asks nothing more', async () => {
+    row = ask('pickup');
+    serverAnswers();
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain(web('track.gps_check_title')));
+    await press(getButton(web('track.gps_check_yes')));
+    await waitFor(() => expect(card()).toBeNull());
+    expect(answers().map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_request_id: Q, p_confirm: true, p_reverses_rejection_id: null }]);
+    expect(calls('/rest/v1/rpc/rider_confirm_driver_arrival')).toHaveLength(0);
+  });
+
+  it('destination: a saved no is the server answer, and the yes reverses it by its UUID', async () => {
+    row = ask('destination');
+    serverAnswers();
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain(web('track.arrival_destination_title')));
+    // The destination no is its own text, never the pickup's "No lo veo".
+    expect(screenText()).not.toContain(web('track.gps_check_no'));
+    await press(getButton(web('track.arrival_destination_no')));
+    await waitFor(() => expect(screenText()).toContain(web('track.arrival_refusal_saved_destination')));
+    await press(getButton(web('track.arrival_destination_yes')));
+    await waitFor(() => expect(card()).toBeNull());
+    expect(answers().map((r) => r.body)).toEqual([
+      { p_ride_id: RIDE_ID, p_request_id: Q, p_confirm: false, p_reverses_rejection_id: null },
+      { p_ride_id: RIDE_ID, p_request_id: Q, p_confirm: true, p_reverses_rejection_id: R },
+    ]);
+  });
+
+  it('a failed no is not shown as saved', async () => {
+    row = ask('destination');
+    backend.onPath('/rest/v1/rpc/rider_respond_driver_arrival', () => json({ message: 'boom' }, { status: 500 }));
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain(web('track.arrival_destination_title')));
+    // The destination no is its own text, never the pickup's "No lo veo".
+    expect(screenText()).not.toContain(web('track.gps_check_no'));
+    await press(getButton(web('track.arrival_destination_no')));
+    await waitFor(() => expect(screenText()).toContain(web('track.arrival_answer_failed')));
+    expect(screenText()).not.toContain(web('track.arrival_refusal_saved_destination'));
+  });
+
+  it('without 00783 the no says it was not sent and calls nothing', async () => {
+    row = ride({ gps_override_requested_at: '2026-12-18T05:43:00Z', gps_override_confirmed_at: null, gps_check_distance_m: 260 });
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain(web('track.gps_check_title')));
+    await press(getButton(web('track.gps_check_no')));
+    await waitFor(() => expect(screenText()).toContain(web('track.arrival_no_not_sent')));
+    expect(answers()).toHaveLength(0);
+    expect(calls('/rest/v1/rpc/rider_confirm_driver_arrival')).toHaveLength(0);
   });
 });

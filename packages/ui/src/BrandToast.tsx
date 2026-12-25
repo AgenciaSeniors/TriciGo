@@ -5,7 +5,7 @@
 //
 // Without a config the library draws its own BaseToast: a white box with a light
 // blue bar for info (#87CEFA, off the brand palette) and grey second line text.
-// This keeps that box exactly (340 × 60, 5 px leading bar, one line of text1 and
+// This keeps the 340 × 60 box where it fits (5 px leading bar, one line of text1 and
 // one of text2 cut with "…", the whole toast is the touch target, no
 // accessibility role) and changes the colours:
 //
@@ -20,7 +20,7 @@
 //   before.
 //
 // The icon takes the space the default left padding had, so the text keeps the
-// same 285 px width and a long text is cut at the same point as before.
+// same 285 px width at full size and a long text is cut at the same point.
 // ============================================================
 
 import React from 'react';
@@ -129,6 +129,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 60,
     width: 340,
+    maxWidth: '100%', // Keep the leading accent inside a narrow window (TG-349).
     borderRadius: 6,
     borderWidth: 1,
     borderColor: BRAND_TOAST_COLORS.border,

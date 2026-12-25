@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Alert, useColorScheme } from 'react-native';
+import { View, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -17,6 +18,8 @@ import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
   validateVehicleFields,
+  liveFieldErrors,
+  VEHICLE_FIELD_KEYS,
   vehicleNumbers,
   isBicycleFields,
   type VehicleFieldsValue,
@@ -60,7 +63,7 @@ const INITIAL_DOCS: DocSlot[] = [
  */
 export default function AddVehicleScreen() {
   const { t } = useTranslation('driver');
-  const isDark = useColorScheme() === 'dark';
+  const isDark = usePageScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
 
@@ -114,6 +117,10 @@ export default function AddVehicleScreen() {
         });
     }
   };
+
+  // TG-337: a flagged field loses its error as soon as its value is right, also when an older
+  // "Enviar a revisión" writes its errors after the driver kept typing.
+  const shownErrors = liveFieldErrors(errors, validateVehicleFields(fields, t), VEHICLE_FIELD_KEYS);
 
   const updateFields = (patch: Partial<VehicleFieldsValue>) => {
     setFields((prev) => ({ ...prev, ...patch }));
@@ -207,7 +214,7 @@ export default function AddVehicleScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <View className="pt-4">
           <ProfileScreenHeader
@@ -218,7 +225,7 @@ export default function AddVehicleScreen() {
           <VehicleFields
             value={fields}
             onChange={updateFields}
-            errors={errors}
+            errors={shownErrors}
             choices={vehicleChoices(bicycleSupported)}
             typeLocked={saving}
           />
@@ -249,8 +256,8 @@ export default function AddVehicleScreen() {
               />
             ))}
 
-            {errors.photos ? (
-              <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{errors.photos}</Text>
+            {shownErrors.photos ? (
+              <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
             ) : null}
           </Card>
 

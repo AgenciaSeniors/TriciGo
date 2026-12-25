@@ -1,14 +1,17 @@
-// Coverage hub — lists the 16 Cuban provinces and links to each local landing
+// Coverage hub: lists the Cuban provinces and explains where the service runs (TG-124) and links to each local landing
 // page. Internal-linking hub for the /transporte/[provincia] pages; linked from
 // the footer and the home "Cobertura" section. Server-rendered + in the sitemap.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
+import { StoreButtons } from '@/components/ui/StoreButtons';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
 import { getAllProvinces } from '@/lib/coverage';
+import { COVERAGE_ANCHOR, COVERAGE_LINE, CUBA_DIVISION } from '@/lib/coverageClaim';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
@@ -19,12 +22,12 @@ export const revalidate = 600;
 export const metadata: Metadata = {
   title: { absolute: 'Transporte en Cuba con TriciGo: cobertura por provincia' },
   description:
-    'Pide triciclos, motos y autos con TriciGo en las 16 provincias de Cuba. Elige tu provincia y conoce el servicio de movilidad bajo demanda en tu zona.',
+    `Triciclos, motos y autos bajo demanda con TriciGo. ${COVERAGE_LINE} Elige tu provincia y mira cómo funciona el servicio en tu zona.`,
   alternates: { canonical: `${SITE}/transporte` },
   ...pageShareMetadata({
     title: 'Transporte en Cuba con TriciGo: cobertura por provincia',
     description:
-      'Triciclos, motos y autos bajo demanda en las 16 provincias de Cuba. Elige tu provincia.',
+      `Triciclos, motos y autos bajo demanda. ${COVERAGE_LINE} Elige tu provincia.`,
     url: `${SITE}/transporte`,
   }),
 };
@@ -43,14 +46,10 @@ export default async function TransporteHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Transporte en Cuba</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba' }]} />
 
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Transporte en Cuba con TriciGo
@@ -60,6 +59,23 @@ export default async function TransporteHubPage() {
         servicio de mensajería, ves el estimado antes de confirmar y sigues tu viaje en tiempo real.
         Elige tu provincia para ver cómo funciona el servicio bajo demanda en tu zona.
       </p>
+
+      {/* Where the service runs today, linked from the home FAQ (TG-124). */}
+      <section id={COVERAGE_ANCHOR} style={{ marginBottom: '2.5rem' }}>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+          Dónde funcionamos
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.6, marginBottom: '0.75rem' }}>
+          {COVERAGE_LINE} Ahí están casi todos los conductores y ahí se hacen casi todos los viajes.
+        </p>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.6 }}>
+          Cuba tiene {CUBA_DIVISION}. Fuera de La Habana el servicio está empezando y depende de que
+          haya conductores cerca. Antes de pedir, abre la app: te muestra si hay conductores en tu zona.
+        </p>
+        <div style={{ marginTop: '1.25rem' }}>
+          <StoreButtons align="start" />
+        </div>
+      </section>
 
       <TransportFares fares={fares} />
 
@@ -108,12 +124,10 @@ export default async function TransporteHubPage() {
         ? Mira cómo llegar a:
       </p>
       {/* One link per route, so each destination is its own target (TG-129). */}
-      <ul data-popular-routes style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: '0.95rem' }}>
+      <ul data-popular-routes className="link-list" style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
         {AIRPORT_ROUTES.map((r) => (
           <li key={r.slug}>
-            <Link href={`${AIRPORT.hubPath}/${r.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
-              {r.destino}
-            </Link>
+            <Link href={`${AIRPORT.hubPath}/${r.slug}`}>{r.destino}</Link>
           </li>
         ))}
       </ul>

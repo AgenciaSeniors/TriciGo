@@ -50,6 +50,9 @@ export default function NotificationsPage() {
   const [targetUserId, setTargetUserId] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [userResults, setUserResults] = useState<User[]>([]);
+  // TG-296: each edit, pick, audience change and close starts a new generation, so a late search
+  // answer or failure never touches newer state.
+  const searchGeneration = useRef(0);
   const [sending, setSending] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -109,20 +112,29 @@ export default function NotificationsPage() {
     setStatsRevision(value => value + 1);
   };
 
+  // Typing never keeps a recipient: only picking a result sets one (TG-296).
   const handleUserSearch = async (query: string) => {
+    const generation = ++searchGeneration.current;
     setUserSearch(query);
-    if (query.length < 2) {
-      setUserResults([]);
-      return;
-    }
+    setTargetUserId('');
+    setUserResults([]);
+    if (query.length < 2) return;
     try {
       // Server-side search (full_name + phone via ilike) so the whole user
       // base is reachable — not just the 10 most recent rows.
       const users = await adminService.getUsers(0, 10, { search: query });
-      setUserResults(users);
+      if (searchGeneration.current === generation) setUserResults(users);
     } catch {
-      setUserResults([]);
+      if (searchGeneration.current === generation) setUserResults([]);
     }
+  };
+
+  const pickUser = (u: User) => {
+    searchGeneration.current++;
+    setTargetUserId(u.id);
+    setUserSearch(u.full_name || u.phone || u.id);
+    setUserResults([]);
+    setFormErrors(({ target: _t, ...rest }) => rest);
   };
 
   const validateForm = () => {
@@ -137,6 +149,7 @@ export default function NotificationsPage() {
   };
 
   const closeCompose = () => {
+    searchGeneration.current++;
     setComposeOpen(false);
     setTargetType('');
     setTitle('');
@@ -293,7 +306,7 @@ export default function NotificationsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('notifications.page_eyebrow', { defaultValue: 'Contenido · push' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('notifications.title', { defaultValue: 'Notificaciones' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -330,9 +343,11 @@ export default function NotificationsPage() {
                 aria-label={t('notifications.field_audience', { defaultValue: 'Audiencia' })}
                 value={targetType}
                 onChange={(e) => {
+                  searchGeneration.current++;
                   setTargetType(e.target.value as typeof targetType);
                   setTargetUserId('');
                   setUserSearch('');
+                  setUserResults([]);
                   setFormErrors(({ target: _t, audience: _a, ...rest }) => rest);
                 }}
                 className={errorInputCls(!!formErrors.audience)}
@@ -369,11 +384,7 @@ export default function NotificationsPage() {
                       <button
                         key={u.id}
                         type="button"
-                        onClick={() => {
-                          setTargetUserId(u.id);
-                          setUserSearch(u.full_name || u.phone || u.id);
-                          setUserResults([]);
-                        }}
+                        onClick={() => pickUser(u)}
                         className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-[12.5px] last:border-b-0 hover:bg-surface-sunken"
                       >
                         <span className="truncate">{u.full_name || t('notifications.unavailable')}</span>

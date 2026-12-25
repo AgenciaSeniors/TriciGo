@@ -1,0 +1,180 @@
+// ============================================================
+// Web /track/[id]: a stop that makes the trip longer than 50 km is not added,
+// and the page says why (TG-397). The limit did not count the stops.
+//
+// The real page and services over a fake backend. The map is left out and the
+// address search gives the stop of each case.
+// ============================================================
+
+import type { ReactNode } from 'react';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+
+const RIDER_ID = '11111111-1111-4111-8111-111111111111';
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
+  useParams: () => ({ id: '33333333-3333-4333-8333-333333333333' }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/track/33333333-3333-4333-8333-333333333333',
+}));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
+vi.mock('next/dynamic', () => ({ default: () => () => null }));
+vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
+
+type Stop = { address: string; latitude: number; longitude: number };
+const chosen = vi.hoisted(() => ({ stop: null as unknown }));
+vi.mock('@/components/AddressAutocomplete', () => ({
+  AddressAutocomplete: (props: { onSelect: (stop: Stop) => void }) => (
+    <button type="button" onClick={() => props.onSelect(chosen.stop as Stop)}>Elegir la parada</button>
+  ),
+}));
+
+import TrackRidePage from '@/app/track/[id]/page';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const TOO_FAR = 'Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.';
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  vi.stubGlobal('alert', vi.fn());
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 }));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+    id: RIDE_ID, customer_id: RIDER_ID, driver_id: '22222222-2222-4222-8222-222222222222', status: 'in_progress',
+    service_type: 'moto_standard', ride_mode: 'passenger', payment_method: 'cash',
+    pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Vedado',
+    pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
+    estimated_fare_cup: 1250, estimated_fare_trc: 1250, discount_amount_cup: 0, estimated_distance_m: 2600,
+    estimated_duration_s: 1380, surge_multiplier: 1, created_at: new Date().toISOString(), canceled_at: null,
+    share_token: null, is_scheduled: false, scheduled_at: null,
+  }]));
+  await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+async function choose(stop: Stop) {
+  chosen.stop = stop;
+  await renderScreen(TrackRidePage);
+  await press(await waitFor(() => getButton('Agregar parada')));
+  await press(getButton('Elegir la parada'));
+}
+
+it('says why a far stop cannot be added and does not ask to confirm it', async () => {
+  await choose({ address: 'Varadero', latitude: 23.1557, longitude: -81.2442 });
+  await waitFor(() => expect(window.alert).toHaveBeenCalledWith(TOO_FAR));
+  expect(screenText()).not.toContain('Varadero');
+  expect(backend.requests.some((r) => r.path.includes('estimate_waypoint_surcharge_preview'))).toBe(false);
+});
+
+it('still asks to confirm a near stop', async () => {
+  await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+  await waitFor(() => expect(screenText()).toContain('Parque Trillo'));
+  expect(window.alert).not.toHaveBeenCalled();
+});
+
+// The list of stops loads on its own and can come after the preview (review of #2038, B1). To the
+// Cojímar stop alone the ride is 18 km. With the Guanabo stop it already had, 52 km.
+describe('a stop the ride already had, unknown to the page when the new one was chosen', () => {
+  const COJIMAR = { address: 'Cojímar', latitude: 23.1597, longitude: -82.296 };
+  const GUANABO = { id: 'aaaaaaaa-0000-4000-8000-000000000001', address: 'Guanabo', sort_order: 1, arrived_at: null, departed_at: null, latitude: 23.1716, longitude: -82.1287 };
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  let answerStops: (response: Response) => void;
+
+  beforeEach(() => {
+    const answer = new Promise<Response>((resolve) => { answerStops = resolve; });
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', async () => (await answer).clone());
+  });
+
+  const confirm = () => getButton('Confirmar parada');
+  async function chooseCojimar() {
+    await choose(COJIMAR);
+    await waitFor(confirm);
+  }
+  async function expectRefused() {
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(TOO_FAR));
+    expect(inserts()).toHaveLength(0);
+    // The stop chosen is still there, to change it.
+    expect(isDisabled(confirm())).toBe(false);
+    expect(screenText()).toContain('Cojímar');
+  }
+
+  it('is counted when it loads before confirming', async () => {
+    await chooseCojimar();
+    await act(async () => { answerStops(json([GUANABO])); });
+    await press(confirm());
+    await expectRefused();
+  });
+
+  it('is waited for when it has not loaded yet', async () => {
+    await chooseCojimar();
+    await press(confirm());
+    expect(inserts()).toHaveLength(0);
+    await act(async () => { answerStops(json([GUANABO])); });
+    await expectRefused();
+  });
+
+  it('adds nothing while the stops cannot be read', async () => {
+    await chooseCojimar();
+    await act(async () => { answerStops(json({ message: 'boom' }, { status: 500 })); });
+    await press(confirm());
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('No se pudo agregar la parada. Intenta de nuevo.'));
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('does not get in the way of a stop that fits', async () => {
+    backend.onPath('/rest/v1/ride_waypoints', (req) => json({ ...(req.body as object), id: 'aaaaaaaa-0000-4000-8000-000000000002' }, { status: 201 }));
+    await chooseCojimar();
+    await act(async () => { answerStops(json([])); });
+    await press(confirm());
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ sort_order: 1, address: 'Cojímar' });
+    expect(window.alert).not.toHaveBeenCalled();
+  });
+});
+
+// TG-353, cross-review r9 (R1): the minutes a stop adds count from the ones the trip shows. A car trip
+// of 6000 m (914 s) that support moved to a triciclo keeps its 914 s, and with a 1 km stop the server
+// sets the triciclo's minutes for 7000 m (26): 10 more, not the 4 of the triciclo's own 6000 m.
+describe('the minutes a stop adds', () => {
+  function rideWith(durationS: number, extraKm = 1) {
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: extraKm, extra_fare_cup: extraKm > 0 ? 300 : 0, new_total_cup: 1550 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      id: RIDE_ID, customer_id: RIDER_ID, driver_id: '22222222-2222-4222-8222-222222222222', status: 'in_progress',
+      service_type: 'triciclo_basico', ride_mode: 'passenger', payment_method: 'cash',
+      pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Vedado',
+      pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
+      estimated_fare_cup: 1250, estimated_fare_trc: 1250, discount_amount_cup: 0, estimated_distance_m: 6000,
+      estimated_duration_s: durationS, surge_multiplier: 1, created_at: new Date().toISOString(), canceled_at: null,
+      share_token: null, is_scheduled: false, scheduled_at: null,
+    }]));
+  }
+
+  it('count from the minutes stored after a service change', async () => {
+    rideWith(914);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('+10 min'));
+  });
+
+  it('count from the vehicle minutes the trip already has', async () => {
+    rideWith(1320);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('+4 min'));
+  });
+
+  it('add nothing for a stop on the way, which keeps the stored minutes (cross-review r10, R1)', async () => {
+    rideWith(914, 0);
+    await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+    await waitFor(() => expect(screenText()).toContain('Parque Trillo'));
+    await waitFor(() => expect(screenText()).toContain('+0 min'));
+  });
+});

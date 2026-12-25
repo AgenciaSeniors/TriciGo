@@ -65,6 +65,14 @@ export function isPostgrestTransportError(error: { code?: string; message?: stri
   return /Network request failed|Failed to fetch|Load failed|NetworkError|AbortError|FetchError/i.test(error.message ?? '');
 }
 
+/**
+ * TG-357: getLocalFareEstimate refused a trip longer than the longest ride TriciGo prices
+ * (RIDE_CONFIG.MAX_DISTANCE_M). Trying again cannot change it; getErrorMessage says what to change.
+ */
+export function isRideTooFarError(err: unknown): boolean {
+  return err instanceof AppError && err.code === 'RIDE_TOO_FAR';
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'Access denied') {
     super(message, 'FORBIDDEN', 403);

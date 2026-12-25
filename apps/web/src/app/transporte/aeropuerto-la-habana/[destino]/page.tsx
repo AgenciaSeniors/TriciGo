@@ -1,20 +1,24 @@
 // Per-destination airport transfer page (e.g. /transporte/aeropuerto-la-habana/vedado).
 // Targets "taxi del aeropuerto de La Habana al <destino>" — high transactional
-// intent. Honest pricing (orientative only). Service + BreadcrumbList JSON-LD.
+// intent. Honest pricing: the measured trip to one named place, by hour, and the
+// estimate of the real address before confirming. Service + BreadcrumbList JSON-LD.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { AirportFares } from '@/components/AirportFares';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
-import { AIRPORT, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { AIRPORT, AIRPORT_ROUTES, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
 
-// Hourly, like the list of published posts it reads (lib/blog-server.ts).
-export const revalidate = 3600;
+// Every 10 minutes, like the prices it shows (lib/public-fares-server.ts).
+export const revalidate = 600;
 // The list is complete: Next answers any other address with the whole 404 page.
 // notFound() alone would send its HTML empty (src/middleware.ts).
 export const dynamicParams = false;
@@ -49,8 +53,9 @@ export default async function AirportRoutePage({
   const { destino } = await params;
   const r = getRouteBySlug(destino);
   if (!r) notFound();
+  const otherRoutes = AIRPORT_ROUTES.filter(route => route.slug !== r.slug);
   // The guide is linked only while it is published (TG-16).
-  const published = await getPublishedSlugsServer();
+  const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
 
   const url = `${SITE}${AIRPORT.hubPath}/${r.slug}`;
 
@@ -62,7 +67,8 @@ export default async function AirportRoutePage({
     description: r.intro,
     provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
-    offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
+    // No price here: the one of the page is an example. Only a driver accepting the request confirms pickup.
+    offers: { '@type': 'Offer', priceCurrency: 'CUP' },
   };
 
   const breadcrumbJsonLd = {
@@ -77,27 +83,21 @@ export default async function AirportRoutePage({
   };
 
   return (
-    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
+    <main className="transport-hub" style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <Link href={AIRPORT.hubPath} style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Aeropuerto de La Habana</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
-        <span style={{ color: 'var(--text-secondary)' }}>{r.destino}</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Transporte en Cuba', href: '/transporte' }, { name: 'Aeropuerto de La Habana', href: AIRPORT.hubPath }, { name: r.destino }]} />
 
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
         Del aeropuerto de La Habana a {r.destino}
       </h1>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>{r.distancia}</p>
 
-      <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
-        {r.intro}
+      {/* What it costs and the button go first; the advice for the destination, after. */}
+      <AirportFares fares={fares} trip={r.trip} />
+      <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
+        {AIRPORT.bookingNote}
       </p>
 
       <Link
@@ -117,6 +117,9 @@ export default async function AirportRoutePage({
         Pedir mi viaje
       </Link>
 
+      <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.25rem' }}>
+        {r.intro}
+      </p>
       {r.bodyParagraphs.map((para, i) => (
         <p
           key={i}
@@ -140,7 +143,7 @@ export default async function AirportRoutePage({
           Pide tu viaje a {r.destino}
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
-          Mira el precio en CUP antes de confirmar y paga sin tarjeta extranjera.
+          Revisa el estimado en CUP antes de confirmar. Puedes pagar en efectivo o con TriciCoin.
         </p>
         <Link
           href="/book"
@@ -149,6 +152,26 @@ export default async function AirportRoutePage({
           Pedir mi viaje
         </Link>
       </div>
+
+      {otherRoutes.length > 0 && (
+        <section aria-labelledby="other-airport-routes" style={{ marginTop: '2rem' }}>
+          <h2 id="other-airport-routes" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            Otros destinos desde el aeropuerto
+          </h2>
+          <ul style={{ listStyle: 'none', margin: '0.5rem 0 0', padding: 0 }}>
+            {otherRoutes.map(route => (
+              <li key={route.slug}>
+                <Link
+                  href={`${AIRPORT.hubPath}/${route.slug}`}
+                  style={{ display: 'inline-block', padding: '0.75rem 0', color: 'var(--primary-text)' }}
+                >
+                  {route.destino}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
         Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)' }}>taxi del aeropuerto de La Habana</Link>

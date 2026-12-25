@@ -13,10 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Notifications from 'expo-notifications';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
@@ -40,6 +42,25 @@ vi.mock('@/hooks/useNotifications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useNotifications')>()),
   registerPushTokenForUser: register,
 }));
+
+// What reaches the native Switch: react-native-web drops the hint (TG-335).
+const nativeSwitch = vi.hoisted(() => new Map<string, { hint?: string; value?: boolean; disabled?: boolean }>());
+vi.mock('react-native', async (original) => {
+  const rn = await original<typeof import('react-native')>();
+  return {
+    ...rn,
+    Switch: (props: import('react-native').SwitchProps) => {
+      if (props.accessibilityLabel) {
+        nativeSwitch.set(props.accessibilityLabel, {
+          hint: props.accessibilityHint,
+          value: props.value,
+          disabled: props.disabled ?? undefined,
+        });
+      }
+      return <rn.Switch {...props} />;
+    },
+  };
+});
 
 let backend: FakeSupabase;
 
@@ -269,6 +290,63 @@ describe('rider settings: Eliminar cuenta', () => {
     const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
     await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
     expect(deletions()).toHaveLength(1);
+    expect(deletions()[0]!.body).toEqual({});
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Apple wants its permission revoked when the account is deleted: the server needs a code of Apple's sheet.
+describe('rider settings: Eliminar cuenta, for an account with Apple', () => {
+  const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+  type AlertButton = { style?: string; onPress?: () => void };
+
+  /** Taps "Eliminar cuenta" and confirms. Does not wait for the deletion: the Apple step can stop it. */
+  async function confirmDeletion(apple = 'revoked') {
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true, apple }));
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers: ['phone', 'apple'] });
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+  }
+  async function tapInAlert(style: string) {
+    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as AlertButton[];
+    await act(async () => void buttons.find((b) => b.style === style)!.onPress!());
+    await flush();
+  }
+
+  it('sends the code of the Apple sheet, with no other question', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion();
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'client' } });
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how to remove TriciGo from Apple when the server could not', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion('failed');
+    await waitFor(() => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_after')), 3000);
+    expect(deletions()).toHaveLength(1);
+  });
+
+  it('without a code, says how to remove TriciGo from Apple, and deletes only if confirmed', async () => {
+    await confirmDeletion();
+    await waitFor(
+      () => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_msg'), expect.any(Array), expect.any(Object)),
+      3000,
+    );
+    await tapInAlert('cancel');
+    expect(deletions()).toHaveLength(0);
+
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(4), 3000);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({});
   });
 });
 
@@ -384,6 +462,95 @@ describe('rider notification categories', () => {
   const stored = (name: string) => AsyncStorage.getItem(`@tricigo/notif_${name}`);
   const writes = () => backend.requests.filter(r => r.method === 'PATCH');
 
+  const promos = () => control('promos');
+  const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
+
+  async function expectPromos(enabled: boolean) {
+    await flush();
+    expect({ checked: promos().checked, stored: await stored('promos') })
+      .toEqual({ checked: enabled, stored: String(enabled) });
+  }
+
+  // TG-181: release each PATCH independently of the order of the taps.
+  async function startPromoChanges(initial: boolean, count: number) {
+    const replies: ((response: Response) => void)[] = [];
+    backend.onPath(read, () => json({ ...allOn, promotions: initial }));
+    backend.onPath(update, ({ body }) => {
+      if (body && typeof body === 'object' && 'promotions' in body) {
+        return new Promise<Response>(resolve => { replies.push(resolve); });
+      }
+      return json(body);
+    });
+    await renderScreen(SettingsScreen);
+    await expectPromos(initial);
+    for (let i = 0; i < count; i++) await toggle(promos());
+    expect(replies).toHaveLength(count);
+    return async (index: number, response: Response) => {
+      await act(async () => replies[index]!(response));
+      await flush();
+    };
+  }
+
+  it.each([true, false])('ignores a late failure after two successful saves starting at %s', async (initial) => {
+    const reply = await startPromoChanges(initial, 3);
+    await toggle(control('rides'));
+    await reply(1, json({ promotions: initial }));
+    await reply(2, json({ promotions: !initial }));
+    await reply(0, unavailable());
+    await expectPromos(!initial);
+    expect(control('rides').checked).toBe(false);
+    expect(await stored('rides')).toBe('false');
+  });
+
+  it('keeps the first save when it succeeds after the second fails', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+  });
+
+  it('keeps the second save when the third fails and the first succeeds last', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(2, unavailable());
+    await expectPromos(true);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when both saves fail in reverse order', async () => {
+    const reply = await startPromoChanges(true, 2);
+    await reply(1, unavailable());
+    await expectPromos(false);
+    await reply(0, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the last confirmed choice when the next two saves fail', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(0, json({ promotions: false }));
+    await reply(1, unavailable());
+    await reply(2, unavailable());
+    await expectPromos(false);
+  });
+
+  it('rolls back to the newer success even if an older success arrives later', async () => {
+    const reply = await startPromoChanges(true, 3);
+    await reply(1, json({ promotions: true }));
+    await reply(0, json({ promotions: false }));
+    await expectPromos(false);
+    await reply(2, unavailable());
+    await expectPromos(true);
+  });
+
+  it('restores the opening value when neither save succeeds', async () => {
+    const reply = await startPromoChanges(false, 2);
+    await reply(0, unavailable());
+    await reply(1, unavailable());
+    await expectPromos(false);
+  });
+
   it.each(categories)('turning off %s only changes %s for the current rider', async (name, column) => {
     backend.onPath(read, () => json(allOn));
     backend.onPath(update, () => json({ ...allOn, [column]: false }));
@@ -445,5 +612,84 @@ describe('rider notification categories', () => {
     expect(await stored('promos')).toBe('false');
     expect(control('wallet').checked).toBe(true);
     expect(await stored('wallet')).toBe('true');
+  });
+});
+
+// TG-335: a passenger focusing a switch did not hear the explanation written
+// next to it, nor why the phone blocks notifications.
+describe('rider settings: switch hints', () => {
+  let backToFront: () => Promise<void>;
+  beforeEach(() => {
+    nativeSwitch.clear();
+    const listeners = new Set<(state: string) => void>();
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    }) as never);
+    backToFront = async () => {
+      await act(async () => listeners.forEach((listener) => listener('active')));
+      await flush();
+    };
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez', marketing_opt_in: true } as never,
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const text = (key: string) => i18n.t(key, { ns: 'common' });
+  const native = (key: string) => {
+    const got = nativeSwitch.get(text(key));
+    if (!got) throw new Error(`no native switch named ${text(key)}`);
+    return got;
+  };
+
+  /** The visible explanation is on screen and is also the switch's hint; the state matches the control. */
+  function expectHint(labelKey: string, hintKey: string) {
+    expect(screenText()).toContain(text(hintKey));
+    expect(native(labelKey).hint).toBe(text(hintKey));
+    const sw = getSwitch(text(labelKey));
+    expect(native(labelKey).value).toBe(sw.checked);
+    expect(!!native(labelKey).disabled).toBe(sw.disabled);
+  }
+
+  it.each(['es', 'en', 'pt'])('every switch with an explanation carries it as its hint in %s', async (lang) => {
+    await i18n.changeLanguage(lang);
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    await flush();
+
+    expectHint('profile.notifications_toggle', 'profile.notif_phone_off');
+    expectHint('profile.map_detail', 'profile.map_detail_desc');
+    expectHint('profile.notif_sms', 'profile.notif_sms_desc');
+    expectHint('profile.marketing_settings_title', 'profile.marketing_settings_subtitle');
+  });
+
+  it('drops the blocked warning when the permission comes back, and brings it back when it goes', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    await flush();
+    expect(native('profile.notifications_toggle').hint).toBe(text('profile.notif_phone_off'));
+
+    phoneSays('granted');
+    await backToFront();
+    expect(getSwitch(text('profile.notifications_toggle')).checked).toBe(true);
+    expect(native('profile.notifications_toggle').hint).toBeUndefined();
+    expect(native('profile.notifications_toggle').value).toBe(true);
+    // An ordinary category has no explanation, so no hint.
+    expect(native('profile.notif_rides').hint).toBeUndefined();
+
+    phoneSays('denied');
+    await backToFront();
+    expect(native('profile.notifications_toggle').hint).toBe(text('profile.notif_phone_off'));
+  });
+
+  it('has no email row, and so no hint, while the consent is unknown', async () => {
+    useAuthStore.setState({
+      user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez' } as never,
+    });
+    await renderScreen(SettingsScreen);
+    await flush();
+    expect(nativeSwitch.has(text('profile.marketing_settings_title'))).toBe(false);
+    expect(native('profile.notifications_toggle').hint).toBeUndefined();
   });
 });

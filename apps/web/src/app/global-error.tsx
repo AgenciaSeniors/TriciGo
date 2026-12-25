@@ -7,7 +7,7 @@ import en from '@tricigo/i18n/locales/en/global-error.json';
 import pt from '@tricigo/i18n/locales/pt/global-error.json';
 import { readSavedLanguage } from '@/lib/webLanguageStorage';
 import { useResolvedTheme } from '@/lib/webTheme';
-import { montserrat } from './webFonts';
+import { inter } from './webFonts';
 
 // This document replaces the layout. Neither its CSS nor the language
 // provider is guaranteed to be available, even when the browser is online.
@@ -41,7 +41,7 @@ export default function GlobalError({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body
-        className={montserrat.className}
+        className={inter.className}
         style={{
           margin: 0,
           backgroundColor: dark ? '#0d0d1a' : '#fff',
@@ -56,11 +56,13 @@ export default function GlobalError({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '2rem',
+            paddingBlock: '2rem',
+            paddingInline: 'min(5vw, 2rem)',
+            overflowWrap: 'anywhere',
             textAlign: 'center',
           }}
         >
-          <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 1rem' }}>
+          <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, margin: '0 0 1rem' }}>
             {copy.title}
           </h1>
           <p role="alert" style={{ color: dark ? '#a0a0a0' : '#666', margin: '0 0 2rem', lineHeight: 1.5 }}>
@@ -68,14 +70,15 @@ export default function GlobalError({
           </p>
           <button
             type="button"
-            className={montserrat.className}
+            className={inter.className}
             onClick={reset}
             style={{
               background: dark ? '#FF6D38' : '#FF4D00',
               color: '#000',
               minHeight: 48,
               border: 'none',
-              padding: '0.75rem 2rem',
+              paddingBlock: '0.75rem',
+              paddingInline: 'min(5vw, 2rem)',
               borderRadius: '0.5rem',
               fontSize: '1rem',
               fontWeight: 600,

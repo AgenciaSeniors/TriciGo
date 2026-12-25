@@ -8,6 +8,11 @@
 
 import type { DocumentType, VehicleType } from '@tricigo/types';
 
+// These rows belong to a particular vehicle, even when it is inactive (00745).
+export function isVehicleDocument(type: string): boolean {
+  return type === 'vehicle_registration' || type === 'vehicle_photo' || type === 'operating_license';
+}
+
 const MOTOR_VEHICLE_DOCUMENTS: readonly DocumentType[] = [
   'national_id',
   'drivers_license',

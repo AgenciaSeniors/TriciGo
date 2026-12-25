@@ -1,41 +1,38 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
-import { deviceService, authService, type KnownDevice } from '@tricigo/api';
+import { useEffect, useRef, useState } from 'react';
+import { authService, deviceService, type KnownDevice } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { describeUserAgent, getWebDeviceId } from '@/lib/webDevice';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FormMessage } from '@/components/FormField';
+import { WebErrorState } from '@/components/WebErrorState';
+import { WebSkeletonRows } from '@/components/WebSkeleton';
+import { AccountPage } from '@/components/ui/AccountPage';
+import { Badge } from '@/components/ui/Badge';
+import { Button, IconButton } from '@/components/ui/Button';
+import { List, Row } from '@/components/ui/Group';
+import { CardMessage } from '@/components/ui/StateMessage';
+import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate } from '@/lib/profileDate';
+import { useRead } from '@/lib/useRead';
+import { useSessionUserId } from '@/lib/useSessionUserId';
+import { describeUserAgent, getWebDeviceId } from '@/lib/webDevice';
+
+const PLATFORMS: Record<string, string> = { android: 'Android', ios: 'iOS' };
 
 export default function DevicesPage() {
   const { t, i18n } = useTranslation();
-  const [devices, setDevices] = useState<KnownDevice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
-  const [loggingOut, setLoggingOut] = useState(false);
+  const { userId } = useSessionUserId();
+  const devices = useRead(userId, () => deviceService.listMyDevices(), { refresh: true });
+  const [thisBrowser, setThisBrowser] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
+  // The removed row leaves the page with the focus in it.
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
-    setCurrentDeviceId(getWebDeviceId());
-  }, []);
-
-  const loadDevices = useCallback(async () => {
-    setLoading(true);
-    try {
-      const rows = await deviceService.listMyDevices();
-      setDevices(rows);
-      setError(false);
-    } catch (err) {
-      console.error('Error loading devices:', err);
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadDevices();
-  }, [loadDevices]);
+  useEffect(() => { setThisBrowser(getWebDeviceId()); }, []);
 
   function browserLabel(userAgent: string | null): string {
     const { browser, system } = describeUserAgent(userAgent);
@@ -44,25 +41,53 @@ export default function DevicesPage() {
   }
 
   // A browser registers its user agent as the model: show "Chrome en Windows".
-  function deviceLabel(device: KnownDevice): string {
+  function nameOf(device: KnownDevice): string {
     if (device.platform === 'web') return browserLabel(device.model);
-    return [device.model, device.platform].filter(Boolean).join(' · ') || t('devices.unknown');
+    return device.model || PLATFORMS[device.platform ?? ''] || t('devices.unknown');
+  }
+
+  function detailOf(device: KnownDevice): string {
+    const system = device.platform === 'web' ? null : [PLATFORMS[device.platform ?? ''], device.os_version].filter(Boolean).join(' ');
+    const seen = t('devices.last_seen', {
+      when: formatProfileDate(device.last_seen_at, i18n.language, {
+        day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+      }),
+    });
+    return [system, seen].filter(Boolean).join(' · ');
   }
 
   async function handleRevoke(device: KnownDevice) {
-    if (!confirm(t('web.revoke_device_confirm', { device: deviceLabel(device) }))) return;
+    const sure = await confirm({
+      title: t('devices.revoke_confirm_title'),
+      message: t('web.revoke_device_confirm', { device: nameOf(device) }),
+      confirmLabel: t('devices.revoke'),
+      destructive: true,
+    });
+    if (!sure) return;
+    setActionError(null);
+    setRemoving(device.id);
     try {
       await deviceService.revokeDevice(device.id);
-      await loadDevices();
+      devices.change((now) => now.filter((other) => other.id !== device.id));
+      titleRef.current?.focus();
     } catch (err) {
       console.error('Error revoking device:', err);
-      alert(t('devices.revoke_error'));
+      setActionError(t('devices.revoke_error'));
+    } finally {
+      setRemoving(null);
     }
   }
 
   async function handleSignOutAll() {
-    if (!confirm(t('web.sign_out_all_confirm'))) return;
-    setLoggingOut(true);
+    const sure = await confirm({
+      title: t('devices.sign_out_all_confirm_title'),
+      message: t('web.sign_out_all_confirm'),
+      confirmLabel: t('devices.sign_out_all_button'),
+      destructive: true,
+    });
+    if (!sure) return;
+    setActionError(null);
+    setLeaving(true);
     try {
       // Global scope: this is the one action where the user explicitly
       // asked to end sessions everywhere. The plain `signOut()` is
@@ -71,183 +96,62 @@ export default function DevicesPage() {
     } catch (err) {
       // Leaving here would read as done while the other sessions stay open.
       console.error('Error signing out everywhere:', err);
-      setLoggingOut(false);
-      alert(t('web.sign_out_all_error'));
+      setLeaving(false);
+      setActionError(t('web.sign_out_all_error'));
       return;
     }
     window.location.href = '/';
   }
 
-  const DeleteIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
-    </svg>
-  );
-
-  const DeviceIcon = () => (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
-      <line x1="12" y1="18" x2="12.01" y2="18" />
-    </svg>
-  );
-
+  const list = devices.data;
   return (
-    <main style={{ maxWidth: 480, margin: '0 auto', padding: '2rem 1rem', background: 'var(--bg-card)', minHeight: '100vh' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '1.5rem' }}>
-        <Link href="/profile" aria-label={t('back', { defaultValue: 'Volver' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
-          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="15 18 9 12 15 6" />
-          </svg>
-        </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('devices.title')}</h1>
-      </div>
-
-      <p style={{ fontSize: '0.85rem', color: 'var(--text-tertiary)', margin: '0 0 1.5rem' }}>
-        {t('web.devices_subtitle')}
-      </p>
-
-      {loading ? (
-        <p style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '2rem 0' }}>
-          {t('web.loading_devices')}
-        </p>
-      ) : error ? (
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          padding: '2rem 1.25rem',
-          textAlign: 'center',
-          marginBottom: '1.5rem',
-        }}>
-          <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', margin: '0 0 1rem' }}>
-            {t('devices.error_title')}
-          </p>
-          <button
-            onClick={loadDevices}
-            style={{
-              padding: '0.65rem 1.25rem', background: 'transparent', color: 'var(--primary-text)',
-              border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
-            }}
-          >
-            {t('retry')}
-          </button>
-        </div>
-      ) : devices.length === 0 ? (
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          padding: '2rem 1.25rem',
-          textAlign: 'center',
-          marginBottom: '1.5rem',
-        }}>
-          <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', margin: 0 }}>
-            {t('devices.empty')}
-          </p>
-        </div>
+    <AccountPage title={t('devices.title')} lead={t('web.devices_subtitle')} titleRef={titleRef}>
+      {dialog}
+      {devices.failed ? (
+        <WebErrorState title={t('web:account.devices_load_error')} description={t('devices.error_desc')} onRetry={devices.reload} retrying={devices.busy} />
+      ) : !list ? (
+        <WebSkeletonRows count={3} />
+      ) : list.length === 0 ? (
+        <CardMessage>{t('devices.empty')}</CardMessage>
       ) : (
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          overflow: 'hidden',
-          marginBottom: '1.5rem',
-        }}>
-          {devices.map((device, index) => {
-            const title = deviceLabel(device);
-            const isCurrent = currentDeviceId != null && device.device_id === currentDeviceId;
+        <List>
+          {list.map((device) => {
+            const name = nameOf(device);
+            const current = thisBrowser !== null && device.device_id === thisBrowser;
             return (
-              <div
+              <Row
                 key={device.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  padding: '1rem 1.25rem',
-                  borderBottom: index < devices.length - 1 ? '1px solid var(--border-light)' : 'none',
-                }}
-              >
-                <div style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: '50%',
-                  background: 'var(--bg-page)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: '1rem',
-                  color: 'var(--primary-text)',
-                  flexShrink: 0,
-                }}>
-                  <DeviceIcon />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{title}</p>
-                    {isCurrent && (
-                      <span style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 600,
-                        color: 'var(--primary-text)',
-                        background: 'rgba(255,77,0,0.1)',
-                        borderRadius: '0.4rem',
-                        padding: '0.1rem 0.45rem',
-                        flexShrink: 0,
-                      }}>
-                        {t('devices.this_device')}
-                      </span>
-                    )}
-                  </div>
-                  {device.os_version && device.platform !== 'web' && (
-                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{device.os_version}</p>
-                  )}
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    {t('devices.last_seen', {
-                      when: formatProfileDate(device.last_seen_at, i18n.language, {
-                        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-                      }),
-                    })}
-                  </p>
-                </div>
-                <button
-                  onClick={() => handleRevoke(device)}
-                  aria-label={`${t('devices.revoke')}: ${title}`}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', flexShrink: 0 }}
-                >
-                  <DeleteIcon />
-                </button>
-              </div>
+                icon={device.platform === 'web' ? 'monitor' : 'phone'}
+                title={name}
+                detail={detailOf(device)}
+                state={current && <Badge tone="orange">{t('devices.this_device')}</Badge>}
+                end={
+                  <IconButton
+                    icon="trash"
+                    label={`${t('devices.revoke')}: ${name}`}
+                    busy={removing !== null}
+                    onClick={() => { void handleRevoke(device); }}
+                  />
+                }
+              />
             );
           })}
-        </div>
+        </List>
       )}
 
-      {!loading && !error && currentDeviceId && !devices.some((d) => d.device_id === currentDeviceId) && (
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 1.5rem' }}>
+      {list && thisBrowser && !list.some((device) => device.device_id === thisBrowser) && (
+        <p className={styles.groupNote}>
           {t('web.devices_this_browser_unlisted', { browser: browserLabel(navigator.userAgent) })}
         </p>
       )}
 
-      {/* Sign out everywhere */}
-      <button
-        onClick={handleSignOutAll}
-        disabled={loggingOut}
-        style={{
-          display: 'block', width: '100%', padding: '0.875rem',
-          background: 'transparent', color: '#e53e3e', border: '1px solid #e53e3e',
-          borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600,
-          cursor: loggingOut ? 'not-allowed' : 'pointer',
-          opacity: loggingOut ? 0.6 : 1,
-        }}
-      >
-        {loggingOut
-          ? t('web.signing_out_all')
-          : t('devices.sign_out_all_button')}
-      </button>
-      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
-        {t('web.sign_out_all_hint')}
-      </p>
-    </main>
+      <div className={styles.pageEnd}>
+        <Button look="danger" wide busy={leaving} onClick={() => { void handleSignOutAll(); }}>
+          {leaving ? t('web.signing_out_all') : t('devices.sign_out_all_button')}
+        </Button>
+        {actionError && <FormMessage tone="error">{actionError}</FormMessage>}
+        <p className={styles.groupNote}>{t('web.sign_out_all_hint')}</p>
+      </div>
+    </AccountPage>
   );
 }

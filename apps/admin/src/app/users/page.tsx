@@ -177,7 +177,7 @@ export default function UsersPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('users.page_eyebrow', { defaultValue: 'Gente · pasajeros' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('users.title', { defaultValue: 'Usuarios' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">

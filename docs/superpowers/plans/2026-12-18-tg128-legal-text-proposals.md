@@ -94,8 +94,11 @@ call to action and share button) is in the same branch.
 
 > Antes de confirmar ves el precio del viaje. Depende de la distancia, el tiempo estimado, el tipo de
 > vehículo y la hora del día. Con mal tiempo (lluvia fuerte, tormenta o frío extremo) puede llevar un
-> recargo, y la app te lo muestra antes de pedir. Algunos lugares, como el aeropuerto, tienen una tarifa
-> mínima.
+> recargo, y la app te lo muestra antes de pedir. Algunos lugares pueden tener una tarifa mínima; si es
+> así, la app te la muestra antes de pedir.
+
+(Before applying, the airport example was dropped: the airport minimum, migration 00725, is not live yet,
+so the text must stay true before and after it.)
 
 Home FAQ: "El monto depende de la distancia, el tipo de vehículo, la hora y, con mal tiempo, un recargo
 que ves antes de confirmar."

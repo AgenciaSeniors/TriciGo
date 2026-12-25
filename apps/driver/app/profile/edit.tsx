@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, ActionSheetIOS, Platform, Image, useColorScheme } from 'react-native';
+import { View, Alert, Pressable, ActionSheetIOS, Platform, Image } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -59,7 +60,7 @@ export default function EditProfileScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { t: td, i18n } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const user = useAuthStore((s) => s.user);
@@ -353,7 +354,7 @@ export default function EditProfileScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader

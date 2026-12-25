@@ -1,16 +1,17 @@
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Pressable,
   FlatList,
   Image,
   Animated,
   Dimensions,
   StyleSheet,
   Platform,
+  AccessibilityInfo,
   Linking,
   Text as RNText,
 } from 'react-native';
@@ -23,6 +24,8 @@ import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackV
 import {
   cubaTimeZone,
   HAVANA_CENTER,
+  MAP_THEME,
+  type MapThemeName,
   trackEvent,
   haversineDistance,
   logger,
@@ -43,7 +46,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { phoneSchemeStore } from '@/stores/theme.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
+import { describeError } from '@/utils/rideActionOutcome';
 import {
   useDriverRideInit,
   useIncomingRequests,
@@ -52,7 +57,8 @@ import {
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
-import { MapRoundButton } from '@/components/MapRoundButton';
+import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
+import { MapStatusBar } from '@/components/map/MapStatusBar';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -64,7 +70,6 @@ import { useDeliveryMode } from '@/hooks/useDeliveryMode';
 import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useDemandHotspots } from '@/hooks/useDemandHotspots';
 import { usePopularLocations } from '@/hooks/usePopularLocations';
 import { useNearbyDrivers } from '@/hooks/useNearbyDrivers';
@@ -76,7 +81,7 @@ import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
 
@@ -122,6 +127,7 @@ function ActiveTripMap({
   screenHeight,
   followMode,
   onUserInteraction,
+  onTheme,
 }: {
   mapRef: React.RefObject<RideMapViewRef | null>;
   driverLocation: { latitude: number; longitude: number } | null;
@@ -129,6 +135,7 @@ function ActiveTripMap({
   screenHeight: number;
   followMode: boolean;
   onUserInteraction: () => void;
+  onTheme: (theme: MapThemeName) => void;
 }) {
   const { pickupLocation, dropoffLocation, riderLocation, routeCoordinates, waypointLocations, waypointStatuses } = useActiveTripMapData();
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -165,11 +172,11 @@ function ActiveTripMap({
       waypointLocations={waypointLocations}
       waypointStatuses={waypointStatuses}
       height={screenHeight}
-      darkStyle
       onRecenter={onRecenter}
       vehicleType={vehicleType}
       followMode={followMode}
       onUserInteraction={onUserInteraction}
+      onTheme={onTheme}
       // BUG-267 v3 — drive the per-status cinematic camera profile
       // (zoom/pitch tailored to accepted → in_progress).
       rideStatus={rideStatus}
@@ -181,6 +188,10 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  // What floats over the map goes with it (TG-8). The map follows the phone's theme, except
+  // without signal: then it keeps the one that is on the phone.
+  const [mapTheme, setMapTheme] = useState(() => phoneSchemeStore.getState().scheme);
+  const mapLand = MAP_THEME[mapTheme].base.land;
   const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
@@ -234,11 +245,14 @@ function NativeDriverHomeScreen() {
   }, []);
 
   // DT-2: Today's earnings state
-  const [todayEarnings, setTodayEarnings] = useState({ amount: 0, trips: 0 });
+  // Null until the first answer; `amount` null when it could not be read. Neither is 0 CUP.
+  const [todayEarnings, setTodayEarnings] = useState<{ amount: number | null; trips: number | null } | null>(null);
+  const [earningsAttempt, setEarningsAttempt] = useState(0);
+  const retryEarnings = useCallback(() => setEarningsAttempt((n) => n + 1), []);
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
   const [yesterdayEarnings, setYesterdayEarnings] = useState<
-    { amount: number; trips: number } | null
+    { amount: number | null; trips: number } | null
   >(null);
 
   // DT-2: Crossfade animation for trip transitions
@@ -374,7 +388,7 @@ function NativeDriverHomeScreen() {
           .select('id, is_online, auto_offline_at');
         if (error) {
           failed = 'error';
-          failureDetail = getErrorMessage(error);
+          failureDetail = describeError(error);
         } else if (!data || data.length === 0) {
           failed = 'zero_rows';
         } else if (data[0]?.is_online === false) {
@@ -385,7 +399,7 @@ function NativeDriverHomeScreen() {
         }
       } catch (err) {
         failed = 'error';
-        failureDetail = getErrorMessage(err);
+        failureDetail = describeError(err);
       }
 
       if (!failed) {
@@ -436,6 +450,9 @@ function NativeDriverHomeScreen() {
   // client app + admin.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
+    const notRead = () => { if (current) setTodayEarnings((shown) => (shown?.amount == null ? { amount: null, trips: null } : shown)); };
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -449,7 +466,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -457,12 +474,15 @@ function NativeDriverHomeScreen() {
           .gte('completed_at', sinceUtc.toISOString());
         if (error) {
           console.warn('[home/earnings] query error', error.message);
+          notRead();
           return;
         }
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!current) return;
         const { amount, trips, gross } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -478,13 +498,14 @@ function NativeDriverHomeScreen() {
         setTodayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
+        notRead();
       }
     };
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
-  }, [profile?.id, activeTrip?.id]);
+    return () => { current = false; clearInterval(interval); };
+  }, [profile?.id, activeTrip?.id, earningsAttempt]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -493,6 +514,8 @@ function NativeDriverHomeScreen() {
   // boundary re-computes after midnight.
   useEffect(() => {
     if (!profile?.id) return;
+    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
+    let current = true;
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -526,7 +549,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -535,8 +558,10 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
+        const paid = await driverService.withPromoSubsidy(data ?? []);
+        if (!current) return;
         const { amount, trips } = homeEarnings(
-          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
             commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
           })),
@@ -552,7 +577,7 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
+    return () => { current = false; clearInterval(interval); };
   }, [profile?.id]);
 
   // DT-2: Crossfade animation when activeTrip changes
@@ -1106,7 +1131,7 @@ function NativeDriverHomeScreen() {
       }
     } catch (err) {
       const rawMsg = getErrorMessage(err);
-      logger.error('[Toggle] Failed to set online status', { error: rawMsg });
+      logger.error('[Toggle] Failed to set online status', { error: describeError(err) });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
       // 00745: an approved driver without a chosen vehicle (he deleted it, or
@@ -1149,7 +1174,7 @@ function NativeDriverHomeScreen() {
       setIsOnBreak(newBreakStatus);
       trackEvent(newBreakStatus ? 'driver_break_started' : 'driver_break_ended');
     } catch (err) {
-      logger.error('[Toggle] Failed to set break status', { error: getErrorMessage(err) });
+      logger.error('[Toggle] Failed to set break status', { error: describeError(err) });
       Toast.show({
         type: 'error',
         text1: t('common.status_change_failed'),
@@ -1174,7 +1199,7 @@ function NativeDriverHomeScreen() {
       rejectOfferInBackground(rideId, seenExpiresAt, {
         dismiss: dismissRequest,
         reject: (id, seen) => rideOfferService.reject(id, seen),
-        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
+        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: describeError(err) }),
       }),
     [dismissRequest],
   );
@@ -1275,9 +1300,11 @@ function NativeDriverHomeScreen() {
             screenHeight={SCREEN_HEIGHT}
             followMode={followMode}
             onUserInteraction={handleUserMapInteraction}
+            onTheme={setMapTheme}
           />
         </View>
 
+        <MapStatusBar theme={mapTheme} />
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
           <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
@@ -1314,29 +1341,23 @@ function NativeDriverHomeScreen() {
           demandHotspots={simpleMapMode ? [] : demandHotspots}
           popularLocations={visiblePopularLocations}
           height={SCREEN_HEIGHT}
-          darkStyle
           onRecenter={handleRecenter}
           // Float the recenter button bottom-right, above the sheet, so it
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
-        {/* Subtle dim when offline */}
+        {/* A veil of the map's own land when offline: calmer in both themes. The state itself is
+            said by the sheet and the header. */}
         {!isOnline && (
-          <View style={styles.offlineDimOverlay} pointerEvents="none" />
+          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: mapLand, opacity: 0.35 }]} pointerEvents="none" />
         )}
       </View>
 
-      {/* ── Layer 1.5: Top scrim ── Darkens the status-bar zone so the system
-           clock and the map's own labels stay legible over the map. Before
-           this, map labels + the Mapbox scale bar collided with the status
-           bar. pointerEvents=none so map gestures pass straight through. */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={['rgba(8,8,12,0.65)', 'rgba(8,8,12,0)']}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + 56 }}
-      />
+      {/* ── Layer 1.5: the system clock over the map ── */}
+      <MapStatusBar theme={mapTheme} />
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
@@ -1352,40 +1373,17 @@ function NativeDriverHomeScreen() {
            anyway, and with an empty aggregate the toggle would paint
            nothing — a dead switch that reads as a broken feature. */}
       {isOnline && hasPopularLocations && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 64}
+          theme={mapTheme}
           onPress={() => setPopularLocationsEnabled((p) => !p)}
           accessibilityRole="switch"
-          accessibilityState={{ checked: popularLocationsEnabled }}
+          checked={popularLocationsEnabled}
+          active={popularLocationsEnabled}
           accessibilityLabel={t('home.popular_zones_toggle', { defaultValue: 'Mostrar zonas populares' })}
-          style={{
-            position: 'absolute',
-            top: insets.top + 64,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: popularLocationsEnabled
-              ? '#FF4D00'
-              : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: popularLocationsEnabled
-              ? '#FF4D00'
-              : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-          }}
         >
-          <Ionicons
-            name={popularLocationsEnabled ? 'pin' : 'pin-outline'}
-            size={20}
-            color="#FFFFFF"
-          />
-        </Pressable>
+          {(ink) => <Ionicons name={popularLocationsEnabled ? 'pin' : 'pin-outline'} size={20} color={ink} />}
+        </MapRoundButton>
       )}
 
       {/* V4 — simple map mode toggle. Stacks below the popular zones
@@ -1397,17 +1395,14 @@ function NativeDriverHomeScreen() {
       {isOnline && (
         <MapRoundButton
           top={insets.top + 116}
+          theme={mapTheme}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
           checked={simpleMapMode}
           active={simpleMapMode}
           accessibilityLabel={t('home.simple_map_toggle', { defaultValue: 'Modo de mapa simple' })}
         >
-          <Ionicons
-            name={simpleMapMode ? 'eye-off' : 'eye-off-outline'}
-            size={20}
-            color="#FFFFFF"
-          />
+          {(ink) => <Ionicons name={simpleMapMode ? 'eye-off' : 'eye-off-outline'} size={20} color={ink} />}
         </MapRoundButton>
       )}
 
@@ -1416,33 +1411,17 @@ function NativeDriverHomeScreen() {
            synthetic moving vehicles so the team can preview how peer
            markers render before real drivers are online. */}
       {vehiclePreviewAvailable && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 220}
+          theme={mapTheme}
           onPress={toggleVehiclePreview}
           accessibilityRole="switch"
-          accessibilityState={{ checked: vehiclePreview }}
+          checked={vehiclePreview}
+          active={vehiclePreview}
           accessibilityLabel="Vehículos de prueba"
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 220,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: vehiclePreview ? '#FF4D00' : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: vehiclePreview ? '#FF4D00' : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
-          <Ionicons name="car-sport" size={20} color="#FFFFFF" />
-        </Pressable>
+          {(ink) => <Ionicons name="car-sport" size={20} color={ink} />}
+        </MapRoundButton>
       )}
 
       {/* Crowdsourcing — "Sugerir lugar" floating button.
@@ -1452,6 +1431,7 @@ function NativeDriverHomeScreen() {
       {isOnline && driverLocation && (
         <MapRoundButton
           top={insets.top + 168}
+          theme={mapTheme}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,
@@ -1462,7 +1442,7 @@ function NativeDriverHomeScreen() {
           accessibilityRole="button"
           accessibilityLabel={t('home.suggest_poi', { defaultValue: 'Sugerir lugar nuevo' })}
         >
-          <Ionicons name="add" size={26} color="#FFFFFF" />
+          {(ink) => <Ionicons name="add" size={26} color={ink} />}
         </MapRoundButton>
       )}
 
@@ -1490,14 +1470,15 @@ function NativeDriverHomeScreen() {
           style={{
             position: 'absolute',
             left: 16,
-            right: 16,
+            // The round buttons keep their column: it covered the first one.
+            right: 68,
             top: insets.top + 64,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 10,
-            backgroundColor: 'rgba(255,77,0,0.18)',
+            backgroundColor: MAP_BUTTON_SURFACE[mapTheme].fill,
             borderWidth: 1,
-            borderColor: 'rgba(255,77,0,0.45)',
+            borderColor: MAP_BUTTON_SURFACE[mapTheme].border,
             paddingHorizontal: 14,
             paddingVertical: 10,
             borderRadius: 14,
@@ -1506,15 +1487,15 @@ function NativeDriverHomeScreen() {
         >
           <Ionicons name="flame" size={20} color={colors.brand.orange} />
           <View style={{ flex: 1 }}>
-            <RNText style={{ color: '#FFE4D3', fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
+            <RNText style={{ color: MAP_BUTTON_SURFACE[mapTheme].ink, fontSize: 14, fontWeight: '700', fontFamily: 'Inter' }}>
               {demandHotspots.length === 1
                 ? t('home.hotspots_one', { defaultValue: '1 zona con alta demanda' })
                 : t('home.hotspots_many', { count: demandHotspots.length })}
             </RNText>
             {nearestHotZone && (
-              <RNText style={{ color: 'rgba(255,228,211,0.7)', fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
+              <RNText style={{ color: MAP_BUTTON_SURFACE[mapTheme].quietInk, fontSize: 11, fontFamily: 'Inter', marginTop: 2 }}>
                 {t('home.hotspot_nearest', {
-                  km: (nearestHotZone.distance / 1000).toFixed(1),
+                  km: nearestHotZone.distance.toFixed(1),
                 })}
               </RNText>
             )}
@@ -1523,9 +1504,13 @@ function NativeDriverHomeScreen() {
       )}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
-      {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
-      <TripActionFeedback />
       <HomeBottomSheet
+        tripFeedback={<>
+          {offerFailure && offerFailure.driverId === profile?.id && (
+            <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />
+          )}
+          <TripActionFeedback surface="home" style={{ marginBottom: 10 }} />
+        </>}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
         isIneligible={isIneligible}
@@ -1538,6 +1523,7 @@ function NativeDriverHomeScreen() {
         locationMissing={positionMissing}
         onRetryLocation={retryPosition}
         todayEarnings={todayEarnings}
+        onRetryEarnings={retryEarnings}
         yesterdayEarnings={yesterdayEarnings}
         userName={user?.full_name?.split(' ')[0] ?? user?.full_name}
         navCountdown={navCountdown}
@@ -1593,7 +1579,8 @@ function NativeDriverHomeScreen() {
       {firstRide && !activeTrip && (
         <View style={styles.incomingOverlay} pointerEvents="box-none">
           <View style={styles.incomingOverlayDim} />
-          <View style={styles.incomingCardContainer}>
+          {/* The same margin on both sides keeps the card centered; a tall one stops at the status bar. */}
+          <View style={[styles.incomingCardContainer, { marginVertical: insets.top }]}>
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
@@ -1627,35 +1614,55 @@ interface FloatingHeaderProps {
 
 function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
   const reachable = useOnlineStatus();
+  // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
+  // language over the logo. The banner above and the sheet below say it in words.
+  const noSignal = isOnline && !reachable;
+  const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
+  const connectionLabel = t(`home.${connectionState}`);
+  const previousConnectionState = useRef(connectionState);
+  useEffect(() => {
+    if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
+      AccessibilityInfo.announceForAccessibility(connectionLabel);
+    }
+    previousConnectionState.current = connectionState;
+  }, [connectionState, connectionLabel]);
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
       <View style={[styles.logoCard, Platform.OS === 'web' && { backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' } as any]}>
         <Image
           source={require('../../assets/logo-wordmark-white.png')}
-          style={{ width: 76, height: 24 }}
+          style={{ width: 76, height: 19 }}
           resizeMode="contain"
         />
-        <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
+        <RNText numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
       </View>
 
       {/* Right actions */}
       <View style={styles.headerActions}>
         {/* Language Switcher */}
-        <LanguageSwitcher variant="pill" />
+        <LanguageSwitcher variant="round" />
 
         {notifEnabled && (
           <NotificationBell />
         )}
 
-        {/* Online status pill */}
-        <View style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-          <View style={[styles.statusDot, { backgroundColor: isOnline && reachable ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusPillText, { color: isOnline && reachable ? '#4ade80' : '#9ca3af' }]}>
-            {isOnline ? reachable ? t('home.online') : t('home.reconnecting') : t('home.offline')}
-          </RNText>
-        </View>
+        {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
+            360 dp (TG-389). The screen reader still says them, and the sheet below shows them. */}
+        {noSignal ? (
+          <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
+            <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
+          </View>
+        ) : (
+          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
+            <View style={[styles.statusDot, !isOnline && styles.statusDotAlone, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
+            {isOnline && (
+              <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: '#4ade80' }]}>
+                {t('home.online')}
+              </RNText>
+            )}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -1672,19 +1679,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#0d0d1a',
   },
 
-  // ── Offline dim overlay ──
-  // PR E (2026-05-12): reduced from 0.45 → 0.18 because at 45% combined
-  // with `darkStyle={true}` (navigation-night-v1) the offline map looked
-  // almost pure black, especially on first install when the style/tiles
-  // had not yet streamed in. Driver-Offline state is already communicated
-  // by the bottom-sheet "CONECTARSE" CTA and the "Fuera de servicio"
-  // header pill, so the dim is purely a "tonally calmer than online"
-  // hint — 18% is enough to read it without hiding the map.
-  offlineDimOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.18)',
-  },
-
   // ── Header ──
   floatingHeaderContainer: {
     position: 'absolute' as const,
@@ -1698,18 +1692,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 5,
     marginBottom: 8,
   },
+  // The wordmark with the role under it: side by side, the bell and "Fuera de línea" left 60 of
+  // the 174 points they need on a phone of 360, and the language covered the logo.
   logoCard: {
-    flexDirection: 'row',
-    flexShrink: 1,
-    minWidth: 0,
-    alignItems: 'center',
+    flexDirection: 'column',
+    flexShrink: 0,
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: 'rgba(17,23,42,0.92)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 12,
-    gap: 0,
     borderWidth: 1,
     borderColor: 'rgba(244,240,234,0.08)',
   },
@@ -1728,38 +1724,35 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     marginRight: 6,
   },
-  logoDivider: {
-    width: 1,
-    height: 14,
-    backgroundColor: 'rgba(244,240,234,0.12)',
-    marginHorizontal: 6,
-    alignSelf: 'center',
-  },
   logoSub: {
     fontSize: 11,
+    lineHeight: 13,
     fontWeight: '500',
-    color: 'rgba(244,240,234,0.5)',
+    color: 'rgba(244,240,234,0.72)',
     fontFamily: 'Inter',
-    alignSelf: 'flex-end',
-    marginBottom: 1,
-    flexShrink: 1,
   },
   headerActions: {
     flexDirection: 'row',
-    flexShrink: 0,
+    flexShrink: 1,
     alignItems: 'center',
-    gap: 10,
+    gap: 5,
   },
+  // The only part of the header that gives way: with large text "En línea" goes in two lines on a narrow phone.
   statusPill: {
     flexDirection: 'row',
+    flexShrink: 1,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 22,
   },
   statusPillOnline: {
-    backgroundColor: 'rgba(34,197,94,0.15)',
+    // Solid: over the light map, the green text on a green tint was 1.6:1.
+    backgroundColor: '#0d0d1a',
     borderWidth: 1,
     borderColor: 'rgba(34,197,94,0.35)',
     ...Platform.select({
@@ -1773,12 +1766,20 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
   },
   statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  // Off shift it is alone in the circle.
+  statusDotAlone: {
     width: 10,
     height: 10,
     borderRadius: 5,
   },
   statusPillText: {
+    flexShrink: 1,
     fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
     fontFamily: 'Inter',
   },
@@ -2085,6 +2086,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.8)',
   },
   incomingCardContainer: {
+    flexShrink: 1,
     position: 'relative',
     zIndex: 101,
   },

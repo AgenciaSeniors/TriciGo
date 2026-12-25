@@ -108,6 +108,25 @@ describe('header with enlarged text (TG-212)', () => {
   });
 });
 
+describe('mobile notification count with enlarged text (TG-17)', () => {
+  const link = '.nav-mobile-menu a[href="/notifications"]';
+  const css = topLevel(CSS);
+
+  it('lets the label and count move onto separate lines in a narrow row', () => {
+    const row = declarations(css, link);
+    expect(row).toMatch(/flex-wrap:\s*wrap/);
+    expect(row).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it('keeps the count together and reserves room for enlarged text and the pulse', () => {
+    const badge = declarations(css, `${link} > .badge-pulse`);
+    expect(badge).toMatch(/flex-shrink:\s*0/);
+    expect(badge).toMatch(/white-space:\s*nowrap/);
+    expect(badge).toMatch(/min-height:\s*1\.5em/);
+    expect(badge).toMatch(/margin-block:\s*0\.15em/);
+  });
+});
+
 describe('footer with enlarged text (TG-213)', () => {
   it('is a size container', () => {
     const footer = declarations(topLevel(CSS), '.footer-enhanced');
@@ -129,5 +148,20 @@ describe('footer with enlarged text (TG-213)', () => {
     const phone = CSS.search(/@media \(max-width: 768px\)\s*\{\s*\.footer-grid/);
     expect(container).toBeGreaterThan(-1);
     expect(container).toBeLessThan(phone);
+  });
+});
+
+describe('store names with enlarged text (TG-314)', () => {
+  it('keeps one line at normal sizes and stacks without an orphan dot below the pair width', () => {
+    expect(declarations(topLevel(CSS), '.footer-stores')).toMatch(/white-space:\s*nowrap/);
+    const block = remMaxWidthBlocks('site-footer').find((b) => /\.footer-stores\s*\{/.test(b.body));
+    expect(block, 'no size fallback for the 8.75rem pair').toBeDefined();
+    const threshold = Number(block!.prelude.match(/([\d.]+)rem/)?.[1]);
+    expect(threshold).toBeGreaterThanOrEqual(8.75);
+    expect(threshold).toBeLessThan(10);
+    const pair = declarations(block!.body, '.footer-stores');
+    expect(pair).toMatch(/display:\s*flex/);
+    expect(pair).toMatch(/flex-direction:\s*column/);
+    expect(declarations(block!.body, '.footer-store-separator')).toMatch(/display:\s*none/);
   });
 });

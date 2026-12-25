@@ -26,21 +26,19 @@ import { walletService } from '@tricigo/api/services/wallet';
 import { driverService } from '@tricigo/api/services/driver';
 import { reviewService } from '@tricigo/api/services/review';
 import { questService } from '@tricigo/api/services/quest';
-import type { Ride, QuestWithProgress, LedgerTransaction } from '@tricigo/types';
+import type { Ride, QuestWithProgress, WalletMovementCursor } from '@tricigo/types';
+import { readDriverMovements, type DriverMovement } from '@/utils/driverMovements';
 import { appendNewById } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
-import { tripNetEarnings } from '@/utils/tripNetEarnings';
+import { homeEarnings } from '@/utils/tripNetEarnings';
 
 export type Period = 'day' | 'week' | 'month';
 
+const NO_TRIPS: Ride[] = [];
+
 /** Movements read per "Ver más". */
 const TX_PAGE_SIZE = 10;
-/** Maximum rows returned by get_my_wallet_transactions (migration 00729). */
-const TX_RPC_MAX_ROWS = 1000;
-
-export type TransactionWithAmount = LedgerTransaction & {
-  ledger_entries: { account_id: string; amount: number }[];
-};
+export type TransactionWithAmount = DriverMovement;
 
 export interface DriverStats {
   acceptanceRate: number;
@@ -96,12 +94,14 @@ export interface UseEarningsDataResult {
   loading: boolean;
   refreshing: boolean;
   balance: number;
+  /** Empty while `tripsUnread`: no trips on screen is then not "no trips". */
   periodTrips: Ride[];
+  /** The trips of this period could not be read. */
+  tripsUnread: boolean;
   commissionRate: number;
   avgRating: number | null;
   totalReviews: number;
   totalTripsCount: number;
-  todayEarnings: number;
   prevPeriodEarnings: number | null;
   quests: QuestWithProgress[];
   driverStats: DriverStats | null;
@@ -126,12 +126,14 @@ export function useEarningsData({
   const [refreshing, setRefreshing] = useState(false);
   const [balance, setBalance] = useState(0);
   const [txAccountId, setTxAccountId] = useState<string | null>(null);
-  const [periodTrips, setPeriodTrips] = useState<Ride[]>([]);
+  // With the period they were read for: a read that fails leaves the ones of another period, not this one's.
+  const [tripsRead, setTripsRead] = useState<{ period: Period; trips: Ride[] } | null>(null);
+  const [failedPeriod, setFailedPeriod] = useState<Period | null>(null);
+  const fetchSeqRef = useRef(0);
   const [commissionRate, setCommissionRate] = useState(0.15);
   const [avgRating, setAvgRating] = useState<number | null>(null);
   const [totalReviews, setTotalReviews] = useState(0);
   const [totalTripsCount, setTotalTripsCount] = useState(0);
-  const [todayEarnings, setTodayEarnings] = useState(0);
   const [prevPeriodEarnings, setPrevPeriodEarnings] = useState<number | null>(null);
   const [quests, setQuests] = useState<QuestWithProgress[]>([]);
   const [driverStats, setDriverStats] = useState<DriverStats | null>(null);
@@ -155,11 +157,16 @@ export function useEarningsData({
   const txSeqRef = useRef(0);
   const txAppliedSeqRef = useRef(0);
   const txGenerationRef = useRef(0);
+  useEffect(() => () => { txGenerationRef.current++; }, [userId]);
+  const continuation = useRef<{ accountId: string; cursor: WalletMovementCursor | null } | null>(null);
   const txExpandedRef = useRef(txExpanded);
   txExpandedRef.current = txExpanded;
 
   const fetchData = useCallback(async () => {
     if (!userId || !driverProfileId) return;
+    // A read that a newer one replaced (another period) writes nothing.
+    const seq = ++fetchSeqRef.current;
+    const isCurrent = () => seq === fetchSeqRef.current;
     try {
       const { start, end } = getDateRange(period);
 
@@ -180,30 +187,10 @@ export function useEarningsData({
         reviewService.getReviewSummary(userId).catch(() => null),
       ]);
 
+      if (!isCurrent()) return;
       setBalance(balanceData.available);
-      setPeriodTrips(trips);
-
-      // Today's earnings — filter from existing data instead of a second API call.
-      // BUG-fare-audit B5: sum NET (fare − commission + tip) via tripNetEarnings
-      // so the dashboard total matches what the driver actually takes home.
-      // Previously summed gross `final_fare_cup`, which misrepresented earnings
-      // by ~15% (the commission) and ignored tips entirely.
-      if (period === 'day') {
-        let todayTotal = 0;
-        for (const trip of trips) todayTotal += tripNetEarnings(trip, commissionRate);
-        setTodayEarnings(todayTotal);
-      } else {
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        let todayTotal = 0;
-        for (const trip of trips) {
-          const completedAt = new Date(trip.completed_at ?? trip.created_at);
-          if (completedAt >= todayStart) {
-            todayTotal += tripNetEarnings(trip, commissionRate);
-          }
-        }
-        setTodayEarnings(todayTotal);
-      }
+      setTripsRead({ period, trips });
+      setFailedPeriod(null);
 
       const parsedRate = commRateStr ? parseFloat(String(commRateStr).replace(/"/g, '')) : NaN;
       setCommissionRate(!isNaN(parsedRate) && parsedRate > 0 && parsedRate < 1 ? parsedRate : 0.15);
@@ -217,6 +204,8 @@ export function useEarningsData({
         setTotalReviews(ratingData.total_reviews);
       }
     } catch (err) {
+      if (!isCurrent()) return;
+      setFailedPeriod(period);
       console.error('Error fetching earnings:', err);
       Toast.show({
         type: 'error',
@@ -224,8 +213,10 @@ export function useEarningsData({
         text2: i18next.t('driver:earnings.load_error_hint', { defaultValue: 'Desliza para reintentar' }),
       });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
 
     // Non-critical data — deferred (doesn't block initial render)
@@ -246,19 +237,16 @@ export function useEarningsData({
         prev.start.toISOString(),
         prev.end.toISOString(),
       );
-      let prevTotal = 0;
-      for (const trip of prevTrips) {
-        // BUG-fare-audit B5: sum net (matches the today/dashboard accumulator).
-        prevTotal += tripNetEarnings(trip, commissionRate);
-      }
-      setPrevPeriodEarnings(prevTotal);
+      // Net, like the main figure. Null (no trend) when the net of one of them is not known.
+      if (isCurrent()) setPrevPeriodEarnings(homeEarnings(prevTrips, commissionRate).amount);
     } catch {
-      setPrevPeriodEarnings(null);
+      if (isCurrent()) setPrevPeriodEarnings(null);
     }
   }, [userId, driverProfileId, period]);
 
   useEffect(() => {
     setLoading(true);
+    setPrevPeriodEarnings(null);
     fetchData();
   }, [fetchData]);
 
@@ -282,34 +270,26 @@ export function useEarningsData({
       // payments, cargo bonus). Switch to tricicoin to match the main wallet.
       const account = await walletService.getAccount(userId, 'tricicoin');
       if (!account) return;
+      const previous = continuation.current;
+      const restart = reread || page === 0 || account.id !== previous?.accountId;
+      const cursor = restart ? null : previous?.cursor;
+      if (!restart && !cursor) return;
       const limit = reread ? (page + 1) * TX_PAGE_SIZE : TX_PAGE_SIZE;
-      // The service derives the offset from page * pageSize. Keep the batch
-      // size uniform, splitting the requested rows evenly to limit overfetch.
-      const batchSize = Math.ceil(limit / Math.ceil(limit / TX_RPC_MAX_ROWS));
-      const firstBatch = reread ? 0 : page;
-      let data: TransactionWithAmount[] = [];
-      let coveredRows = 0;
-      let hasMore = true;
-      for (let batch = firstBatch; coveredRows < limit && hasMore; batch++) {
-        const rows = (await walletService.getTransactions(account.id, batch, batchSize)) as TransactionWithAmount[];
-        if (generation !== txGenerationRef.current || seq <= txAppliedSeqRef.current) return;
-
-        const remaining = limit - coveredRows;
-        const covered = rows.length > remaining ? rows.slice(0, remaining) : rows;
-        data = batch === firstBatch ? covered : appendNewById(data, covered);
-        coveredRows += covered.length;
-        hasMore = rows.length === batchSize || rows.length > remaining;
-      }
+      const current = () => generation === txGenerationRef.current && seq > txAppliedSeqRef.current;
+      const result = await readDriverMovements(account.id, limit, cursor ?? null, current);
+      if (!result || !current()) return;
+      const { rows: data, next } = result;
 
       const { shown, asked } = txPagesRef.current;
       if (reread ? page < shown : shown !== page - 1) return;
-      const nextShown = reread ? Math.max(0, Math.ceil(coveredRows / TX_PAGE_SIZE) - 1) : page;
+      const nextShown = restart ? Math.max(0, Math.ceil(data.length / TX_PAGE_SIZE) - 1) : page;
+      continuation.current = { accountId: account.id, cursor: next };
       txAppliedSeqRef.current = seq;
       setTxAccountId(account.id);
       // A movement that lands on top between two pages shifts the next one: keep
       // the first copy (hasMore counts the page as it came).
-      setTransactions((prev) => (reread || page === 0 ? data : appendNewById(prev, data)));
-      setTxHasMore(hasMore);
+      setTransactions((prev) => (restart ? data : appendNewById(prev, data)));
+      setTxHasMore(next !== null);
       setTxPages({ shown: nextShown, asked: asked > page ? asked : nextShown });
       applied = true;
     } catch {
@@ -355,16 +335,20 @@ export function useEarningsData({
 
   const txLoading = txPages.asked > txPages.shown;
 
+  const isRead = tripsRead?.period === period;
+  const tripsUnread = !loading && !isRead && failedPeriod === period;
+
   return {
-    loading,
+    // From the render that changes the period: the other one's trips are not this one's.
+    loading: loading || (!isRead && !tripsUnread),
     refreshing,
     balance,
-    periodTrips,
+    periodTrips: isRead ? tripsRead.trips : NO_TRIPS,
+    tripsUnread,
     commissionRate,
     avgRating,
     totalReviews,
     totalTripsCount,
-    todayEarnings,
     prevPeriodEarnings,
     quests,
     driverStats,

@@ -10,6 +10,8 @@ import {
   fareRaiseOptions,
   formatCUP,
   type FareRaiseConfig,
+  riderExpectedFareCup,
+  searchStartedAtMs,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 
@@ -52,7 +54,7 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
       status: ride.status,
       hasDriver: !!ride.driver_id,
       eligible: fareRaiseEligible(ride),
-      startedAtMs: Math.max(Date.parse(ride.created_at), ride.scheduled_at ? Date.parse(ride.scheduled_at) : 0),
+      startedAtMs: searchStartedAtMs(ride) ?? Number.NaN,
       raisedAtMs: ride.fare_raised_at ? Date.parse(ride.fare_raised_at) : null,
       raisePct,
       nowMs: now,
@@ -62,13 +64,15 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
   if (state === 'hidden') return null;
 
   const options = fareRaiseOptions({ fareCup: ride.estimated_fare_cup, raisePct, raiseCup }, config);
+  // What the rider pays: the server raises the fare before the discount and leaves the discount as it was (TG-36).
+  const pays = (fareCup: number) => formatCUP(riderExpectedFareCup({ ...ride, estimated_fare_cup: fareCup }));
 
   const onRaise = async (stepPct: number) => {
     setBusy(true);
     setNotice(null);
     try {
       const res = await fareRaiseService.raise(ride.id, stepPct, ride.estimated_fare_cup);
-      setNotice(t('home.fare_raise_done', { price: formatCUP(res.fareCup) }));
+      setNotice(t('home.fare_raise_done', { price: pays(res.fareCup) }));
       onRaised();
     } catch (err) {
       const code = err instanceof AppError ? err.code : '';
@@ -88,13 +92,15 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
           <Text variant="bodySmall" color="secondary">{t('home.fare_raise_maxed', { pct: raisePct })}</Text>
         ) : (
           <>
-            <Text variant="bodySmall" color="secondary" className="mb-3">{t('home.fare_raise_body')}</Text>
+            <Text variant="bodySmall" color="secondary" className="mb-3">
+              {t('home.fare_raise_body')} {t('home.fare_raise_keep', { price: pays(ride.estimated_fare_cup) })}
+            </Text>
             {state === 'options' && (
               <View className="gap-2">
                 {options.map((o) => (
                   <Button
                     key={o.stepPct}
-                    title={t('home.fare_raise_option', { pct: o.stepPct, amount: formatCUP(o.addCup) })}
+                    title={t('home.fare_raise_option', { pct: o.stepPct, price: pays(o.newFareCup) })}
                     variant="secondary"
                     size="md"
                     fullWidth
@@ -107,7 +113,7 @@ export function FareRaiseCard({ ride, onRaised }: FareRaiseCardProps) {
           </>
         )}
         {notice && (
-          <Text variant="caption" color="secondary" className="mt-3 text-center">{notice}</Text>
+          <Text variant="caption" color="secondary" className="mt-3 text-center" accessibilityLiveRegion="polite">{notice}</Text>
         )}
       </View>
     </View>

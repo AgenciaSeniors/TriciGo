@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, RefreshControl, useColorScheme, Pressable, Alert } from 'react-native';
+import { View, FlatList, RefreshControl, Pressable, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,13 +13,21 @@ import { reviewService } from '@tricigo/api/services/review';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { formatRating, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatRating, cubaTimeZone, readErrorKey } from '@tricigo/utils';
+import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Review, ReviewTagSummaryItem } from '@tricigo/types';
 import { ReviewTagsBreakdown } from '@/components/profile/ReviewTagsBreakdown';
 import { reviewTagLabel } from '@/utils/reviewTagLabel';
 
 const PAGE_SIZE = 20;
+
+interface Summary {
+  average_rating: number;
+  total_reviews: number;
+  rating_distribution: Record<number, number>;
+  top_tags?: ReviewTagSummaryItem[];
+}
 
 function StarRow({ rating, palette }: { rating: number; palette: typeof cubanLight | typeof cubanDark }) {
   return (
@@ -42,7 +51,7 @@ export default function DriverReviewsScreen() {
   const userId = useAuthStore((s) => s.user?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const CARD_SHADOW = {
@@ -56,15 +65,17 @@ export default function DriverReviewsScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // TG-390: why the next page did not come. The comments already here stay.
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // TG-217 (R3): a manual retry from the error screen is pending. The error
+  // stays on screen, so the retry button shows the progress and ignores a
+  // second tap until this read answers.
+  const [retrying, setRetrying] = useState(false);
+  const retryingRef = useRef(false);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
-  const [summary, setSummary] = useState<{
-    average_rating: number;
-    total_reviews: number;
-    rating_distribution: Record<number, number>;
-    top_tags?: ReviewTagSummaryItem[];
-  } | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
 
   // TG-217/TG-218: every replacement read (mount, focus, foreground, pull and
   // retry) takes a new generation. Only the newest generation writes the list,
@@ -88,42 +99,54 @@ export default function DriverReviewsScreen() {
     reloadingRef.current = true;
     // An append from an older list is dropped by the generation check.
     appendingRef.current = false;
-    // The list and the summary are applied as each answers (R1): a slow
-    // summary never holds back comments already received. Totals that belong
-    // to an older read are hidden once this read's comments are on screen.
-    let summaryApplied = false;
+    // The list and the summary are shown together or list first (R1, R4): a
+    // slow summary never holds back comments already received, and a summary
+    // that answers first waits for its list, so its totals never sit next to
+    // the comments of an older read.
+    let listShown = false;
+    let heldSummary: Summary | null | undefined;
+    const endRetry = () => {
+      retryingRef.current = false;
+      setRetrying(false);
+    };
     const listRead = reviewService.getReviewsForUser(userId, 0, PAGE_SIZE).then(
       (rows) => {
         if (generation !== generationRef.current) return;
         reloadingRef.current = false;
+        listShown = true;
         setReviews(rows);
         setHasMore(rows.length === PAGE_SIZE);
         setPage(0);
         setError(null);
-        if (!summaryApplied) setSummary(null);
+        setMoreError(null);
+        // Totals that belong to an older read are hidden until this read's
+        // summary answers.
+        setSummary(heldSummary ?? null);
         setLoading(false);
         setRefreshing(false);
+        endRetry();
       },
       (err) => {
         if (generation !== generationRef.current) return;
         reloadingRef.current = false;
-        setError(getErrorMessage(err));
+        setError(readErrorKey(err, 'driver/reviews'));
         setLoading(false);
         setRefreshing(false);
+        endRetry();
       },
     );
     const summaryRead = reviewService.getReviewSummary(userId).then(
       (totals) => {
         if (generation !== generationRef.current) return;
-        summaryApplied = true;
-        setSummary(totals);
+        if (listShown) setSummary(totals);
+        else heldSummary = totals;
       },
       () => {
         if (generation !== generationRef.current) return;
-        summaryApplied = true;
         // A failed current summary hides the header instead of showing an
         // older total next to newer comments.
-        setSummary(null);
+        if (listShown) setSummary(null);
+        else heldSummary = null;
       },
     );
     await Promise.all([listRead, summaryRead]);
@@ -144,16 +167,20 @@ export default function DriverReviewsScreen() {
   }, [refresh]);
 
   const onRetry = useCallback(() => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
     setLoading(true);
     refresh();
   }, [refresh]);
 
-  const onEndReached = useCallback(async () => {
+  const loadMore = useCallback(async () => {
     if (!hasMore || loading || !userId) return;
     if (reloadingRef.current || appendingRef.current) return;
     appendingRef.current = true;
     const generation = generationRef.current;
     const nextPage = page + 1;
+    setMoreError(null);
     try {
       const data = await reviewService.getReviewsForUser(userId, nextPage, PAGE_SIZE);
       if (generation !== generationRef.current) return;
@@ -165,11 +192,14 @@ export default function DriverReviewsScreen() {
       setPage(nextPage);
     } catch (err) {
       if (generation !== generationRef.current) return;
-      setError(getErrorMessage(err));
+      setMoreError(readErrorKey(err, 'driver/reviews_more'));
     } finally {
       if (generation === generationRef.current) appendingRef.current = false;
     }
   }, [hasMore, loading, page, userId]);
+
+  // After a failure the driver asks again, not the scroll: it would repeat the read on its own.
+  const onEndReached = useCallback(() => { if (!moreError) void loadMore(); }, [moreError, loadMore]);
 
   const handleReportReview = (review: Review) => {
     Alert.alert(
@@ -235,10 +265,28 @@ export default function DriverReviewsScreen() {
     </View>
   );
 
-  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={onRetry} />;
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
+  if (error) {
+    return (
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState
+            title={t('common.error', { defaultValue: 'Error' })}
+            description={t(error)}
+            onRetry={onRetry}
+            retrying={retrying}
+          />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
           title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
@@ -302,6 +350,16 @@ export default function DriverReviewsScreen() {
           }
           onEndReached={onEndReached}
           onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            moreError ? (
+              <EmptyState
+                compact
+                icon="cloud-offline-outline"
+                title={t(moreError)}
+                action={{ label: t('common.retry', { defaultValue: 'Reintentar' }), onPress: () => { void loadMore(); } }}
+              />
+            ) : null
+          }
           ListEmptyComponent={
             !loading ? (
               <View className="items-center py-12">

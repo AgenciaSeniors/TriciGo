@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Pressable, Alert, useColorScheme } from 'react-native';
+import { View, Pressable, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -21,7 +22,7 @@ import { vehicleErrorText } from '@/lib/vehicleLabel';
 export default function CargoSettingsScreen() {
   const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation('driver');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
@@ -138,7 +139,7 @@ export default function CargoSettingsScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         {/* Header */}
@@ -209,7 +210,7 @@ export default function CargoSettingsScreen() {
                     value={maxLength}
                     onChangeText={setMaxLength}
                     keyboardType="numeric"
-                    placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })}
+                    accessibleName={t('onboarding.cargo_length_name')} placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -218,7 +219,7 @@ export default function CargoSettingsScreen() {
                     value={maxWidth}
                     onChangeText={setMaxWidth}
                     keyboardType="numeric"
-                    placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })}
+                    accessibleName={t('onboarding.cargo_width_name')} placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -227,7 +228,7 @@ export default function CargoSettingsScreen() {
                     value={maxHeight}
                     onChangeText={setMaxHeight}
                     keyboardType="numeric"
-                    placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })}
+                    accessibleName={t('onboarding.cargo_height_name')} placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })}
                     variant="light"
                   />
                 </View>

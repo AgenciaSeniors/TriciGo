@@ -20,11 +20,16 @@ import {
 const RIDER_ID = '11111111-1111-4111-8111-111111111111';
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 
+const plannedRoute = {
+  coordinates: [[23.1352, -82.3597], [23.14, -82.37], [23.1437, -82.3816]],
+  distance_m: 3000,
+  duration_s: 600,
+};
+
 const map = vi.hoisted(() => ({
   props: [] as Array<Record<string, unknown>>,
-  sources: {} as Record<string, { data: { geometry?: { coordinates: number[][] } } }>,
-  handlers: [] as [string, () => void][],
   routeRequests: 0,
+  pending: null as Promise<typeof plannedRoute | null> | null,
 }));
 const route = vi.hoisted(() => ({ id: '33333333-3333-4333-8333-333333333333' }));
 
@@ -52,41 +57,14 @@ vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
   fetchRoute: () => {
     map.routeRequests++;
-    return Promise.resolve({ coordinates: [[23.1352, -82.3597], [23.14, -82.37], [23.1437, -82.3816]], distance_m: 3000, duration_s: 600 });
+    return map.pending ?? Promise.resolve(plannedRoute);
   },
 }));
-vi.mock('mapbox-gl', () => {
-  class FakeMap {
-    addControl() {}
-    remove() {}
-    fitBounds() {}
-    on(event: string, fn: () => void) { map.handlers.push([event, fn]); }
-    off() {}
-    getStyle() { return { sources: { ...map.sources }, layers: [] }; }
-    addSource(id: string, source: { data: never }) { map.sources[id] = { ...source }; }
-    addLayer() {}
-    getLayer() { return undefined; }
-    getSource(id: string) {
-      const source = map.sources[id];
-      return source && { setData: (data: never) => { source.data = data; } };
-    }
-    setStyle() {}
-  }
-  class Marker {
-    setLngLat() { return this; }
-    getLngLat() { return { lng: 0, lat: 0 }; }
-    setRotation() { return this; }
-    getRotation() { return 0; }
-    addTo() { return this; }
-    remove() {}
-  }
-  class Control {}
-  class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
-});
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 import RideDetailPage from '@/app/rides/[id]/page';
 import TrackingMap from '@/app/track/TrackingMap';
+import { finishStyle, lineOn, resetMapbox } from './support/fakeMapbox';
 
 const PICKUP = { latitude: 23.1352, longitude: -82.3597 };
 const DROPOFF = { latitude: 23.1437, longitude: -82.3816 };
@@ -137,9 +115,8 @@ let backend: FakeSupabase;
 beforeEach(async () => {
   route.id = RIDE_ID;
   map.props = [];
-  map.sources = {};
-  map.handlers = [];
   map.routeRequests = 0;
+  map.pending = null;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -157,10 +134,51 @@ async function openDetail(ride: Record<string, unknown>, trail: Array<{ latitude
   await waitFor(() => expect(screenText()).toContain('Capitolio, Centro Habana'));
 }
 
+// Stress the cleanup even when the same component instance receives a new id.
+async function renderDetailWithNavigation() {
+  let rerender!: () => void;
+  function Host() {
+    const [, set] = useState(0);
+    rerender = () => set((n) => n + 1);
+    return <RideDetailPage />;
+  }
+  await renderScreen(Host);
+  return async (id: string) => {
+    route.id = id;
+    await act(async () => rerender());
+  };
+}
+
 const lastMapProps = () => map.props[map.props.length - 1] ?? {};
 const eventReads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events'));
 
 describe('web /rides/[id]: the route that was driven (TG-18, point 9)', () => {
+  it('a late GPS read cannot remove the trail of the newly selected ride', async () => {
+    const secondId = '44444444-4444-4444-8444-444444444444';
+    const nextPickup = { latitude: 23.136, longitude: -82.36 };
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [
+      req.path.includes(secondId)
+        ? { ...RIDE, id: secondId, pickup_lat: nextPickup.latitude, pickup_lng: nextPickup.longitude }
+        : RIDE,
+    ]));
+    backend.onPath('/rest/v1/ride_location_events', req => req.path.includes(secondId)
+      ? json([nextPickup, MIDWAY, DROPOFF].map((p, i) => ({ ...event(p, i), ride_id: secondId })))
+      : pending);
+    const navigate = await renderDetailWithNavigation();
+    await waitFor(() => expect(eventReads()[0]?.path).toContain(RIDE_ID));
+    await navigate(secondId);
+    const expected = [nextPickup, nextPickup, MIDWAY, DROPOFF, DROPOFF];
+    await waitFor(() => expect(lastMapProps().trail).toEqual(expected));
+    const before = map.props.length;
+    await act(async () => { finish(json([PICKUP, MIDWAY, DROPOFF].map(event))); });
+    await flush();
+    expect(eventReads()).toHaveLength(2);
+    expect(lastMapProps().trail).toEqual(expected);
+    for (const props of map.props.slice(before)) expect(props.trail).toEqual(expected);
+  });
+
   it('R1: never draws the previous ride trail while the next read is pending or after it fails', async () => {
     const secondId = '44444444-4444-4444-8444-444444444444';
     let finishRead: (response: Response) => void = () => {};
@@ -171,17 +189,10 @@ describe('web /rides/[id]: the route that was driven (TG-18, point 9)', () => {
     });
     backend.onPath('/rest/v1/ride_location_events', (req) =>
       req.path.includes(secondId) ? pending : json([PICKUP, MIDWAY, DROPOFF].map(event)));
-    let rerender: () => void = () => {};
-    function Host() {
-      const [, set] = useState(0);
-      rerender = () => set((n) => n + 1);
-      return <RideDetailPage />;
-    }
-    await renderScreen(Host);
+    const navigate = await renderDetailWithNavigation();
     await waitFor(() => expect(lastMapProps().trail).toEqual([PICKUP, PICKUP, MIDWAY, DROPOFF, DROPOFF]));
     const before = map.props.length;
-    route.id = secondId;
-    await act(async () => rerender());
+    await navigate(secondId);
     await waitFor(() => expect(lastMapProps().pickupLat).toBe(23.2));
     await waitFor(() => expect(eventReads().some((req) => req.path.includes(secondId))).toBe(true));
     await act(async () => { finishRead(json({ message: 'Trail unavailable' }, { status: 503 })); });
@@ -212,13 +223,51 @@ describe('web /rides/[id]: the route that was driven (TG-18, point 9)', () => {
 });
 
 describe('TrackingMap with a trail', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+  beforeEach(resetMapbox);
+
+  const drawn = () => lineOn('route');
+
+  it.each(['planned', 'unavailable'])('a late %s route cannot replace a recorded trail', async (outcome) => {
+    let finish!: (result: typeof plannedRoute | null) => void;
+    map.pending = new Promise(resolve => { finish = resolve; });
+    let showTrail!: () => void;
+    function Host() {
+      const [recorded, setRecorded] = useState(false);
+      showTrail = () => setRecorded(true);
+      return (
+        <TrackingMap
+          pickupLat={PICKUP.latitude} pickupLng={PICKUP.longitude}
+          dropoffLat={DROPOFF.latitude} dropoffLng={DROPOFF.longitude}
+          rideStatus="completed" trail={recorded ? [PICKUP, MIDWAY, DROPOFF] : null}
+        />
+      );
+    }
+    await renderScreen(Host);
+    await finishStyle();
+    await waitFor(() => expect(map.routeRequests).toBe(1));
+    await act(async () => showTrail());
+    const recorded = [PICKUP, MIDWAY, DROPOFF].map(p => [p.longitude, p.latitude]);
+    expect(drawn()).toEqual(recorded);
+    await act(async () => {
+      finish(outcome === 'unavailable' ? null : plannedRoute);
+    });
+    await flush();
+    expect(drawn()).toEqual(recorded);
+    expect(map.routeRequests).toBe(1);
   });
 
-  const fire = (name: string) => act(async () => { for (const [e, fn] of [...map.handlers]) if (e === name) fn(); });
-  const drawn = () => map.sources.route?.data.geometry?.coordinates ?? [];
+  it('falls back to directions if fewer than two usable trail points remain', async () => {
+    await renderScreen(() => (
+      <TrackingMap
+        pickupLat={PICKUP.latitude} pickupLng={PICKUP.longitude}
+        dropoffLat={DROPOFF.latitude} dropoffLng={DROPOFF.longitude}
+        rideStatus="completed" trail={[PICKUP, { ...MIDWAY, longitude: NaN }]}
+      />
+    ));
+    await finishStyle();
+    await waitFor(() => expect(drawn()).toContainEqual([-82.37, 23.14]));
+    expect(map.routeRequests).toBe(1);
+  });
 
   it('draws the trail and asks for no planned route', async () => {
     await renderScreen(() => (
@@ -228,8 +277,7 @@ describe('TrackingMap with a trail', () => {
         rideStatus="completed" trail={[PICKUP, MIDWAY, DROPOFF]}
       />
     ));
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     expect(drawn()).toEqual([[PICKUP.longitude, PICKUP.latitude], [MIDWAY.longitude, MIDWAY.latitude], [DROPOFF.longitude, DROPOFF.latitude]]);
     expect(map.routeRequests).toBe(0);
   });
@@ -242,8 +290,7 @@ describe('TrackingMap with a trail', () => {
         rideStatus="completed" trail={null}
       />
     ));
-    await fire('style.load');
-    await fire('load');
+    await finishStyle();
     await waitFor(() => expect(drawn()).toContainEqual([-82.37, 23.14]));
     expect(map.routeRequests).toBe(1);
   });

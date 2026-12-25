@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -280,5 +280,116 @@ describe('TG-217 R2: an append started during a reload never uses the old cursor
     expect(listOffsets().slice(-1)).toEqual([20]);
     await waitFor(() => expect(listIds()).toHaveLength(40));
     expect(listIds().slice(19, 21)).toEqual([120, 21]);
+  });
+});
+
+describe('TG-217 R3: a manual retry shows its progress and takes one tap', () => {
+  async function failThenRetryPending() {
+    answer(1);
+    backend.onPath(list, temporal);
+    await renderScreen(DriverReviewsScreen);
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    const before = reads(list).length;
+    const slow = pending();
+    backend.onPath(list, slow.promise);
+    await press(retry);
+    return { slow, before };
+  }
+
+  it('shows a spinner on the retry while it is pending and reads the list once for two taps', async () => {
+    const { slow, before } = await failThenRetryPending();
+    const busy = getButton(/Reintentar/i);
+    expect(isDisabled(busy)).toBe(true);
+    expect(document.querySelector('[role="progressbar"]')).not.toBeNull();
+    await press(busy);
+    expect(reads(list)).toHaveLength(before + 1);
+    await act(async () => { slow.release(() => json([review(2), review(1)])); });
+    await flush();
+    await waitFor(() => expect(screenText()).toContain(review(2).comment));
+    expect(screenText()).not.toMatch(/Reintentar/i);
+  });
+
+  it('offers the retry again after the retried read fails', async () => {
+    const { slow, before } = await failThenRetryPending();
+    await act(async () => { slow.release(temporal); });
+    await flush();
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    expect(isDisabled(retry)).toBe(false);
+    expect(document.querySelector('[role="progressbar"]')).toBeNull();
+    answer(1);
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain(review(1).comment));
+    expect(reads(list)).toHaveLength(before + 2);
+  });
+});
+
+describe('TG-217 R4: a summary that answers first waits for its list', () => {
+  it('never shows the new total next to the old comments', async () => {
+    answer(1);
+    await renderScreen(DriverReviewsScreen);
+    await waitFor(() => expect(screenText()).toContain('1 reseña'));
+    const slow = pending();
+    backend.onPath(summary, () => totals(0));
+    backend.onPath(list, slow.promise);
+    await refocus();
+    await waitFor(() => expect(reads(summary).length).toBeGreaterThanOrEqual(2));
+    await flush();
+    const between = screenText();
+    expect(between).toContain(review(1).comment);
+    expect(between).not.toContain('0 reseñas');
+    await act(async () => { slow.release(() => json([])); });
+    await flush();
+    await waitFor(() => expect(screenText()).toContain(empty));
+    expect(screenText()).not.toContain(review(1).comment);
+    expect(screenText()).toContain('0 reseñas');
+  });
+});
+
+// Seen on the emulator: with 20 comments on screen, a failed "load more" replaced them all with
+// the error.
+describe('TG-390: a failed next page leaves the comments on screen', () => {
+  const serve = (nextPage: () => Response) => backend.onPath(list, req => {
+    const offset = Number(new URLSearchParams(req.path.split('?')[1]).get('offset'));
+    return offset === 0 ? json(pageOf(1)) : nextPage();
+  });
+  const broken = () => json({ code: 'PGRST002', message: 'Could not query the database for the schema cache' }, { status: 503 });
+
+  async function failNextPage() {
+    backend.onPath(summary, () => totals(40));
+    serve(broken);
+    await renderScreen(DriverReviewsScreen);
+    await waitFor(() => expect(screenText()).toContain('Fila 1.'));
+    await reachEnd();
+    await waitFor(() => expect(listOffsets().at(-1)).toBe(20));
+  }
+
+  it('keeps them, says why below and offers the retry', async () => {
+    await failNextPage();
+    const retry = await waitFor(() => getButton(/Reintentar/i));
+    expect(screenText()).toContain('Fila 1.');
+    expect(listIds()).toHaveLength(20);
+    expect(screenText()).toContain('40 reseñas');
+    expect(screenText()).toContain(tr('ui.error_state.description'));
+    expect(screenText()).not.toContain('schema cache');
+
+    // The scroll does not ask again on its own; the driver does.
+    const asked = listOffsets().length;
+    await reachEnd();
+    expect(listOffsets()).toHaveLength(asked);
+    serve(() => json(pageOf(21)));
+    await press(retry);
+    await waitFor(() => expect(listIds()).toHaveLength(40));
+    expect(listOffsets().slice(asked)).toEqual([20]);
+    expect(screenText()).not.toMatch(/Reintentar/i);
+  });
+
+  it('a reload that works takes the notice away', async () => {
+    await failNextPage();
+    await waitFor(() => getButton(/Reintentar/i));
+    serve(() => json(pageOf(21)));
+    await refocus();
+    await waitFor(() => expect(screenText()).not.toMatch(/Reintentar/i));
+    await reachEnd();
+    await waitFor(() => expect(listIds()).toHaveLength(40));
   });
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, ActivityIndicator, Pressable, ScrollView, Share, useColorScheme, Platform } from 'react-native';
+import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -40,7 +41,7 @@ export default function DriverGiftScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
-  const isDark = useColorScheme() === 'dark';
+  const isDark = usePageScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const { code: codeParam } = useLocalSearchParams<{ code?: string }>();
 
@@ -207,7 +208,7 @@ export default function DriverGiftScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 

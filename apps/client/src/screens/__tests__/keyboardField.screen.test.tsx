@@ -9,6 +9,7 @@
 // the delivery code stayed behind the keyboard. The sheet opens in full first.
 //
 // jsdom has no layout: the test says where each view is, with the numbers of that phone.
+// Android makes its own room: screenKeyboardRoom.screen.test.tsx (TG-479).
 // ============================================================
 
 import { act, createElement, forwardRef, useImperativeHandle, type ReactNode } from 'react';
@@ -39,7 +40,7 @@ vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
     ...original,
     default: forwardRef<unknown, Props>(function Sheet({ children, onChange }, ref) {
       sheet.onChange = onChange;
-      useImperativeHandle(ref, () => ({ expand: sheet.expand }));
+      useImperativeHandle(ref, () => ({ expand: sheet.expand, snapToIndex: () => undefined }));
       return createElement(View, null, children);
     }),
     BottomSheetScrollView: forwardRef<unknown, Props>(function List({ children }, ref) {
@@ -154,14 +155,6 @@ describe('a field of several lines in a Screen that scrolls', () => {
     await keyboardDidShow();
     await happens();
     await act(async () => answer());
-    expect(scrollTo).not.toHaveBeenCalled();
-  });
-
-  it('does nothing on Android, which resizes the window', async () => {
-    (Platform as { OS: string }).OS = 'android';
-    await form();
-    layOut({ scrolled: 148, top: 601, height: 120 });
-    await keyboardDidShow();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });

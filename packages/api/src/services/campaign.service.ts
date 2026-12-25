@@ -17,12 +17,17 @@ export type CampaignSegment =
   // 00707, passengers only: a driver campaign of these reaches nobody.
   | 'never_rode'
   | 'missed_ride'
-  | 'lapsed';
+  | 'lapsed'
+  // 00798, passengers only: the province of their last pickup.
+  | 'by_province';
 
-/** Segments that exist only for passengers (00707). */
-export const PASSENGER_ONLY_SEGMENTS: readonly CampaignSegment[] = ['never_rode', 'missed_ride', 'lapsed'];
+/** Segments that exist only for passengers (00707, 00798). */
+export const PASSENGER_ONLY_SEGMENTS: readonly CampaignSegment[] = ['never_rode', 'missed_ride', 'lapsed', 'by_province'];
 
-/** The segments admin_segment_counts counts (by_city needs a city: segmentUsers gives its total). */
+/** Passengers without a request, or whose last pickup is outside the 16 provinces (00798). */
+export const PICKUP_PROVINCE_UNKNOWN = 'unknown';
+
+/** The segments admin_segment_counts counts (by_province needs one: segmentUsers gives its total). */
 export type SegmentCountKey = 'new_users' | 'power_users' | 'inactive' | 'never_rode' | 'missed_ride' | 'lapsed';
 
 /** One passenger of a segment, as admin_segment_users (00707) returns it. */
@@ -33,7 +38,8 @@ export interface SegmentUser {
   email: string | null;
   rides_count: number;
   last_ride_at: string | null;
-  city_name: string | null;
+  /** ISO code of the province of their last pickup (CU-03 is La Habana), or PICKUP_PROVINCE_UNKNOWN. */
+  last_pickup_province: string | null;
   /** null: never asked about marketing messages (00618). */
   marketing_opt_in: boolean | null;
 }
@@ -55,6 +61,9 @@ function segmentError(error: { code?: string; message: string; details?: string 
   if (error.details === 'segment_unknown') {
     return new AppError(error.message, 'SEGMENT_UNKNOWN', 400);
   }
+  if (error.details === 'province_unknown') {
+    return new AppError(error.message, 'PROVINCE_UNKNOWN', 400);
+  }
   if (error.code === 'PGRST202') {
     return new AppError('Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.', 'SEGMENTS_UNAVAILABLE', 503);
   }
@@ -66,8 +75,10 @@ type SegmentRow = SegmentUser & { total_count: number };
 export interface NewCampaign {
   name: string;
   audienceRole: CampaignAudience;
-  segmentType: CampaignSegment;
-  segmentCityId: string | null;
+  /** 'by_city' reached nobody (users.city_id is empty) and is not offered any more: 'by_province'. */
+  segmentType: Exclude<CampaignSegment, 'by_city'>;
+  /** by_province only: an ISO code or PICKUP_PROVINCE_UNKNOWN. */
+  segmentProvince: string | null;
   title: string;
   body: string;
   promoCodeId: string | null;
@@ -109,7 +120,7 @@ export const campaignService = {
         name: input.name,
         audience_role: input.audienceRole,
         segment_type: input.segmentType,
-        segment_city_id: input.segmentCityId,
+        ...(input.segmentType === 'by_province' ? { segment_province: input.segmentProvince } : {}),
         message_title: input.title,
         message_body: input.body,
         promo_code_id: input.promoCodeId,
@@ -168,29 +179,29 @@ export const campaignService = {
   async audienceCount(
     segment: CampaignSegment,
     audience: CampaignAudience,
-    cityId: string | null = null,
+    province: string | null = null,
   ): Promise<number | null> {
     const { data, error } = await getSupabaseClient().rpc('admin_campaign_audience_count', {
       p_segment: segment,
       p_audience: audience,
-      p_city_id: cityId,
+      ...(province ? { p_province: province } : {}),
     });
     if (!error) return data as number;
     if (error.code !== 'PGRST202') throw segmentError(error);
     if (audience !== 'customer') return null;
-    return (await campaignService.segmentUsers(segment, { cityId, limit: 1 })).total;
+    return (await campaignService.segmentUsers(segment, { province, limit: 1 })).total;
   },
 
   /** One page of the passengers of a segment, newest account first (00707). */
   async segmentUsers(
     segment: CampaignSegment,
-    options: { cityId?: string | null; limit?: number; offset?: number } = {},
+    options: { province?: string | null; limit?: number; offset?: number } = {},
   ): Promise<SegmentPage> {
     const { data, error } = await getSupabaseClient().rpc('admin_segment_users', {
       p_segment: segment,
-      p_city_id: options.cityId ?? null,
       p_limit: options.limit ?? 20,
       p_offset: options.offset ?? 0,
+      ...(options.province ? { p_province: options.province } : {}),
     });
     if (error) throw segmentError(error);
     const rows = (data ?? []) as SegmentRow[];
@@ -201,10 +212,10 @@ export const campaignService = {
   },
 
   /** Every passenger of a segment, for the CSV export: pages of 1000 until a short one. */
-  async exportSegment(segment: CampaignSegment, cityId: string | null = null): Promise<SegmentUser[]> {
+  async exportSegment(segment: CampaignSegment, province: string | null = null): Promise<SegmentUser[]> {
     const byId = new Map<string, SegmentUser>();
     for (let offset = 0; ; offset += SEGMENT_EXPORT_PAGE) {
-      const page = await campaignService.segmentUsers(segment, { cityId, limit: SEGMENT_EXPORT_PAGE, offset });
+      const page = await campaignService.segmentUsers(segment, { province, limit: SEGMENT_EXPORT_PAGE, offset });
       for (const user of page.users) byId.set(user.id, user);
       if (page.users.length < SEGMENT_EXPORT_PAGE) break;
     }

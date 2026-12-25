@@ -64,6 +64,33 @@ export function validateVehicleFields(
   return e;
 }
 
+/**
+ * The errors to show now (TG-337). `flagged` is what the last "Guardar" found; `current` is what
+ * the same checks find in the values as they are now, and `checked` the keys those checks cover.
+ * A flagged field that is valid now loses its error at once, and one still wrong shows its current
+ * text. Nothing new is flagged while typing, and an error the checks do not cover (the photos)
+ * stays until the next press. Returns `flagged` itself when nothing changes.
+ */
+export function liveFieldErrors(
+  flagged: Record<string, string>,
+  current: Record<string, string>,
+  checked: readonly string[],
+): Record<string, string> {
+  let changed = false;
+  const shown: Record<string, string> = {};
+  for (const [key, message] of Object.entries(flagged)) {
+    if (!checked.includes(key)) { shown[key] = message; continue; }
+    const now = current[key];
+    if (now === undefined) { changed = true; continue; }
+    if (now !== message) changed = true;
+    shown[key] = now;
+  }
+  return changed ? shown : flagged;
+}
+
+/** The keys `validateVehicleFields` can flag. */
+export const VEHICLE_FIELD_KEYS = ['type', 'color', 'make', 'model', 'year', 'plate', 'capacity'] as const;
+
 /** Whether the fields are a bicycle's (TG-4): no plate, year or seats. */
 export function isBicycleFields(value: Pick<VehicleFieldsValue, 'type'>): boolean {
   return !!value.type && !vehicleNeedsPlate(value.type);
@@ -101,6 +128,19 @@ function FieldError({ message }: { message?: string }) {
   ) : null;
 }
 
+const VEHICLE_EXAMPLES: Record<VehicleType, { make: string; model: string }> = {
+  bicicleta: { make: 'Trek', model: 'Marlin 5' },
+  triciclo: { make: 'Bajaj', model: 'RE' },
+  moto: { make: 'Yamaha', model: 'YBR 125' },
+  auto: { make: 'Lada', model: '2107' },
+  confort: { make: 'Toyota', model: 'Corolla' },
+};
+
+/** The make and model hints for a type, the same in the signup and in the profile forms (TG-396). */
+export function vehicleExample(type: VehicleType | null): { make: string; model: string } | undefined {
+  return type ? VEHICLE_EXAMPLES[type] : undefined;
+}
+
 /** The type selector and the vehicle's details (make, model, year, color, plate, capacity). */
 export function VehicleFields({
   value,
@@ -122,6 +162,7 @@ export function VehicleFields({
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
+  const example = vehicleExample(value.type);
 
   return (
     <>
@@ -193,8 +234,11 @@ export function VehicleFields({
         <Input
           label={t('onboarding.vehicle_make', { defaultValue: 'Marca' })}
           value={value.make}
+          accessibilityHint={errors.make}
           onChangeText={(make) => onChange({ make })}
-          placeholder={t('onboarding.vehicle_make_placeholder')}
+          placeholder={example
+            ? t('profile.vehicle_example', { value: example.make })
+            : t('onboarding.vehicle_make_placeholder')}
           variant="light"
         />
         <FieldError message={errors.make} />
@@ -202,8 +246,9 @@ export function VehicleFields({
         <Input
           label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
           value={value.model}
+          accessibilityHint={errors.model}
           onChangeText={(model) => onChange({ model })}
-          placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
+          placeholder={example ? t('profile.vehicle_example', { value: example.model }) : undefined}
           variant="light"
         />
         <FieldError message={errors.model} />
@@ -214,6 +259,7 @@ export function VehicleFields({
             <Input
               label={t('onboarding.vehicle_year', { defaultValue: 'Año' })}
               value={value.year}
+              accessibilityHint={errors.year}
               onChangeText={(year) => onChange({ year })}
               keyboardType="number-pad"
               placeholder="2024"
@@ -226,6 +272,7 @@ export function VehicleFields({
             <Input
               label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
               value={value.color}
+              accessibilityHint={errors.color}
               onChangeText={(color) => onChange({ color })}
               placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })}
               variant="light"
@@ -249,6 +296,7 @@ export function VehicleFields({
         <Input
           label={t('onboarding.max_passengers', { defaultValue: 'Máx. pasajeros' })}
           value={value.capacity}
+          accessibilityHint={errors.capacity}
           onChangeText={(capacity) => onChange({ capacity })}
           keyboardType="number-pad"
           placeholder="4"

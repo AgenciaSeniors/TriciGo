@@ -1,6 +1,6 @@
 import localFont from 'next/font/local';
 
-// Self-hosted Montserrat (variable font) instead of next/font/google. The
+// Self-hosted Inter (variable font) instead of next/font/google. The
 // deployed standalone build was NOT baking the Google fonts into .next/static,
 // so the SSR server fetched fonts.gstatic.com at request time on every cold
 // start — a big chunk of the GET / latency spikes (Sentry GET / regression, VPS
@@ -12,37 +12,39 @@ import localFont from 'next/font/local';
 // those letters (the footer's «Brașov» and «Lungă» fell back to another font).
 // next/font/local gives every src of a call the same descriptors, so each
 // subset is its own call with its own unicode-range, and both name the same
-// font-family. Both files are Montserrat 9.000 cut with Google's subsets and
-// features; latin-ext from google/fonts ofl/montserrat/Montserrat[wght].ttf.
+// font-family. Both files are Inter 4.001, from google/fonts
+// ofl/inter/Inter[opsz,wght].ttf, at the text size the apps use (opsz 14) and
+// with only the weights the site has (400 to 800); how they were cut is in
+// scripts/web-fonts/cut-inter.sh. latin also has the arrows the pages write.
 // next/font only takes literals, so the family name is written in both calls.
 
-export const montserrat = localFont({
-  src: './fonts/Montserrat-latin.woff2',
-  weight: '100 900',
+export const inter = localFont({
+  src: './fonts/Inter-latin.woff2',
+  weight: '400 800',
   style: 'normal',
   display: 'swap',
-  variable: '--font-montserrat',
+  variable: '--font-inter',
   fallback: ['system-ui', 'sans-serif'],
   declarations: [
-    { prop: 'font-family', value: "'TriciGo Montserrat'" },
+    { prop: 'font-family', value: "'TriciGo Inter'" },
     {
       prop: 'unicode-range',
       value:
-        'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD',
+        'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2195, U+2212, U+2215, U+2248, U+FEFF, U+FFFD',
     },
   ],
 });
 
-export const montserratLatinExt = localFont({
-  src: './fonts/Montserrat-latin-ext.woff2',
-  weight: '100 900',
+export const interLatinExt = localFont({
+  src: './fonts/Inter-latin-ext.woff2',
+  weight: '400 800',
   style: 'normal',
   display: 'swap',
   preload: false,
   adjustFontFallback: false,
-  variable: '--font-montserrat-latin-ext',
+  variable: '--font-inter-latin-ext',
   declarations: [
-    { prop: 'font-family', value: "'TriciGo Montserrat'" },
+    { prop: 'font-family', value: "'TriciGo Inter'" },
     {
       prop: 'unicode-range',
       value:

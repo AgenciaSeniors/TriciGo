@@ -6,21 +6,26 @@ import { useState } from 'react';
 // sheet when the browser has one (Web Share API) and copies the link when it
 // does not. The blog is Spanish only, like the rest of its pages.
 
-type ShareState = 'idle' | 'copied' | 'failed';
+type ShareState = 'idle' | 'pending' | 'copied' | 'failed';
 
 export function BlogShareButton({ url, title }: { url: string; title: string }) {
   const [state, setState] = useState<ShareState>('idle');
 
   async function share() {
-    // A new attempt starts clean: an error of the one before is no longer true.
-    setState('idle');
+    // A second share while the sheet is open can reject and copy behind it.
+    if (state === 'pending') return;
+    setState('pending');
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title, url });
+        setState('idle');
         return;
       } catch (error) {
         // The person closed the share sheet: nothing to do.
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          setState('idle');
+          return;
+        }
       }
     }
     try {
@@ -35,8 +40,10 @@ export function BlogShareButton({ url, title }: { url: string; title: string }) 
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
       <button
         type="button"
+        aria-disabled={state === 'pending'}
         onClick={share}
         style={{
+          minHeight: 44,
           padding: '0.7rem 1.2rem',
           borderRadius: '0.75rem',
           border: '1.5px solid var(--border)',
