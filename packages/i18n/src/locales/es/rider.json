@@ -992,6 +992,12 @@
   },
 
   "chat": {
+    "not_sent": "No se envió: «{{message}}»",
+    "not_sent_count_one": "No se envió {{count}} mensaje",
+    "not_sent_count_many": "No se enviaron {{count}} mensajes",
+    "not_sent_count_other": "No se enviaron {{count}} mensajes",
+    "not_sent_closed": "El chat ya se cerró. Toca para verlo.",
+    "not_sent_open": "Toca para abrir el chat.",
     "not_open_yet": "El chat se abre cuando un conductor acepta el viaje.",
     "no_messages_closed": "No hubo mensajes en este viaje.",
     "sender_driver": "El conductor",
@@ -1021,7 +1027,6 @@
     "error_title": "Error al cargar mensajes",
     "no_messages_hint": "Toca una respuesta rápida o escribe abajo",
     "no_messages_title": "Empieza la conversación",
-    "offline_banner": "Sin conexión. Tus mensajes se enviarán solos al reconectar.",
     "queued": "Mensaje en cola",
     "queued_hint": "Se enviará cuando vuelva la conexión",
     "report_action": "Reportar",

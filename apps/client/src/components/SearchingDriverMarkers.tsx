@@ -45,50 +45,31 @@ function DriverMarker({
   const { t } = useTranslation('rider');
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
-  const exitRan = useRef(false);
+  const cameIn = useRef(false);
 
+  // An accept can be lost (they all look at the ride again) or followed at once by the one of
+  // another driver, so each face moves to its place every time that changes, from where it is.
+  const role = !hasAcceptedDriver ? 'looking' : isAccepted ? 'accepted' : 'left';
   useEffect(() => {
-    // One after the other: fade in and grow.
-    const entry = Animated.parallel([
-      Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      Motion.spring(scaleAnim, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+    const move = Animated.parallel([
+      Motion.timing(fadeAnim, { toValue: role === 'left' ? 0 : 1, duration: 300, useNativeDriver: true }),
+      role === 'looking' ? Motion.spring(scaleAnim, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true })
+        : role === 'left' ? Motion.timing(scaleAnim, { toValue: 0.3, duration: 300, useNativeDriver: true })
+          : Animated.sequence([
+              Motion.spring(scaleAnim, { toValue: 1.2, damping: 12, stiffness: 250, useNativeDriver: true }),
+              Motion.spring(scaleAnim, { toValue: 1, damping: 20, stiffness: 200, useNativeDriver: true }),
+            ]),
     ]);
-    const timer = setTimeout(() => entry.start(), getMotionLevel() === 'full' ? index * 80 : 0);
+    // They come in one after the other.
+    const timer = setTimeout(() => move.start(), !cameIn.current && getMotionLevel() === 'full' ? index * 80 : 0);
+    cameIn.current = true;
     return () => {
       clearTimeout(timer);
-      entry.stop();
+      move.stop();
     };
     // Where it was in the list when it came in: leaving the list does not replay it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fadeAnim, scaleAnim]);
-
-  // Somebody accepted: that one stays, and the others leave.
-  useEffect(() => {
-    if (!hasAcceptedDriver) {
-      // That accept was lost (another one had the ride, or nobody): they are looking at it again.
-      if (exitRan.current) {
-        exitRan.current = false;
-        Animated.parallel([
-          Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-          Motion.timing(scaleAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-        ]).start();
-      }
-      return;
-    }
-    if (exitRan.current) return;
-    exitRan.current = true;
-    if (isAccepted) {
-      Animated.sequence([
-        Motion.spring(scaleAnim, { toValue: 1.2, damping: 12, stiffness: 250, useNativeDriver: true }),
-        Motion.spring(scaleAnim, { toValue: 1, damping: 20, stiffness: 200, useNativeDriver: true }),
-      ]).start();
-      return;
-    }
-    Animated.parallel([
-      Motion.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
-      Motion.timing(scaleAnim, { toValue: 0.3, duration: 300, useNativeDriver: true }),
-    ]).start();
-  }, [hasAcceptedDriver, isAccepted, fadeAnim, scaleAnim]);
+  }, [role, fadeAnim, scaleAnim]);
 
   if (!MapboxGL || !isFinitePoint(driver.location)) return null;
 

@@ -62,7 +62,7 @@ it('the trail that could not be read is asked again when the signal is back, and
 it('a ride that could not be read is not "not found": it says so and reads it again', async () => {
   down.rides = true;
   await renderScreen(Host);
-  await waitFor(() => getByText(tr('load_error')), 8000);
+  await waitFor(() => getByText(tr('errors.ride_load_failed')), 8000);
   expect(screenText()).not.toContain(tr('ride.not_found', { ns: 'rider' }));
   down.rides = false;
   await press(getButton(tr('retry')));
@@ -72,7 +72,7 @@ it('a ride that could not be read is not "not found": it says so and reads it ag
 it('and also when the rider comes back to the screen', async () => {
   down.rides = true;
   await renderScreen(Host);
-  await waitFor(() => getByText(tr('load_error')), 8000);
+  await waitFor(() => getByText(tr('errors.ride_load_failed')), 8000);
   down.rides = false;
   await act(async () => { refocusScreens(); });
   await waitFor(() => getByText('23 y 12, Vedado'), 5000);
@@ -111,4 +111,23 @@ it('the detail that moves to another ride leaves the line of the one before', as
   await waitFor(() => getByText('Miramar'), 5000);
   await settle();
   expect({ pickup: map.props!.pickupLocation, line: map.props!.routeCoordinates ?? null }).toEqual({ pickup: { latitude: 23.118, longitude: -82.427 }, line: null });
+}, 30_000);
+
+it('a ride asked for again does not leave its turning button on the next ride', async () => {
+  let answered = false;
+  backend.onPath('/rest/v1/rides', async (req) => {
+    const id = /id=eq\.([0-9a-f-]+)/.exec(req.path)?.[1] ?? A;
+    if (id === A && !answered) throw new TypeError('Network request failed');
+    if (id === A) await new Promise<void>(() => {});
+    return restRowsResponse(req, [rides[id] as never]);
+  });
+  await renderScreen(Host);
+  await waitFor(() => getByText(tr('errors.ride_load_failed')), 8000);
+  answered = true;
+  await press(getButton(tr('retry')));
+  expect(screenText()).toContain(tr('errors.ride_load_failed'));
+  setSearchParams({ id: B });
+  await act(async () => { rerender(); });
+  await waitFor(() => getByText('Miramar'), 5000);
+  expect(screenText()).not.toContain(tr('errors.ride_load_failed'));
 }, 30_000);
