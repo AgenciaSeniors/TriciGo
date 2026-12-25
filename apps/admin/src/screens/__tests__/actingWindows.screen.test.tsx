@@ -85,11 +85,14 @@ describe('a manual gift', () => {
     await typeInto(getField('Código del usuario'), 'OSMANY22');
     await press(getButton('Buscar'));
     await flush();
-    await typeInto(amount(), '15.9');
+    await typeInto(amount(), '1500.9');
     await typeInto(reason(), 'Compensación');
-    expect(screenText()).toMatch(/\+16 CUP → Osmany Ruiz/);
+    // It enters a wallet: the unit of the row it leaves in Regalos (TG-470).
+    expect(screenText()).toContain('Monto (TriciCoin)');
+    expect(screenText()).toContain('+1,501 TriciCoin → Osmany Ruiz');
+    expect(screenText()).not.toMatch(/\bCUP\b/);
     await press(getButton('Enviar regalo'));
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ toUserId: 'u-osmany', amount: 16, note: 'Compensación' });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ toUserId: 'u-osmany', amount: 1501, note: 'Compensación' });
   });
 });
 

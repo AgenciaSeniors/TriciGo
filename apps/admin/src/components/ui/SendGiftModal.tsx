@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
-import { getErrorMessage } from '@tricigo/utils';
+import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminDialog, DialogButton } from './AdminDialog';
 
@@ -168,7 +168,7 @@ export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftMo
       </div>
 
       <label className="mt-4 flex flex-col gap-1">
-        <span className={label}>{t('gifts.amount_label', { defaultValue: 'Monto (CUP)' })}</span>
+        <span className={label}>{t('gifts.amount_label', { defaultValue: 'Monto (TriciCoin)' })}</span>
         <input
           type="number"
           inputMode="numeric"
@@ -195,11 +195,11 @@ export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftMo
         />
       </label>
 
-      {/* What is sent, as it is sent: the amount is rounded to a whole CUP. */}
+      {/* What is sent, as it is sent: a whole amount, in the wallet's unit. */}
       {valid && recipient && (
         <p className="mt-3 rounded-lg border border-line bg-surface-sunken/50 p-3 text-sm text-ink">
           <span className={`mb-1 block font-semibold ${label}`}>{t('admin_ops.preview', { defaultValue: 'Vista previa' })}</span>
-          +<span className="font-mono">{amount.toLocaleString('es-CU')}</span> CUP → {recipient.full_name}
+          <span className="font-mono">+{formatTRC(amount)}</span> → {recipient.full_name}
         </p>
       )}
     </AdminDialog>

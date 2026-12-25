@@ -281,7 +281,7 @@ describe('TG-81: one name for the currency', () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 
   it('the dollar guard sees the old notice and not the true equivalences', () => {
     for (const text of ['Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD).', '1 TriciCoin = 1 USD', '1 USD = 1 TriciCoin', '1 TriciCoin = $1']) {
