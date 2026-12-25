@@ -2,15 +2,15 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { ScrollView, View } from 'react-native';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { useRevealOnOpen } from '../useRevealOnOpen';
 
 type Answer = (x: number, y: number, w: number, h: number, px: number, py: number) => void;
 /** Answers that the phone has not given yet, oldest first. */
 let waiting: (() => void)[];
 let listHeight: number;
-let scrollTo: ReturnType<typeof vi.fn>;
-let onMovedAgain: ReturnType<typeof vi.fn>;
+let scrollTo: Mock<() => void>;
+let onMovedAgain: Mock<() => void>;
 let hook: ReturnType<typeof useRevealOnOpen>;
 let root: Root;
 
@@ -33,8 +33,8 @@ function Sheet() {
 beforeEach(async () => {
   waiting = [];
   listHeight = 358;
-  scrollTo = vi.fn();
-  onMovedAgain = vi.fn();
+  scrollTo = vi.fn<() => void>();
+  onMovedAgain = vi.fn<() => void>();
   root = createRoot(document.createElement('div'));
   await act(async () => { root.render(<Sheet />); });
   answerAll();
