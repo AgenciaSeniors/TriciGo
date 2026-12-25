@@ -2566,6 +2566,7 @@
     "refund_amount_label": "Refund amount (TRC)",
     "resolve_notes_label": "Resolution notes",
     "resolve_notes_placeholder": "What did you decide and why?",
+    "resolution_notes_public": "The passenger and the driver read this text.",
     "resolving": "Resolving…",
     "deny_button": "Deny",
     "resolve_button": "Resolve",

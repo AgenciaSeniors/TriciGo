@@ -219,3 +219,26 @@ it('back on AAA before its save ends: the field ends with what was saved', async
   await flush();
   expect(adminNotesField().value).toBe('Note AAA');
 });
+
+it('back on AAA while its save and the reads are still on their way: old notes are read again', async () => {
+  const save = holdRpc('ops_update_dispute');
+  await select(AAA.id);
+  await typeInto(adminNotesField(), 'Note AAA');
+  await press(getButton(label('save_notes')));
+  const slowB = deferred();
+  const staleA = deferred();
+  backend.onPath('/rest/v1/ride_dispute_notes', req => (params(req).get('dispute_id') === 'eq.BBB' ? slowB.promise : staleA.promise));
+  await select(BBB.id);
+  await select(AAA.id);
+  backend.onPath('/rest/v1/ride_dispute_notes', () => json([{ notes: 'Note AAA' }]));
+  save.release(json({}));
+  await flush();
+  staleA.release(json([]));
+  await flush();
+  expect(adminNotesField().value).toBe('Note AAA');
+});
+
+it('the resolution field says that both parties read it', async () => {
+  await select(AAA.id);
+  expect(screenText()).toContain(label('resolution_notes_public'));
+});

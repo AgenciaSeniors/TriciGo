@@ -12,7 +12,7 @@
 -- 2. The notes. Both parties could read ride_disputes.admin_notes: dispute_select covers the row,
 --    and the installed apps and the web ask for every column ("*"), so taking the column's grant
 --    away would break their screens (42501). The notes go to ride_dispute_notes, which only the team
---    reads and only the server writes; the column stays, always NULL (a CHECK), for those reads.
+--    reads (not whoever of the team is a party of it) and only the server writes; the column stays, always NULL (a CHECK), for those reads.
 --    ops_update_dispute writes there, and anonymize_old_rides clears it with the rest of the case.
 --
 -- Apply it before the panel that reads the table: the panel of today would save notes and show none.
@@ -35,7 +35,9 @@ DO $policy$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ride_dispute_notes') THEN
     CREATE POLICY ride_dispute_notes_select_team ON public.ride_dispute_notes
-      FOR SELECT TO authenticated USING ((SELECT public.is_ops_staff()));
+      FOR SELECT TO authenticated USING ((SELECT public.is_ops_staff()) AND NOT EXISTS (
+        SELECT 1 FROM public.ride_disputes d
+         WHERE d.id = ride_dispute_notes.dispute_id AND (d.opened_by = (SELECT auth.uid()) OR d.respondent_id = (SELECT auth.uid()))));
   END IF;
 END
 $policy$;
@@ -64,7 +66,7 @@ BEGIN
 END
 $fn$;
 
-SELECT pg_temp.m00857_patch('public.tg_ride_disputes_protect_columns()', '20b090fe5136655fc54707335566d88a', '41bc0ef2a3625f2d01450fbe40e98856',
+SELECT pg_temp.m00857_patch('public.tg_ride_disputes_protect_columns()', '20b090fe5136655fc54707335566d88a', '522b6dfa25746e3f5a059c2b75f984fd',
 $old$  IF NEW.status IS DISTINCT FROM OLD.status AND NEW.status <> 'under_review' THEN
     NEW.status := OLD.status;
   END IF;
@@ -78,7 +80,7 @@ $new$  -- 00857: a party only answers: once, and while the dispute waits for it.
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'dispute_closed',
       MESSAGE = 'Esta disputa ya no espera tu respuesta.';
   END IF;
-  IF btrim(COALESCE(NEW.respondent_message, '')) = '' THEN
+  IF COALESCE(NEW.respondent_message, '') !~ '[^[:space:]]' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'dispute_answer_empty',
       MESSAGE = 'Escribe tu respuesta para poder enviarla.';
   END IF;
@@ -125,9 +127,11 @@ DO $check$
 DECLARE
   v_got text;
 BEGIN
-  SELECT string_agg(policyname || ' ' || cmd || ' ' || roles::text || ' ' || qual, '; ') INTO v_got
-  FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ride_dispute_notes';
-  IF v_got IS DISTINCT FROM 'ride_dispute_notes_select_team SELECT {authenticated} ( SELECT is_ops_staff() AS is_ops_staff)' THEN
+  -- One policy: to read, for the team, and not for a party of the dispute.
+  SELECT string_agg(policyname || ' ' || cmd || ' ' || roles::text || ' ' || (qual LIKE '%is_ops_staff()%')::text
+           || ' ' || (qual LIKE '%NOT (EXISTS %' AND qual LIKE '%d.opened_by = %' AND qual LIKE '%d.respondent_id = %')::text, '; ')
+    INTO v_got FROM pg_policies WHERE schemaname = 'public' AND tablename = 'ride_dispute_notes';
+  IF v_got IS DISTINCT FROM 'ride_dispute_notes_select_team SELECT {authenticated} true true' THEN
     RAISE EXCEPTION '00857: the policies of ride_dispute_notes are not as written: %', v_got;
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ride_dispute_notes'::regclass)

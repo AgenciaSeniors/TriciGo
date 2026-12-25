@@ -186,11 +186,11 @@ export default function DisputesPage() {
   useEffect(() => {
     let current = true;
     setNotesOf(null);
+    notesTyped.current = false;
     if (!selectedId || !fullData) return;
     caseOpsService.getDisputeNotes(selectedId).then(
       (notes) => {
         if (!current) return;
-        notesTyped.current = false;
         setAdminNotes(notes ?? '');
         setNotesOf({ disputeId: selectedId, failed: false });
       },
@@ -742,6 +742,9 @@ export default function DisputesPage() {
                               : 'border-line focus:border-primary-500'
                           }`}
                         />
+                        <span className="text-[11px] text-ink-muted">
+                          {t('disputes.resolution_notes_public', { defaultValue: 'El pasajero y el conductor leen este texto.' })}
+                        </span>
                         {formErrors.resolutionNotes && (
                           <span className="text-[11px] text-red-500">
                             {formErrors.resolutionNotes}

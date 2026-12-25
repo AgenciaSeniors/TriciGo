@@ -35,12 +35,15 @@
 ## The two holes of the same table (00857)
 
 - **A resolved dispute could be opened again.** The respondent could write at any time: a second answer replaced the first one and moved the dispute back to `under_review`. Now a client's update is the answer: once, while the dispute is open or under review (also when the team already took it). The server puts the state and the time. App 1.8.1 shows the message of a refusal as it comes, so it is written in Spanish for the driver.
-- **Both parties could read the team's notes** (`admin_notes`). App 1.8.1 and the web ask for every column (`select('*')`, and the insert returns the row), so taking the grant of the column away would break their screens with 42501. The notes move to `ride_dispute_notes`, which only the team reads and only the server writes. The column stays, always NULL (a CHECK), so those reads keep their shape.
+- **Both parties could read the team's notes** (`admin_notes`). App 1.8.1 and the web ask for every column (`select('*')`, and the insert returns the row), so taking the grant of the column away would break their screens with 42501. The notes move to `ride_dispute_notes`, which only the team reads (not whoever of the team is a party of that dispute) and only the server writes. The column stays, always NULL (a CHECK), so those reads keep their shape.
 - `ops_update_dispute` writes the notes there and `anonymize_old_rides` clears them with the case.
+- The text of a resolution is another field, which both parties read in the app and the web, also when it came as the reason of a refund proposal. The panel now says so under the field.
 - The panel reads the notes when a dispute is picked. The field stays closed until they are read, and a failed read says so.
 
 ## Out of scope, found on the way
 
+- Each saved note also stays in `admin_actions.reason`, which only admins read and the retention does not clear (since 00673).
+- An admin who is the respondent skips the guard, as before, and can answer again.
 - `apps/driver/app/trip/[id].tsx` shows the raw code of the reason (`wrong_fare`).
 - A panel link loses its query when the person has to sign in first (`apps/admin/src/middleware.ts` keeps only the path); the ticket link of 00732 has the same limit.
 - The dispute card of the rider's ride says "Tu disputa" also when the driver opened it.

@@ -32,7 +32,7 @@ SELECT rehearsal.expect('1b the second answer is refused and says why', a = 'dis
 SELECT rehearsal.expect('1c one the team took is still answered', a = 'rows 1' AND rehearsal.state(2) = 'under_review|Yo la vi|true', a || ' ' || rehearsal.state(2)) FROM rehearsal.answer(2, 'Yo la vi') a;
 SELECT rehearsal.expect('1d ' || s || ' is not answered nor opened again', a = 'dispute_closed: Esta disputa ya no espera tu respuesta.' AND rehearsal.state(n) = s || '|-|-', a || ' ' || rehearsal.state(n))
 FROM (VALUES (3, 'escalated'), (4, 'resolved_rider'), (5, 'closed')) v(n, s), rehearsal.answer(n, 'Tarde') a;
-SELECT rehearsal.expect('1e nor a blank answer', a LIKE 'dispute_answer_empty: %' AND rehearsal.state(8) = 'open|-|-', a) FROM rehearsal.answer(8, '  ') a;
+SELECT rehearsal.expect('1e nor a blank answer', a LIKE 'dispute_answer_empty: %' AND rehearsal.state(8) = 'open|-|-', a) FROM unnest(ARRAY['  ', E'\n\t ']) blank, rehearsal.answer(8, blank) a;
 SELECT rehearsal.expect('1f an update that only moves the state is not an answer', a LIKE 'dispute_answer_empty: %', a)
 FROM rehearsal.as('3', format('UPDATE public.ride_disputes SET status = %L WHERE id = %L', 'resolved_driver', rehearsal.d(8))) a;
 SELECT rehearsal.as('3', format($q$UPDATE public.ride_disputes SET respondent_message = 'x', status = 'resolved_driver', priority = 'low', assigned_to = respondent_id, description = 'y', refund_amount_trc = 5 WHERE id = %L$q$, rehearsal.d(8)));
@@ -56,12 +56,19 @@ FROM unnest(ARRAY['1', '3']) who, rehearsal.as(who, format('SELECT row_to_json(d
 SELECT rehearsal.expect('2e the notes of before moved', rehearsal.notes('8', 4) = 'Nota vieja 4' AND (SELECT count(*) = 0 FROM public.ride_disputes WHERE admin_notes IS NOT NULL), rehearsal.notes('8', 4));
 SELECT rehearsal.expect('2f nobody writes the column again, not even an admin', a LIKE '23514: %', a)
 FROM rehearsal.as('8', format($q$UPDATE public.ride_disputes SET admin_notes = 'x' WHERE id = %L$q$, rehearsal.d(9))) a;
+SELECT rehearsal.expect('2g0 anon has nothing on the table', count(*) = 0 AND to_regclass('public.ride_dispute_notes') IS NOT NULL) FROM information_schema.role_table_grants WHERE table_name = 'ride_dispute_notes' AND grantee IN ('anon', 'PUBLIC');
 SELECT rehearsal.expect('2g a client does not write the table: ' || who || ' ' || q, a LIKE '42501: %', a)
 FROM unnest(ARRAY['3', '7', '8']) who, unnest(ARRAY['UPDATE public.ride_dispute_notes SET notes = NULL', 'INSERT INTO public.ride_dispute_notes (dispute_id) VALUES (rehearsal.d(1))']) q,
   rehearsal.as(who, replace(q, 'rehearsal.d(1)', quote_literal(rehearsal.d(1)))) a;
+UPDATE public.users SET role = 'operator' WHERE id = 'a8570000-0000-4000-8000-000000000003';
+SELECT rehearsal.expect('2i whoever of the team is a party does not read them', rehearsal.notes('3', 9) = 'none' AND rehearsal.notes('7', 9) = 'Pedir capturas', rehearsal.notes('3', 9));
+UPDATE public.users SET role = 'driver' WHERE id = 'a8570000-0000-4000-8000-000000000003';
 SELECT rehearsal.expect('2h blank notes clear them', rehearsal.as('7', format('SELECT public.ops_update_dispute(%L, %L, %L, %L)::text', rehearsal.d(9), 'notes', 'open', '')) LIKE '%true%' AND rehearsal.notes('7', 9) = 'none', rehearsal.notes('7', 9));
 
 -- 3. The retention of two years clears the notes of a closed case and keeps those of an open one.
+SELECT rehearsal.expect('3 the two old closed cases had notes', rehearsal.notes('8', 6) = 'Nota vieja 6' AND rehearsal.notes('8', 0) = 'Nota vieja 0');
 SELECT public.anonymize_old_rides();
-SELECT rehearsal.expect('3a', rehearsal.notes('8', 6) = 'none' AND rehearsal.notes('8', 7) = 'Nota vieja 7' AND rehearsal.notes('8', 4) = 'Nota vieja 4',
-  concat_ws(',', rehearsal.notes('8', 6), rehearsal.notes('8', 7), rehearsal.notes('8', 4)));
+SELECT rehearsal.expect('3a', rehearsal.notes('8', 6) = 'none' AND rehearsal.notes('8', 0) = 'none' AND rehearsal.notes('8', 7) = 'Nota vieja 7' AND rehearsal.notes('8', 4) = 'Nota vieja 4',
+  concat_ws(',', rehearsal.notes('8', 6), rehearsal.notes('8', 0), rehearsal.notes('8', 7), rehearsal.notes('8', 4)));
+DELETE FROM public.ride_disputes WHERE id = rehearsal.d(7);
+SELECT rehearsal.expect('3b the notes go with their dispute', rehearsal.notes('8', 7) = 'none', rehearsal.notes('8', 7));

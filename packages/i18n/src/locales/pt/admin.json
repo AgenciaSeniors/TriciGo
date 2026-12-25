@@ -2566,6 +2566,7 @@
     "refund_amount_label": "Valor de reembolso (TRC)",
     "resolve_notes_label": "Notas de resolução",
     "resolve_notes_placeholder": "O que você decidiu e por quê?",
+    "resolution_notes_public": "O passageiro e o motorista leem este texto.",
     "resolving": "Resolvendo…",
     "deny_button": "Negar",
     "resolve_button": "Resolver",

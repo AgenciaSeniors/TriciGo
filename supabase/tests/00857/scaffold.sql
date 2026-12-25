@@ -80,13 +80,13 @@ INSERT INTO public.users (id, full_name, role) VALUES
   ('a8570000-0000-4000-8000-000000000007', 'Ana Operadora', 'operator'), ('a8570000-0000-4000-8000-000000000008', 'Admin Uno', 'admin'),
   ('a8570000-0000-4000-8000-00000000000a', 'Mar Keting', 'marketing');
 INSERT INTO public.driver_profiles (id, user_id) VALUES ('d8570000-0000-4000-8000-000000000003', 'a8570000-0000-4000-8000-000000000003');
--- 1 open, 2 under review, 3 escalated, 4 resolved, 5 closed; 6 old and closed, 7 old and open, 8 answered, 9 for the race.
+-- 1 open, 2 under review, 3 escalated, 4 resolved, 5 closed; 6 old and closed, 0 old and resolved, 7 old and open, 8 answered, 9 for the race.
 INSERT INTO public.rides (id, customer_id, driver_id, status, pickup_address, dropoff_address, created_at)
 SELECT ('b8570000-0000-4000-8000-00000000000' || n)::uuid, 'a8570000-0000-4000-8000-000000000001', 'd8570000-0000-4000-8000-000000000003', 'disputed', 'A', 'B',
-       now() - CASE WHEN n IN (6, 7) THEN interval '800 days' ELSE interval '1 day' END FROM generate_series(1, 9) n;
+       now() - CASE WHEN n IN (6, 7, 0) THEN interval '800 days' ELSE interval '1 day' END FROM generate_series(0, 9) n;
 INSERT INTO public.ride_disputes (id, ride_id, opened_by, respondent_id, reason, description, status, admin_notes)
 SELECT ('c8570000-0000-4000-8000-00000000000' || n)::uuid, ('b8570000-0000-4000-8000-00000000000' || n)::uuid, 'a8570000-0000-4000-8000-000000000001',
        'a8570000-0000-4000-8000-000000000003', 'wrong_fare', 'Me cobró de más',
-       (ARRAY['open', 'under_review', 'escalated', 'resolved_rider', 'closed', 'closed', 'open', 'open', 'open'])[n], CASE WHEN n IN (4, 6, 7) THEN 'Nota vieja ' || n END
-FROM generate_series(1, 9) n;
+       (ARRAY['resolved_driver', 'open', 'under_review', 'escalated', 'resolved_rider', 'closed', 'closed', 'open', 'open', 'open'])[n + 1], CASE WHEN n IN (0, 4, 6, 7) THEN 'Nota vieja ' || n END
+FROM generate_series(0, 9) n;
 RESET ROLE;
