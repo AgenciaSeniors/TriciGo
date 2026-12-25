@@ -65,6 +65,7 @@
     "apps/driver/src/hooks/useBicycleSupported.ts",
     "apps/driver/src/hooks/useDemandHotspots.ts",
     "apps/driver/src/hooks/useDriverPeakHours.ts",
+    "apps/driver/src/hooks/useDriverAcceptanceTrend.ts",
     "apps/driver/src/hooks/useDriverPerformanceTrend.ts",
     "apps/driver/src/hooks/useDynamicOfflineMap.ts",
     "apps/driver/src/hooks/useFirstErrorReveal.ts",
