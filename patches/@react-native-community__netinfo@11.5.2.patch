@@ -1,3 +1,153 @@
+diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachability.ts
+--- a/src/internal/internetReachability.ts
++++ b/src/internal/internetReachability.ts
+@@ -22,6 +22,8 @@
+   private _currentInternetReachabilityCheckHandler: InternetReachabilityCheckHandler | null =
+     null;
+   private _currentTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
++  private _checkStartedAt = 0;
++  private _lastCheckFailed = false;
+ 
+   constructor(
+     configuration: Types.NetInfoConfiguration,
+@@ -42,7 +44,25 @@
+     this._listener(this._isInternetReachable);
+   };
+ 
+-  private _setExpectsConnection = (expectsConnection: boolean | null): void => {
++  private _setExpectsConnection = (
++    expectsConnection: boolean | null,
++    sameNetwork = false,
++  ): void => {
++    // TriciGo (TG-334): asked again with a check on its way, that check answers.
++    // Started over each time, one that hangs never got to its timeout, and the
++    // app never knew it was offline. Offline, the next one is at most a short
++    // timeout after the last, and one that says nothing by then gives way.
++    const waited = Math.abs(Date.now() - this._checkStartedAt);
++    const isComing =
++      this._currentInternetReachabilityCheckHandler !== null ||
++      (this._lastCheckFailed && this._currentTimeoutHandle !== null);
++    const isLate =
++      this._lastCheckFailed &&
++      waited >= this._configuration.reachabilityShortTimeout;
++    if (sameNetwork && expectsConnection && isComing && !isLate) {
++      return;
++    }
++
+     // Cancel any pending check
+     if (this._currentInternetReachabilityCheckHandler !== null) {
+       this._currentInternetReachabilityCheckHandler.cancel();
+@@ -61,16 +81,41 @@
+         this._setIsInternetReachable(null);
+       }
+       // Start a network request to check for internet
+-      this._currentInternetReachabilityCheckHandler =
+-        this._checkInternetReachability();
++      this._startCheck();
+     } else {
+       // If we don't expect a connection or don't run reachability check, just change the state to "false"
+       this._setIsInternetReachable(false);
+     }
+   };
+ 
++  // TriciGo (TG-334): one check at a time. The ones the timer started were not
++  // kept, so nothing could cancel them, and each new one left another going.
++  private _startCheck = (): void => {
++    this._currentTimeoutHandle = null;
++    this._checkStartedAt = Date.now();
++    this._currentInternetReachabilityCheckHandler =
++      this._checkInternetReachability();
++  };
++
+   private _checkInternetReachability = (): InternetReachabilityCheckHandler => {
+     const controller = new AbortController();
++    let isOver = false;
++    const finish = (result: boolean): void => {
++      if (isOver) {
++        return;
++      }
++      isOver = true;
++      this._currentInternetReachabilityCheckHandler = null;
++      this._lastCheckFailed = !result;
++      const waited = Math.abs(Date.now() - this._checkStartedAt);
++      this._currentTimeoutHandle = setTimeout(
++        this._startCheck,
++        result
++          ? this._configuration.reachabilityLongTimeout
++          : Math.max(0, this._configuration.reachabilityShortTimeout - waited),
++      );
++      this._setIsInternetReachable(result);
++    };
+ 
+     const responsePromise = fetch(this._configuration.reachabilityUrl, {
+       headers: this._configuration.reachabilityHeaders,
+@@ -92,7 +137,11 @@
+     // eslint-disable-next-line @typescript-eslint/no-empty-function
+     let cancel: () => void = (): void => {};
+     const cancelPromise = new Promise<Response>((_, reject): void => {
+-      cancel = (): void => reject('canceled');
++      cancel = (): void => {
++        isOver = true;
++        controller.abort();
++        reject('canceled');
++      };
+     });
+ 
+     const promise = Promise.race([
+@@ -103,30 +152,12 @@
+       .then((response): Promise<boolean> => {
+         return this._configuration.reachabilityTest(response);
+       })
+-      .then((result): void => {
+-        this._setIsInternetReachable(result);
+-        const nextTimeoutInterval = this._isInternetReachable
+-          ? this._configuration.reachabilityLongTimeout
+-          : this._configuration.reachabilityShortTimeout;
+-        this._currentTimeoutHandle = setTimeout(
+-          this._checkInternetReachability,
+-          nextTimeoutInterval,
+-        );
+-      })
++      .then(finish)
+       .catch((error: Error | 'timedout' | 'canceled'): void => {
+-        if ('canceled' === error) {
++        if ('timedout' === error) {
+           controller.abort();
+-        } else {
+-          if ('timedout' === error) {
+-            controller.abort();
+-          }
+-
+-          this._setIsInternetReachable(false);
+-          this._currentTimeoutHandle = setTimeout(
+-            this._checkInternetReachability,
+-            this._configuration.reachabilityShortTimeout,
+-          );
+         }
++        finish(false);
+       })
+       // Clear request timeout and propagate any errors
+       .then(
+@@ -145,14 +176,17 @@
+     };
+   };
+ 
+-  public update = (state: PrivateTypes.NetInfoNativeModuleState): void => {
++  public update = (
++    state: PrivateTypes.NetInfoNativeModuleState,
++    sameNetwork = false,
++  ): void => {
+     if (
+       typeof state.isInternetReachable === 'boolean' &&
+       this._configuration.useNativeReachability
+     ) {
+       this._setIsInternetReachable(state.isInternetReachable);
+     } else {
+-      this._setExpectsConnection(state.isConnected);
++      this._setExpectsConnection(state.isConnected, sameNetwork);
+     }
+   };
+ 
 diff --git a/src/internal/state.ts b/src/internal/state.ts
 --- a/src/internal/state.ts
 +++ b/src/internal/state.ts
@@ -12,7 +162,19 @@ diff --git a/src/internal/state.ts b/src/internal/state.ts
      // Add the listener to the internet connectivity events
      this._internetReachability = new InternetReachability(
        configuration,
-@@ -85,7 +87,12 @@
+@@ -70,8 +72,9 @@
+   ): Promise<Types.NetInfoState> => {
+     const state = await NativeInterface.getCurrentState(requestedInterface);
+ 
+-    // Update the internet reachability module
+-    this._internetReachability.update(state);
++    // Update the internet reachability module. Only asking again: Android and
++    // iOS tell a change of network by themselves (_handleNativeStateUpdate).
++    this._internetReachability.update(state, true);
+     // Convert and store the new state
+     const convertedState = this._convertState(state);
+     if (!requestedInterface) {
+@@ -85,7 +88,12 @@
    private _convertState = (
      input: PrivateTypes.NetInfoNativeModuleState,
    ): Types.NetInfoState => {

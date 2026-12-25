@@ -34,6 +34,10 @@ vi.mock('react-native', () => {
   };
 });
 let serverAnswers = true;
+/** The server takes the request and never says anything. */
+let serverHangs = false;
+/** Checks of the connection: how many went out, how many are out, and the most at the same time. */
+const checks = { sent: 0, out: 0, most: 0 };
 /** The time Android and our server take to answer. */
 const flush = () => vi.advanceTimersByTimeAsync(300);
 
@@ -57,11 +61,26 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
     vi.useFakeTimers();
     Object.assign(phone, { isConnected: true, isInternetReachable: true });
     serverAnswers = true;
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      await new Promise((done) => { setTimeout(done, 200); });
-      if (!serverAnswers) throw new TypeError('Network request failed');
-      return { status: 200 };
-    }));
+    serverHangs = false;
+    Object.assign(checks, { sent: 0, out: 0, most: 0 });
+    vi.stubGlobal('fetch', vi.fn((_url: string, { signal }: { signal: AbortSignal }) => new Promise((answer, fail) => {
+      checks.sent += 1;
+      checks.out += 1;
+      checks.most = Math.max(checks.most, checks.out);
+      let over = false;
+      const end = (settle: () => void) => {
+        if (over) return;
+        over = true;
+        checks.out -= 1;
+        settle();
+      };
+      signal.addEventListener('abort', () => end(() => fail(new Error('Aborted'))));
+      if (serverHangs) return;
+      setTimeout(() => end(() => {
+        if (serverAnswers) answer({ status: 200 });
+        else fail(new TypeError('Network request failed'));
+      }), 200);
+    })));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -127,6 +146,67 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(tries).toBe(before + 1);
     clearInterval(others);
+  });
+
+  // Measured on Android on 2026-12-25: 148 checks in two and a half minutes, up to 6 in one second.
+  // Those the timer starts could not be canceled, and one more stayed going each time a re-check met one.
+  it('checks one at a time, and no more than every 5 seconds without an answer', async () => {
+    const { recheckConnectivity } = await start();
+    serverAnswers = false;
+    recheckConnectivity(true);
+    await flush();
+    Object.assign(checks, { sent: 0, most: 0 });
+    const others = setInterval(() => recheckConnectivity(true), 5_900);
+    await vi.advanceTimersByTimeAsync(150_000);
+    clearInterval(others);
+    expect(checks.most).toBe(1);
+    expect(checks.sent).toBeLessThanOrEqual(31);
+  });
+
+  it('knows that a server which never answers is offline, whatever else asks again', async () => {
+    const { heard, recheckConnectivity } = await start();
+    serverHangs = true;
+    const others = setInterval(() => recheckConnectivity(true), 5_000);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(heard).toEqual([false]);
+    // It was hanging, and the connection came back: a new check does not wait for that one.
+    serverHangs = false;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
+    clearInterval(others);
+  });
+
+  it('with nothing asking again it is back within 15 seconds, also after a check that hangs', async () => {
+    const { heard, recheckConnectivity } = await start();
+    serverHangs = true;
+    recheckConnectivity(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(heard).toEqual([false]);
+    serverHangs = false;
+    await vi.advanceTimersByTimeAsync(15_300);
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
+  });
+
+  it('a new network is checked at once, even with a check of the old one still out', async () => {
+    const { heard, recheckConnectivity } = await start();
+    serverHangs = true;
+    recheckConnectivity(true);
+    await vi.advanceTimersByTimeAsync(17_000);
+    expect(heard).toEqual([false]);
+    serverHangs = false;
+    phone.tell({ type: 'cellular', isConnected: true, isInternetReachable: true, details: {} });
+    await flush();
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
+  });
+
+  it('while it is online it checks every minute', async () => {
+    await start();
+    checks.sent = 0;
+    await vi.advanceTimersByTimeAsync(305_000);
+    expect(checks.sent).toBe(5);
   });
 
   it('without a network it is offline at once, and back when the network returns', async () => {
