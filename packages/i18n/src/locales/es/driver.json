@@ -612,7 +612,7 @@
     "retry": "Reintentar",
     "acceptance_label": "Aceptación",
     "acceptance_hint": "Sin los viajes que tomó otro conductor",
-    "acceptance_hint_few": "Aún son pocas ofertas para calcularla",
+    "acceptance_hint_few": "Aún no hay datos suficientes",
     "cancellation_label": "Cancelaciones",
     "cancellation_hint": "Política: <15%",
     "completion_label": "Completitud",

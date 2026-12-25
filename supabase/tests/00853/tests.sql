@@ -25,8 +25,9 @@ SELECT rehearsal.rate_is('H6 offers taken back do not count', rehearsal.d(6), NU
 SELECT rehearsal.rate_is('H7 an offer another driver took, reopened when that driver was released, does not count', rehearsal.d(7), 100);
 SELECT rehearsal.ok('H8 it is marked as taken back in the history',
   EXISTS (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(7) AND status = 'expired' AND withdrawn_at = responded_at));
-SELECT rehearsal.ok('H9 the offers he let expire are not marked',
-  NOT EXISTS (SELECT 1 FROM public.ride_offers WHERE driver_profile_id IN (rehearsal.d(2), rehearsal.d(4)) AND withdrawn_at IS NOT NULL));
+SELECT rehearsal.rate_is('H9 the ones he let expire before another driver took the ride do count', rehearsal.d(8), 50);
+SELECT rehearsal.ok('H10 and they are not marked',
+  NOT EXISTS (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(8) AND withdrawn_at IS NOT NULL));
 
 -- ── New offers, through the triggers ────────────────────────────────────────
 SELECT public.t_driver(20);
@@ -97,7 +98,7 @@ UPDATE public.driver_profiles SET acceptance_rate = 0 WHERE id = rehearsal.d(40)
 UPDATE public.driver_profiles SET acceptance_rate = NULL WHERE id = rehearsal.d(41);
 UPDATE public.driver_profiles SET acceptance_rate = 80 WHERE id = rehearsal.d(42);
 CREATE TABLE rehearsal.found AS SELECT * FROM public.find_best_drivers(23.13, -82.36, 'moto_standard', 0, 50000);
-SELECT rehearsal.ok('F1 a driver at 0 %, one without a rate and one at 80 % all get the offer',
+SELECT rehearsal.ok('F1 without a limit a driver at 0 %, one without a rate and one at 80 % all get the offer',
   (SELECT count(*) FROM rehearsal.found WHERE id IN (rehearsal.d(40), rehearsal.d(41), rehearsal.d(42))) = 3);
 SELECT rehearsal.ok('F2 without a rate orders the same as 80 %, and 0 % after them',
   (SELECT composite FROM rehearsal.found WHERE id = rehearsal.d(41)) = (SELECT composite FROM rehearsal.found WHERE id = rehearsal.d(42))
@@ -115,19 +116,23 @@ BEGIN
   PERFORM rehearsal.ok('T0 the function exists', to_regprocedure('public.get_driver_acceptance_trend(uuid,integer)') IS NOT NULL);
   IF to_regprocedure('public.get_driver_acceptance_trend(uuid,integer)') IS NULL THEN RETURN; END IF;
   PERFORM public.t_driver(50);
-  PERFORM public.t_offers(v_d, 'accepted', 2), public.t_offers(v_d, 'expired', 1), public.t_offers(v_d, 'superseded', 4), public.t_offers(v_d, 'pending', 1);
+  PERFORM public.t_offers(v_d, 'accepted', 2), public.t_offers(v_d, 'expired', 1), public.t_offers(v_d, 'superseded', 4);
+  -- One taken back, one declined and one he has not answered yet.
+  PERFORM public.t_offers(v_d, 'pending', 1);
+  UPDATE public.ride_offers SET status = 'expired', withdrawn_at = now() WHERE driver_profile_id = v_d AND status = 'pending';
+  PERFORM public.t_offers(v_d, 'rejected', 1), public.t_offers(v_d, 'pending', 1);
   -- Two days ago: one accepted at 23:59 in Cuba and one expired at 00:00 of the next day.
   UPDATE public.ride_offers SET offered_at = v_noon;
   UPDATE public.ride_offers SET offered_at = ((v_today - 2) + time '23:59') AT TIME ZONE public.cuba_tz(now())
    WHERE id = (SELECT id FROM public.ride_offers WHERE driver_profile_id = v_d AND status = 'accepted' LIMIT 1);
   UPDATE public.ride_offers SET offered_at = ((v_today - 1) + time '00:00') AT TIME ZONE public.cuba_tz(now())
-   WHERE driver_profile_id = v_d AND status = 'expired';
+   WHERE driver_profile_id = v_d AND status = 'expired' AND withdrawn_at IS NULL;
 
   EXECUTE 'CREATE TABLE rehearsal.trend AS SELECT * FROM public.get_driver_acceptance_trend($1, 7)' USING v_d;
   PERFORM rehearsal.ok('T1 one row per day, in order, up to today',
     (SELECT array_agg(day) FROM rehearsal.trend) = ARRAY(SELECT v_today - 6 + n FROM generate_series(0, 6) n));
-  PERFORM rehearsal.ok('T2 today: one accepted of one; the taken and the pending ones are not there',
-    (SELECT accepted_count = 1 AND counted_count = 1 FROM rehearsal.trend WHERE day = v_today));
+  PERFORM rehearsal.ok('T2 today: one accepted and one declined; the taken, the pending and the one taken back are not there',
+    (SELECT accepted_count = 1 AND counted_count = 2 FROM rehearsal.trend WHERE day = v_today));
   PERFORM rehearsal.ok('T3 the days are the ones of Cuba',
     (SELECT accepted_count = 0 AND counted_count = 1 FROM rehearsal.trend WHERE day = v_today - 1)
     AND (SELECT accepted_count = 1 AND counted_count = 1 FROM rehearsal.trend WHERE day = v_today - 2));
@@ -140,10 +145,10 @@ BEGIN
   -- Who can read it: the driver his own, nobody else's; an admin, anyone's; without a session, nothing.
   PERFORM set_config('request.jwt.claim.sub', v_d::text, true);
   SET LOCAL ROLE authenticated;
-  PERFORM rehearsal.ok('T6 a driver reads his own', (SELECT sum(counted_count) FROM public.get_driver_acceptance_trend(v_d, 7)) = 3);
+  PERFORM rehearsal.ok('T6 a driver reads his own', (SELECT sum(counted_count) FROM public.get_driver_acceptance_trend(v_d, 7)) = 4);
   PERFORM rehearsal.ok('T7 a driver does not read another one''s', (SELECT sum(counted_count) FROM public.get_driver_acceptance_trend(rehearsal.d(2), 7)) = 0);
   PERFORM set_config('request.jwt.claim.sub', rehearsal.d(31)::text, true);
-  PERFORM rehearsal.ok('T8 an admin reads anyone''s', (SELECT sum(counted_count) FROM public.get_driver_acceptance_trend(v_d, 7)) = 3);
+  PERFORM rehearsal.ok('T8 an admin reads anyone''s', (SELECT sum(counted_count) FROM public.get_driver_acceptance_trend(v_d, 7)) = 4);
   BEGIN
     PERFORM public._driver_acceptance_rate(v_d);
     PERFORM rehearsal.ok('T9 a client cannot run the helper', false);

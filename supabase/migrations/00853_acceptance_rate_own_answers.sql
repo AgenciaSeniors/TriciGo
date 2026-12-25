@@ -9,22 +9,29 @@
 --   * accepted, rejected and expired count. superseded, pending and taken back (withdrawn_at, 00781) do not.
 --   * with fewer than 5 counted offers there is no rate: acceptance_rate is NULL, and the app and the
 --     panel show a dash.
---   * who gets an offer does not change. find_best_drivers orders with COALESCE(acceptance_rate, 80) and
---     driver_churn_risk reads COALESCE(acceptance_rate, 100): neither filters by it.
+--   * dispatch is not touched, and a refusal takes no offers away. The rate is a tenth of the order of
+--     find_best_drivers, where NULL counts as 80, and never a filter. That order only decides who gets an
+--     offer when a round has a limit: the first one of a rider under 3 stars (5 drivers) or
+--     dispatch_offer_limit > 0. driver_churn_risk reads NULL as 100.
 --
 -- One case turned an offer another driver took into an expired one: when that driver is released,
 -- _reopen_ride_offers moves the others from 'superseded' to 'expired' so that dispatch can offer them the
 -- ride again. An offer never re-armed after that stayed 'expired' without the driver having let it expire.
 -- It is now marked withdrawn_at, which dispatch clears when it re-arms the offer (00781).
+-- Left as it was: a live offer that support's change of vehicle, a raised fare or the driver's own pause or
+-- change of vehicle closes stays 'expired', so it counts.
 --
 -- Not touched: the other two numbers of 00412. match_score never moves with an offer, and
 -- total_rides_offered is a count, not a rate; like any offer taken back (00781), a reopened one leaves
--- that count until dispatch offers it again.
+-- that count until dispatch offers it again. The ones of the history stay in it.
 --
--- Locks: no ALTER TABLE. The rows of driver_profiles are written at the end, first the drivers whose
--- phone is not reporting and last the ones who are connected, and a row somebody holds is skipped and
--- tried again, never waited for: no heartbeat and no accepted ride waits for the whole migration, and it
--- cannot deadlock with them.
+-- Locks: no ALTER TABLE. The rows of driver_profiles are written at the end: first the drivers whose phone
+-- is not reporting and, when all of those are done, the ones who are connected. A row somebody holds is
+-- skipped and tried again, never waited for, so it cannot deadlock with a heartbeat or an accepted ride,
+-- and those wait for the last step at most.
+-- An offer that changes in the instant the migration ends can still write the old formula. Afterwards:
+--   SELECT count(*) FROM driver_profiles WHERE acceptance_rate IS DISTINCT FROM _driver_acceptance_rate(id);
+-- has to say 0. If it does not, run this file again: it only touches what is not right.
 -- audit_log keeps the rate each profile had.
 
 SET LOCAL lock_timeout = '500ms';
@@ -162,6 +169,9 @@ GRANT EXECUTE ON FUNCTION public.get_driver_acceptance_trend(uuid, integer) TO a
 COMMENT ON COLUMN public.driver_profiles.acceptance_rate IS
   '00853: percentage (0-100) of the offers he answered or let expire that he accepted; NULL with fewer than 5. '
   'Written by tg_ride_offer_refresh_acceptance. The DEFAULT never applies: tg_driver_profiles_protect_insert sets NULL.';
+COMMENT ON COLUMN public.ride_offers.withdrawn_at IS
+  '00781, 00853: this offer was taken back, because the driver turned on "Solo mensajería" or because another driver '
+  'took the ride and was released. It does not count in acceptance_rate; cleared when he is offered the ride again.';
 
 -- ── The history ─────────────────────────────────────────────────────────────
 -- Offers _reopen_ride_offers had already turned into expired ones. accept_ride_v2 and support's direct
@@ -176,7 +186,15 @@ UPDATE public.ride_offers o
                 WHERE t.ride_id = o.ride_id AND t.to_status = 'accepted' AND t.created_at = o.responded_at);
 
 DO $check$
+DECLARE
+  v_fn regprocedure;
 BEGIN
+  -- Pasted from Windows, the two new bodies keep the carriage returns and their md5 is not the one of git.
+  FOREACH v_fn IN ARRAY ARRAY['public._driver_acceptance_rate(uuid)', 'public.get_driver_acceptance_trend(uuid,integer)']::regprocedure[] LOOP
+    IF position(chr(13) IN pg_get_functiondef(v_fn)) > 0 THEN
+      EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
+    END IF;
+  END LOOP;
   IF has_function_privilege('anon', 'public._driver_acceptance_rate(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._driver_acceptance_rate(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.get_driver_acceptance_trend(uuid,integer)', 'EXECUTE')
@@ -191,36 +209,33 @@ $check$;
 
 DO $recalc$
 DECLARE
-  v_left integer;
+  v_all   boolean;
+  v_until timestamptz;
+  v_left  integer;
 BEGIN
-  FOR v_try IN 1 .. 40 LOOP
-    -- Nobody writes these: their phone has not reported for a while.
-    WITH pick AS (
-      SELECT dp.id FROM public.driver_profiles dp
-      WHERE NOT dp.is_online
-        AND (dp.last_heartbeat_at IS NULL OR dp.last_heartbeat_at < now() - interval '15 minutes')
-        AND dp.acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(dp.id)
-      FOR NO KEY UPDATE SKIP LOCKED
-    )
-    UPDATE public.driver_profiles dp SET acceptance_rate = public._driver_acceptance_rate(dp.id)
-      FROM pick WHERE dp.id = pick.id;
+  -- false: the drivers whose phone has not reported for a while; nobody waits for them. true: whoever is
+  -- left, the connected ones, held only from here to the end of the migration.
+  FOREACH v_all IN ARRAY ARRAY[false, true] LOOP
+    v_until := clock_timestamp() + CASE WHEN v_all THEN interval '0.5 seconds' ELSE interval '2 seconds' END;
+    LOOP
+      WITH pick AS (
+        SELECT dp.id FROM public.driver_profiles dp
+        WHERE (v_all OR (NOT dp.is_online AND COALESCE(dp.last_heartbeat_at < now() - interval '15 minutes', true)))
+          AND dp.acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(dp.id)
+        FOR NO KEY UPDATE SKIP LOCKED
+      )
+      UPDATE public.driver_profiles dp SET acceptance_rate = public._driver_acceptance_rate(dp.id)
+        FROM pick WHERE dp.id = pick.id;
 
-    -- The connected ones, last: their rows are held only until the end of this block.
-    WITH pick AS (
-      SELECT dp.id FROM public.driver_profiles dp
-      WHERE dp.acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(dp.id)
-      FOR NO KEY UPDATE SKIP LOCKED
-    )
-    UPDATE public.driver_profiles dp SET acceptance_rate = public._driver_acceptance_rate(dp.id)
-      FROM pick WHERE dp.id = pick.id;
-
-    SELECT count(*) INTO v_left FROM public.driver_profiles dp
-     WHERE dp.acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(dp.id);
-    EXIT WHEN v_left = 0;
-    PERFORM pg_sleep(0.025);
+      SELECT count(*) INTO v_left FROM public.driver_profiles dp
+       WHERE (v_all OR (NOT dp.is_online AND COALESCE(dp.last_heartbeat_at < now() - interval '15 minutes', true)))
+         AND dp.acceptance_rate IS DISTINCT FROM public._driver_acceptance_rate(dp.id);
+      EXIT WHEN v_left = 0;
+      IF clock_timestamp() > v_until THEN
+        RAISE EXCEPTION '00853: % profiles were busy the whole time; run it again', v_left;
+      END IF;
+      PERFORM pg_sleep(0.025);
+    END LOOP;
   END LOOP;
-  IF v_left > 0 THEN
-    RAISE EXCEPTION '00853: % profiles were busy the whole time; nothing was changed, run it again', v_left;
-  END IF;
 END
 $recalc$;

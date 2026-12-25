@@ -4,8 +4,10 @@
 // desempeño read his offers, not his rides, and leave an empty place on a day without offers.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -100,6 +102,21 @@ describe('Mi desempeño', () => {
     await waitFor(() => expect(screenText()).toContain(t('performance.acceptance_label')));
     expect(asked).toBe(when.startsWith('while'));
     expect(screenText()).not.toContain(t('performance.trend_acceptance'));
+  });
+
+  it('reads the chart again when he comes back, and keeps it if that read fails', async () => {
+    lastDays = [[1, 2]];
+    await open(PerformanceScreen, 50);
+    const shown = () => bars(t('performance.trend_acceptance')).slice(-1);
+    await waitFor(() => expect(shown()).toEqual([24]));
+    lastDays = [[2, 2]];
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(shown()).toEqual([48]));
+    let failed = 0;
+    backend.onPath('/rest/v1/rpc/get_driver_acceptance_trend', () => { failed += 1; return json({ code: '57014', message: 'timeout' }, { status: 500 }); });
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(failed).toBeGreaterThan(0));
+    expect(shown()).toEqual([48]);
   });
 
   it('tells him when it fell this week, in points', async () => {

@@ -29,13 +29,15 @@ until_true() {
   echo "never happened: $1"; exit 2
 }
 rates() { db -c "SELECT string_agg(COALESCE(acceptance_rate::text, '-'), ' ' ORDER BY id) FROM public.driver_profiles"; }
-D2=00000000-0000-4000-8000-000000000002
+D1=00000000-0000-4000-8000-000000000001  # his phone is not reporting, and his rate changes
+D2=00000000-0000-4000-8000-000000000002  # connected
+D4=00000000-0000-4000-8000-000000000004
+RIGHT="- 50.0 - 20.0 - - 100.0 50.0"
 
 # ── Two offers of one driver change at the same time ──
 # Driver 4 has 1 accepted of 5. Two more are accepted by two sessions: the second waits for the profile
 # and has to count the offer the first one saved meanwhile.
 fresh; migrate "$MIG" || { echo "FAIL the migration did not run"; cat "$TMP/err"; exit 1; }
-D4=00000000-0000-4000-8000-000000000004
 db -c "SELECT public.t_offers('$D4', 'pending', 2)" >/dev/null
 read -r A B <<< "$(db -c "SELECT string_agg(id::text, ' ') FROM public.ride_offers WHERE driver_profile_id = '$D4' AND status = 'pending'")"
 db -c "SET application_name = 'first'" -c "BEGIN" -c "UPDATE public.ride_offers SET status = 'accepted' WHERE id = '$A'" \
@@ -48,24 +50,41 @@ wait "$first"
 check "X1 two offers at once: 3 accepted of 7" "$(db -c "SELECT acceptance_rate FROM public.driver_profiles WHERE id = '$D4'")" "42.9"
 
 # ── A profile is busy when the migration gets to it ──
-# hold <seconds>: a session keeps driver 2's profile, as a heartbeat or an accepted ride would.
+# hold <seconds> <sql>: a session keeps a row or a table, as a heartbeat or an accepted ride would.
 hold() {
-  db -c "SET application_name = 'holder'" -c "BEGIN" -c "UPDATE public.driver_profiles SET last_heartbeat_at = now() WHERE id = '$D2'" \
-     -c "SELECT pg_sleep($1)" -c "COMMIT" >/dev/null &
+  db -c "SET application_name = 'holder'" -c "BEGIN" -c "$2" -c "SELECT pg_sleep($1)" -c "COMMIT" >/dev/null &
   holder=$!
   until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder' AND query LIKE 'SELECT pg_sleep%')"
 }
-fresh; hold 0.4
+touch_row() { echo "UPDATE public.driver_profiles SET rating_avg = rating_avg WHERE id = '$1'"; }
+fresh; hold 0.3 "$(touch_row $D2)"
 migrate "$MIG"; check "X2 busy for a moment: it goes back to it" "$?" 0
 wait "$holder"
-check "X3 and every profile is right" "$(rates)" "- 50.0 - 20.0 - - 100.0"
+check "X3 and every profile is right" "$(rates)" "$RIGHT"
 
-fresh; before="$(rates)"; hold 5
+fresh; before="$(rates)"; hold 5 "$(touch_row $D2)"
 SECONDS=0; migrate "$MIG"; check "X4 busy the whole time: it gives up" "$([ $? -ne 0 ] && grep -c 'were busy the whole time' "$TMP/err")" 1
 check "X5 it does not hold the other profiles for long" "$([ "$SECONDS" -le 3 ] && echo yes || echo "$SECONDS s")" yes
 wait "$holder"
 check "X6 and nothing changed" "$(rates)" "$before"
 check "X7 also not the functions" "$(db -c "SELECT to_regprocedure('public._driver_acceptance_rate(uuid)') IS NULL")" t
+
+# An offline driver's profile is busy: a connected one does not wait for the retries.
+fresh; hold 5 "$(touch_row "$D1")"
+migrate "$MIG" & migration=$!
+until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%recalc%')"
+sleep 0.3
+check "X13 the heartbeat of a connected driver goes through meanwhile" \
+  "$(db -c "SET lock_timeout = '100ms'" -c "$(touch_row $D2) RETURNING 'yes'" 2>&1)" yes
+check "X14 and the migration was still trying" "$(kill -0 "$migration" 2>/dev/null && echo yes)" yes
+wait "$migration"; check "X15 it gives up too" "$([ $? -ne 0 ] && grep -c "were busy the whole time" "$TMP/err")" 1
+wait "$holder"
+
+# Something else holds the table: it does not queue in front of everybody.
+fresh; hold 5 "LOCK TABLE public.driver_profiles IN SHARE UPDATE EXCLUSIVE MODE"
+SECONDS=0; migrate "$MIG"; check "X16 the table is busy: it stops" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
+check "X17 within a second" "$([ "$SECONDS" -le 2 ] && echo yes || echo "$SECONDS s")" yes
+wait "$holder"
 
 # ── A body nobody expects ──
 for fn in "tg_ride_offer_refresh_acceptance()" "_reopen_ride_offers(uuid,uuid)" "tg_driver_profiles_protect_insert()"; do
@@ -78,5 +97,6 @@ done
 # ── The file with Windows line ends ──
 fresh; sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
 migrate "$TMP/crlf.sql"; check "X10 a CRLF copy runs" "$?" 0
-check "X11 with the same result" "$(rates)" "- 50.0 - 20.0 - - 100.0"
+check "X11 with the same result" "$(rates)" "$RIGHT"
+check "X12 and no carriage return in a body" "$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0")" 0
 exit "$bad"

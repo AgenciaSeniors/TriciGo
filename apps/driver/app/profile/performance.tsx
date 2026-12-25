@@ -175,7 +175,7 @@ export default function PerformanceScreen() {
     driverId,
     days: 30,
   });
-  const acceptanceDays = useDriverAcceptanceTrend(driverId);
+  const { days: acceptanceDays, refetch: refetchAcceptance } = useDriverAcceptanceTrend(driverId);
 
   const refetchSnapshot = useCallback(() => {
     if (!driverId) return;
@@ -208,7 +208,11 @@ export default function PerformanceScreen() {
 
   // Stale-on-mount: refetch acceptance/cancellation/completion stats on focus /
   // foreground (a just-completed ride recomputes these).
-  useRefreshOnFocus(refetchSnapshot);
+  const refetchOnFocus = useCallback(() => {
+    refetchSnapshot();
+    refetchAcceptance();
+  }, [refetchSnapshot, refetchAcceptance]);
+  useRefreshOnFocus(refetchOnFocus);
 
   const acceptanceSeries = useMemo(() => acceptanceBars(acceptanceDays), [acceptanceDays]);
   const acceptanceDrop = useMemo(() => weeklyAcceptanceDrop(acceptanceDays), [acceptanceDays]);
@@ -360,7 +364,7 @@ export default function PerformanceScreen() {
               value={snapshot.acceptanceRate != null ? `${Math.round(snapshot.acceptanceRate * 100)}%` : '—'}
               hint={snapshot.acceptanceRate != null
                 ? t('performance.acceptance_hint', { defaultValue: 'Sin los viajes que tomó otro conductor' })
-                : t('performance.acceptance_hint_few', { defaultValue: 'Aún son pocas ofertas para calcularla' })}
+                : t('performance.acceptance_hint_few', { defaultValue: 'Aún no hay datos suficientes' })}
             />
             <MetricCard
               label={t('performance.cancellation_label', { defaultValue: 'Cancelaciones' })}

@@ -149,6 +149,16 @@ BEGIN
   PERFORM public._reopen_ride_offers(v_ride, '00000000-0000-4000-8000-000000000001');
 END $old$;
 
+-- 8: five accepted, and five he let expire before another driver took those rides (one of them, before
+-- the rider canceled). Those five are his.
+SELECT public.t_offers(public.t_driver(8), 'accepted', 5), public.t_offers('00000000-0000-4000-8000-000000000008', 'expired', 5);
+INSERT INTO public.ride_transitions (ride_id, from_status, to_status, created_at)
+SELECT ride_id, 'searching', 'accepted', responded_at + interval '3 minutes' FROM public.ride_offers
+ WHERE driver_profile_id = '00000000-0000-4000-8000-000000000008' AND status = 'expired';
+UPDATE public.ride_transitions t SET to_status = 'canceled', created_at = o.responded_at
+  FROM public.ride_offers o WHERE o.ride_id = t.ride_id AND o.id = (
+    SELECT id FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-4000-8000-000000000008' AND status = 'expired' LIMIT 1);
+
 DO $md5$
 DECLARE r record;
 BEGIN

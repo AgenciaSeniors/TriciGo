@@ -612,7 +612,7 @@
     "retry": "Try again",
     "acceptance_label": "Acceptance",
     "acceptance_hint": "Without the rides another driver took",
-    "acceptance_hint_few": "Too few offers yet to work it out",
+    "acceptance_hint_few": "Not enough data yet",
     "cancellation_label": "Cancellations",
     "cancellation_hint": "Policy: <15%",
     "completion_label": "Completion",
