@@ -131,6 +131,13 @@ describe('what a driver reads is ours, whatever the model writes', () => {
     expect((await run([answer({ frases: ['mira'] }), answer({ frases: ['mira'] })])).result.outcome).toBe('fallback');
     expect((await run([answer({ frases: ['gracias'] })])).result).toMatchObject({ outcome: 'ok', answer: { text: OPENINGS.gracias!.pancho.es, action: null } });
   });
+  it('a hello or a thank you does not open an answer: "tell me what you need" is for who has not said it', async () => {
+    expect((await run([answer({ frases: ['hola', 'comision.1'] })])).result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    expect((await run([answer({ frases: ['gracias', 'mira', 'comision.1'] })])).result.answer!.text).toBe(`${OPENINGS.mira!.pancho.es} Paga la comisión de cada viaje.`);
+  });
+  it('a person is offered once', async () => {
+    expect((await run([answer({ frases: ['reclamo', 'equipo'] })])).result.answer!.text).toBe(phrase('reclamo'));
+  });
   it('is not light about a rejection, and does not talk about a button or about data that are not there', async () => {
     const { result } = await run([{ toolCalls: [call('mi_aprobacion')] }, answer({ frases: ['animo', 'C1', 'boton'] })], rejected);
     expect(result.answer!.text).toBe('Tu solicitud fue rechazada: puedes corregirla y volver a subir los documentos.');
@@ -440,6 +447,13 @@ describe('a model that does not choose', () => {
     expect(requests[1].force).toBe('responder');
     expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('No elegiste ninguna frase que exista') });
   });
+  it('wrote its own words instead of choosing: they are not used, and it is asked the same again, not told to give up', async () => {
+    const { result, requests } = await run([{ content: 'Sí, una bicimoto vale.', toolCalls: [] }, answer({ frases: ['comision.1'] })]);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
+    expect(requests[1].force).toBe('responder');
+    expect(requests[1].messages).toEqual(requests[0].messages);
+    expect((await run([{ content: 'Sí.', toolCalls: [] }, { content: 'Sí.', toolCalls: [] }])).result).toMatchObject({ outcome: 'fallback', calls: 2 });
+  });
   it('gives way to two fixed sentences, the facts that were read and a person', async () => {
     const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: [] }), answer({ frases: null })],
       { mi_saldo: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false } });
@@ -453,9 +467,9 @@ describe('a model that does not choose', () => {
     const { result } = await run([answer({ frases: ['entiendo', 'no_se', 'equipo'] })]);
     expect(result).toMatchObject({ outcome: 'fallback', calls: 1, answer: { action: { type: 'ticket' } } });
   });
-  it('or that answers without the function: what it wrote goes back to it, and to nobody else', async () => {
+  it('or that answers without the function: what it wrote goes to nobody', async () => {
     const { result, requests } = await run([{ content: 'Mañana te **aprueban**.' }, answer({ frases: ['sin_plazo'] })]);
-    expect(requests[1].messages.slice(-2)).toMatchObject([{ role: 'assistant', content: 'Mañana te **aprueban**.' }, { role: 'user', content: expect.stringContaining('responder') }]);
+    expect(JSON.stringify(requests)).not.toContain('Mañana te **');
     expect(result).toMatchObject({ outcome: 'ok', answer: { text: phrase('sin_plazo'), action: null } });
   });
 });
@@ -597,7 +611,7 @@ describe('limits', () => {
     // More than they let it write: nothing else is asked. Measuring the whole request again for each
     // of the thousand calls took 78 seconds in CI.
     ['does not stop writing', 'fallback', 1, [endless]],
-    ['does not stop writing at the end', 'fallback', 3, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }]],
+    ['does not stop writing at the end', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }, answer()]],
   ])('the biggest question there can be stays under what was reserved: the model %s', async (_what, outcome, asked, replies, letter) => {
     const { result, requests } = await run(replies, account as Record<AccountTool, unknown>, full(letter));
     expect([result.outcome, requests.length]).toEqual([outcome, asked]);

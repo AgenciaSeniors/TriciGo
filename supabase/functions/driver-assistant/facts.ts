@@ -6,7 +6,7 @@
 //
 // Only the fields read below exist for the assistant: anything else in the data is ignored.
 import { cubaTimeZone } from '../_shared/cuba-time.ts';
-import { text, type Text } from './phrases.ts';
+import { text, type Text, type Needs } from './phrases.ts';
 import type { AccountTool, Fact, Locale } from './types.ts';
 
 export interface Reading {
@@ -14,7 +14,7 @@ export interface Reading {
   /** Shown when the model read this and named no fact. */
   main: string[];
   /** What the account says, for the driver, and the facts that each sentence points at. */
-  says: Array<{ text: string; facts: string[] }>;
+  says: Array<{ text: string; facts: string[] } & Pick<Needs, 'points' | 'person'>>;
   /** For the model only. */
   notes: string[];
   /** The driver can ask for a review of the application now. */
@@ -155,6 +155,10 @@ export class Builder implements Reading {
   }
   say(sentence: Text, ...facts: string[]): void {
     this.says.push({ text: sentence[this.locale], facts });
+  }
+  /** What the last one needs, as a phrase does. */
+  needing(needs: Pick<Needs, 'points' | 'person'>): void {
+    Object.assign(this.says.at(-1)!, needs);
   }
 }
 

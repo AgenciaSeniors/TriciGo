@@ -16,6 +16,8 @@ const MAX_PLACE = 80;
 /** A word as it sounds: "abana bieja" is Habana Vieja. A letter alone is a street: C is not K. */
 const sound = (words: string): string => words.split(' ').map((word) => (word.length < 3 ? word : word
   .replace(/(?<!c)h/g, '').replace(/v/g, 'b').replace(/z|c(?=[ei])/g, 's').replace(/qu(?=[ei])|c(?!h)/g, 'k').replace(/ll/g, 'y').replace(/(\p{L})\1+/gu, '$1'))).join(' ');
+/** Where they are now is what the app takes when nothing is said. */
+const HERE = /^(?:(?:tu|su|mi|my|your|sua|minha|current) )*(?:ubicacion|location|localizacao|posicion)(?: actual| atual)?$|^(?:aqui|aca|here|donde estoy|where i am|onde estou)$/;
 /** There is one that is just "the airport". "Aeropuerto de Varadero" is another place. */
 const AIRPORT = /^(?:jose marti )?(?:international )?(?:aeropuerto|airport|aeroporto)(?: internacional)?(?: jose marti)?(?: de la habana)?$/;
 const AN_AIRPORT = /\b(aeropuerto|airport|aeroporto)\b(?! (?:de|del|of|in|en|em|do|da) (?!la habana))/;
@@ -88,7 +90,7 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
     if (!found) unclear.push(which);
     return found;
   };
-  const from = read(desde, 'from');
+  const from = typeof desde === 'string' && HERE.test(plain(desde)) ? null : read(desde, 'from');
   const to = read(hasta, 'to');
   const timed = said.map((message) => TIME.test(withHours(message)));
   const when = isMoment(cuando) && timed.includes(true) && isTheDay(cuando, messages) ? cuando : null;

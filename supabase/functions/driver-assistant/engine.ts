@@ -215,10 +215,12 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
       if (answer) return result(answer, answer.text.includes(pack.phrases.no_se!.text[locale]) ? 'fallback' : 'ok');
       refused += 1;
       if (refused > 1) break;
+      // It wrote its own words. Told that they are not used, it gives up and says that it does not know:
+      // the same question again, and this time only the function, gets the sentences.
+      if (!calls.length) continue;
       const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
       messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
-      if (calls.length) calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
-      else messages.push({ role: 'user', content: why });
+      calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
     }
     return refused ? result(fallback(), 'fallback') : failed('no_answer');
   }
@@ -287,8 +289,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
-    const opening = named.find(({ id }) => id in pack.openings && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && !(inDanger && (NOT_IN_DANGER.includes(sentence.id) || NOT_IN_DANGER.includes(sentence.from ?? ''))) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
+    const kept = named.filter((sentence) => !(sentence.id in pack.openings) && !(inDanger && (NOT_IN_DANGER.includes(sentence.id) || NOT_IN_DANGER.includes(sentence.from ?? ''))) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
+    // "Your balance is below. Your movements are below": the last one says it, and before "your data" any of them.
+    const points = kept.filter((sentence) => sentence.points);
+    const pointer = points.filter((sentence) => sentence.facts?.length).at(-1) ?? points[0];
+    const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo');
+    const rest = kept.filter((sentence) => (!sentence.points || sentence === pointer) && !(helped && sentence.id === 'equipo'));
+    // "Tell me what you need" is for who has not said it.
+    const opening = named.find(({ id }) => id in pack.openings && !(rest.length && GREETINGS.includes(id)) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;

@@ -68,7 +68,7 @@ export const RIDER_PHRASES: Record<string, Phrase> = {
   explica: { text: text('Cuéntame un poco más: ¿qué ves en la pantalla?', 'Tell me a bit more: what do you see on the screen?', 'Conte um pouco mais: o que aparece na tela?') },
   elige: { text: text('¿Es sobre un viaje, tu saldo, un precio o tu cuenta?', 'Is it about a ride, your balance, a price or your account?', 'É sobre uma viagem, seu saldo, um preço ou sua conta?') },
   otro_tema: { text: text('De eso no sé: estoy para ayudarte con TriciGo.', "I don't know about that: I'm here to help you with TriciGo.", 'Disso eu não sei: estou aqui para ajudar com o TriciGo.') },
-  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
+  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true, points: true },
   cotizo: { text: text('Te preparo el precio aquí abajo: revisa de dónde sales, a dónde vas y a qué hora.', 'Your price is worked out below: check where you leave from, where you are going and at what time.', 'O preço está aqui embaixo: confira de onde você sai, para onde vai e a que horas.'), quote: true },
   precio_app: { text: text('El precio depende del recorrido, el vehículo, la hora y el clima, y siempre lo ves antes de pedir.', 'The price depends on the route, the vehicle, the time and the weather, and you always see it before you request.', 'O preço depende do trajeto, do veículo, da hora e do clima, e você sempre o vê antes de pedir.') },
   // What passengers ask and no published question answers.

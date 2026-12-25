@@ -163,15 +163,20 @@ function wallet(data: Data, locale: Locale): Reading {
     out.say(text('Tu saldo está congelado, y solo una persona del equipo puede revisarlo.', 'Your balance is frozen, and only a person on the team can review it.', 'Seu saldo está congelado, e só uma pessoa da equipe pode rever isso.'), 'saldo');
     out.notes.push('Ofrece un ticket.');
   }
-  if (amount) out.say(text('Abajo está tu saldo.', 'Your balance is below.', 'Abaixo está o seu saldo.'), 'saldo');
-  else if (amount === 0) out.say(text('Ahora no tienes saldo TriciCoin.', 'You have no TriciCoin balance right now.', 'Agora você não tem saldo TriciCoin.'), 'saldo');
+  if (amount) {
+    out.say(text('Abajo está tu saldo.', 'Your balance is below.', 'Abaixo está o seu saldo.'), 'saldo');
+    out.needing({ points: true });
+  } else if (amount === 0) out.say(text('Ahora no tienes saldo TriciCoin.', 'You have no TriciCoin balance right now.', 'Agora você não tem saldo TriciCoin.'), 'saldo');
   if (!ids.length) {
     out.say(text('Todavía no tienes movimientos.', 'You have no activity yet.', 'Você ainda não tem movimentos.'));
     return out;
   }
   out.say(text('Abajo están tus últimos movimientos.', 'Your last movements are below.', 'Abaixo estão seus últimos movimentos.'), ...ids);
-  if (recharge) out.say(text('Abajo está tu última recarga.', 'Your last top-up is below.', 'Abaixo está a sua última recarga.'), recharge);
-  else out.say(text('Entre tus últimos movimientos no hay ninguna recarga.', 'There is no top-up among your last movements.', 'Entre seus últimos movimentos não há nenhuma recarga.'));
+  out.needing({ points: true });
+  // Who asks for one is usually missing one: a person looks for it.
+  if (recharge) out.say(text('Abajo está tu última recarga. Si te falta otra, una persona del equipo la busca.', 'Your last top-up is below. If another one is missing, somebody on the team looks for it.', 'Abaixo está a sua última recarga. Se falta outra, uma pessoa da equipe a procura.'), recharge);
+  else out.say(text('Entre tus últimos movimientos no hay ninguna recarga. Si pagaste una, una persona del equipo la busca.', 'There is no top-up among your last movements. If you paid for one, somebody on the team looks for it.', 'Entre seus últimos movimentos não há nenhuma recarga. Se você pagou uma, uma pessoa da equipe a procura.'));
+  out.needing(recharge ? { points: true, person: true } : { person: true });
   return out;
 }
 

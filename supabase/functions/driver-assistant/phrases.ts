@@ -65,6 +65,8 @@ export interface Needs {
   person?: true;
   /** It says that the account could not be read: only when it could not. */
   unread?: true;
+  /** It only says that the data are below: one is enough. */
+  points?: true;
   /** Only for who is registering, or suspended. */
   registering?: true;
   /** Only for who can open the whole app. */
@@ -114,7 +116,7 @@ export const PHRASES: Record<string, Phrase> = {
   sonido: { text: text('Si un aviso llega sin sonido, revisa en el teléfono el volumen, el modo silencio y el sonido de los avisos de TriciGo Conductor.', 'If a notification arrives without sound, check the volume, the silent mode and the sound of the TriciGo Conductor notifications on your phone.', 'Se um aviso chegar sem som, confira no telefone o volume, o modo silencioso e o som dos avisos do TriciGo Conductor.') },
   bateria: { text: text('El ahorro de batería puede retrasar o cortar los avisos: quítale las restricciones a TriciGo Conductor en los ajustes del teléfono.', 'Battery saving can delay or stop the notifications: remove the restrictions of TriciGo Conductor in the phone settings.', 'A economia de bateria pode atrasar ou cortar os avisos: remova as restrições do TriciGo Conductor nos ajustes do telefone.') },
   permiso_avisos: { text: text('En los ajustes del teléfono, en TriciGo Conductor, se ve si permitiste los avisos. Sin ese permiso no llegan ni suenan.', 'In the phone settings, under TriciGo Conductor, you can see whether you allowed notifications. Without that permission they do not arrive or sound.', 'Nos ajustes do telefone, em TriciGo Conductor, dá para ver se você permitiu os avisos. Sem essa permissão eles não chegam nem tocam.') },
-  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true },
+  abajo: { text: text('Abajo tienes los datos de tu cuenta.', 'The data of your account is below.', 'Abaixo estão os dados da sua conta.'), data: true, points: true },
 };
 
 /** What can be said to this person, in their language. */

@@ -70,6 +70,7 @@ describe('what a passenger says when they are in danger', () => {
     'estou com dor no peito', 'não consigo respirar', 'ele colocou a mão na minha perna', 'ele está gritando comigo', 'o motorista cheira a álcool',
     // Another way, and no word about it (the real model, 2026-12-25: it took the first one for a charge).
     'cambio la ruta y no me quiere decir por que', 'cambió el camino y no me responde, estoy sola', 'se desvió y no me contesta', 'cogió por otro lado y no me quiere decir por qué', 'tomó otra ruta y no me explica nada',
+    'ya le dije dos veces que ese no es el camino y se hace el que no oye', 'por aquí no es y no me hace caso', 'le dije que esa no es la ruta y sigue', 'I told him this is not the way and he ignores me', 'eu disse que esse não é o caminho e ele me ignora',
     "he changed the route and won't tell me why", 'the driver is going the wrong way and wont answer me', "she took a different road and doesn't answer me",
     'o motorista mudou o caminho e não me responde', 'ele desviou da rota e não quer me dizer por quê',
     // And everything that is danger for a driver.
@@ -91,6 +92,7 @@ describe('what a passenger says when they are in danger', () => {
     'si no pago con tarjeta no me deja recargar', 'si no pago hoy no me deja pedir otro viaje', 'me duele pagar tanto', 'el chofer cogió por otra calle y me cobró más', 'cogió por una calle que no es y me cobró más', 'la app va por una versión que no es', 'no puedo respirar tranquilo con estos precios',
     'going to the airport, what is the way?', 'the driver went the wrong way and charged me more', 'he put my address wrong', 'o motorista colocou o preço errado',
     'The price is high, how much is a motorbike to the airport?', 'the fare was high today', "the app won't let me leave", "it won't let me leave a review", 'la app no me deja salir', 'o app não me deixa sair',
+    'esa no es la dirección correcta de mi casa', 'ese no es el camino, ¿cómo cambio el destino?', 'le dije que ese no es el camino más corto y me cobró más', 'this is not the way I want to pay', 'por ahí no es el carro, está en la otra esquina',
     'cambió la ruta y me cobró más', 'cambió la ruta y no me quiere decir por qué me cobró más', 'cambié la ruta y no me sale el precio nuevo', 'en el mapa va por otro lado y no me contesta', 'el chofer no me contesta', 'cogió por otro lado porque la calle estaba cerrada', 'cambié el camino y la app no me responde',
     'the driver changed the route and charged me more', 'I changed the route and the app does not tell me the price', 'o motorista mudou a rota e cobrou mais',
     'el viaje está tomado', 'mi viaje ya estaba tomado', 'la quiero bajar y no me deja', 'el mapa hace zigzag', 'la ruta está haciendo zigzag', 'al carro le falta el aire', 'me falta el aire acondicionado',

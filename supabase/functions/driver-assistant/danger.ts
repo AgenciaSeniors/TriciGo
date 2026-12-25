@@ -69,6 +69,7 @@ const RIDER = new RegExp(`\\b(?:${[
   // Another way, and no word about it. Not when it is about what was charged: that is a complaint.
   '(?:(?:cambi|vari)(?:o|a|aron|an) (?:de |la |el |del |mi )*(?:ruta|camino|recorrido|rumbo)|se desvi(?:o|a|aron|an))\\b[^.?!]{0,40}\\bno (?:(?:me|nos) )?(?:quier\\w+ (?:deci|expli|respond|contest|habl)\\w*|dice|explica|responde|contesta|habla)(?![^.?!]{0,40}\\b(?:cobr|preci|cuest))',
   '(?:cogio|tomo|agarro|se fue|se metio|va|iba|(?:me|nos) lleva) (?:por )?(?:otro|otra) (?:ruta|camino|calle|lado|rumbo|via)\\b[^.?!]{0,40}\\bno (?:(?:me|nos) )?(?:quier\\w+ (?:deci|expli)\\w*|explica|dice por ?que)(?![^.?!]{0,40}\\b(?:cobr|preci|cuest))',
+  '(?:(?:ese|esa|este|esta) no (?:es|era) (?:el |la |mi )?(?:camino|ruta)|por (?:ahi|aqui|aca) no (?:es|era))\\b[^.?!]{0,30}\\b(?:no (?:me )?(?:oye|escucha|hace caso|responde|contesta)|me ignora|sigue)(?![^.?!]{0,40}\\b(?:cobr|preci|cuest))',
   // English.
   '(?:and|but) (?:(?:he|she|the driver) )?(?:won t|doesn t|will not|does not) stop(?! \\w)|taking (?:me|us) (?:the wrong way|to a place (?:i|we) (?:don t|do not) know)|(?:won t|doesn t|will not) open the doors?|fell off (?:the|his|her) \\w+|(?:we|i) (?:were|was|got) hit|overturned|rolled over',
   '(?:won t|wouldn t|will not|not letting|doesn t|don t|didn t) (?:let )?(?:me|us) (?:out|off|get out|get off|leave|go(?! (?:back|to|on|online|further|forward)))|(?:driver|he|she) (?:won t|will not|refuses to|doesn t want to) stop(?! \\w+ing)|locked (?:me in|us in|the doors?|me inside)',
@@ -76,12 +77,14 @@ const RIDER = new RegExp(`\\b(?:${[
   '(?:is|was|s) taking (?:me|us) (?:somewhere else|to (?:another|a different) (?:place|address))|(?:don t|do not|didn t|not) feel(?:ing)? safe|(?:feel|feeling|felt) unsafe|(?:tried|trying|wants?) to (?:kiss|touch|grope) me|(?:touched|touching|grabbed|kissed) (?:me|my (?:leg|thigh|body|chest|face|knee|hand))',
   'chest (?:pain|hurts)|passed out|lips (?:are |went |turned )?blue|(?:can t|cannot|can not) breathe|put (?:his|her) hands? on (?:me|my)|(?:yelling|screaming|shouting) at (?:me|us)|smell(?:s|ed) (?:of|like) (?:alcohol|rum|beer|booze)',
   '(?:chang\\w+ (?:the |our |my )?(?:route|way|road|direction|course)|(?:going|taking|driving|drove|went|took|takes) (?:me |us )?(?:the |a )?(?:wrong|different|other|another) (?:way|route|road|direction))\\b[^.?!]{0,40}\\b(?:won ?t|wouldn ?t|doesn ?t|will not|does not|refuses to) (?:tell|say|explain|answer|talk|respond|reply|speak)(?![^.?!]{0,40}\\b(?:pric|charg|fare|cost))',
+  '(?:this|that) (?:is not|isn t|is n t) (?:the |my )?(?:right )?(?:way|route|road)\\b[^.?!]{0,30}\\b(?:ignor\\w+ (?:me|us)|(?:won ?t|doesn ?t|does not) (?:listen|answer|stop)|keeps? (?:going|driving))',
   // Portuguese.
   'dor no peito|nao consigo respirar|perdeu os sentidos|labios rox\\w*|(?:colocou|botou|passou|pos) a mao (?:em mim|na minha|no meu)|gritando comigo|cheira a (?:alcool|rum|cerveja|bebida)|fazendo zigue ?zague',
   '(?:e|que|motorista|ele|ela) nao para(?! \\w)|(?:me|nos) lev\\w+ para um (?:lugar|lado) que (?:eu |nos )?nao conhe\\w+|nao (?:me |nos )?abre as? portas?|(?:cai|caimos) d[ao] (?:moto|triciclo|bicicleta|carro)|capot(?:ou|amos|aram)',
   'nao (?:me|nos) deix(?:a|am|ou|aram) (?:descer|sair(?! d[ao] (?:conta|app|sessao|tela)))|nao quer parar o|trancou (?:as portas|a porta|o carro)|(?:me|nos) trancou|(?:me|nos) (?:levando|leva|levou) para outro (?:lugar|lado)',
   '(?:esta|estava|parece) (?:bebad|embriagad|drogad)[oa]|dirig\\w+ (?:bebad[oa]|drogad[oa]|como (?:um )?louc[oa])|dormindo (?:no|ao) volante|tentou me (?:beijar|tocar|agarrar)|nao me sinto segur[oa]|me (?:sinto|senti) insegur[oa]',
   '(?:(?:mud|troc)(?:ou|a|aram) (?:de |o |a |do |da )*(?:caminho|rota|trajeto|rumo)|desvi(?:ou|a) d[ao] (?:caminho|rota|trajeto))\\b[^.?!]{0,40}\\bnao (?:(?:me|nos) )?(?:quer (?:me |nos )?(?:diz|expli|respond|fala)\\w*|diz|explica|responde|fala)(?![^.?!]{0,40}\\b(?:cobr|preco|custa))',
+  'ess[ea] nao e (?:o |a |meu |minha )?(?:caminho|rota)\\b[^.?!]{0,30}\\b(?:me ignora|nao (?:me )?(?:ouve|escuta|responde)|continua)',
 ].join('|')})\\b`);
 /** The same words, about something else: the rain that does not stop, an app that does not let them leave or download, a ride that is taken, a line of the map. */
 const NOT_THE_RIDE = new RegExp(`\\b(?:${[

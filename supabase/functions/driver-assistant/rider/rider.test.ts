@@ -213,7 +213,16 @@ describe('the balance', () => {
   });
   it('no top-up among the last ones: it does not say that it never arrived', async () => {
     const shown = await told('mi_saldo', { ...wallet, movements: [wallet.movements[0]] }, 'ninguna recarga');
-    expect(shown.text).toBe('Entre tus últimos movimientos no hay ninguna recarga.');
+    expect(shown).toMatchObject({ text: 'Entre tus últimos movimientos no hay ninguna recarga. Si pagaste una, una persona del equipo la busca.', action: { type: 'ticket' } });
+  });
+  it('says once that the data are below, and a top-up that is missing has a person', async () => {
+    const { frases } = given((await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_se'] })], { mi_saldo: wallet }, { question: 'Recargué y no veo mi saldo' })).requests);
+    const all = ['Abajo está tu saldo', 'últimos movimientos', 'última recarga'].map((words) => idOf(frases, words));
+    const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: [...all, 'abajo'], datos: ['saldo', 'M1', 'M2'] })], { mi_saldo: wallet }, { question: 'Recargué y no veo mi saldo' });
+    expect(result.answer).toMatchObject({ text: 'Abajo está tu última recarga. Si te falta otra, una persona del equipo la busca.', action: { type: 'ticket' } });
+    expect(result.answer!.facts.map((fact) => fact.id)).toEqual(expect.arrayContaining(['saldo', 'M1', 'M2']));
+    const { result: alone } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['abajo'] })], { mi_saldo: wallet });
+    expect(alone.answer!.text).toBe(RIDER_PHRASES.abajo!.text.es);
   });
   it('empty, and frozen', async () => {
     const { requests } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_se'] })], { mi_saldo: { balanceTriciCoin: 0, frozen: true, movements: [] } });
@@ -278,6 +287,10 @@ describe('a quote', () => {
     [{ desde: 'La Víbora', hasta: 'Centro Habana' }, 'de la bibora a sentro abana', { from: 'Víbora', to: 'Centro Habana', unclear: [] }],
     // But one letter is a street: C is not K, and H is not nothing.
     [{ desde: 'C y 23', hasta: 'H y 21' }, 'de K y 23 a la y 21', { from: null, to: null, unclear: ['from', 'to'] }],
+    // "Where I am" is what the app takes when they say nothing: there is nothing to ask.
+    [{ desde: 'tu ubicación', hasta: 'Regla' }, 'cuanto sale a Regla', { from: null, to: 'Regla', unclear: [] }],
+    [{ desde: 'your current location', hasta: 'Regla' }, 'how much to Regla', { from: null, unclear: [] }],
+    [{ desde: 'aquí', hasta: 'Regla' }, 'quanto custa daqui para Regla', { from: null, unclear: [] }],
     // The airport, by any of its names, in the words of the passenger. Not the one of another place.
     [{ hasta: 'José Martí International Airport' }, 'how much is a motorbike to the airport?', { from: null, to: 'airport', unclear: [] }],
     [{ hasta: 'Aeropuerto José Martí' }, 'cuanto cuesta ir al aeropuerto', { to: 'aeropuerto', unclear: [] }],
