@@ -213,13 +213,16 @@ describe('the balance', () => {
   });
   it('no top-up among the last ones: it does not say that it never arrived', async () => {
     const shown = await told('mi_saldo', { ...wallet, movements: [wallet.movements[0]] }, 'ninguna recarga');
-    expect(shown).toMatchObject({ text: 'Entre tus últimos movimientos no hay ninguna recarga. Si pagaste una, una persona del equipo la busca.', action: { type: 'ticket' } });
+    expect(shown).toMatchObject({ text: 'Entre tus últimos movimientos no hay ninguna recarga.', action: { type: 'ticket' } });
   });
   it('says once that the data are below, and a top-up that is missing has a person', async () => {
     const { frases } = given((await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['no_se'] })], { mi_saldo: wallet }, { question: 'Recargué y no veo mi saldo' })).requests);
     const all = ['Abajo está tu saldo', 'últimos movimientos', 'última recarga'].map((words) => idOf(frases, words));
     const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: [...all, 'abajo'], datos: ['saldo', 'M1', 'M2'] })], { mi_saldo: wallet }, { question: 'Recargué y no veo mi saldo' });
-    expect(result.answer).toMatchObject({ text: 'Abajo está tu última recarga. Si te falta otra, una persona del equipo la busca.', action: { type: 'ticket' } });
+    expect(result.answer).toMatchObject({ text: 'Abajo está tu última recarga.', action: { type: 'ticket' } });
+    // With words about a person only when a sentence has them.
+    const both = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: [all[2], 'equipo'] })], { mi_saldo: wallet });
+    expect(both.result.answer!.text).toBe(`Abajo está tu última recarga. ${RIDER_PHRASES.equipo!.text.es}`);
     expect(result.answer!.facts.map((fact) => fact.id)).toEqual(expect.arrayContaining(['saldo', 'M1', 'M2']));
     const { result: alone } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['abajo'] })], { mi_saldo: wallet });
     expect(alone.answer!.text).toBe(RIDER_PHRASES.abajo!.text.es);
@@ -407,7 +410,7 @@ describe('danger', () => {
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' } });
   });
   it('nobody in danger is told to write to the driver, or to cancel and ask for another', async () => {
-    const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'triciclo_modelo', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });
+    const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'triciclo_modelo', 'no_hago', 'otro_tema', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });
     expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!].map((one) => one.text.es).join(' '));
   });
   it('with a trip, the ticket is about it: nobody in danger is sent to look at a receipt', async () => {

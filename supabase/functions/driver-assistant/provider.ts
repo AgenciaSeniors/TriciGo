@@ -144,7 +144,7 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
       const toolCalls: ToolCall[] = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
         .filter((call: { function?: { name?: unknown } }) => typeof call?.function?.name === 'string')
         .map((call: { id?: unknown; function: { name: string; arguments?: unknown } }, index: number) => ({
-          id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
+          id: typeof call.id === 'string' && call.id ? call.id : `call${String(index).padStart(5, '0')}`,
           name: call.function.name,
           arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments ?? {}),
         }));

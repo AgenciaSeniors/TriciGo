@@ -447,6 +447,22 @@ describe('a model that does not choose', () => {
     expect(requests[1].force).toBe('responder');
     expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('No elegiste ninguna frase que exista') });
   });
+  it('named a reading among the sentences: it is asking for it', async () => {
+    const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
+    const { result, requests, readAccount } = await run([answer({ frases: ['no_veo', 'mi_saldo'] }), answer({ frases: ['C1'] })], wallet);
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('C1 ') });
+    expect(requests[1].force).toBeUndefined();
+    expect(result).toMatchObject({ outcome: 'ok', usedTools: ['mi_saldo'], calls: 2 });
+    expect(result.answer!.text).toContain('Tu saldo no alcanza');
+    // Already read, or with a sentence that answers: nothing more is read.
+    expect((await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['mi_saldo'] }), answer({ frases: ['C1'] })], wallet)).readAccount).toHaveBeenCalledTimes(1);
+    expect((await run([answer({ frases: ['comision.1', 'mi_saldo'] })], wallet)).readAccount).not.toHaveBeenCalled();
+  });
+  it('does not send back what the model wrote next to a call: some versions of their server refuse both together', async () => {
+    const { requests } = await run([{ content: 'Voy a mirar tu saldo.', toolCalls: [call('mi_saldo')] }, { content: 'Aquí lo tienes.', toolCalls: [call('responder', { frases: ['no_existe'] })] }, answer()], { mi_saldo: null });
+    expect(requests[2].messages.filter((message) => message.role === 'assistant').map((message) => message.content)).toEqual(['', '']);
+  });
   it('wrote its own words instead of choosing: they are not used, and it is asked the same again, not told to give up', async () => {
     const { result, requests } = await run([{ content: 'Sí, una bicimoto vale.', toolCalls: [] }, answer({ frases: ['comision.1'] })]);
     expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });

@@ -78,8 +78,8 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 /** The two sentences that say what to do in danger. With either, the guide and the serious face. */
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
-/** What nobody in danger is told: to look at the screen, to choose a subject, that we cannot see it, or how to wait for a driver or write to one. */
-const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'triciclo_modelo', 'faq/late_driver'];
+/** What nobody in danger is told: to look at the screen, to choose a subject, what we do not do or see, or how to wait for a driver or write to one. */
+const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'no_hago', 'otro_tema', 'automatico', 'triciclo_modelo', 'faq/late_driver'];
 
 /** The guide with the numbers to call: the two apps have one with this name. */
 const SAFETY_GUIDE = 'seguridad/ayuda';
@@ -204,7 +204,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
       const calls = completion.toolCalls.map((call) => ({ ...call, arguments: JSON.stringify(parse(call.arguments)) }));
       if (!last && calls.some((call) => isAccountTool(call.name) || call.name === 'leer_guia')) {
         // An answer that came with the readings was chosen without them: it is not used.
-        messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+        // Nor is what it wrote next to them: some versions of their server refuse words and calls together.
+        messages.push({ role: 'assistant', content: '', toolCalls: calls });
         const contents = await Promise.all(calls.map(read));
         calls.forEach((call, index) => messages.push({ role: 'tool', toolCallId: call.id, content: contents[index] }));
         continue;
@@ -213,13 +214,21 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
       const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
       const answer = compose(args);
       if (answer) return result(answer, answer.text.includes(pack.phrases.no_se!.text[locale]) ? 'fallback' : 'ok');
+      // It named a reading among the sentences: it is asking for it.
+      const meant = last ? [] : [...new Set(list(args.frases))].filter(isAccountTool).filter((name) => !readings.has(name));
+      if (meant.length) {
+        const contents = await Promise.all(meant.map((name) => read({ id: '', name, arguments: '{}' })));
+        messages.push({ role: 'assistant', content: '', toolCalls: calls });
+        calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: contents.join('\n') }));
+        continue;
+      }
       refused += 1;
       if (refused > 1) break;
       // It wrote its own words. Told that they are not used, it gives up and says that it does not know:
       // the same question again, and this time only the function, gets the sentences.
       if (!calls.length) continue;
       const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
-      messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+      messages.push({ role: 'assistant', content: '', toolCalls: calls });
       calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
     }
     return refused ? result(fallback(), 'fallback') : failed('no_answer');
@@ -293,7 +302,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     // "Your balance is below. Your movements are below": the last one says it, and before "your data" any of them.
     const points = kept.filter((sentence) => sentence.points);
     const pointer = points.filter((sentence) => sentence.facts?.length).at(-1) ?? points[0];
-    const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo');
+    const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo' && sentence.id in pack.phrases);
     const rest = kept.filter((sentence) => (!sentence.points || sentence === pointer) && !(helped && sentence.id === 'equipo'));
     // "Tell me what you need" is for who has not said it.
     const opening = named.find(({ id }) => id in pack.openings && !(rest.length && GREETINGS.includes(id)) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));

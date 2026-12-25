@@ -48,7 +48,8 @@ describe('the answer', () => {
     const fetchImpl = ok({ content: null, tool_calls: [{ function: { name: 'mi_saldo', arguments: { a: 1 } } }, { id: 'x', function: { name: 'responder', arguments: '{"texto":"Hola"}' } }, { function: {} }] });
     expect(await ask(fetchImpl as unknown as typeof fetch)).toEqual({
       content: '', inputTokens: 100, outputTokens: 20,
-      toolCalls: [{ id: 'call_0', name: 'mi_saldo', arguments: '{"a":1}' }, { id: 'x', name: 'responder', arguments: '{"texto":"Hola"}' }],
+      // Nine letters and digits: Mistral refuses any other id that comes back.
+      toolCalls: [{ id: 'call00000', name: 'mi_saldo', arguments: '{"a":1}' }, { id: 'x', name: 'responder', arguments: '{"texto":"Hola"}' }],
     });
   });
   it('leaves out what the model thinks aloud', async () => {
