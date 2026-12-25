@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@tricigo/api', () => ({ useFeatureFlag: () => true }));
 
 import { WebFooter } from '../app/web-footer';
+import { MAP_THEME_CSS } from '../lib/map/theme';
 
 const CSS = readFileSync(join(__dirname, '..', 'app', 'globals.css'), 'utf8');
 
@@ -60,6 +61,9 @@ const BACKGROUNDS = ['--bg', '--bg-light', '--bg-page', '--bg-card', '--bg-hover
 const LIGHT = tokens(':root');
 const DARK = tokens('[data-theme="dark"]');
 const SYSTEM_DARK = tokens(':root:not([data-theme="light"]):not([data-theme="dark"])');
+
+/** These tests read every CSS rule and every page: 34 s in a busy CI on 2026-12-24, and more with each new page. */
+const SLOW_TEST_MS = 120_000;
 
 describe('gray text contrast (TG-57)', () => {
   it.each([
@@ -170,7 +174,7 @@ describe('orange text and orange buttons (TG-57)', () => {
     expect(orangeTextColors()).toEqual([]);
     // The first test to parse every source file and the CSS: 0.4 s alone; in the CI, where the
     // web's 80 test files run at once, it went past the default 5 s.
-  }, 30_000);
+  }, SLOW_TEST_MS);
 
   it('no orange fill has a text color under 4.5:1, in any branch of a condition', () => {
     // Fills and colors that depend on a condition are evaluated branch by branch, and a fill
@@ -181,7 +185,7 @@ describe('orange text and orange buttons (TG-57)', () => {
       if (!/color:\s*var\(--on-primary\)/.test(body)) offenders.push(`globals.css ${rule}`);
     }
     expect(offenders).toEqual([]);
-  }, 30_000);
+  }, SLOW_TEST_MS);
 });
 
 // ------------------------------------------------------------
@@ -411,7 +415,7 @@ describe('the text on an orange fill keeps its color in every state (TG-57)', ()
     expect([...unmatchable]).toEqual([]);
     // About 100 ms here, the first one parsing globals.css; the CI runs the web's 80 test files
     // at once, and 5 s was not enough there for the first version, which parsed it 40 times.
-  }, 20_000);
+  }, SLOW_TEST_MS);
 
   it('a tab that is not active still turns orange on hover', () => {
     for (const env of ENVS) {
@@ -441,10 +445,16 @@ interface Stop {
   alpha: number;
 }
 
-const LIGHT_RAW = rawTokens(':root');
+/** The colors of the maps, in a <style> of their own (lib/map/theme.ts, TG-8). */
+function mapTokens(theme: 'light' | 'dark'): Record<string, string> {
+  const block = MAP_THEME_CSS.split('[data-theme="dark"]')[theme === 'dark' ? 1 : 0]!;
+  return Object.fromEntries([...block.matchAll(/(--map-[\w-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!]));
+}
+
+const LIGHT_RAW = { ...rawTokens(':root'), ...mapTokens('light') };
 const THEMES: Array<[string, Record<string, string>]> = [
   ['light', LIGHT_RAW],
-  ['dark', { ...LIGHT_RAW, ...rawTokens('[data-theme="dark"]') }],
+  ['dark', { ...LIGHT_RAW, ...rawTokens('[data-theme="dark"]'), ...mapTokens('dark') }],
   ['system dark', { ...LIGHT_RAW, ...rawTokens(':root:not([data-theme="light"]):not([data-theme="dark"])') }],
 ];
 
@@ -1009,7 +1019,7 @@ describe('--primary-display is only on large text (TG-57, second round)', () => 
     }
     expect(offenders).toEqual([]);
     expect(uses).toBeGreaterThan(0);
-  }, 30_000);
+  }, SLOW_TEST_MS);
 
   it('the size check reads inline sizes, tokens, rem, clamp() and the CSS of a heading', () => {
     const sf = ts.createSourceFile(
@@ -1053,6 +1063,9 @@ const NO_TEXT_FILLS: Record<string, string> = {
   '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
   '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
   '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
+  '.meter > span': 'the thin bar of a budget, an empty span',
+  '.track-search-dot': 'the 8px dot that beats next to "Buscando conductores", an empty span',
+  '.track-route-dot--dropoff': 'the dot of the destination next to its address, an empty div',
 };
 
 /**
@@ -1113,7 +1126,7 @@ describe('every orange fill of the CSS files keeps its text at 4.5:1 (TG-57, sec
     }
     expect(failures).toEqual([]);
     expect(seen.size).toBeGreaterThan(10);
-  }, 30_000);
+  }, SLOW_TEST_MS);
 });
 
 describe.each(THEMES)('web theme compatibility in %s (TG-17)', (_, theme) => {

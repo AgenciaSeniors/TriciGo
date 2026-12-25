@@ -12,7 +12,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel, readErrorKey } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
@@ -57,6 +57,8 @@ function DeviceList() {
   const latestRead = useRef(0);
   const { t } = useTranslation('common');
   const tokens = useTokens();
+  // #EF4444 is 3.65:1 on the light paper; its dark step is over 7. On the dark paper it is 5.1.
+  const danger = tokens === cubanDark ? colors.error.DEFAULT : colors.error.dark;
   const reset = useAuthStore((s) => s.reset);
   const [devices, setDevices] = useState<KnownDevice[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
@@ -77,7 +79,7 @@ function DeviceList() {
       },
       err => {
         if (read !== latestRead.current) return;
-        setError(getErrorMessage(err));
+        setError(readErrorKey(err, 'rider.devices'));
         setLoading(false);
       },
     );
@@ -173,11 +175,12 @@ function DeviceList() {
 
   if (error) {
     return (
-      <ErrorState
-        title={t('errors.generic_title', { defaultValue: 'Error' })}
-        description={error}
-        onRetry={loadDevices}
-      />
+      <Screen bg="cuban" padded>
+        <View className="pt-4 flex-1">
+          <ScreenHeader title={t('devices.title')} onBack={() => router.back()} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={loadDevices} />
+        </View>
+      </Screen>
     );
   }
 
@@ -299,7 +302,7 @@ function DeviceList() {
             paddingHorizontal: 16,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: '#EF4444',
+            borderColor: danger,
             backgroundColor: 'transparent',
             minHeight: 52,
             marginTop: 8,
@@ -309,8 +312,8 @@ function DeviceList() {
         >
           {({ pressed }) => (
             <View style={{ flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
-              <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-              <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
+              <Ionicons name="log-out-outline" size={20} color={danger} />
+              <Text style={{ color: danger, fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
                 {signingOutAll
                   ? t('processing', { defaultValue: 'Procesando…' })
                   : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}

@@ -77,7 +77,7 @@ export function AssistOwnerStrip({
       <div
         className={`mb-6 flex flex-col gap-3 rounded-xl border-l-4 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${TONE[ownership]}`}
       >
-        <p className="flex min-w-0 items-center gap-2 font-display text-[15px] font-semibold leading-snug">
+        <p className="flex min-w-0 items-center gap-2 font-display text-title font-semibold leading-snug">
           <Icon className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
           <span className="min-w-0">
             {/* Only who owns the ride is announced, when it changes. The minutes change every

@@ -1,0 +1,48 @@
+/* What lies over the panel's maps (PanelTiles.tsx). Doubled selectors because
+   leaflet.css arrives later, from its own <link>, and wins a tie. */
+
+.leaflet-container .panel-map-logo {
+  display: block;
+  width: 88px;
+  height: 23px;
+  margin: 0 0 4px 4px;
+  background: url('/mapbox-logo.svg') no-repeat;
+}
+
+/* The attribution wraps before it reaches the logo. */
+.leaflet-container .leaflet-bottom.leaflet-right {
+  max-width: calc(100% - 100px);
+}
+
+/* Leaflet's ground is light grey: a flash in a dark panel while the streets
+   come, and the whole map when they do not. */
+.dark .leaflet-container {
+  background: rgb(var(--surface-sunken));
+}
+
+/* Leaflet paints the credits on white, also over the dark style. */
+.dark .leaflet-container .leaflet-control-attribution {
+  background: rgb(var(--surface-elevated) / 0.85);
+  color: rgb(var(--ink));
+}
+.dark .leaflet-container .leaflet-control-attribution a {
+  color: rgb(var(--ink));
+  text-decoration: underline;
+}
+
+/* Under the zoom buttons and whatever a page puts in the other top corner. */
+.leaflet-container .panel-map-notice {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(24rem, calc(100% - 24px));
+  transform: translateX(-50%);
+  cursor: auto;
+}
+
+/* leaflet.css gives every paragraph of a popup its own margin. */
+.leaflet-container .panel-map-notice-text {
+  margin: 0;
+}

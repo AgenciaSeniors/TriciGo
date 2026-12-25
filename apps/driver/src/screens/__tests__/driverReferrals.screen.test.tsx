@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { flush, getButton, isDisabled, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { Alert, Share } from 'react-native';
+import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -116,5 +117,61 @@ describe('driver referrals', () => {
     expect(screenText()).toContain(label('already_applied'));
     expect(screenText()).not.toContain(label('apply'));
     expect(screenText()).not.toContain(label('welcome_bonus_note_driver', { bonus: '125 TriciCoin' }));
+  });
+
+  // Review of #2071: the shared message and the notice of a code promised a bonus with every amount at 0.
+  describe('sharing and applying a code promise only what there is', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each<[string, Scenario, 'share_message' | 'share_neutral_rider']>([
+      ['a welcome for riders and drivers', { welcome: 125 }, 'share_message'],
+      ['no amount', { base: 0 }, 'share_neutral_rider'],
+      ['only the reward of who invites', {}, 'share_neutral_rider'],
+      ['a welcome for drivers only: who gets the code can be a rider', { driverWelcome: 325 }, 'share_neutral_rider'],
+    ])('%s', async (_name, amounts, text) => {
+      const share = vi.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never);
+      await fixture(amounts);
+      await renderScreen(DriverReferralScreen);
+      await press(getButton(label('share')));
+      expect(share).toHaveBeenCalledWith({ message: label(text, { code }) });
+    });
+
+    it.each<[string, Scenario, 'success_message' | 'accepted_neutral_rider']>([
+      ['with a welcome', { welcome: 125 }, 'success_message'],
+      ['with none', { base: 0 }, 'accepted_neutral_rider'],
+    ])('a code applied %s', async (_name, amounts, text) => {
+      const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const backend = await fixture(amounts);
+      const id = '22222222-2222-4222-8222-222222222222';
+      backend.onPath('/rest/v1/rpc/apply_referral_code', () => json(id));
+      const referrals = '/rest/v1/referrals';
+      await renderScreen(DriverReferralScreen);
+      backend.onPath(referrals, req => restRowsResponse(req, [{ id, referee_id: driver.id }]));
+      await typeInto(getField(label('enter_code')), 'AMIGO123');
+      await press(getButton(label('apply')));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(label('success_title'), label(text)));
+    });
+
+    // The notice waits for the mark (TG-457), and the amounts are read again meanwhile.
+    it.each<[string, Scenario, 'success_message' | 'accepted_neutral_rider']>([
+      ['go away: the bonus was promised with them', { welcome: 125 }, 'success_message'],
+      ['appear: there was none to promise', {}, 'accepted_neutral_rider'],
+    ])('keeps the notice of the moment the code was applied when the amounts %s', async (_name, amounts, text) => {
+      const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const backend = await fixture(amounts);
+      const id = '22222222-2222-4222-8222-222222222222';
+      backend.onPath('/rest/v1/rpc/apply_referral_code', () => json(id));
+      await renderScreen(DriverReferralScreen);
+      backend.onPath('/rest/v1/referrals', req => restRowsResponse(req, [{ id, referee_id: driver.id }]));
+      const after = amounts.welcome ? 0 : 125;
+      backend.onPath('/rest/v1/platform_config', req => {
+        const key = new URLSearchParams(req.path.split('?')[1]).get('key')?.replace(/^eq\./, '');
+        return restRowsResponse(req, key ? [{ key, value: key === 'referral_bonus_cup' ? 720 : key === 'referral_welcome_bonus_cup' ? after : 0 }] : []);
+      });
+      await typeInto(getField(label('enter_code')), 'AMIGO123');
+      await press(getButton(label('apply')));
+      await waitFor(() => expect(alert).toHaveBeenCalled());
+      expect(alert.mock.calls).toEqual([[label('success_title'), label(text)]]);
+    });
   });
 });

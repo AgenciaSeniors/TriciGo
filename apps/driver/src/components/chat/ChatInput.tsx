@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmberScreen } from '@tricigo/theme';
@@ -32,8 +33,8 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
 
     // Spring animation on send
     Animated.sequence([
-      Animated.spring(sendScaleAnim, { toValue: 0.85, useNativeDriver: true, tension: 300, friction: 10 }),
-      Animated.spring(sendScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }),
+      Motion.spring(sendScaleAnim, { toValue: 0.85, useNativeDriver: true, tension: 300, friction: 10 }),
+      Motion.spring(sendScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }),
     ]).start();
 
     onSend(trimmed);
@@ -119,7 +120,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             accessibilityRole="button"
             accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
-            <Ionicons name="send" size={18} color={text.trim() ? '#fff' : '#6B7280'} />
+            <Ionicons name="send" size={18} color={text.trim() ? midnightEmberScreen.text.onAccent : '#6B7280'} />
           </Pressable>
         </Animated.View>
       </View>
@@ -216,7 +217,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnActive: {
-    backgroundColor: '#FF4D00',
+    backgroundColor: colors.brand.orange,
   },
   sendBtnInactive: {
     backgroundColor: 'transparent',

@@ -2,10 +2,11 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { Motion, useMotionLevel } from './motion';
 
 /**
- * The pulse, from max down to min and back. colors.skeleton reaches 3:1 against
- * every surface a placeholder is drawn on at min (TG-115); the old pulse went
+ * The pulse, from max down to min and back. colors.skeleton is seen on
+ * every surface a placeholder is drawn on, also at min (TG-115); the old pulse went
  * down to 0.4 and left the bars at about 1.05:1.
  */
 export const SKELETON_OPACITY = { min: 0.85, max: 1 } as const;
@@ -23,7 +24,8 @@ interface SkeletonProps {
 
 /**
  * Animated skeleton placeholder for loading states.
- * Smooth pulse animation between low and high opacity.
+ * Smooth pulse animation between low and high opacity; a still block at the
+ * basic motion level.
  */
 export function Skeleton({
   width = '100%',
@@ -37,17 +39,22 @@ export function Skeleton({
   const { colorScheme } = useColorScheme();
   const isDark = (mode ?? colorScheme) === 'dark';
   const opacity = useRef(new Animated.Value(SKELETON_OPACITY.max)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    const anim = Animated.loop(
+    if (still) {
+      opacity.setValue(SKELETON_OPACITY.max);
+      return;
+    }
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View

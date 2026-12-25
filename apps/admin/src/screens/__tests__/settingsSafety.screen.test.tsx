@@ -175,7 +175,7 @@ describe('feature flag effects', () => {
       id: key, key, value: true, description: key,
     })));
     await open(FeatureFlagsPage);
-    const toggle = document.querySelector<HTMLElement>('[aria-label="Toggle scheduled_rides_enabled"]')!;
+    const toggle = document.querySelector<HTMLElement>('[aria-label="scheduled_rides_enabled"]')!;
     expect(isDisabled(toggle)).toBe(false);
     await press(toggle);
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;

@@ -32,6 +32,7 @@ import {
   StyleSheet,
   useColorScheme,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
@@ -172,10 +173,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,
@@ -221,7 +222,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
         });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 }}
@@ -249,7 +250,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
             <LinearGradient
               colors={[palette.accent.orangeGlow, 'transparent']}
               start={{ x: 1, y: 0 }}
-              end={{ x: 0.3, y: 0.7 }}
+              end={{ x: 0.5, y: 0.5 }}
               style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
               pointerEvents="none"
             />
@@ -285,7 +286,8 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
                     <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ color: palette.ink.secondary }}>{label}</Text>
+                      {/* The label wraps: at 360 dp a long one pushed its amount off the card. */}
+                      <Text style={{ color: palette.ink.secondary, flexShrink: 1 }}>{label}</Text>
                       <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}

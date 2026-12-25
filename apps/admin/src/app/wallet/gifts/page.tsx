@@ -14,6 +14,7 @@ import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -94,7 +95,7 @@ export default function GiftsPage() {
   const closeFreeze = () => setFreezeModal((p) => ({ ...p, open: false }));
 
   const handleConfirmFreeze = async () => {
-    if (freezing || freezeModal.reason.trim().length < 3) return;
+    if (freezing || !isReasonValid(freezeModal.reason)) return;
     setFreezing(true);
     try {
       await adminService.freezeWallet(freezeModal.userId, freezeModal.reason.trim());
@@ -241,7 +242,7 @@ export default function GiftsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('gifts.page_eyebrow', { defaultValue: 'Billeteras · regalos' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('gifts.title', { defaultValue: 'Regalos' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -343,7 +344,7 @@ export default function GiftsPage() {
         actions={
           <>
             <DialogButton onClick={closeFreeze} disabled={freezing}>{t('gifts.cancel', { defaultValue: 'Cancelar' })}</DialogButton>
-            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || freezeModal.reason.trim().length < 3}>
+            <DialogButton tone="danger" onClick={() => void handleConfirmFreeze()} disabled={freezing || !isReasonValid(freezeModal.reason)}>
               {freezing ? t('common.processing') : t('gifts.freeze_confirm', { defaultValue: 'Congelar' })}
             </DialogButton>
           </>
