@@ -497,6 +497,14 @@ function IncomingRideCardInner({
           }} />
         </View>
 
+        {/* How many people travel decides whether to accept (TG-478): above the part that scrolls,
+             so it is in view with any text size. */}
+        {passengers !== null && (
+          <View testID="offer-passengers" style={{ flexDirection: 'row', flexShrink: 0, marginBottom: 10 }}>
+            <Chip icon="person-outline" label={t('home.passenger_count', { count: passengers })} variant="accent" />
+          </View>
+        )}
+
         {/* With large text the card can be taller than the screen: the offer scrolls and the two
              buttons stay in view. */}
         <ScrollView testID="offer-details" style={{ flexGrow: 0 }} alwaysBounceVertical={false}>
@@ -717,13 +725,6 @@ function IncomingRideCardInner({
               variant="accent"
             />
           )}
-          {passengers !== null && (
-            <Chip
-              icon="person-outline"
-              label={t('home.passenger_count', { count: passengers })}
-              variant="accent"
-            />
-          )}
           {ride.shared_ride && (
             <Chip
               icon="people-outline"
@@ -925,6 +926,8 @@ interface ChipProps {
 
 function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
+  // The brown of the brand on this orange is 3.8:1, below the 4.5:1 a small text needs.
+  const ink = isAccent ? midnightEmber.map.text.onAccent : midnightEmber.map.text.secondary;
   return (
     <View
       style={{
@@ -947,7 +950,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
         <Ionicons
           name={icon}
           size={13}
-          color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+          color={ink}
         />
       )}
       {image && (
@@ -961,7 +964,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
       {label && (
         <RNText style={{
           ...midnightEmber.text.caption,
-          color: isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary,
+          color: ink,
         }}>
           {label}
         </RNText>

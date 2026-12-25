@@ -7,9 +7,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { act } from 'react';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
+import { contrast, parseColor } from './support/nativewindColors';
 
 const offer = (fields: Partial<Ride>) => ({
   id: 'e1000000-0000-0000-0000-000000000001',
@@ -48,6 +49,27 @@ describe('how many people travel, on the offer', () => {
     expect(screenText()).toContain('3 passengers');
     await act(async () => { await i18n.changeLanguage('pt'); });
     expect(screenText()).toContain('3 passageiros');
+  });
+
+  it('is above the fare and outside the part that scrolls: large text cannot push it out of view', async () => {
+    await card({ passenger_count: 3 });
+    const people = getByText('3 pasajeros');
+    const details = document.querySelector('[data-testid="offer-details"]')!;
+    expect(details.textContent).toContain('2,500');
+    expect(details.contains(people)).toBe(false);
+    expect(people.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Without it there is no empty row on top.
+    await card({ passenger_count: 1 });
+    expect(document.querySelectorAll('[data-testid="offer-passengers"]')).toHaveLength(1);
+  });
+
+  it('every orange chip reads at 4.5:1 or more', async () => {
+    await card({ passenger_count: 2, shared_ride: true, shared_ride_seats_occupied: 2, service_type: 'moto_deportiva' });
+    for (const label of ['2 pasajeros', 'Comparte · 2 asientos', 'Moto Deportiva']) {
+      const text = getByText(label);
+      const [ink, fill] = [getComputedStyle(text).color, getComputedStyle(text.parentElement!).backgroundColor];
+      expect(contrast(parseColor(ink)!, parseColor(fill)!), label).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('one person: nothing to say', async () => {
