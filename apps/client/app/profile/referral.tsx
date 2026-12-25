@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, FlatList, Share, RefreshControl } from 'react-native';
+import { View, Pressable, FlatList, Keyboard, Share, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -158,6 +158,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
 
   const handleApplyCode = async () => {
     if (!userId || !inputCode.trim() || !isCurrentRider()) return;
+    Keyboard.dismiss();
     const submittedRead = latestRead.current;
     setSubmitting(true);
     try {
@@ -231,6 +232,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         <ScreenHeader title={t('profile.referral_title')} onBack={() => router.back()} />
 
         <FlatList
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}

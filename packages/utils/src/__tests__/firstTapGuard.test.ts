@@ -36,8 +36,6 @@ const WITHOUT: Record<string, readonly [number, string]> = {
   'apps/client/app/profile/saved-locations.tsx': [1, 'the places; one is typed in a sheet'],
   'apps/driver/app/profile/help.tsx': [1, 'the questions and the tickets; one is typed in a sheet'],
   'apps/driver/app/wallet/recharge.tsx': [1, 'the end of a top-up: no field'],
-  'apps/client/app/profile/referral.tsx': [1, 'pending: Referrals is being changed in its own branch'],
-  'apps/driver/app/profile/referral.tsx': [1, 'pending: Referrals is being changed in its own branch'],
 };
 
 function screens(dir: string): string[] {
