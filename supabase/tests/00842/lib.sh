@@ -65,3 +65,20 @@ broken() {
   check
   if grep -q "^$2 " <<< "$FAILS"; then echo "PASS without $1 the tests fail ($2)"; else echo "FAIL without $1 the tests do not see it"; bad=1; fi
 }
+
+# ── Races: two real sessions. The first one keeps its transaction open until the second one waits. ──
+person() { echo "SELECT set_config('request.jwt.claim.sub', '$1', true); SET LOCAL ROLE authenticated;"; }
+# race FIRST SECOND -> the two transactions, the second one asked while the first is open.
+race() {
+  { echo "BEGIN; $1"; for _ in $(seq 100); do
+      [ "$(db -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")" != 0 ] && break; sleep 0.05
+    done; echo "COMMIT;"; } | db -o "$TMP/first" 2>"$TMP/first.err" &
+  local first=$!; for _ in $(seq 100); do
+    [ "$(db -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'")" != 0 ] && break; sleep 0.05; done
+  db -v VERBOSITY=verbose -c "BEGIN; $2 COMMIT;" >"$TMP/second" 2>"$TMP/second.err"; wait "$first"
+}
+use() { fresh; apply "$1" || { cat "$TMP/apply.err"; exit 1; }; }
+# nolock SED -> a database with the migration without one of its locks: the race has to fail there.
+nolock() { sed -E "$1" "$MIG" > "$TMP/nolock.sql"; cmp -s "$MIG" "$TMP/nolock.sql" && { echo "could not take a lock out" >&2; exit 2; }; use "$TMP/nolock.sql"; }
+# says NAME CONDITION
+says() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1: $(cat "$TMP/second.err")"; bad=1; fi; }
