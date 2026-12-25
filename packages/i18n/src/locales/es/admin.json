@@ -2571,6 +2571,8 @@
     "resolve_button": "Resolver",
     "refund_suffix": "Reembolso:",
     "admin_notes_title": "Notas internas",
+    "admin_notes_load_error": "No pudimos leer las notas internas.",
+    "admin_notes_retry": "Leer las notas de nuevo",
     "admin_notes_empty": "Sin notas internas.",
     "save_notes": "Guardar notas",
     "filter_closed": "Cerradas",

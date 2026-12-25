@@ -2571,6 +2571,8 @@
     "resolve_button": "Resolve",
     "refund_suffix": "Refund:",
     "admin_notes_title": "Internal notes",
+    "admin_notes_load_error": "We couldn't read the internal notes.",
+    "admin_notes_retry": "Read the notes again",
     "admin_notes_empty": "No internal notes.",
     "save_notes": "Save notes",
     "filter_closed": "Closed",

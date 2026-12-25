@@ -25,10 +25,11 @@ let backend: FakeSupabase;
 beforeEach(() => {
   panel.role = 'operator';
   backend = installFakeSupabase();
+  backend.onPath('/rest/v1/ride_dispute_notes', req => restRowsResponse(req, []));
 });
 afterEach(() => {
   const allowed = ['/rest/v1/' + source()];
-  if (panel.role !== 'marketing') allowed.push(proposals);
+  if (panel.role !== 'marketing') allowed.push(proposals, '/rest/v1/ride_dispute_notes');
   for (const req of backend.requests) {
     expect(req.method).toBe('GET');
     expect(allowed).toContain(req.path.split('?')[0]);

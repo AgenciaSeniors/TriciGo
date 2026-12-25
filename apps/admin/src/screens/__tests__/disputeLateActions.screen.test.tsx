@@ -3,11 +3,11 @@
 import Disputes from '@/app/disputes/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { PanelRole } from '@tricigo/utils/adminPanelAccess';
-import { deferred, serve } from './pagingFixture';
+import { deferred, params, serve } from './pagingFixture';
 
 const panel = vi.hoisted(() => ({ role: 'operator' as PanelRole }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
@@ -29,9 +29,11 @@ const BBB = dispute('BBB', 2);
 const select = (id: string) => press(getButton(new RegExp('ride-' + id)));
 const amountField = () => getField('0');
 const resolveNotesField = () => getField(label('resolve_notes_placeholder'));
-const adminNotesField = () => getField(label('admin_notes_placeholder'));
+const adminNotesField = () => getField(label('admin_notes_placeholder')) as HTMLTextAreaElement;
 
 let backend: FakeSupabase;
+/** ride_dispute_notes (00857), by dispute. */
+let notes: Record<string, string>;
 let rpcCalls: { rpc: string; body: Record<string, unknown> }[];
 
 /** Hold the next call of `rpc` until the test releases it; any later call answers at once. */
@@ -50,8 +52,13 @@ beforeEach(async () => {
   panel.role = 'operator';
   backend = installFakeSupabase();
   rpcCalls = [];
+  notes = {};
   serve(backend, 'ride_disputes', [AAA, BBB]);
   backend.onPath('/rest/v1/ride_dispute_escalations', req => restRowsResponse(req, []));
+  backend.onPath('/rest/v1/ride_dispute_notes', req => {
+    const id = params(req).get('dispute_id')!.slice(3);
+    return restRowsResponse(req, notes[id] ? [{ notes: notes[id] }] : []);
+  });
   await openTray();
 });
 
@@ -95,6 +102,7 @@ it('a late note save of AAA keeps BBB and its notes draft, and AAA keeps the sav
   expect(rpcCalls.map(c => [c.body.p_dispute_id, c.body.p_notes])).toEqual([['AAA', 'Note AAA']]);
   await draftForBBB();
   await typeInto(adminNotesField(), 'Draft BBB');
+  notes.AAA = 'Note AAA';
   save.release(json({}));
   await flush();
   expectBBBDraftKept();
@@ -161,4 +169,53 @@ it('without a selection change a refund proposal closes the dispute it was sent 
   await flush();
   expect(screenText()).toContain(label('pick_title'));
   expect(screenText()).toContain(label('toast_escalated'));
+});
+
+// 00857: the notes left the row that both parties read, so they are read when a dispute is picked.
+it('the notes field stays closed until the notes are read, so a save never replaces unseen ones', async () => {
+  const late = deferred();
+  backend.onPath('/rest/v1/ride_dispute_notes', () => late.promise);
+  await select(AAA.id);
+  expect(adminNotesField().disabled).toBe(true);
+  expect(isDisabled(getButton(label('save_notes')))).toBe(true);
+  late.release(json([{ notes: 'Pedir capturas' }]));
+  await flush();
+  expect(adminNotesField().value).toBe('Pedir capturas');
+  expect(adminNotesField().disabled).toBe(false);
+});
+
+it('notes that could not be read are said so, never shown as none, and can be read again', async () => {
+  backend.onPath('/rest/v1/ride_dispute_notes', () => json({ message: 'x' }, { status: 400 }));
+  await select(AAA.id);
+  await flush();
+  expect(screenText()).toContain(label('admin_notes_load_error'));
+  expect(queryAllButtons(label('save_notes'))).toHaveLength(0);
+  backend.onPath('/rest/v1/ride_dispute_notes', () => json([{ notes: 'Pedir capturas' }]));
+  await press(getButton(label('admin_notes_retry')));
+  await flush();
+  expect(adminNotesField().value).toBe('Pedir capturas');
+});
+
+it('the notes of AAA never show under BBB', async () => {
+  const late = deferred();
+  backend.onPath('/rest/v1/ride_dispute_notes', req => (params(req).get('dispute_id') === 'eq.AAA' ? late.promise : restRowsResponse(req, [])));
+  await select(AAA.id);
+  await select(BBB.id);
+  late.release(json([{ notes: 'De AAA' }]));
+  await flush();
+  expect(adminNotesField().value).toBe('');
+});
+
+it('back on AAA before its save ends: the field ends with what was saved', async () => {
+  const save = holdRpc('ops_update_dispute');
+  await select(AAA.id);
+  await typeInto(adminNotesField(), 'Note AAA');
+  await press(getButton(label('save_notes')));
+  await select(BBB.id);
+  await select(AAA.id);
+  expect(adminNotesField().value).toBe('');
+  notes.AAA = 'Note AAA';
+  save.release(json({}));
+  await flush();
+  expect(adminNotesField().value).toBe('Note AAA');
 });

@@ -32,21 +32,30 @@
 - **A wait costs one second, four at most.** The function can wait for the limiter and the log, for each notice. With two seconds each they reached the 8 s of a statement, and the dispute was lost.
 - **The rider app and the web have no screen where a passenger answers a dispute.** The notice opens the ride. Today no driver screen opens a dispute, so nobody meets this yet.
 
+## The two holes of the same table (00857)
+
+- **A resolved dispute could be opened again.** The respondent could write at any time: a second answer replaced the first one and moved the dispute back to `under_review`. Now a client's update is the answer: once, while the dispute is open or under review (also when the team already took it). The server puts the state and the time. App 1.8.1 shows the message of a refusal as it comes, so it is written in Spanish for the driver.
+- **Both parties could read the team's notes** (`admin_notes`). App 1.8.1 and the web ask for every column (`select('*')`, and the insert returns the row), so taking the grant of the column away would break their screens with 42501. The notes move to `ride_dispute_notes`, which only the team reads and only the server writes. The column stays, always NULL (a CHECK), so those reads keep their shape.
+- `ops_update_dispute` writes the notes there and `anonymize_old_rides` clears them with the case.
+- The panel reads the notes when a dispute is picked. The field stays closed until they are read, and a failed read says so.
+
 ## Out of scope, found on the way
 
-- `tg_ride_disputes_protect_columns` lets the respondent write his answer again after the dispute was resolved, and that write moves the dispute back to `under_review`. The new screen avoids it; the server should refuse it.
 - `apps/driver/app/trip/[id].tsx` shows the raw code of the reason (`wrong_fare`).
 - A panel link loses its query when the person has to sign in first (`apps/admin/src/middleware.ts` keeps only the path); the ticket link of 00732 has the same limit.
-- Both parties of a dispute can read `admin_notes` through the API (`dispute_select` covers the whole row).
 - The dispute card of the rider's ride says "Tu disputa" also when the driver opened it.
 
 ## Rehearsal and tests
+
+- `supabase/tests/00857/run.sh`: the answer in each state, two answers at once from two sessions, who reads and writes the notes, the whole row still readable by the parties, and the two-year retention. It runs the live bodies that 00857 patches; the migration checks their md5.
 
 - `supabase/tests/00856/run.sh none` fails; with the migration, applied twice and from a CRLF copy, it passes. It loads the live bodies that 00732 rehearses, and 00732 itself. A second session holds the limiter, and then the limiter and the log: the dispute is created both times.
 - Screen tests: the push and the saved notice in the driver and rider apps and the web; the answer screen; the count, the dash and the link in the panel.
 
 ## Order
 
-1. Apply 00856. Installed apps ignore a tap on the new push (it opens the app), and nothing else changes for them.
-2. Merge: the web and the panel deploy. Before it, the team's link opens `/disputes` without selecting the dispute.
-3. The apps carry it from 2.0.0.
+1. Apply 00856 and 00857. 00857 goes before the panel that reads the notes: that panel would say they could not be read.
+2. Until the merge, a panel already open saves notes and does not show them back. No dispute exists yet.
+3. About 00856: Installed apps ignore a tap on the new push (it opens the app), and nothing else changes for them.
+4. Merge: the web and the panel deploy. Before it, the team's link opens `/disputes` without selecting the dispute.
+5. The apps carry it from 2.0.0.
