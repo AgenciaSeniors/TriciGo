@@ -87,9 +87,9 @@ export function CardCountryPicker({ value, onChoose, onCancel, variant }: CardCo
       <Text variant="h4" color={isDark ? 'inverse' : 'primary'} accessibilityRole="header" className="mb-3">
         {t('wallet.card_country')}
       </Text>
+      {/* A label and not a placeholder: that one is cut to one line, and at 200 % half of it was gone. */}
       <Input
-        accessibleName={t('wallet.card_country_search')}
-        placeholder={t('wallet.card_country_search')}
+        label={t('wallet.card_country_search')}
         value={typed}
         onChangeText={setTyped}
         autoCorrect={false}

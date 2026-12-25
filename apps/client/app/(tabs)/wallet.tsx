@@ -8,6 +8,7 @@ import { WalletMigrationBanner } from '@tricigo/ui/WalletMigrationBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { scrollToView } from '@tricigo/ui/useRevealFocusedField';
 import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
@@ -50,7 +51,7 @@ import { Input } from '@tricigo/ui/Input';
 import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, darkColors } from '@tricigo/theme';
-import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
+import { Platform, useColorScheme, Linking, AppState, Alert, Keyboard } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -105,6 +106,9 @@ const tricoinSmall = require('../../assets/coins/tricoin-small.png');
 const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
+
+/** What scrolls in the recharge sheet: as tall as its content, or as the room over "Pagar con tarjeta". */
+const SHEET_LIST = { flexGrow: 0, flexShrink: 1 } as const;
 
 // "Recargar" and "Regalar".
 const QUICK_ACTION = {
@@ -814,6 +818,16 @@ function NativeWalletScreen() {
   const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, useAuthStore((s) => s.user?.phone));
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
+  const rechargeListRef = useRef<ScrollView>(null);
+  const rechargeFormRef = useRef<View>(null);
+  const cardCountryRef = useRef<View>(null);
+  // How far down the form is, and where it was left to choose the country: it comes back there.
+  const rechargeFormTop = useRef(0);
+  const [rechargeFormLeftAt, setRechargeFormLeftAt] = useState(0);
+  const openCountries = useCallback(() => {
+    setRechargeFormLeftAt(rechargeFormTop.current);
+    setChoosingCountry(true);
+  }, []);
   const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // Full-screen "redirecting to secure payment" overlay shown during the gap
   // between tapping Pay and the payment surface appearing (createRechargeIntent
@@ -1126,6 +1140,8 @@ function NativeWalletScreen() {
     setRechargeAmount(defaultRechargeAmountUsd(RECHARGE_PRESETS_USD, MIN_RECHARGE_USD));
     setCountryMissing(false);
     setChoosingCountry(false);
+    rechargeFormTop.current = 0;
+    setRechargeFormLeftAt(0);
     setRechargeSheetVisible(true);
   };
 
@@ -1171,8 +1187,11 @@ function NativeWalletScreen() {
       return;
     }
     // Said under the field, with the sheet still open: NETOPIA needs it and nobody makes it up (TG-491).
+    // The button is always in view and the field may not be: the form goes to it.
     if (!cardCountry) {
       setCountryMissing(true);
+      Keyboard.dismiss();
+      scrollToView(rechargeListRef.current, rechargeFormRef.current, cardCountryRef.current);
       return;
     }
 
@@ -1952,31 +1971,63 @@ function NativeWalletScreen() {
         avoidKeyboard
         visible={rechargeSheetVisible}
         onClose={() => (choosingCountry ? setChoosingCountry(false) : setRechargeSheetVisible(false))}
-      >
-        {choosingCountry ? (
-          <View className="px-4 pb-2">
-            <CardCountryPicker
-              value={cardCountry}
-              onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
-              onCancel={() => setChoosingCountry(false)}
+        footer={choosingCountry ? null : (
+          <View className="px-4">
+            <Button
+              title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
+              size="lg"
+              fullWidth
+              onPress={debouncedSubmitRecharge}
+              loading={rechargeSubmitting}
+              disabled={
+                isProcessing ||
+                !(parseFloat(rechargeAmount) > 0) ||
+                rechargeAmountIssue(parseFloat(rechargeAmount), MIN_RECHARGE_USD, MAX_RECHARGE_USD) !== null
+              }
             />
           </View>
+        )}
+      >
+        {/* A list of its own for each: with one for both, the countries opened as far down as the form
+            was, and with large text their title and the field to search were above the edge. */}
+        {choosingCountry ? (
+          <ScrollView key="countries" testID="recharge-countries" style={SHEET_LIST} keyboardShouldPersistTaps="handled">
+            <View className="px-4">
+              <CardCountryPicker
+                value={cardCountry}
+                onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+                onCancel={() => setChoosingCountry(false)}
+              />
+            </View>
+          </ScrollView>
         ) : (
-        <View className="px-4 pb-6">
-          <View style={{ alignItems: 'center', marginBottom: 12 }}>
-            <Image source={tricoinStack} style={{ width: 80, height: 80 }} resizeMode="contain" />
+        <ScrollView
+          key="form"
+          ref={rechargeListRef}
+          testID="recharge-form"
+          style={SHEET_LIST}
+          keyboardShouldPersistTaps="handled"
+          contentOffset={{ x: 0, y: rechargeFormLeftAt }}
+          scrollEventThrottle={16}
+          onScroll={(e) => { rechargeFormTop.current = e.nativeEvent.contentOffset.y; }}
+        >
+        <View ref={rechargeFormRef} collapsable={false} className="px-4">
+          {/* Beside the title: over it, it took the place of the country on a phone 640 high. */}
+          <View className="flex-row items-center mb-3" style={{ gap: 10 }}>
+            <Image source={tricoinStack} style={{ width: 40, height: 40 }} resizeMode="contain" />
+            <Text variant="h4" style={{ flex: 1 }}>{t('wallet.request_recharge')}</Text>
           </View>
-          <Text variant="h4" className="mb-4">{t('wallet.request_recharge')}</Text>
           <Text variant="bodySmall" color="secondary" className="mb-3">
             {t('wallet.recharge_amount_usd', { defaultValue: 'Monto (USD)' })}
           </Text>
           {/* Recharge preset amounts — USD denominated */}
-          <View className="flex-row justify-between mb-3">
+          <View className="flex-row flex-wrap mb-3" style={{ gap: 8 }}>
             {RECHARGE_PRESETS_USD.map((amount) => (
               <Pressable
                 key={amount}
                 onPress={() => setRechargeAmount(String(amount))}
-                className={`flex-1 mx-1 py-2 rounded-full items-center ${
+                style={{ flexGrow: 1, minWidth: '20%' }}
+                className={`px-2 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
                     : 'bg-neutral-100 dark:bg-neutral-800'
@@ -2038,25 +2089,22 @@ function NativeWalletScreen() {
               </View>
             );
           })()}
-          <CardCountryField
-            value={cardCountry}
-            onPress={() => setChoosingCountry(true)}
-            error={countryMissing ? t('wallet.card_country_required') : null}
-          />
+          <View ref={cardCountryRef} testID="recharge-country" collapsable={false}>
+            <CardCountryField
+              value={cardCountry}
+              onPress={openCountries}
+              error={countryMissing ? t('wallet.card_country_required') : null}
+            />
+          </View>
           {/* Post-NETOPIA cutover: the banner is now always shown — the
               recharge flow always uses NETOPIA's in-app browser. The
               dark-mode color tip (isDark ? amber-300 : amber-700) was
               imported from PR #138's resolution of the previous Stripe
               version. */}
           <View className="bg-amber-50 dark:bg-amber-900/20 rounded-lg p-3 mb-3">
-            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309' }}>
-              {t('wallet.recharge_inapp_hint', {
-                defaultValue: 'Pagas con tarjeta de forma segura sin salir de la app.',
-              })}
-            </Text>
             {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
-                "Pagar con tarjeta", not after it. */}
-            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 6 }}>
+                "Pagar con tarjeta", not after it. First here: on a phone 640 high its start still shows. */}
+            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309' }}>
               {t('wallet.recharge_cuba_notice')}
             </Text>
             <Pressable
@@ -2069,6 +2117,11 @@ function NativeWalletScreen() {
                 {t('wallet.recharge_cuba_link')}
               </Text>
             </Pressable>
+            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 8 }}>
+              {t('wallet.recharge_inapp_hint', {
+                defaultValue: 'Pagas con tarjeta de forma segura sin salir de la app.',
+              })}
+            </Text>
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
               credit redeems only for physical transportation services. This
@@ -2078,19 +2131,8 @@ function NativeWalletScreen() {
               defaultValue: 'El saldo se canjea exclusivamente por viajes físicos. No desbloquea contenido digital ni funciones premium dentro de la app.',
             })}
           </Text>
-          <Button
-            title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
-            size="lg"
-            fullWidth
-            onPress={debouncedSubmitRecharge}
-            loading={rechargeSubmitting}
-            disabled={
-              isProcessing ||
-              !(parseFloat(rechargeAmount) > 0) ||
-              rechargeAmountIssue(parseFloat(rechargeAmount), MIN_RECHARGE_USD, MAX_RECHARGE_USD) !== null
-            }
-          />
         </View>
+        </ScrollView>
         )}
       </BottomSheet>
 

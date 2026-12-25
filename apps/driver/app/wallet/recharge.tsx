@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Keyboard, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,8 @@ import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { onKeyboardShown, revealFocusedField, scrollToView } from '@tricigo/ui/useRevealFocusedField';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useTranslation } from '@tricigo/i18n';
@@ -72,6 +74,15 @@ export default function RechargeScreen() {
   const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, user?.phone);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
+  // iOS: the amount being typed in, above the keyboard and the button on it. Android does it by itself
+  // when the list gets shorter.
+  const listRef = useRef<ScrollView>(null);
+  const formRef = useRef<View>(null);
+  const cardCountryRef = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, listRef.current, formRef.current, undefined, 0));
+  }, []);
   // Full-screen "redirecting to secure payment" overlay for the gap between
   // tapping Pay and the payment surface appearing (createRechargeIntent + proxy
   // prewarm) — so the form never just freezes. Hidden via present()'s onOpen.
@@ -157,6 +168,9 @@ export default function RechargeScreen() {
     }
     if (!cardCountry) {
       setCountryMissing(true);
+      // The button is always in view and the field that says it may not be: the form goes to it.
+      Keyboard.dismiss();
+      scrollToView(listRef.current, formRef.current, cardCountryRef.current);
       return;
     }
 
@@ -481,7 +495,7 @@ export default function RechargeScreen() {
   }
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="dark" statusBarStyle="light-content">
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}
@@ -490,11 +504,15 @@ export default function RechargeScreen() {
           defaultValue: 'Esto puede tardar unos segundos. No cierres la app.',
         })}
       />
+      {/* "Pagar con tarjeta" stays in view under the form, above the keyboard too. */}
+      <KeyboardAwareView>
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        ref={listRef}
+        testID="recharge-form"
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 16, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
+        <View ref={formRef} collapsable={false}>
         {/* Header */}
         <View className="flex-row items-center mb-6">
           <Pressable
@@ -639,7 +657,7 @@ export default function RechargeScreen() {
           );
         })()}
 
-        <View style={{ marginTop: 16 }}>
+        <View ref={cardCountryRef} testID="recharge-country" collapsable={false} style={{ marginTop: 16 }}>
           <CardCountryField
             variant="dark"
             value={cardCountry}
@@ -671,6 +689,14 @@ export default function RechargeScreen() {
           </Text>
         </View>
 
+        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
+          {t('wallet.recharge_inapp_hint', {
+            defaultValue: 'Pagas de forma segura sin salir de la app.',
+          })}
+        </Text>
+        </View>
+      </ScrollView>
+      <View testID="recharge-footer" className="border-t border-white/[0.12] pt-3 pb-3" style={{ paddingHorizontal: 16 }}>
         <Button
           title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
           onPress={handleRecharge}
@@ -679,15 +705,9 @@ export default function RechargeScreen() {
           size="lg"
           fullWidth
           forceDark
-          className="mt-6"
         />
-
-        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
-          {t('wallet.recharge_inapp_hint', {
-            defaultValue: 'Pagas de forma segura sin salir de la app.',
-          })}
-        </Text>
-      </ScrollView>
+      </View>
+      </KeyboardAwareView>
       <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor="#1a1a2e">
         <CardCountryPicker
           variant="dark"

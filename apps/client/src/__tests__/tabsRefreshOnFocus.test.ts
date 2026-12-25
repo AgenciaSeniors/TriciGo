@@ -70,6 +70,7 @@ vi.mock('@tricigo/ui/Button', async () => ({
   buttonDisabledColors: { light: {}, dark: {} },
 }));
 vi.mock('@tricigo/ui/BottomSheet', async () => ({ BottomSheet: (await import('./tabScreenStubs')).BottomSheetStub }));
+vi.mock('@tricigo/ui/useRevealFocusedField', () => ({ scrollToView: () => {} }));
 vi.mock('@tricigo/ui/Input', async () => ({ Input: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/Skeleton', async () => ({ SkeletonListItem: (await import('./tabScreenStubs')).stub('div', 'skeleton') }));
 vi.mock('@tricigo/ui/AnimatedCard', async () => {

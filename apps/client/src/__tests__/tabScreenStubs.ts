@@ -136,7 +136,7 @@ export function ButtonStub(props: Props) {
 
 /** A BottomSheet that renders its content only while it is open. */
 export function BottomSheetStub(props: Props) {
-  return props.visible ? createElement('div', null, props.children as ReactNode) : null;
+  return props.visible ? createElement('div', null, props.children as ReactNode, props.footer as ReactNode) : null;
 }
 
 /** EmptyState: its title, and its button when it has one. */
