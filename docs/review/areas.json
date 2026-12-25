@@ -60,6 +60,7 @@
     "apps/client/src/hooks/useTabScreenEdges.ts",
     "apps/client/src/hooks/useTestVehicles.ts",
     "apps/client/src/hooks/useTokens.ts",
+    "apps/client/src/hooks/useTopNotice.ts",
     "apps/client/src/hooks/useUnreadChatCount.ts",
     "apps/client/src/hooks/useWeather.ts",
     "apps/driver/src/hooks/useBicycleSupported.ts",
