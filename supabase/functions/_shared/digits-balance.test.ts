@@ -15,12 +15,24 @@ function answer(status: number, body: unknown): Response {
   });
 }
 
+/**
+ * What a real fetch does with its signal: it stops at once when the signal comes already aborted.
+ * The limit counts the signature too, so on a loaded machine 20 ms can be over before the call. A
+ * fake that only listened for the event waited for ever then, and the test timed out in CI.
+ */
+function onAbort(init: RequestInit, stop: (reason: DOMException) => void): void {
+  const end = () => stop(new DOMException('The signal has been aborted', 'AbortError'));
+  if (init.signal?.aborted) end();
+  else init.signal?.addEventListener('abort', end);
+}
+
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -128,9 +140,24 @@ describe('fetchDigitsBalance', () => {
 
   it('gives up after its time limit and says so', async () => {
     fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-      init.signal?.addEventListener('abort', () => reject(new DOMException('The signal has been aborted', 'AbortError')));
+      onAbort(init, reject);
     }));
     expect(await fetchDigitsBalance(PK, SK, 20)).toEqual({ balance: null, error: 'timeout: no answer in 20 ms' });
+  });
+
+  it('a signature slower than the time limit is a timeout too', async () => {
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...args: Parameters<typeof sign>) => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return sign(...args);
+    });
+    let abortedBefore: boolean | undefined;
+    fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      abortedBefore = init.signal?.aborted;
+      onAbort(init, reject);
+    }));
+    expect(await fetchDigitsBalance(PK, SK, 20)).toEqual({ balance: null, error: 'timeout: no answer in 20 ms' });
+    expect(abortedBefore).toBe(true);
   });
 
   // Edge Functions review: headers arrive and the body stalls. The abort ends the read, and that is
@@ -139,7 +166,7 @@ describe('fetchDigitsBalance', () => {
     fetchMock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
       const body = new ReadableStream({
         start(controller) {
-          init.signal?.addEventListener('abort', () => controller.error(new DOMException('The signal has been aborted', 'AbortError')));
+          onAbort(init, (reason) => controller.error(reason));
         },
       });
       return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
