@@ -330,6 +330,17 @@ export const driverService = {
   },
 
   /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
+  },
+
+  /**
    * Resilient profile fetch used by the app's boot/routing logic.
    *
    * `getProfile` collapses two very different outcomes into `null`/throw:
