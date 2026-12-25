@@ -2,7 +2,7 @@
 # Rehearsal of 00850 (template: supabase/tests/_template/run.sh).
 #   supabase/tests/00850/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/00850/run.sh supabase/migrations/<file>   -> the migration refuses a policy it does not
-#     know (N1, N2) and changes nothing, then scaffold + migration twice + tests: must PASS
+#     know (N1, N2) or another index with the name of one of its own (N3), then scaffold + migration twice + tests: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -32,8 +32,9 @@ db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NU
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 
 if [ "$MIG" != none ]; then
-  # N1: a policy that is not the one read from production. N2: a policy that is gone. The migration
-  # must stop with its own message and leave no index and no altered policy.
+  # N1: a policy that is not the one read from production. N2: a policy that is gone.
+  # N3: another index with the name of one of the three. The migration must stop
+  # with its own message and leave no index and no altered policy.
   untouched="SELECT (SELECT count(*) FROM pg_indexes WHERE indexname LIKE 'idx_%_created_at') || '/' || (SELECT count(*) FROM pg_policies WHERE qual LIKE '%SELECT is_admin()%' OR with_check LIKE '%SELECT is_admin()%')"
   refuses() {
     local out left
@@ -43,6 +44,7 @@ if [ "$MIG" != none ]; then
     [ "${left//$'\r'/}" = 0/0 ] || { echo "FAIL $1 left something changed: $left"; exit 1; }
   }
   refuses N1 "ALTER POLICY wa_select ON public.wallet_accounts USING (user_id = auth.uid() OR is_admin() OR is_operator())" "policy wa_select on public.wallet_accounts is not the one expected"
+  refuses N3 "CREATE INDEX idx_rides_created_at ON public.rides (created_at)" "idx_rides_created_at exists and is another index"
   refuses N2 "DROP POLICY lt_select ON public.ledger_transactions" "policy lt_select on public.ledger_transactions not found"
   # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
   # the scaffold's owner, which is not a superuser (as in production).

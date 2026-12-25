@@ -35,15 +35,17 @@ inside a `SELECT` on all thirteen; `is_ops_staff()` is in none of their policies
 
 `rl_select` (00703) goes from md5 `28b58323f44773f4d490722cffcd736c` to
 `8199420e67e158c12c5edc4272a0a0de`. A migration that changes it later starts from the second one.
-Running 00703 again after 00850 stops with "unknown expression".
+Two migrations that are already applied check these texts: run again after 00850, 00703 stops at
+`rl_select` ("unknown expression") and 00814 at `r_update`. A migration that copies the check of
+00814 has to accept the new text.
 
 ## Nobody sees or writes anything different
 
 `supabase/tests/00850/run.sh` has the 45 policies and the grants of the thirteen tables as they are
 in production (same md5). It records, before and after, what thirteen kinds of caller see, update,
-delete and insert: no session, a session without a user, a deleted account, two passengers, two
+delete, insert and hand to somebody else: no session, a session without a user, a deleted account, two passengers, two
 drivers, an unfinished driver, marketing, operator, admin, super admin and the service role. Widening
-or narrowing one policy on purpose (seven tries) makes it fail.
+or narrowing one policy on purpose (ten tries) changes that record and makes it fail.
 
 ## Measurements
 
@@ -67,8 +69,11 @@ ride. It is not touched here.
 ## Applying it
 
 - It took 57 ms with 50,000 rows per table. It locks the thirteen tables for that time.
-- `lock_timeout` is 500 ms: if the app holds a table, it fails with 55P03, changes nothing, and is
-  run again. A second run locks nothing.
+- It takes the thirteen locks at once or none (`NOWAIT`), and tries again every 0.1 s, 50 times. With
+  `lock_timeout` alone it could hold some tables while it waited for another, and a rehearsal made the
+  app the victim of a deadlock. If 5 s are not enough it fails with 55P03, changes nothing, and is run
+  again. A second run takes no lock that blocks the app.
+- A driver's heartbeat writes some 200 bytes more, the entry of the new index.
 - No app or panel change goes with it, so the order against the merge does not matter.
 - Afterwards: `SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND (qual LIKE
   '%SELECT is_admin()%' OR with_check LIKE '%SELECT is_admin()%')` grows by 23.

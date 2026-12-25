@@ -28,6 +28,10 @@ BEGIN
      OR EXISTS (SELECT 1 FROM after_mig WHERE caller IN ('passenger 2', 'driver 3', 'marketing', 'operator', 'no session') AND tbl = 'notifications' AND what LIKE 'inserts%' AND result NOT LIKE 'error 42501') THEN
     INSERT INTO rehearsal._t_fail VALUES ('S2 only an admin inserts a notification', NULL);
   END IF;
+  IF (SELECT string_agg(what || ' ' || result, '; ' ORDER BY what COLLATE "C") FROM after_mig WHERE caller = 'driver 3' AND what LIKE 'uploads%')
+     <> 'uploads the trail, completed error 42501; uploads the trail, in_progress inserted 1' THEN
+    INSERT INTO rehearsal._t_fail VALUES ('S2 a driver uploads the trail of the ride in progress only', NULL);
+  END IF;
 
   -- S3: 45 policies, each with its command and roles; none added or gone.
   SELECT count(*) INTO v_n FROM pg_policies WHERE schemaname = 'public' AND tablename = ANY (c_tables);

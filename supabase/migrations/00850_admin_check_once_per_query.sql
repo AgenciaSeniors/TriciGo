@@ -16,13 +16,16 @@
 -- the one this file leaves. With any other, the migration stops and changes nothing.
 --
 -- The indexes: /users, /rides and /drivers list the newest rows, twenty at a time. Without an index
--- on created_at Postgres reads and sorts the whole table for each page. created_at never changes, so
--- a driver's heartbeat costs the same as before.
+-- on created_at Postgres reads and sorts the whole table for each page. The cost is one more index
+-- entry for each update that touches an indexed column: a driver's heartbeat writes some 200 bytes
+-- more.
 --
--- Locks: ALTER POLICY takes ACCESS EXCLUSIVE. All the tables are locked first, in one statement, for
--- the few milliseconds the changes take. lock_timeout is half of production's deadlock_timeout (1 s):
--- if a lock does not come, this gives up (55P03), rolls back whole, and is run again. A second run
--- finds everything done and locks nothing.
+-- Locks: ALTER POLICY takes ACCESS EXCLUSIVE. The thirteen tables are taken at once with NOWAIT, or
+-- none is: if the app holds one, every lock is let go and it tries again 0.1 s later, 50 times. So it
+-- never waits while it holds a table: it cannot be part of a deadlock nor make the app queue behind
+-- it. (lock_timeout alone does not give that: it counts for each table, and thirteen waits in a row
+-- outlast the 1 s of deadlock_timeout.) If the 50 tries fail it stops with 55P03, changes nothing,
+-- and is run again. A second run finds everything done and takes no lock that blocks the app.
 --
 -- Rehearsal: supabase/tests/00850/run.sh. Measurements: supabase/tests/00850/bench.sh.
 
@@ -35,6 +38,7 @@ DECLARE
   c_indexed constant text[] := ARRAY['driver_profiles', 'rides', 'users'];
   v_table text;
   v_pending integer;
+  v_try integer := 0;
   p record;
 BEGIN
   -- pg_get_expr writes names as this path sees them, and the md5 were read with production's path.
@@ -81,9 +85,19 @@ BEGIN
     IF to_regclass('public.idx_' || v_table || '_created_at') IS NULL THEN v_pending := v_pending + 1; END IF;
   END LOOP;
   IF v_pending > 0 THEN
-    EXECUTE 'LOCK TABLE ' || (SELECT string_agg('public.' || t, ', ' ORDER BY n)
-                                FROM unnest(c_tables) WITH ORDINALITY AS u(t, n))
-            || ' IN ACCESS EXCLUSIVE MODE';
+    LOOP
+      BEGIN
+        EXECUTE 'LOCK TABLE ' || (SELECT string_agg('public.' || t, ', ' ORDER BY n)
+                                    FROM unnest(c_tables) WITH ORDINALITY AS u(t, n))
+                || ' IN ACCESS EXCLUSIVE MODE NOWAIT';
+        EXIT;
+      EXCEPTION WHEN lock_not_available THEN
+        -- Leaving this block let go of the tables it had taken.
+        v_try := v_try + 1;
+        IF v_try = 50 THEN RAISE; END IF;
+      END;
+      PERFORM pg_sleep(0.1);
+    END LOOP;
   END IF;
 
   -- Read again under the locks: nothing can change between this check and the ALTER.
@@ -107,7 +121,7 @@ BEGIN
       EXECUTE format('CREATE INDEX %I ON public.%I (created_at DESC)', 'idx_' || v_table || '_created_at', v_table);
     END IF;
     IF pg_get_indexdef(to_regclass('public.idx_' || v_table || '_created_at'))
-       <> format('CREATE INDEX idx_%s_created_at ON public.%s USING btree (created_at DESC)', v_table, v_table) THEN
+       IS DISTINCT FROM format('CREATE INDEX idx_%s_created_at ON public.%s USING btree (created_at DESC)', v_table, v_table) THEN
       RAISE EXCEPTION '00850: idx_%_created_at exists and is another index', v_table;
     END IF;
   END LOOP;

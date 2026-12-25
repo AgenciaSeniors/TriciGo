@@ -322,7 +322,7 @@ INSERT INTO probe.callers VALUES
   ('admin', 'authenticated', '00000000-0000-4000-8000-000000000008'),
   ('super admin', 'authenticated', '00000000-0000-4000-8000-000000000009'),
   ('service role', 'service_role', '');
-CREATE TABLE probe.tables (tbl text PRIMARY KEY, own_insert text NOT NULL, other_insert text NOT NULL);
+CREATE TABLE probe.tables (tbl text PRIMARY KEY, own_insert text NOT NULL, other_insert text NOT NULL, give_away text);
 -- One row in the caller's name (%1$s: the caller, %2$s: their driver profile, %3$s: a ride of theirs)
 -- and one in somebody else's.
 INSERT INTO probe.tables VALUES
@@ -339,6 +339,18 @@ INSERT INTO probe.tables VALUES
   ('ledger_transactions', '(id, created_by) VALUES (gen_random_uuid(), %1$s)', '(id, created_by) VALUES (gen_random_uuid(), NULL)'),
   ('ledger_entries', '(id, account_id) VALUES (gen_random_uuid(), gen_random_uuid())', '(id, account_id) VALUES (gen_random_uuid(), gen_random_uuid())'),
   ('audit_log', '(id, changed_by) VALUES (gen_random_uuid(), %1$s)', '(id) VALUES (gen_random_uuid())');
+-- What makes a row somebody else's: an UPDATE policy without WITH CHECK also judges the new row.
+UPDATE probe.tables SET give_away = CASE tbl
+    WHEN 'users' THEN 'role = ''marketing'''
+    WHEN 'rides' THEN 'customer_id = ''00000000-0000-4000-8000-000000000002'''
+    WHEN 'ride_messages' THEN 'sender_id = ''00000000-0000-4000-8000-000000000002'''
+    WHEN 'ride_offers' THEN 'driver_profile_id = ''d0000000-0000-4000-8000-000000000005'''
+    WHEN 'ride_location_events' THEN 'driver_id = ''d0000000-0000-4000-8000-000000000005'''
+    WHEN 'driver_documents' THEN 'driver_id = ''d0000000-0000-4000-8000-000000000005'''
+    WHEN 'ledger_transactions' THEN 'created_by = ''00000000-0000-4000-8000-000000000002'''
+    WHEN 'ledger_entries' THEN 'account_id = gen_random_uuid()'
+    WHEN 'audit_log' THEN 'changed_by = ''00000000-0000-4000-8000-000000000002'''
+    ELSE 'user_id = ''00000000-0000-4000-8000-000000000002''' END;
 
 -- Run one statement as a caller and say what it left: the rows it returned, the rows it changed, or
 -- the error. Everything it does is undone.
@@ -380,6 +392,7 @@ DECLARE
   t record;
   v_prof text;
   v_ride text;
+  v_status text;
 BEGIN
   FOR c IN SELECT * FROM probe.callers ORDER BY callers.caller LOOP
     SELECT quote_nullable(id) || '::uuid' INTO v_prof FROM public.driver_profiles WHERE user_id = nullif(c.uid, '')::uuid;
@@ -397,6 +410,9 @@ BEGIN
       what := 'updates, reading';
       result := probe.try(c.db_role, c.uid, format('UPDATE public.%I SET note = ''probe'' WHERE id IS NOT NULL', t.tbl), t.tbl, false);
       RETURN NEXT;
+      what := 'gives away';
+      result := probe.try(c.db_role, c.uid, format('UPDATE public.%I SET note = ''probe'', %s', t.tbl, t.give_away), t.tbl, false);
+      RETURN NEXT;
       what := 'deletes';
       result := probe.try(c.db_role, c.uid, format('DELETE FROM public.%I', t.tbl), t.tbl, false);
       RETURN NEXT;
@@ -406,6 +422,16 @@ BEGIN
       what := 'inserts for another, reading back';
       result := probe.try(c.db_role, c.uid, format('INSERT INTO public.%I ', t.tbl) || format(t.other_insert, coalesce(quote_literal(nullif(c.uid, '')), 'gen_random_uuid()') || '::uuid', v_prof, v_ride) || ' RETURNING id', t.tbl, false);
       RETURN NEXT;
+      -- The upload of the trail: ON CONFLICT with columns also goes through the SELECT policy (00703).
+      IF t.tbl = 'ride_location_events' THEN
+        FOREACH v_status IN ARRAY ARRAY['in_progress', 'completed'] LOOP
+          what := 'uploads the trail, ' || v_status;
+          result := probe.try(c.db_role, c.uid, format('INSERT INTO public.ride_location_events (id, ride_id, driver_id) VALUES (gen_random_uuid(), %L, %s) ON CONFLICT (id) DO NOTHING',
+            (SELECT r.id FROM public.rides r JOIN public.driver_profiles d ON d.id = r.driver_id WHERE r.status::text = v_status
+              ORDER BY (d.user_id = nullif(c.uid, '')::uuid) DESC NULLS LAST, r.id LIMIT 1), v_prof), t.tbl, false);
+          RETURN NEXT;
+        END LOOP;
+      END IF;
     END LOOP;
   END LOOP;
 END
