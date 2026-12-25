@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
+import { AccessibilityInfo, View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +20,7 @@ import { DROP_SIZE } from '@/lib/dropShape';
 import { isFinitePoint } from '@/lib/mapGeometry';
 import { useTwoStageUserCenter } from '@/lib/userLocation';
 import { useLocateMe } from '@/hooks/useLocateMe';
+import { useMapRest } from '@/hooks/useMapRest';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 
 // Token before any MapView mounts — see the note in lib/mapbox.ts.
@@ -154,6 +155,12 @@ export function ConfirmLocationScreen({
   const confirmingRef = useRef(false);
   // Same gate as RideMapView: a layer mounted before the style is loaded loses its paint.
   const map = useMapStyle();
+  /** One per load of the map: its veil. */
+  const load = `${map.styleURL}#${map.attempt}`;
+  const [unveiledLoad, setUnveiledLoad] = useState<string | null>(null);
+  /** The map said it was idle: whatever streets it has are drawn. */
+  const [hasSettled, setHasSettled] = useState(false);
+  const rest = useMapRest();
   const reducedMotion = useReducedMotion();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapRef = useRef<any>(null);
@@ -161,6 +168,14 @@ export function ConfirmLocationScreen({
   // Pin sits at the visual centre of the map; its pixel position is needed
   // to ask the map which rendered place (if any) the pin is standing on.
   const mapLayoutRef = useRef<{ w: number; h: number } | null>(null);
+
+  // The map took the place of the booking at the tap on "Solicitar": who does not see it is told why.
+  const oldPickupPrompt = t('ride.old_pickup_prompt', { defaultValue: 'Puede que ya no estés aquí: confirma el punto de recogida' });
+  useEffect(() => {
+    if (confirmHint === 'old_pickup') AccessibilityInfo.announceForAccessibility(oldPickupPrompt);
+    // Once, when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
@@ -294,6 +309,7 @@ export function ConfirmLocationScreen({
   // Geocode when map stops moving — get center from MapView ref
   const handleMapIdle = useCallback(async () => {
     setLifted(false);
+    setHasSettled(true);
     const previous = stoppedAtRef.current;
     const { latitude, longitude } = await askCenter() ?? centerRef.current;
     stoppedAtRef.current = { latitude, longitude };
@@ -309,27 +325,36 @@ export function ConfirmLocationScreen({
   // map. We don't touch centerRef here — the camera move drives everything.
   const { locate: handleGoToMyLocation, isLocating } = useLocateMe(
     useCallback((lng: number, lat: number) => {
+      // The point under the pin is being sent: it is not taken somewhere else now.
+      if (confirmingRef.current) return;
+      const animationDuration = reducedMotion ? 0 : 600;
+      rest.sent(animationDuration);
       cameraRef.current?.setCamera({
         centerCoordinate: [lng, lat],
         zoomLevel: 16,
-        animationDuration: reducedMotion ? 0 : 600,
+        animationDuration,
         animationMode: reducedMotion ? 'none' : 'flyTo',
       });
-    }, [reducedMotion]),
+    }, [reducedMotion, rest]),
     useCallback(() => touchesRef.current, []),
   );
 
   // Nobody confirms a point they cannot see: without the map there is no pin, and what was sent was
   // the point the screen started with (the Capitolio, for who had none).
   const noMap = map.failed && !map.ready;
-  const canConfirm = map.ready;
+  // "Solicitar" opened this on a point the app wrote, with "Confirmar" where the finger was tapping
+  // (TG-355). It is not an answer until there is something to judge by: the map uncovered, with its
+  // streets or, when they do not come, with the address written above.
+  const canJudge = confirmHint !== 'old_pickup'
+    || (unveiledLoad === load && (hasSettled || (!!display && !display.unresolved)));
+  const canConfirm = map.ready && canJudge;
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
   // !address}`, forcing the user to wait out the reverse-geocode (up to
   // 3 retries) before the screen advanced — "avanza pero se demora".
-  // Confirming only needs the COORDINATE, asked to the map at the tap: it says
-  // it is idle once its tiles are down, and on a slow network the pin had moved
-  // long before. We geocode the exact center here, raced against a 3s
+  // Confirming only needs the COORDINATE, asked to the map once it stops moving
+  // (TG-355), not once it says it is idle: that is when its tiles are down, and on
+  // a slow network the pin had moved long before. We geocode the exact center here, raced against a 3s
   // cap; reverseGeocode is cached
   // (~55m cells) so when the address bar already resolved this spot it's
   // an instant cache hit. The tap is acknowledged immediately (spinner).
@@ -344,6 +369,7 @@ export function ConfirmLocationScreen({
     // screen right after onConfirm, but when it doesn't (or onConfirm
     // throws) the button used to stay stuck spinning forever.
     try {
+      await rest.stopped();
       const center = await askCenter();
       if (!center || !mountedRef.current) return;
       // 00537 pin confirmation: confirming without moving the pin keeps the
@@ -452,7 +478,10 @@ export function ConfirmLocationScreen({
           mapLayoutRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         }}
         onDidFinishLoadingStyle={map.onLoaded}
-        onTouchStart={() => { touchesRef.current += 1; }}
+        onTouchStart={() => {
+          touchesRef.current += 1;
+          rest.touched();
+        }}
         onPress={async (feature: any) => {
           const x = feature?.properties?.screenPointX;
           const y = feature?.properties?.screenPointY;
@@ -470,9 +499,11 @@ export function ConfirmLocationScreen({
             const coords = (hits?.features?.[0]?.geometry as { coordinates?: number[] } | undefined)?.coordinates;
             if (!Array.isArray(coords)) return;
             const [lng, lat] = coords;
-            if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+            if (!Number.isFinite(lng) || !Number.isFinite(lat) || confirmingRef.current) return;
             void triggerSelection();
-            cameraRef.current?.setCamera({ centerCoordinate: [lng, lat], animationDuration: reducedMotion ? 0 : 450 });
+            const animationDuration = reducedMotion ? 0 : 450;
+            rest.sent(animationDuration);
+            cameraRef.current?.setCamera({ centerCoordinate: [lng, lat], animationDuration });
           } catch {
             /* a missed tap is just a missed tap */
           }
@@ -502,6 +533,7 @@ export function ConfirmLocationScreen({
           // move that does not say where leaves "Confirmar" waiting for the map to say it, and the answers asked
           // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
           cameraMoveRef.current += 1;
+          rest.moved();
           const point = mapPoint(state?.properties?.center);
           if (point) centerRef.current = point;
           placedRef.current = point !== null;
@@ -544,7 +576,7 @@ export function ConfirmLocationScreen({
         )}
       </MapboxGL.MapView>
 
-      <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
+      <MapVeil key={load} map={map} onGone={() => setUnveiledLoad(load)} />
 
       {/* The pin: its tip on the exact middle of the map, which is the point that is sent. A shape
           with a tip leaves the street under it readable; a flat disc was taken for one more place
@@ -606,7 +638,7 @@ export function ConfirmLocationScreen({
         <View style={{ flex: 1 }}>
           {confirmHint === 'old_pickup' ? (
             <Text variant="bodySmall" color="primary" style={{ marginBottom: 4, fontWeight: '600' }}>
-              {t('ride.old_pickup_prompt', { defaultValue: 'Puede que ya no estés aquí: confirma el punto de recogida' })}
+              {oldPickupPrompt}
             </Text>
           ) : (
           <Text variant="caption" color="secondary" style={{ marginBottom: 2 }}>

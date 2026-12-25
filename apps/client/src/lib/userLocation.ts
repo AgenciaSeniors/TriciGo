@@ -9,7 +9,8 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { POSITION_RECENT_MS } from './positionReading';
+import { lastKnownFix, newFix } from './latestPosition';
+import { POSITION_RECENT_MS, positionReading } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -64,8 +65,10 @@ export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    let pos = await withTimeLimit(Location.getLastKnownPositionAsync({ maxAge: POSITION_RECENT_MS }));
-    if (!pos) pos = await withTimeLimit(Location.getCurrentPositionAsync({ accuracy }));
+    let pos = await withTimeLimit(lastKnownFix({ maxAge: POSITION_RECENT_MS }));
+    // Dated in the future, by another clock: nobody can say it is recent.
+    if (pos && !positionReading(pos, Date.now())) pos = null;
+    if (!pos) pos = await withTimeLimit(newFix({ accuracy }));
     if (!pos) return null;
     const { latitude, longitude } = pos.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;

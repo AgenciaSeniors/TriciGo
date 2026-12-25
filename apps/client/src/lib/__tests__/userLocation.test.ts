@@ -19,9 +19,15 @@ vi.mock('expo-location', () => ({
   getForegroundPermissionsAsync: vi.fn(),
 }));
 
+const mockNote = vi.fn();
+vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => ({ noteLatestPosition: mockNote }) } }));
+vi.mock('expo-router', () => ({ useFocusEffect: vi.fn() }));
+vi.mock('react-native', () => ({ AppState: {}, Platform: { OS: 'android' } }));
+
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
 const HAVANA = { latitude: 23.1136, longitude: -82.3666 };
+const fix = (coords = HAVANA, ageMs = 0) => ({ coords, timestamp: Date.now() - ageMs });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,14 +66,14 @@ describe('readCachedLocation', () => {
 
 describe('getFreshPosition', () => {
   it('prefers the OS last-known fix and never asks for a fresh one', async () => {
-    mockGetLastKnown.mockResolvedValue({ coords: HAVANA });
+    mockGetLastKnown.mockResolvedValue(fix());
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
     expect(mockGetCurrent).not.toHaveBeenCalled();
   });
 
   it('falls back to a fresh fix when there is no last-known one', async () => {
     mockGetLastKnown.mockResolvedValue(null);
-    mockGetCurrent.mockResolvedValue({ coords: HAVANA });
+    mockGetCurrent.mockResolvedValue(fix());
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });
@@ -75,7 +81,7 @@ describe('getFreshPosition', () => {
   // TG-355: "Centrar en mi ubicación" took the pin to a position hours old.
   it('asks the OS only for a recent fix', async () => {
     mockGetLastKnown.mockResolvedValue(null);
-    mockGetCurrent.mockResolvedValue({ coords: HAVANA });
+    mockGetCurrent.mockResolvedValue(fix());
     await getFreshPosition();
     expect(mockGetLastKnown).toHaveBeenCalledWith({ maxAge: 2 * 60_000 });
   });
@@ -90,8 +96,41 @@ describe('getFreshPosition', () => {
     await expect(answer).resolves.toBeNull();
   });
 
+  // Codex, first round of TG-355: "Solicitar" did not hear about the position the button had just read.
+  describe('tells where the phone is', () => {
+    const noted = () => mockNote.mock.calls.map(([reading]) => reading).filter(Boolean);
+
+    it('with the recent one it finds, at the time it was measured', async () => {
+      const recent = fix(HAVANA, 60_000);
+      mockGetLastKnown.mockResolvedValue(recent);
+      await getFreshPosition();
+      expect(noted()).toEqual([{ ...HAVANA, measuredAt: recent.timestamp }]);
+    });
+
+    it('with the one it measures, also when it comes after giving up', async () => {
+      vi.useFakeTimers();
+      let answer!: (pos: unknown) => void;
+      mockGetLastKnown.mockResolvedValue(null);
+      mockGetCurrent.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const waited = getFreshPosition();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(waited).resolves.toBeNull();
+      expect(noted()).toEqual([]);
+      answer(fix());
+      await vi.advanceTimersByTimeAsync(0);
+      vi.useRealTimers();
+      expect(noted()).toEqual([{ ...HAVANA, measuredAt: expect.any(Number) }]);
+    });
+  });
+
+  it('a fix dated in the future is another clock\'s, of unknown age: it measures a new one', async () => {
+    mockGetLastKnown.mockResolvedValue(fix({ latitude: 20, longitude: -76 }, -3_600_000));
+    mockGetCurrent.mockResolvedValue(fix());
+    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+  });
+
   it('caches whatever it resolves so sibling views reuse it', async () => {
-    mockGetLastKnown.mockResolvedValue({ coords: HAVANA });
+    mockGetLastKnown.mockResolvedValue(fix());
     await getFreshPosition();
     expect(mockSetItem).toHaveBeenCalledWith(
       LAST_KNOWN_LOCATION_KEY,
@@ -100,7 +139,8 @@ describe('getFreshPosition', () => {
   });
 
   it('rejects a non-finite fix and does not cache it', async () => {
-    mockGetLastKnown.mockResolvedValue({ coords: { latitude: NaN, longitude: -82.3 } });
+    mockGetLastKnown.mockResolvedValue(null);
+    mockGetCurrent.mockResolvedValue(fix({ latitude: NaN, longitude: -82.3 }));
     await expect(getFreshPosition()).resolves.toBeNull();
     expect(mockSetItem).not.toHaveBeenCalled();
   });

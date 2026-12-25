@@ -18,7 +18,7 @@ import type {
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
-import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
+import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { newerReading, type PositionReading } from '@/lib/positionReading';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
@@ -204,8 +204,36 @@ export function isSelectedFarePending(s: Pick<RideState, 'draft' | 'pendingFares
 interface PromoResult {
   valid: boolean;
   discountAmount: number;
+  /** The fare the code was checked against (promoFareOf), 0 when there was none. A result kept through
+   *  a new price says here that it is about another one, whoever kept it (isPromoOutdated). */
+  fareCup: number;
   promotionId?: string;
   error?: string;
+}
+
+/**
+ * The estimate a promo is validated against: the one shown for the selected
+ * service (mensajería: the chosen vehicle's, BUG-213), else the primary one.
+ * Compared by reference to drop a result that arrives after it was replaced:
+ * a new estimate is always a new object (getLocalFareEstimate), and the store
+ * keeps each slug's object when it copies `allFareEstimates` or picks a service.
+ */
+export function promoEstimateOf(state: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate'>): FareEstimate | null {
+  // TG-106: a delivery is priced on its vehicle. Without one there is no price
+  // to put a code on; the flat mensajería fare is no vehicle's.
+  if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
+  return selectedFareOf(state) ?? state.fareEstimate;
+}
+
+/**
+ * The code's result on screen was computed for another fare than the one there is now (TG-355): it
+ * is checked again, and nothing is requested with it meanwhile. It is told by the result itself: the
+ * booking sheet is built again each time the map closes, and what it remembered of the price before
+ * was lost, with the discount of the previous fare left on the new one.
+ */
+export function isPromoOutdated(state: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult'>): boolean {
+  const fareCup = discountBaseCup(promoEstimateOf(state));
+  return state.promoResult !== null && fareCup > 0 && state.promoResult.fareCup !== fareCup;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {

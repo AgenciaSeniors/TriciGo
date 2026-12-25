@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { startPickupFromGps, type LatLng } from '@/lib/pickupFromGps';
-import { noteCachedFix, noteNewFix } from '@/lib/latestPosition';
+import { lastKnownFix, noteNewFix } from '@/lib/latestPosition';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -35,8 +35,7 @@ export function usePickupFromGps(): void {
       },
       hasPermission: async () => (await Location.getForegroundPermissionsAsync()).status === 'granted',
       lastKnown: async () => {
-        const pos = await Location.getLastKnownPositionAsync();
-        if (pos) noteCachedFix(pos);
+        const pos = await lastKnownFix();
         return pos ? toLatLng(pos) : null;
       },
       watchFirstFix: (onFix) => {

@@ -134,8 +134,9 @@ const SPINNER_AFTER_MS = 1_200;
 /**
  * Covers the map with the colour of its land until the style and the brand's paint are on it.
  * Give it `key={`${map.styleURL}#${map.attempt}`}`: each load is a new veil.
+ * `onGone`: nothing covers the map any more.
  */
-export function MapVeil({ map }: { map: MapStyle }) {
+export function MapVeil({ map, onGone }: { map: MapStyle; onGone?: () => void }) {
   const { t } = useTranslation('rider');
   const reducedMotion = useReducedMotion();
   const opacity = useRef(new Animated.Value(1)).current;
@@ -150,9 +151,14 @@ export function MapVeil({ map }: { map: MapStyle }) {
     }
     // One beat for Mapbox to paint the base, then the map appears as one thing.
     const fade = Animated.timing(opacity, { toValue: 0, delay: 120, duration: reducedMotion ? 0 : 240, useNativeDriver: true });
-    fade.start(({ finished }) => { if (finished) setGone(true); });
+    fade.start(({ finished }) => {
+      if (!finished) return;
+      setGone(true);
+      onGone?.();
+    });
     return () => fade.stop();
-    // The setting arrives a moment after mounting; the fade that already started is short.
+    // The setting arrives a moment after mounting; the fade that already started is short. Each veil
+    // answers to who mounted it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, opacity]);
 

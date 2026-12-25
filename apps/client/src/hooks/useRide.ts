@@ -10,13 +10,12 @@ import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
-import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, promoEstimateOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -26,20 +25,6 @@ import { isNetworkError, walletCoversFare } from '@tricigo/utils';
 import { scheduleProblem, SCHEDULE_PROBLEM_TEXT, formatScheduledAt } from '@tricigo/utils';
 import { getOnlineStatus, serverNowMs } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
-
-/**
- * The estimate a promo is validated against: the one shown for the selected
- * service (mensajería: the chosen vehicle's, BUG-213), else the primary one.
- * Compared by reference to drop a result that arrives after it was replaced:
- * a new estimate is always a new object (getLocalFareEstimate), and the store
- * keeps each slug's object when it copies `allFareEstimates` or picks a service.
- */
-function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
-  // TG-106: a delivery is priced on its vehicle. Without one there is no price
-  // to put a code on; the flat mensajería fare is no vehicle's.
-  if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
-  return selectedFareOf(state) ?? state.fareEstimate;
-}
 
 /**
  * Initialize ride state on app mount.
@@ -193,7 +178,7 @@ export function useRideActions() {
 
   /**
    * `opts.keepPromo`: the 60 s re-price keeps the promo code's result (QA
-   * R5-08); refreshEstimate validates it again if the fare changed. Checked
+   * R5-08); the booking sheet validates it again if the fare changed. Checked
    * with `=== true` because a Pressable passes its press event here.
    */
   const requestEstimate = useCallback(async (opts?: { keepPromo?: boolean }) => {
@@ -374,6 +359,7 @@ export function useRideActions() {
       setPromoResult({
         valid: false,
         discountAmount: 0,
+        fareCup: 0,
         error: i18next.t('rider:ride.promo_needs_estimate', {
           defaultValue: 'Elige destino y servicio para aplicar el código',
         }),
@@ -423,6 +409,7 @@ export function useRideActions() {
       setPromoResult({
         valid: result.valid,
         discountAmount: result.discountAmount,
+        fareCup: fareAmount,
         promotionId: result.promotion?.id,
         error: result.error ? (errorMsgs[result.error] ?? i18next.t('rider:ride.promo_invalid')) : undefined,
       });
@@ -431,7 +418,7 @@ export function useRideActions() {
       }
     } catch {
       if (isStale()) return;
-      setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
+      setPromoResult({ valid: false, discountAmount: 0, fareCup: fareAmount, error: i18next.t('rider:ride.promo_invalid') });
     } finally {
       setValidatingPromo(false);
       validatingPromoRef.current = false;
@@ -439,22 +426,11 @@ export function useRideActions() {
   }, [user, validatingPromo, setPromoResult]);
 
   /**
-   * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate
-   * it keeps the promo code's result, and validates the code again only when
-   * the fare its discount is computed from changed (QA R5-08).
+   * The re-price that keeps the promo code's result: every 60 s (BUG-223) and when the booking sheet
+   * comes back from the map. If the fare its discount is computed from changed, the sheet checks the
+   * code again (isPromoOutdated, QA R5-08).
    */
-  const refreshEstimate = useCallback(async () => {
-    const baseBefore = discountBaseCup(promoEstimateOf(useRideStore.getState()));
-    await requestEstimate({ keepPromo: true });
-    const after = useRideStore.getState();
-    if (promoNeedsRevalidation({
-      hasResult: after.promoResult != null,
-      baseBefore,
-      baseAfter: discountBaseCup(promoEstimateOf(after)),
-    })) {
-      void validatePromo({ auto: true });
-    }
-  }, [requestEstimate, validatePromo]);
+  const refreshEstimate = useCallback(() => requestEstimate({ keepPromo: true }), [requestEstimate]);
 
   // Synchronous flag to prevent double-submission (state updates are async)
   const isSubmittingRef = useRef(false);
@@ -490,7 +466,10 @@ export function useRideActions() {
       clearFares();
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
-      void refreshEstimate(); // keeps the promo code, and validates it again
+      // Keeps the promo code, and has it checked again with the new price.
+      const { promoResult: applied } = useRideStore.getState();
+      if (applied) setPromoResult({ ...applied, fareCup: 0 });
+      void refreshEstimate();
       return;
     }
 
@@ -577,7 +556,7 @@ export function useRideActions() {
     }
 
     // Bug 12 + Bug 24: Block confirm while promo is validating (use ref for async accuracy)
-    if (validatingPromoRef.current) {
+    if (validatingPromoRef.current || (promoResult?.valid && isPromoOutdated(useRideStore.getState()))) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });

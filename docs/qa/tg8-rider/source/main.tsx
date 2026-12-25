@@ -1,5 +1,5 @@
 // The rider's screens with a ride in them, one state per page: ?state=trip&theme=dark
-// ?state=ask3 is the booking with three stops.
+// ?state=ask3 is the booking with three stops, and ?state=pick1 the pickup "Solicitar" asks about (TG-355).
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import tailwind from 'virtual:tailwind';
@@ -82,7 +82,8 @@ async function start() {
 
   let screen: ReactNode;
   if (state === 'pick') {
-    screen = createElement(ConfirmLocationScreen, { mode: 'pickup', initialLocation: ride.pickup_location, onConfirm: () => undefined, onClose: () => undefined } as never);
+    const question = stops ? { seeded: true, confirmPrompt: true, confirmHint: 'old_pickup', initialAddress: ride.pickup_address } : {};
+    screen = createElement(ConfirmLocationScreen, { mode: 'pickup', initialLocation: ride.pickup_location, onConfirm: () => undefined, onClose: () => undefined, ...question } as never);
   } else if (state === 'detail') {
     screen = createElement(RideDetailScreen);
   } else if (state === 'ask') {

@@ -332,8 +332,8 @@ describe('the rider cancels with a driver on the way', () => {
 
     // Review v5, R1-01: the late answer gives OLD10 back only to an untouched home. A booking
     // started since keeps what the rider has there, and the notice still shows once.
-    const OLD10 = { valid: true, discountAmount: 200, promotionId: 'old10' };
-    const NEW20 = { valid: true, discountAmount: 300, promotionId: 'new20' };
+    const OLD10 = { valid: true, discountAmount: 200, fareCup: 2000, promotionId: 'old10' };
+    const NEW20 = { valid: true, discountAmount: 300, fareCup: 1500, promotionId: 'new20' };
 
     it.each([
       ['with NEW20 applied', 'selecting', 'NEW20', NEW20],

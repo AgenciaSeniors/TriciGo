@@ -26,7 +26,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -53,7 +53,7 @@ import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
-import { noteCachedFix, noteNewFix, useLatestPosition } from '@/lib/latestPosition';
+import { lastKnownFix, newFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
@@ -2685,12 +2685,9 @@ function IdleView({ online }: { online: boolean }) {
         }
         // Try cached position first, fall back to fresh GPS. The cached one can be hours old: the
         // pickup it writes is marked automatic, and "Solicitar" asks about it (TG-355).
-        let pos = await Location.getLastKnownPositionAsync();
-        if (pos) noteCachedFix(pos);
-        else {
-          const askedAt = Date.now();
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          if (pos) noteNewFix(pos, askedAt);
+        let pos = await lastKnownFix();
+        if (!pos) {
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
 
@@ -2699,9 +2696,7 @@ function IdleView({ online }: { online: boolean }) {
         if (accuracy > 100) {
           // Try fresh GPS with higher accuracy
           try {
-            const askedAt = Date.now();
-            const freshPos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-            if (freshPos) noteNewFix(freshPos, askedAt);
+            const freshPos = await newFix({ accuracy: Location.Accuracy.High });
             if (freshPos && (freshPos.coords.accuracy ?? 999) < 100) pos = freshPos;
           } catch { /* use what we have */ }
         }
@@ -2903,9 +2898,7 @@ function IdleView({ online }: { online: boolean }) {
         handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
         return;
       }
-      const askedAt = Date.now();
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      noteNewFix(pos, askedAt);
+      const pos = await newFix({ accuracy: Location.Accuracy.Balanced });
       const pickupAddress = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
       setAutomaticPickup(
         pickupAddress ?? `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
@@ -4501,12 +4494,25 @@ function SelectingView({ openPicker }: {
     justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
       // TG-355: this form is mounted again when the confirmation map closes. A code already applied
-      // stays, and refreshEstimate validates it again if the fare changed.
+      // stays, and is checked again if the fare changed (promoOutdated).
       if (justMounted && useRideStore.getState().promoResult?.valid) void refreshEstimate();
       else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
+
+  // The code's result was kept through a new price that changed the fare its discount comes from (the
+  // 60 s re-price below, or this sheet coming back from the map): the code is checked again. Until
+  // then the button waits, so nothing is requested with the discount of another fare (TG-355).
+  // It reads the store as the effects above leave it: one asks for a new price, which is waited for,
+  // and another drops the result of a vehicle that is not the chosen one any more.
+  const promoOutdated = useRideStore(isPromoOutdated);
+  useEffect(() => {
+    if (validatingPromo) return;
+    const now = useRideStore.getState();
+    if (isPromoOutdated(now) && !isSelectedFarePending(now)) void validatePromo({ auto: true });
+  }, [promoOutdated, isFareEstimating, validatingPromo, validatePromo]);
+  const checkingPromo = validatingPromo || (promoOutdated && !!promoResult?.valid);
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -5593,7 +5599,7 @@ function SelectingView({ openPicker }: {
             label={ctaLabel}
             price={ctaPrice}
             onPress={onPressCta}
-            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || checkingPromo}
             disabled={!online || ctaState.disabled}
           />
           </View>

@@ -9,13 +9,14 @@
 // ============================================================
 
 import { act } from 'react';
+import * as Location from 'expo-location';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { tr } from '@tricigo/screen-test/i18n';
 import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, over, parseColour } from './colour';
-import { finishStyle, hasLayer, mapStandIn, paintOf, reduceMotion, resetMapStandIn, shapeOf } from './mapStandIn';
+import { finishStyle, hasLayer, mapStandIn, moveCamera, paintOf, reduceMotion, resetMapStandIn, shapeOf, touchMap } from './mapStandIn';
 
 vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
@@ -365,6 +366,93 @@ describe('"Confirmar" while the map is still loading its streets', () => {
     await press(confirmButton());
     await wait(4_000);
     expect(onConfirm.mock.calls.map(([, point]) => point)).toEqual([HOTEL_NACIONAL]);
+  });
+});
+
+// Codex on TG-355: what was sent with the map still moving was the point from before, or one on the way.
+describe('"Confirmar" with the map still moving', () => {
+  const HALFWAY = { latitude: 23.1390, longitude: -82.3713 };
+  const at = (point: { latitude: number; longitude: number }): [number, number] => [point.longitude, point.latitude];
+  /** One frame: the camera says its middle, and the map answers the same when asked. */
+  const frame = async (point: { latitude: number; longitude: number }) => {
+    mapStandIn.center = at(point);
+    await moveCamera({ zoom: 16, center: at(point) });
+  };
+  const sent = (onConfirm: ReturnType<typeof vi.fn>) => onConfirm.mock.calls.map(([, point]) => point);
+  const locate = () => press(getButton(tr('ride.center_on_me', { ns: 'rider' })));
+
+  beforeEach(() => {
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() } as never);
+  });
+
+  it('on its way to "mi ubicación", from before its first frame: sends where it lands', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    mapStandIn.center = at(CAPITOLIO);
+    await locate();
+    expect(mapStandIn.setCamera).toHaveLength(1);
+    await press(confirmButton());
+    // The tap is seen: the button turns while the map arrives.
+    expect(document.querySelector('[role="progressbar"]')).not.toBeNull();
+    await wait(80);
+    await frame(HALFWAY);
+    await wait(80);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('after a drag that is still sliding: sends where it stops', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await touchMap();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    await wait(16);
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('a finger that stops the trip to "mi ubicación": sends where the finger left it, without waiting for the rest', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await locate();
+    await frame(HALFWAY);
+    await touchMap();
+    await wait(200);
+    await press(confirmButton());
+    await wait(50);
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
+  });
+
+  it('a map that never stops does not hold the button for ever', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    for (let i = 0; i < 80; i++) { await frame(HALFWAY); await wait(50); }
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
+  });
+
+  it('a position that comes after "Confirmar" does not take the map, or the point, somewhere else', async () => {
+    const onConfirm = vi.fn();
+    let answer!: (v: unknown) => void;
+    vi.mocked(Location.getLastKnownPositionAsync).mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
+    await open({ onConfirm });
+    await finishStyle();
+    await locate();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    await act(async () => { answer({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() }); });
+    await wait(4_000);
+    expect(mapStandIn.setCamera).toEqual([]);
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
   });
 });
 

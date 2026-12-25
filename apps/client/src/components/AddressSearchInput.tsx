@@ -24,6 +24,7 @@ import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
+import { lastKnownFix, newFix } from '@/lib/latestPosition';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -240,9 +241,9 @@ function AddressSearchInputInner({
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
         if (status !== 'granted' || cancelled) return;
-        let pos = await Location.getLastKnownPositionAsync();
+        let pos = await lastKnownFix();
         if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
         const latitude = pos.coords.latitude;
@@ -765,7 +766,7 @@ function AddressSearchInputInner({
         setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
+      const pos = await newFix({
         accuracy: Location.Accuracy.Balanced,
       });
       const address = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
