@@ -36,7 +36,6 @@ const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
   { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: "{ color: colors.neutral[300], fontSize: 13, fontWeight: '600', }", reason: 'the rating, on the card\'s fixed rgba(17,17,17,0.97)' },
   { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: '{ color: colors.neutral[400], fontSize: 12, }', reason: 'the vehicle, on the card\'s fixed rgba(17,17,17,0.97)' },
   { file: 'apps/client/src/components/NetopiaCheckout.tsx', within: '{ color: colors.neutral[400], fontSize: 12 }', reason: 'footer on the checkout\'s fixed #0d0d1a' },
-  { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ color: isOnline ? '#4ade80' : '#9ca3af' }", reason: 'the offline pill, a fixed dark surface (7–8:1)' },
   { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ color: '#9ca3af', fontSize: 11, fontFamily: 'Inter', marginTop: 2, }", reason: 'the omega banner, a fixed dark surface (7–8:1)' },
   { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ fontSize: 11, color: '#9ca3af', fontFamily: 'Inter', fontWeight: '500', marginTop: 6, marginBottom: 3, }", reason: 'the label of a figure, on its fixed rgba(20,20,30,0.85) (7:1 or more)' },
   { file: 'apps/driver/app/(tabs)/index.tsx', within: "{ fontSize: 14, fontWeight: '600', fontFamily: 'Inter', color: '#9ca3af', }", reason: 'the break button, on its fixed rgba(20,20,30,0.6) (7:1 or more)' },
@@ -78,6 +77,7 @@ const DARK_PANELS = [
   'apps/driver/src/components/trip/RiderPreferencesChips.tsx',
   'apps/driver/src/components/trip/RouteInfoCard.tsx',
   'apps/driver/src/components/trip/TripCompleteView.tsx',
+  'apps/driver/src/components/trip/TripOffShift.tsx',
   'apps/driver/src/components/trip/TripStepper.tsx',
   'apps/driver/src/components/trip/WaitTimer.tsx',
 ];
