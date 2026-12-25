@@ -84,13 +84,13 @@ export default function NotificationsScreen() {
     if (reset) setLoadError(false);
     try {
       await askAfterReads(() => {
-        // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
-        const shown = useNotificationStore.getState().notifications;
-        const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
+        // The next page starts after the last notice on screen: a count skipped or repeated some when
+        // others arrived, or were read, between two pages, and a whole page of new ones hid the old ones.
+        const last = useNotificationStore.getState().notifications.at(-1);
         return notificationService.getInboxNotifications(userId, {
           unreadOnly: filter === 'unread',
           limit: 20,
-          offset: reset ? 0 : offset,
+          before: reset ? undefined : last,
         });
       }, isCurrent, (data) => {
         setLoadError(false);
