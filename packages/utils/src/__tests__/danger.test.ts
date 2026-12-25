@@ -63,6 +63,11 @@ describe('what a passenger says when they are in danger', () => {
     'el chofer se durmió', 'se durmió manejando', 'nos chocaron', 'el triciclo se volcó', 'nos volcamos', 'me caí de la moto', 'nos caímos del triciclo',
     "the driver is taking me the wrong way and won't stop", 'he is taking me to a place I do not know', "I want to get out and he doesn't stop", "he won't open the door", 'I fell off the motorbike', 'we were hit by a car', 'the car overturned',
     'o motorista não para', 'está me levando por outro caminho e não para', 'está me levando para um lugar que não conheço', 'não abre a porta', 'caí da moto', 'o triciclo capotou',
+    // Said without the word (dry run of 2026-12-25).
+    'me puso la mano en la pierna', 'nos pasó la mano por la pierna', 'el chofer huele a ron', 'huele a alcohol', 'viene haciendo zigzag', 'quiero bajarme y sigue de largo', 'quiero bajar y no me deja', 'me dijo que si no le pago más no me abre',
+    'si no le pago no me deja bajar', 'me está gritando el chofer', 'vamos por un camino que no conozco', 'se metió por un lugar que no conozco', 'me siento mal, me duele el pecho', 'no puedo respirar', 'me falta el aire',
+    'my chest hurts', "I can't breathe", 'he put his hand on my leg', 'he is yelling at me', 'he smells of alcohol',
+    'estou com dor no peito', 'não consigo respirar', 'ele colocou a mão na minha perna', 'ele está gritando comigo', 'o motorista cheira a álcool',
     // And everything that is danger for a driver.
     'me asaltaron', 'tuve un accidente', 'SOS', 'call the police',
   ];
@@ -73,6 +78,9 @@ describe('what a passenger says when they are in danger', () => {
     'o app não me deixa entrar', 'não me deixa pagar', 'o motorista foi por outro caminho', 'quero ir para outro lugar',
     'no para de llover, ¿cuánto cuesta un auto?', 'llueve y no para', 'la app no para de sonar', 'es para mí, no para mi hermano', 'el viaje no es para hoy, no para mañana', 'no me abre la app', 'no me abre el mapa', 'me llevó a un lugar equivocado', '¿me lleva a un lugar cerca de la playa?', 'se durmió la pantalla',
     "the app won't stop loading", 'does the bus stop there?', 'the driver took me the long way and charged more', 'o app não para de travar', 'está chovendo e não para', 'não é para mim',
+    'me pasó el precio por WhatsApp', 'el chofer me puso cinco estrellas', 'me puso la mano de obra más cara', 'el carro huele a gasolina', 'huele a perfume', 'quiero bajarme en 23 y 12, ¿se puede?', 'quiero bajarme antes y no sé cómo cambiarlo', 'quiero bajar el precio y no puedo',
+    'si no pago con tarjeta no me deja recargar', 'si no pago hoy no me deja pedir otro viaje', 'me duele pagar tanto', 'el chofer cogió por otra calle y me cobró más', 'cogió por una calle que no es y me cobró más', 'la app va por una versión que no es', 'no puedo respirar tranquilo con estos precios',
+    'going to the airport, what is the way?', 'the driver went the wrong way and charged me more', 'he put my address wrong', 'o motorista colocou o preço errado',
     'cancelé por accidente', 'no me deja bajar la app nueva', 'no me deja abrir el mapa', 'no me deja salir de mi cuenta', 'no me deja bajar el recibo', "it won't let me go back", 'não me deixa sair da conta', 'não me deixa abrir o app',
   ];
   it.each(RIDER_DANGER)('%s', (question) => {

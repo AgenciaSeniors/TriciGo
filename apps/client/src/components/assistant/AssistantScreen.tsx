@@ -20,7 +20,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useAuthStore } from '@/stores/auth.store';
 import { CAST, WORDS } from './looks';
 import { CharacterScreen, Parada } from './Parada';
-import { Box, callPolice, Line, Quiet, TripRow } from './parts';
+import { Box, callAmbulance, callPolice, Line, Quiet, TripRow } from './parts';
 import { QuoteCard } from './QuoteCard';
 import { TicketCard } from './TicketCard';
 
@@ -213,6 +213,7 @@ function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Excha
     <>
       {guided ? null : big(t('assistant.danger'))}
       <Button title={t('common:safety.emergency_call_button')} size="lg" fullWidth onPress={callPolice} testID="assistant-police" />
+      <Button title={t('common:safety.ambulance_number')} variant="outline" fullWidth onPress={callAmbulance} testID="assistant-ambulance" />
     </>
   ) : null;
 

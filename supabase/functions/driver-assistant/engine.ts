@@ -265,9 +265,11 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     }))];
   }
 
-  /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
+  /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose:
+   *  also when it was the model who saw it, and named only one of them, or the last. */
   function compose(args: Record<string, unknown>): Answer | null {
-    const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
+    const wanted = find(list(args.frases));
+    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted])];
     const asked = pack.action(args, readings, approved, [...input.history.filter((turn) => turn.sameConversation).map((turn) => turn.question), input.question]);
     const inDanger = named.some(isSafety);
     // Nobody in danger is sent to look at a receipt: the ticket is about that trip.

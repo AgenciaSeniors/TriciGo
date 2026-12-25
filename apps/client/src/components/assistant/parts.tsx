@@ -56,4 +56,6 @@ export function TripRow({ fact, place, onPress }: { fact: AssistantFact; place: 
   );
 }
 
-export const callPolice = () => { Linking.openURL('tel:106').catch(() => {}); };
+const call = (number: string) => { Linking.openURL(`tel:${number}`).catch(() => {}); };
+export const callPolice = () => call('106');
+export const callAmbulance = () => call('104');

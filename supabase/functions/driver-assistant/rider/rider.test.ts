@@ -62,7 +62,7 @@ describe('the words of the passenger app', () => {
     for (const locale of LOCALES) {
       expect(text[locale]).toMatch(/^[\p{Lu}¡¿][^\n]*[.!?]$/u);
       expect(text[locale].length).toBeLessThanOrEqual(190);
-      expect(text[locale].replace('106', '')).not.toMatch(/\d/);
+      expect(text[locale].replace(/\b10[46]\b/g, '')).not.toMatch(/\d/);
     }
     expect(new Set(LOCALES.map((locale) => text[locale])).size).toBeGreaterThan(1);
   });
@@ -71,7 +71,11 @@ describe('the words of the passenger app', () => {
     expect([...GREETINGS, 'lamento'].filter((id) => !(id in RIDER_OPENINGS))).toEqual([]);
     expect(Object.keys(RIDER_OPENINGS).filter((id) => id in RIDER_PHRASES)).toEqual([]);
     expect(LIGHT).toContain('mira');
-    for (const locale of LOCALES) expect(RIDER_PHRASES.sos!.text[locale]).toContain('106');
+    // The police and the ambulance, as the official guide says them.
+    for (const locale of LOCALES) for (const number of ['106', '104']) {
+      expect(RIDER_PHRASES.sos!.text[locale]).toContain(number);
+      expect(RIDER_GUIDES.find((guide) => guide.id === 'seguridad/ayuda')!.text[locale]).toContain(number);
+    }
     expect(RIDER_GUIDES.some((guide) => guide.id === 'seguridad/ayuda')).toBe(true);
   });
   it('each character opens in a way of their own', async () => {
@@ -284,6 +288,15 @@ describe('a quote', () => {
     const history = [{ question: '¿Qué pasó con mi viaje de ayer por la tarde?', text: 'Sí.', facts: [], sameConversation: true }];
     expect((await quote({ hasta: 'Regla' }, '¿Cuánto cuesta ir a Regla?', history)).action).toMatchObject({ when: null, unclear: [] });
   });
+  it.each([
+    ['de mi casa', 'al Parque Central', '¿Cuánto cuesta ir de mi casa al Parque Central?', 'casa', 'Parque Central'],
+    ['del trabajo', 'casa', 'cuánto del trabajo a casa', 'trabajo', 'casa'],
+    ['desde el Vedado', 'hasta Regla', 'precio desde el Vedado hasta Regla', 'Vedado', 'Regla'],
+    ['from home', 'to Regla', 'how much from home to Regla', 'home', 'Regla'],
+    ['de casa', 'para o Vedado', 'quanto custa de casa para o Vedado', 'casa', 'Vedado'],
+  ])('a place is what is left of "%s" and "%s"', async (desde, hasta, question, from, to) => {
+    expect((await quote({ desde, hasta }, question)).action).toMatchObject({ from, to, unclear: [] });
+  });
   it('the model is told what time it is in Cuba', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-25T00:40:00Z'), toFake: ['Date'] });
     try {
@@ -305,6 +318,11 @@ describe('danger', () => {
     const { result } = await run([answer({ frases: ['hola', 'promo.1'], accion: 'pedir_viaje' })], {}, { locale, question });
     expect(result.answer!.text.startsWith(`${RIDER_PHRASES.a_salvo!.text[locale]} ${RIDER_PHRASES.sos!.text[locale]}`)).toBe(true);
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' }, source: { id: 'guia/seguridad/ayuda' } });
+  });
+  it('what only the model sees is danger all the same: the numbers go first', async () => {
+    const { result } = await run([answer({ frases: ['de_mas', 'sos'] })], {}, { question: 'el hombre me mira raro por el espejo' });
+    expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!, RIDER_PHRASES.de_mas!].map((one) => one.text.es).join(' '));
+    expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' } });
   });
   it('with a trip, the ticket is about it: nobody in danger is sent to look at a receipt', async () => {
     const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['a_salvo'], accion: 'abrir_viaje', viaje: 'V1' })], { mis_viajes: rides({ finished: [ride()] }) }, { question: 'me quiso tocar el conductor' });

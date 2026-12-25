@@ -227,7 +227,7 @@ describe('what the model can and cannot do', () => {
     expect((await open('recargar')).text).toBe(phrase('explica'));
     for (const locale of LOCALES) {
       const sos = (await run([answer({ frases: ['sos'] })], {}, { approved: false, locale })).result.answer!.text;
-      expect(sos).toBe(PHRASES.sos!.outside![locale]);
+      expect(sos).toBe(`${PHRASES.a_salvo!.text[locale]} ${PHRASES.sos!.outside![locale]}`);
       expect(sos).not.toMatch(/perfil|profile/i);
     }
     const prompt = async (approved: boolean) => (await run([answer()], {}, { approved })).requests[0].messages[0].content;
@@ -491,8 +491,9 @@ describe('the mood is decided by the facts', () => {
       '¿Cómo se arma la solicitud?', 'Cancelé un viaje por accidente']) expect(await said(question), question).toBe(phrase('explica'));
   });
   it('and when the model is the one that sees it, the guide and the face are the same', async () => {
-    const { result } = await run([answer({ frases: ['animo', 'entiendo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
-    expect(result.answer).toMatchObject({ text: phrase('sos'), mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    // One of the two is enough, wherever it put it: they go together and before anything else.
+    const { result } = await run([answer({ frases: ['animo', 'entiendo', 'equipo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
+    expect(result.answer).toMatchObject({ text: `${safety} ${phrase('equipo')}`, mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
     // The app knows by this id when to show the button that dials 106.
     expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });

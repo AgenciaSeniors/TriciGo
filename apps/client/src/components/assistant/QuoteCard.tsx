@@ -159,7 +159,7 @@ export function QuoteCard({ action, onBook }: { action: Quote; onBook: () => voi
       {end('from', from)}
       <View style={{ height: 1, backgroundColor: tokens.line }} />
       {end('to', to)}
-      {whenAsked ? <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.quote_when_unclear')}</Text> : null}
+      {whenAsked ? <Text variant="body" style={{ color: tokens.ink.primary }}>{t(canSchedule ? 'assistant.quote_when_unclear' : 'assistant.quote_when_now_only')}</Text> : null}
       {canSchedule ? <ScheduleRideRow value={at} onChange={(next) => { setAt(next); setWhenAsked(false); }} estimate={estimate} />
         : at ? <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{t('assistant.quote_when', { when: formatScheduledAt(at, i18n.language) })}</Text> : null}
       {whenAsked ? <Button title={t('assistant.quote_for_now')} variant="outline" fullWidth onPress={() => setWhenAsked(false)} /> : null}

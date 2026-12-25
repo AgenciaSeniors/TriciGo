@@ -7,8 +7,8 @@ import type { Action } from '../types.ts';
 type Quote = Extract<Action, { type: 'quote' }>;
 
 const plain = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** "Mi trabajo" and "del trabajo" are the same place. */
-const BEFORE = /^(?:(?:a|al|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+/;
+/** "Mi trabajo", "del trabajo" and "desde mi trabajo" are the same place. */
+const BEFORE = /^(?:(?:a|al|de|del|desde|hasta|para|from|da|do|dos|das|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+/;
 /** The saved places of the passenger, unless it is somebody else's: "casa de mi mamá", "oficina de correos". */
 const OWN = /^(?:casa|home|house|trabajo|trabalho|work|oficina|office|job)$/;
 const MAX_PLACE = 80;

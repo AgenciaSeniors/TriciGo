@@ -53,7 +53,9 @@ const quote = async (changes: Partial<Extract<RiderAssistantAction, { type: 'quo
 };
 const vehicle = (name: string, price: string) => waitFor(() => getButton(new RegExp(`${name}.*${price}`)));
 
+let flag = true;
 beforeEach(async () => {
+  flag = true;
   now = Date.now();
   pin.shown = null;
   clearPoiCaches();
@@ -69,7 +71,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
   backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => json({ available: true, reason: null, limit: 20, remaining: 18, firstName: 'Marta', conversation: null }));
   backend.onPath('/rest/v1/rpc/rate_assistant_turn', () => json(true));
-  backend.onPath('/rest/v1/feature_flags', (request) => restRowsResponse(request, request.path.includes('scheduled_rides_enabled') ? [{ value: true }] : []));
+  backend.onPath('/rest/v1/feature_flags', (request) => restRowsResponse(request, request.path.includes('scheduled_rides_enabled') ? [{ value: flag }] : []));
   backend.onPath('/rest/v1/customer_profiles', (request) => restRowsResponse(request, [{ id: 'c-1', user_id: RIDER.id, saved_locations: [HOME, WORK], default_payment_method: 'cash' }]));
   backend.onPath('/rest/v1/service_type_configs', (request) => {
     const slug = /slug=eq\.([a-z_]+)/.exec(request.path)?.[1] as keyof typeof MINIMUM;
@@ -239,5 +241,20 @@ describe('when there is no price', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain('1,250 CUP'));
     expect(screenText()).toContain(tr('quote_busy'));
     expect(queryAllButtons(/CUP/)).toEqual([]);
+  });
+});
+
+// The last one: the app keeps what it read of the flag for some minutes.
+describe('where nothing can be scheduled', () => {
+  it('there is no hour to choose, and it says so', async () => {
+    flag = false;
+    // What the app read of the flag in the tests before is too old by now.
+    vi.useFakeTimers({ now: Date.now() + 3_600_000, toFake: ['Date'] });
+    await quote({ unclear: ['when'] });
+    await waitFor(() => expect(screenText()).toContain(tr('quote_when_now_only')));
+    expect(screenText()).not.toContain(tr('quote_when_unclear'));
+    await press(getButton(tr('quote_for_now')));
+    await vehicle('Moto', '700 CUP');
+    vi.useRealTimers();
   });
 });

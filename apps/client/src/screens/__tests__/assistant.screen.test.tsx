@@ -251,7 +251,9 @@ describe('danger', () => {
     await show();
     await ask('El conductor no me deja bajar');
     await press(await waitFor(() => getButton(text('safety.emergency_call_button', { ns: 'common' }))));
-    expect(Linking.openURL).toHaveBeenCalledWith('tel:106');
+    expect(Linking.openURL).toHaveBeenLastCalledWith('tel:106');
+    await press(getButton(text('safety.ambulance_number', { ns: 'common' })));
+    expect(Linking.openURL).toHaveBeenLastCalledWith('tel:104');
     expect(screenText()).toContain(tr('danger'));
   });
   it('the ticket says that it is about safety', async () => {
