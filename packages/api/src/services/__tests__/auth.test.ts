@@ -901,6 +901,32 @@ describe('authService', () => {
       expect(mockAuth.signOut).toHaveBeenCalled();
     });
 
+    it("sends the code of Apple's sheet when there is one", async () => {
+      mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
+      mockAuth.signOut.mockResolvedValue({ error: null });
+
+      expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: false });
+      mockFunctions.invoke.mockResolvedValue({ data: { success: true, apple: 'revoked' }, error: null });
+      expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: true });
+
+      expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', {
+        method: 'POST',
+        body: { apple: { code: 'c.0', app: 'driver' } },
+      });
+    });
+
+    it('knows from the session whether the account has Apple', async () => {
+      const session = (app_metadata: unknown) => ({ data: { session: { user: { id: 'u-1', app_metadata } } }, error: null });
+      mockAuth.getSession.mockResolvedValueOnce(session({ provider: 'phone', providers: ['phone', 'apple'] }));
+      expect(await authService.hasAppleIdentity()).toBe(true);
+      mockAuth.getSession.mockResolvedValueOnce(session({ provider: 'google', providers: ['google'] }));
+      expect(await authService.hasAppleIdentity()).toBe(false);
+      mockAuth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+      expect(await authService.hasAppleIdentity()).toBe(false);
+      mockAuth.getSession.mockRejectedValueOnce(new Error('storage'));
+      expect(await authService.hasAppleIdentity()).toBe(false);
+    });
+
     it('turns a refusal into an AppError carrying the server text', async () => {
       mockFunctions.invoke.mockResolvedValue({
         data: null,

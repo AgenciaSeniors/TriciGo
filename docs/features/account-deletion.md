@@ -21,6 +21,33 @@ remain in anonymized form.
   separately. Storage cleanup is best effort. Avoid promising simultaneous
   removal of all records.
 
+## Sign in with Apple
+
+Apple asks apps to revoke its permission when the account is deleted. No
+Apple token is stored. The app asks for a fresh code right before deleting
+(`apps/<app>/src/lib/appleDeletion.ts`) and `delete-account` exchanges and
+revokes it after the account is gone (`_shared/apple-revocation.ts`).
+
+- Only for an account whose session lists `apple` in its providers.
+- On an iPhone, Apple's sheet opens after the confirmation. On Android, or
+  if the sheet is closed or fails, an alert says how to remove TriciGo by
+  hand (`support.apple.com/102571`). From there the person can stop or
+  delete the account anyway.
+- The server revokes only when the code belongs to the Apple ID of the
+  account, and only for the app the code came from.
+- Nothing at Apple blocks or undoes a deletion. The result is one line in
+  the function's log: `Apple permission revoked`, or `skipped` or `failed`
+  with a reason. The answer carries only the status; when a code was sent
+  and it is not `revoked`, the app says how to remove TriciGo by hand.
+- It needs the secrets of `docs/APPLE_ACTIVATION_RUNBOOK.md`, section
+  "Revocar el permiso al eliminar una cuenta". Without them the log says
+  `not_configured`.
+- The web page `/account/delete` cannot open Apple's sheet. It tells the
+  person, before deleting, to remove TriciGo by hand, with Apple's link.
+- Not covered: the panel's deletion of unfinished sign-ups.
+
+## Refusals
+
 The `delete-account` function returns a reason for a refusal. The API
 preserves the supplied message and the three clients display it, even
 when the interface language differs. An unexpected error leaves the

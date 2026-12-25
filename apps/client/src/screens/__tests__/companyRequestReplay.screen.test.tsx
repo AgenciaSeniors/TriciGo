@@ -457,3 +457,13 @@ it('TG251 sends the new contact after an interruption before commit and omits bl
   expect(server.submitted.mock.calls[0]?.[0].kind).toBe('accepted');
   expect(server.committed).toHaveLength(1);
 });
+
+it('TG251 sends the monthly rides as a whole number', async () => {
+  const server = await open('none');
+  const field = getField('Ej: 200');
+  await typeInto(field, '1.500');
+  expect(field.value).toBe('1500');
+  await press(send());
+  await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  expect(server.submissions()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 1500);
+});
