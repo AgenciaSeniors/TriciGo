@@ -12,7 +12,7 @@ import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsB
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -28,6 +28,7 @@ import { SplitInviteBanner } from '@/components/SplitInviteBanner';
 import { HomeDashboard } from '@/components/HomeDashboard';
 import { FareLines } from '@/components/FareLines';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { PassengerStepper } from '@/components/PassengerStepper';
 import { ScheduleRideField } from '@/components/ScheduleRideField';
 import { serverNowMs } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
@@ -293,8 +294,14 @@ export default function BookPage() {
     : null;
   const shareDiscountCup = sharePreview?.discount ?? 0;
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
-  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const shareOccSeats = Math.min(Math.max(passengerCount, 1), shareMaxOccupied);
+  // TG-478: why the vehicle does not take everyone, or null.
+  const noRoom = noRoomReason(serviceType, passengerCount);
+  const noRoomText = noRoom === null ? null
+    : noRoom === 'any'
+      ? t('rider:ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' })
+      : noRoom === 'triciclo'
+        ? t('rider:ride.no_room_triciclo', { defaultValue: 'En triciclo caben 3 personas. Elige otro vehículo.' })
+        : t('rider:ride.no_room_moto', { defaultValue: 'En moto cabe 1 persona. Elige otro vehículo.' });
   const promoDiscountCup = promoResult?.valid ? Math.max(0, promoResult.discount ?? 0) : 0;
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
@@ -1128,7 +1135,7 @@ export default function BookPage() {
       setGuestDraft({ ...currentGuest, issue: problem });
       return;
     }
-    if (!pickup || !dropoff || !selectedEstimate) return;
+    if (!pickup || !dropoff || !selectedEstimate || noRoom) return;
 
     // Double-submit guard — sync refs (state updates are async). Mirrors client useRide.
     if (isSubmittingRef.current || pendingRequestIdRef.current !== null) return;
@@ -1384,6 +1391,8 @@ export default function BookPage() {
         // the discount; declared_passengers = seats the rider occupies.
         share_ride: serviceType === 'triciclo_basico' ? shareRide : false,
         declared_passengers: shareRide && serviceType === 'triciclo_basico' ? passengerCount : undefined,
+        // TG-478: how many people travel; the driver sees it when it is more than one.
+        passenger_count: isDelivery ? undefined : passengerCount,
         // Mixed payment: forward the rider's wallet/cash split. Without this the
         // ride defaults to wallet_ratio=0 → wallet portion 0 → charged all as
         // cash and the split never shows. Only for 'mixed'; ignored otherwise.
@@ -1526,6 +1535,11 @@ export default function BookPage() {
       {currentGuest?.issue && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
+        </p>
+      )}
+      {noRoomText && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {noRoomText}
         </p>
       )}
       {walletShort && (
@@ -1899,6 +1913,11 @@ export default function BookPage() {
         <div
           style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1.5rem' }}
         >
+          {/* Asked before the vehicle, so the cards can say which ones take everyone (TG-478). */}
+          {serviceType !== 'mensajeria' && (
+            <PassengerStepper value={passengerCount} onChange={setPassengerCount} disabled={isRequesting} />
+          )}
+
           {/* ═══ Service cards with prices ═══ */}
             <div style={{ marginBottom: '1rem' }}>
               <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
@@ -1948,6 +1967,8 @@ export default function BookPage() {
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
                             {isMensajeria
                               ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
+                              : !fitsPassengers(svc.slug, passengerCount) && serviceType !== 'mensajeria'
+                              ? <span style={{ color: 'var(--error)', fontWeight: 600 }}>{t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })}</span>
                               : t(svc.descKey, { defaultValue: svc.defaultDesc })}
                             {pickupEta != null && (
                               <span style={{ color: '#16a34a', fontWeight: 600, marginLeft: 6 }}>
@@ -2533,21 +2554,12 @@ export default function BookPage() {
 
           {/* ═══ Trip options — parity con app móvil ═══ */}
           {selectedEstimate && (() => {
-            // Use the component-level shared-ride values (single source of truth,
-            // also read by the confirm-button price below).
-            const shareOcc = shareOccSeats;
-            const sectionLabel = { fontSize: '0.85rem', fontWeight: 600 as const, color: 'var(--text-secondary)' };
             const rowStyle = (active: boolean) => ({
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               padding: '0.75rem', borderRadius: '0.6rem', width: '100%', textAlign: 'left' as const,
               border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
               background: active ? 'rgba(255,77,0,0.06)' : 'var(--bg-card)', cursor: 'pointer',
             });
-            const stepBtn = {
-              width: 32, height: 32, borderRadius: 16, border: '1px solid var(--border)',
-              background: 'var(--bg-card)', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 700,
-              color: 'var(--text-secondary)', lineHeight: 1,
-            };
             const Toggle = ({ on }: { on: boolean }) => (
               <div style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                 <div style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', position: 'absolute', top: 2, left: on ? 20 : 2, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
@@ -2574,16 +2586,6 @@ export default function BookPage() {
                       </div>
                       <Toggle on={shareRide} />
                     </button>
-                    {shareRide && (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem', padding: '0 0.25rem' }}>
-                        <span style={sectionLabel}>{t('book.seats_you_use', { defaultValue: 'Asientos que ocupas' })}</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })} style={stepBtn}>−</button>
-                          <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOcc}</span>
-                          <button type="button" onClick={() => setPassengerCount(Math.min(shareMaxOccupied, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -2660,23 +2662,25 @@ export default function BookPage() {
           {/* Request button with price */}
             <button
               onClick={handleRequest}
-              disabled={isRequesting || !selectedEstimate}
+              disabled={isRequesting || !selectedEstimate || noRoom !== null}
               aria-label={isScheduled ? t('common:schedule.toggle', { defaultValue: 'Programar viaje' }) : t('book.request_now_aria', { defaultValue: 'Solicitar viaje ahora' })}
               style={{
                 width: '100%',
                 padding: '1rem',
                 borderRadius: '0.75rem',
                 border: 'none',
-                background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-                color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
+                background: !selectedEstimate || isRequesting || noRoom ? 'var(--border)' : 'var(--primary)',
+                color: !selectedEstimate || isRequesting || noRoom ? 'var(--text-tertiary)' : 'var(--on-primary)',
                 fontSize: '1rem',
                 fontWeight: 700,
-                cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
+                cursor: !selectedEstimate || isRequesting || noRoom ? 'not-allowed' : 'pointer',
                 marginTop: '0.75rem',
               }}
             >
               {isRequesting
                 ? t('book.requesting')
+                : noRoom
+                  ? t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })
                 : selectedEstimate
                   ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
@@ -2723,21 +2727,23 @@ export default function BookPage() {
           {requestNotices}
           <button
             onClick={handleRequest}
-            disabled={isRequesting || !selectedEstimate}
+            disabled={isRequesting || !selectedEstimate || noRoom !== null}
             style={{
               width: '100%',
               padding: '1rem',
               borderRadius: '0.75rem',
               border: 'none',
-              background: !selectedEstimate || isRequesting ? 'var(--border)' : 'var(--primary)',
-              color: !selectedEstimate || isRequesting ? 'var(--text-tertiary)' : 'var(--on-primary)',
+              background: !selectedEstimate || isRequesting || noRoom ? 'var(--border)' : 'var(--primary)',
+              color: !selectedEstimate || isRequesting || noRoom ? 'var(--text-tertiary)' : 'var(--on-primary)',
               fontSize: '1rem',
               fontWeight: 700,
-              cursor: !selectedEstimate || isRequesting ? 'not-allowed' : 'pointer',
+              cursor: !selectedEstimate || isRequesting || noRoom ? 'not-allowed' : 'pointer',
             }}
           >
             {isRequesting
               ? t('book.requesting')
+              : noRoom
+                ? t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })
               : selectedEstimate
                 ? (isScheduled ? t('common:schedule.request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Programar {{service}} · {{price}}' }) : t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' }))
                 : t('book.request_ride', { defaultValue: 'Solicitar viaje' })

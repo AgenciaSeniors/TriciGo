@@ -139,3 +139,36 @@
 .delivery-vehicle:disabled img {
   opacity: 0.45;
 }
+
+/* TG-478: how many people travel. */
+.passenger-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.passenger-stepper > div { display: flex; align-items: center; gap: 0.5rem; }
+.passenger-stepper output {
+  min-width: 1.5rem;
+  text-align: center;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.passenger-stepper button {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.passenger-stepper button:disabled { color: var(--text-tertiary); cursor: not-allowed; opacity: 0.5; }

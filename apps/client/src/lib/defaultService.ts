@@ -7,28 +7,14 @@
  */
 
 import type { ServiceTypeSlug } from '@tricigo/types';
+import { fitsPassengers, MAX_SEATS } from '@tricigo/utils';
 
 /** The passenger vehicles the booking may choose on its own, cheapest-first on a tie. */
 export const DEFAULTABLE_SERVICES = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort'] as const;
 export type DefaultableService = (typeof DEFAULTABLE_SERVICES)[number];
 
-/** Seats per vehicle, as the booking sheet tells the rider ("Hasta 3 personas"). */
-export const SERVICE_SEATS: Record<DefaultableService, number> = {
-  moto_standard: 1,
-  triciclo_basico: 3,
-  auto_standard: 4,
-  auto_confort: 4,
-};
-
-/** The most people any vehicle takes. */
-export const MAX_SEATS = Math.max(...Object.values(SERVICE_SEATS));
-
 export function isDefaultableService(slug: string | null | undefined): slug is DefaultableService {
   return !!slug && (DEFAULTABLE_SERVICES as readonly string[]).includes(slug);
-}
-
-function fits(slug: DefaultableService, passengers: number): boolean {
-  return SERVICE_SEATS[slug] >= Math.max(1, passengers || 1);
 }
 
 function priceOf(prices: PriceMap, slug: DefaultableService): number | null {
@@ -50,14 +36,14 @@ export function pickDefaultService(input: {
   passengers: number;
 }): DefaultableService | null {
   const { prices, lastUsed, passengers } = input;
-  if (isDefaultableService(lastUsed) && fits(lastUsed, passengers) && priceOf(prices, lastUsed) !== null) {
+  if (isDefaultableService(lastUsed) && fitsPassengers(lastUsed, passengers) && priceOf(prices, lastUsed) !== null) {
     return lastUsed;
   }
   let best: DefaultableService | null = null;
   let bestPrice = Number.POSITIVE_INFINITY;
   for (const slug of DEFAULTABLE_SERVICES) {
     const p = priceOf(prices, slug);
-    if (p === null || !fits(slug, passengers)) continue;
+    if (p === null || !fitsPassengers(slug, passengers)) continue;
     if (p < bestPrice) {
       best = slug;
       bestPrice = p;
@@ -81,31 +67,12 @@ export function decideDefaultService(input: {
   passengers: number;
 }): DefaultableService | null | 'wait' {
   const { prices, pending, lastUsed, passengers } = input;
-  if (isDefaultableService(lastUsed) && fits(lastUsed, passengers)) {
+  if (isDefaultableService(lastUsed) && fitsPassengers(lastUsed, passengers)) {
     if (priceOf(prices, lastUsed) !== null) return lastUsed;
     if (pending.includes(lastUsed)) return 'wait';
   }
-  if (DEFAULTABLE_SERVICES.some((slug) => fits(slug, passengers) && pending.includes(slug))) return 'wait';
+  if (DEFAULTABLE_SERVICES.some((slug) => fitsPassengers(slug, passengers) && pending.includes(slug))) return 'wait';
   return pickDefaultService({ prices, lastUsed, passengers });
-}
-
-/** Whether everyone fits in the vehicle. Only the passenger vehicles have a seat count here. */
-export function fitsPassengers(slug: string | null | undefined, passengers: number): boolean {
-  // Moto Deportiva is never a default, but it is a moto: one seat.
-  if (slug === 'moto_deportiva') return fits('moto_standard', passengers);
-  return !isDefaultableService(slug) || fits(slug, passengers);
-}
-
-/**
- * TG-478: why the vehicle cannot be requested, or null when everyone fits:
- * `any`, no vehicle takes that many people (another vehicle does not help);
- * otherwise the vehicle whose seats fall short. A car takes the maximum, so it
- * only falls short together with every other vehicle.
- */
-export function noRoomReason(slug: string | null | undefined, passengers: number): 'any' | 'moto' | 'triciclo' | null {
-  if (fitsPassengers(slug, passengers)) return null;
-  if (passengers > MAX_SEATS) return 'any';
-  return slug === 'triciclo_basico' ? 'triciclo' : 'moto';
 }
 
 /**

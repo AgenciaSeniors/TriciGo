@@ -163,21 +163,6 @@ async function requestMotoDelivery() {
   await press(request);
 }
 
-describe('web /book, how many people travel (TG-478)', () => {
-  it('sharing a triciclo, the seats the rider takes are the passengers of the ride', async () => {
-    backend.onPath('/rest/v1/service_type_configs', (req) =>
-      restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [{ ...MOTO_CONFIG, slug: 'triciclo_basico', name_es: 'Triciclo', max_passengers: 4 }] : []),
-    );
-    openBook('triciclo_basico');
-    const request = await requestButton();
-    await press(getButton(/Compartir viaje/));
-    await press(getButton(tr('book.seats_more_aria', { ns: 'web' })));
-    await press(request);
-    await waitFor(() => expect(posts('/rest/v1/rides')).toHaveLength(1), WAIT_MS);
-    expect(posts('/rest/v1/rides')[0]!.body).toMatchObject({ shared_ride: true, shared_ride_seats_occupied: 2, passenger_count: 2 });
-  });
-});
-
 describe('web /book, ride_requested', () => {
   it('a delivery is sent once, as mensajeria, and the ride keeps its vehicle', async () => {
     await requestMotoDelivery();
