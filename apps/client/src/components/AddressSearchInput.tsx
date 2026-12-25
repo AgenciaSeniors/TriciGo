@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, ScrollView, Animated, Keyboard, UIManager, findNodeHandle, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -9,6 +9,7 @@ import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
 import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, stripAccents, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
+import { isLargeText } from '@tricigo/ui/largeText';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult, SearchOutcome } from '@tricigo/utils';
 import type { SavedLocation } from '@tricigo/types';
@@ -193,9 +194,6 @@ function AddressSearchInputInner({
   const [searchFailed, setSearchFailed] = useState(false);
   /** `results` come from a search without an origin in Cuba (see visibleRowCap). */
   const [nationalResults, setNationalResults] = useState(false);
-  // PR 4 of POI parity — when external search (Google/Mapbox) contributes
-  // results, we surface attribution at the bottom of the dropdown per TOS.
-  const [attribution, setAttribution] = useState<'google' | 'mapbox' | 'mixed' | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastQueryRef = useRef<string>('');
@@ -289,7 +287,6 @@ function AddressSearchInputInner({
       setResults([]);
       setIsSearching(false);
       setSearchFailed(false);
-      setAttribution(null);
       // Empty/short input ends the typeahead session. Drop the token so
       // the next keystroke starts a fresh billable session.
       sessionTokenRef.current = null;
@@ -412,6 +409,7 @@ function AddressSearchInputInner({
           displayName: r.place_name && r.place_name !== r.address ? r.place_name : undefined,
           tricigoCategory: r.tricigoCategory ?? null,
           category: r.category,
+          provider: r.source,
           // A neighbourhood/municipality row must not be committed at its
           // centroid — it goes through pin confirmation (see onSelect meta).
           zoneLike: isZoneLevelResult(r) || undefined,
@@ -455,7 +453,7 @@ function AddressSearchInputInner({
             ? Promise.resolve<SearchBoxResult[]>([])
             : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined, outcomes[0]),
           gridOnly ? Promise.resolve<SearchBoxResult[]>([]) : searchPoisSupabase(text, userLocation, 6, controller.signal, outcomes[1]),
-          searchStreetsSupabase(text, userLocation, 8, outcomes[2]),
+          searchStreetsSupabase(text, userLocation, 8, outcomes[2], controller.signal),
           corner
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),
@@ -471,8 +469,6 @@ function AddressSearchInputInner({
         const unifiedResults = filterCategoryQueryResults(unifiedAnswered, text);
         const poiResults = filterCategoryQueryResults(poisAnswered, text);
         const streetResults = filterCategoryQueryResults(streetsAnswered, text);
-
-        const externalAttribution = inferAttributionSource(unifiedResults);
 
         // Drop cuba_pois / street rows that duplicate a higher-tier result
         // (coord ≤100m or name-token overlap ≥0.7), then rank the survivors by
@@ -537,6 +533,7 @@ function AddressSearchInputInner({
                 latitude: cornerHit.latitude,
                 longitude: cornerHit.longitude,
                 category: 'street',
+                provider: 'supabase' as const,
               },
               ...rankedResults.filter((r) =>
                 haversineDistance(
@@ -570,7 +567,6 @@ function AddressSearchInputInner({
         }
         setResults(finalResults);
         setNationalResults(national);
-        setAttribution(externalAttribution);
         setSearchFailed(false);
         // Cache successful results
         setCachedResults(text, searchResults).catch(() => {});
@@ -633,9 +629,10 @@ function AddressSearchInputInner({
         // by category (TG-105).
         const cached = filterCategoryQueryResults((await getCachedResults(text).catch(() => null)) ?? [], text);
         if (replaced()) return;
-        setResults(cached.length > 0 ? cached : kept);
+        // An older version did not save who found a row. Until those expire (7 days) they count as
+        // Google's, which must be named wherever a place of theirs is shown.
+        setResults(cached.length > 0 ? cached.map((r) => (r.provider ? r : { ...r, provider: 'google' as const })) : kept);
         setNationalResults(!searchOriginInCuba(userLocation));
-        setAttribution(null);
         setSearchFailed(true);
       } finally {
         // Only the search for the query still in the box may settle the UI.
@@ -712,6 +709,9 @@ function AddressSearchInputInner({
   };
 
   const tokens = useTokens();
+  // Four categories to a row; two with large text, or their names were cut
+  // («Hospit…», «Farmac…», P35).
+  const categoryWidth = isLargeText(useWindowDimensions().fontScale) ? '50%' : '25%';
 
   // Presets worth offering are the ones the rider can actually ride to.
   // ALL_PRESETS mixes Havana landmarks with province-capital centers; keep
@@ -741,7 +741,6 @@ function AddressSearchInputInner({
     setResults([]);
     setIsSearching(false);
     setSearchFailed(false);
-    setAttribution(null);
     setIsLocating(false);
   };
 
@@ -1006,6 +1005,7 @@ function AddressSearchInputInner({
     emoji?: string;
     /** See AddressSearchResult.zoneLike — forces pin confirmation. */
     zoneLike?: boolean;
+    provider?: AddressSearchResult['provider'];
   };
 
   const mergedResults: MergedResult[] = (() => {
@@ -1064,6 +1064,7 @@ function AddressSearchInputInner({
         needsResolution: r.needsResolution,
         zoneLike: r.zoneLike,
         received: r.received,
+        provider: r.provider,
       }));
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];
@@ -1085,6 +1086,9 @@ function AddressSearchInputInner({
       };
     });
   })();
+
+  // Google and Mapbox ask for their name while a row of theirs is in the list, saved ones included.
+  const attribution = inferAttributionSource(mergedResults.map((r) => ({ source: r.provider ?? '' })));
 
   // With no results, a well-known place the words are close to. Words that are
   // already its name are not a mistake to ask about ("capitolio" for Capitolio):
@@ -1173,7 +1177,8 @@ function AddressSearchInputInner({
       {/* Merged ranked results (query >= 2 chars) — max 5 */}
       {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!knownPlace || !!onPickOnMap) && (
         <View className="bg-white dark:bg-cuban-dark-elev1 rounded-xl mt-1 border border-neutral-200 dark:border-cuban-dark-border overflow-hidden">
-          <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {/* On an iPhone a slide that starts on a result moves this list, not the one of the screen. */}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled>
             {mergedResults.map((item, index) => (
               <Pressable
                 key={rowKeys[index]}
@@ -1242,7 +1247,7 @@ function AddressSearchInputInner({
             ))}
 
             {/* PR 4 of POI parity — TOS attribution for external search providers */}
-            {attribution && mergedResults.length > 0 && (
+            {attribution && (
               <SourceAttribution source={attribution} isDark={isDark} />
             )}
 
@@ -1515,7 +1520,7 @@ function AddressSearchInputInner({
                   // The width lives in a plain style object: inside a style
                   // function it was dropped and the grid fell to 6 + 2 items
                   // with the labels touching (QA R4-04).
-                  style={{ width: '25%', alignItems: 'center', paddingVertical: 10 }}
+                  style={{ width: categoryWidth, alignItems: 'center', paddingVertical: 10 }}
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
@@ -1556,7 +1561,8 @@ function AddressSearchInputInner({
             <Text variant="caption" color="secondary" className="mb-2 px-1">
               {t('ride.popular_places', { defaultValue: 'Lugares populares' })}
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {/* Without "handled" the first tap on a place only closed the keyboard. */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View className="flex-row gap-2">
                 {nearbyPresets.map((p) => (
                   // The chip is 28 dp high; the touch around it, 44.

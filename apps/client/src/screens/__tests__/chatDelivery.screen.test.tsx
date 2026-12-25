@@ -13,9 +13,10 @@
 // test can bring the network back) are replaced.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatService } from '@tricigo/api';
-import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { chatService, setOnlineStatus } from '@tricigo/api';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
@@ -28,18 +29,22 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { OfflineBanner } from '@/components/OfflineBanner';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
-// NetInfo: the hook drains its queue when a listener hears "connected".
-const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean }) => void>() }));
+// NetInfo: the outbox sends the queue when the connection returns.
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
-    addEventListener: (listener: (state: { isConnected: boolean }) => void) => {
+    addEventListener: (listener: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
       net.listeners.add(listener);
-      listener({ isConnected: true });
+      listener({ isConnected: true, isInternetReachable: true });
       return () => net.listeners.delete(listener);
     },
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+    configure: () => {},
+    refresh: async () => ({}),
   },
 }));
 
@@ -75,8 +80,13 @@ function serverRow(body: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** What AppProviders mounts next to every screen. */
+function Outbox() {
+  useChatOutbox();
+  return null;
+}
+
 beforeEach(async () => {
-  net.listeners.clear();
   serverMessages = [];
   insertAnswer = null;
   backend = installFakeSupabase();
@@ -116,6 +126,7 @@ function markOf(row: HTMLElement): string | null {
 }
 
 async function sendFromTheComposer(body: string) {
+  await renderScreen(Outbox);
   await renderScreen(ChatScreen);
   await typeInto(getField(tr('chat.placeholder', R)), body);
   await press(getButton(tr('chat.send', R)));
@@ -138,7 +149,9 @@ describe('rider chat: the state of my message', () => {
     await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:time-outline'));
 
     insertAnswer = (req) => json(serverRow((req.body as { body: string }).body), { status: 201 });
-    for (const listener of [...net.listeners]) listener({ isConnected: true });
+    for (const up of [false, true]) {
+      for (const listener of [...net.listeners]) listener({ isConnected: up, isInternetReachable: up });
+    }
 
     await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:checkmark'));
     const row = myMessageRow('Estoy en la esquina');
@@ -163,5 +176,21 @@ describe('rider chat: the state of my message', () => {
     const row = await waitFor(() => myMessageRow('Ya salgo'));
     expect(markOf(row)).toBe('Ionicons:checkmark-done');
     expect(row.getAttribute('aria-label')).toContain(tr('chat.message_read', R));
+  });
+
+  // TG-471 (P25): the chat added a red strip under the app's own notice.
+  it('without a connection there is one notice, the one above every screen', async () => {
+    setOnlineStatus(false);
+    try {
+      await renderScreen(OfflineBanner);
+      await sendFromTheComposer('Estoy en la esquina');
+      await waitFor(() => expect(markOf(myMessageRow('Estoy en la esquina'))).toBe('Ionicons:time-outline'));
+      for (const listener of [...net.listeners]) await act(async () => listener({ isConnected: false, isInternetReachable: false }));
+
+      expect(screenText().match(/Sin conexión/g)).toHaveLength(1);
+      expect(screenText()).toContain(tr('offline_banner.reconnecting'));
+    } finally {
+      setOnlineStatus(true);
+    }
   });
 });

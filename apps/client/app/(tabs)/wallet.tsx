@@ -64,7 +64,7 @@ import {
   withNextPage,
   type LoadedHistory,
 } from '@/lib/walletHistory';
-import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WORDS } from '@/lib/walletRow';
+import { creditColor, ROW_AMOUNT, ROW_BODY, rowWords } from '@/lib/walletRow';
 import { OpenedGift, useOpenedGift } from '@/components/OpenedGift';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -107,10 +107,17 @@ const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
 
-// "Recargar" and "Regalar".
+/** The margin of `Screen padded` (px-4) on a phone, where NativeWind counts 14 points to the rem. */
+const GUTTER = 14;
+
+// "Recargar" and "Regalar", half the bar each. A plain object: in the function form of a Pressable's
+// style this layout can be dropped, and the halves shrink to their words.
+const QUICK_ACTION_HALF = { flex: 1 } as const;
 const QUICK_ACTION = {
   width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 18, paddingHorizontal: 12, minHeight: 96,
 } as const;
+/** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
+const ON_ORANGE = colors.neutral[950];
 const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
 
 /** A wallet nothing is known about yet. */
@@ -673,14 +680,7 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  // Quick-actions bar: each half gets an explicit px width (window − Screen's
-  // px-4 of 16 each side, split in two). The Pressables use a PLAIN object
-  // style, NOT the function form `({ pressed }) => [...]` — in this RN the
-  // width/flex inside a function-returned style array was silently dropped, so
-  // flex:1 / width:'50%' collapsed the buttons to content width. Px + object
-  // style fills the bar reliably and keeps it aligned with the balance card.
-  const { width: windowWidth } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
+  const words = rowWords(useWindowDimensions().fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -1354,7 +1354,7 @@ function NativeWalletScreen() {
               <Ionicons name={walletTxnIcon(movementIconView(item)) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
             </View>
             <View style={ROW_BODY}>
-              <View style={ROW_WORDS}>
+              <View style={words}>
                 <Text
                   style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
                 >
@@ -1376,11 +1376,11 @@ function NativeWalletScreen() {
                 {balance.availableUsdCents != null && (
                   item.kind === 'fx' ? (
                     // FX rows preserve USD value by design — never show a USD gain/loss.
-                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
+                    <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2 }}>
                       {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                     </Text>
                   ) : usdEq >= 0.005 && (
-                    <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
+                    <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2, ...TABULAR }}>
                       ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                     </Text>
                   )
@@ -1393,37 +1393,38 @@ function NativeWalletScreen() {
             <Pressable
               onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
               disabled={openingReceipt === receipt.receipt_no}
-              style={({ pressed }) => [
-                { paddingHorizontal: 14, paddingBottom: 12, marginTop: -4 },
-                pressed && { opacity: 0.65 },
-              ]}
+              // 44 points to the finger around a small pill: the space over it is the padding of the row.
+              style={{ minHeight: 44, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, marginTop: -14 }}
               accessibilityRole="button"
               accessibilityLabel={t('wallet.download_receipt_aria', { defaultValue: 'Descargar comprobante {{no}}', no: receipt.receipt_no })}
             >
-              <View
-                style={{
-                  alignSelf: 'flex-start',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: tokens.accent.warm,
-                  borderRadius: 9999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  marginLeft: 52,
-                }}
-              >
-                <Ionicons
-                  name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
-                  size={11}
-                  color="#FFFFFF"
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
-                  {openingReceipt === receipt.receipt_no
-                    ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
-                    : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
-                </Text>
-              </View>
+              {({ pressed }) => (
+                <View
+                  style={{
+                    alignSelf: 'flex-start',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: tokens.accent.warm,
+                    borderRadius: 9999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    marginLeft: 52,
+                    opacity: pressed ? 0.65 : 1,
+                  }}
+                >
+                  <Ionicons
+                    name={openingReceipt === receipt.receipt_no ? 'hourglass-outline' : 'document-text-outline'}
+                    size={11}
+                    color={ON_ORANGE}
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text style={{ color: ON_ORANGE, fontSize: 11, fontWeight: '700' }}>
+                    {openingReceipt === receipt.receipt_no
+                      ? t('wallet.opening_receipt', { defaultValue: 'Abriendo…' })
+                      : `${t('wallet.download_receipt', { defaultValue: 'Comprobante' })} ${receipt.receipt_no}`}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           )}
         </View>
@@ -1500,7 +1501,7 @@ function NativeWalletScreen() {
         ...CARD_SHADOW,
       }}
     >
-      <Text variant="captionMono" style={{ color: tokens.ink.subtle, marginBottom: 6 }}>
+      <Text variant="captionMono" style={{ color: tokens.ink.secondary, marginBottom: 6 }}>
         {t('wallet.this_month', { defaultValue: 'Este mes' })}
       </Text>
       {monthLines.map((line) => (
@@ -1522,7 +1523,9 @@ function NativeWalletScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-    <Screen bg="cuban" padded edges={screenEdges}>
+    {/* The margin is inside the list: a list cuts what goes out of it, and with the margin outside the
+        shadows of the cards ended in a straight line on both sides. */}
+    <Screen bg="cuban" padded={false} edges={screenEdges}>
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}
@@ -1541,7 +1544,7 @@ function NativeWalletScreen() {
       >
         {/* iOS-style small title row — Inter h4 (20pt), aligned with the
             "RECIENTES" / "SERVICIOS" mono labels of the home. */}
-        <View className="flex-row items-center justify-between mb-4">
+        <View className="flex-row items-center justify-between mb-4" style={{ paddingHorizontal: GUTTER }}>
           <View className="flex-row items-center gap-2">
             <Image source={tricoinSmall} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
@@ -1672,7 +1675,7 @@ function NativeWalletScreen() {
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={{ width: quickActionHalf }}
+                    style={QUICK_ACTION_HALF}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => (
@@ -1682,8 +1685,8 @@ function NativeWalletScreen() {
                         end={{ x: 1, y: 1 }}
                         style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
                       >
-                        <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
+                        <Ionicons name="add-circle" size={28} color={ON_ORANGE} />
+                        <Text style={{ ...QUICK_ACTION_LABEL, color: ON_ORANGE }}>
                           {t('wallet.recharge')}
                         </Text>
                       </LinearGradient>
@@ -1696,7 +1699,7 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf }}
+                    style={QUICK_ACTION_HALF}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => noGiftBalance ? (
@@ -1750,7 +1753,9 @@ function NativeWalletScreen() {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingRight: 16, alignItems: 'center' }}
+                  // To the edge of the screen: the last chip goes out of it, it is not cut before.
+                  style={{ marginHorizontal: -GUTTER }}
+                  contentContainerStyle={{ paddingHorizontal: GUTTER, alignItems: 'center' }}
                 >
                   <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                     {FILTERS.map(({ key, labelKey, label }) => ({ key, label: t(labelKey, { defaultValue: label }) })).map((opt) => (
@@ -1790,7 +1795,7 @@ function NativeWalletScreen() {
                             fontWeight: '500',
                             color:
                               activeFilter === opt.key
-                                ? '#FFFFFF'
+                                ? ON_ORANGE
                                 : tokens.ink.secondary,
                           }}
                         >
@@ -1804,7 +1809,7 @@ function NativeWalletScreen() {
             </View>
           }
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 24 }}
+          contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.transaction_id}
           renderItem={renderMovement}
@@ -1904,7 +1909,10 @@ function NativeWalletScreen() {
                     : 'bg-neutral-100 dark:bg-neutral-800'
                 }`}
               >
-                <Text className={rechargeAmount === String(amount) ? 'text-white font-semibold' : 'text-neutral-700 dark:text-neutral-300'}>
+                <Text
+                  className={rechargeAmount === String(amount) ? 'font-semibold' : 'text-neutral-700 dark:text-neutral-300'}
+                  style={rechargeAmount === String(amount) && { color: ON_ORANGE }}
+                >
                   ${amount}
                 </Text>
               </Pressable>

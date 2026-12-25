@@ -1541,6 +1541,13 @@
     "receipt_title": "Recibo"
   },
   "chat": {
+    "not_sent": "No se envió: «{{message}}»",
+    "not_sent_count_one": "No se envió {{count}} mensaje",
+    "not_sent_count_many": "No se enviaron {{count}} mensajes",
+    "not_sent_count_other": "No se enviaron {{count}} mensajes",
+    "not_sent_closed": "El chat ya se cerró.",
+    "not_sent_open": "Abrir el chat",
+    "not_sent_dismiss": "Cerrar",
     "quick_five_more_min": "5 minutos más",
     "quick_on_my_way": "Voy en camino",
     "quick_wait_please": "Espérame por favor",
@@ -1614,6 +1621,22 @@
   },
   "auth": {
     "authenticating": "Autenticando..."
+  },
+  "email_optout": {
+    "loading": "Un momento…",
+    "title": "¿Quieres dejar de recibir nuestros correos?",
+    "desc": "Si lo confirmas, dejamos de mandarte promociones y novedades. Los recibos y los avisos de tu cuenta te siguen llegando.",
+    "confirm": "Dejar de recibirlos",
+    "saving": "Guardando…",
+    "done_title": "Listo, no te vamos a mandar más",
+    "done_desc": "Si cambias de idea, activa «{{setting}}» en la Configuración de tu perfil.",
+    "bad_link_title": "Este enlace ya no funciona",
+    "bad_link_desc": "Puede estar incompleto o ser de un correo viejo. Escríbenos y te damos de baja, o comprueba que «{{setting}}» esté apagado en la Configuración de tu perfil:",
+    "failed_title": "No pudimos guardar tu elección",
+    "failed_desc": "Vuelve a intentarlo en unos minutos. Si sigue pasando, escríbenos y te damos de baja:",
+    "network_title": "No pudimos conectarnos",
+    "network_desc": "Revisa tu conexión a internet y vuelve a intentarlo.",
+    "retry": "Intentar de nuevo"
   },
   "email_confirmed": {
     "verifying": "Confirmando tu correo…",
