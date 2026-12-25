@@ -66,8 +66,27 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
+/**
+ * jsdom goes over every rule of the page to work out one style (50 ms here, 300 ms on a busy
+ * runner), and there is one box per type. Boxes with the same classes and inline style share it.
+ */
+function boxStyles() {
+  const known = new Map<string, { color: string; shape: string }>();
+  return (box: HTMLElement) => {
+    const key = `${box.className}|${box.getAttribute('style')}`;
+    let style = known.get(key);
+    if (!style) {
+      const { backgroundColor, width, height, borderTopLeftRadius } = getComputedStyle(box);
+      style = { color: backgroundColor, shape: `${width} x ${height}, ${borderTopLeftRadius}` };
+      known.set(key, style);
+    }
+    return style;
+  };
+}
+
 async function rows() {
   const drawn = [];
+  const styleOf = boxStyles();
   for (let from = 0; from < INBOX.length; from += PAGE) {
     inbox = INBOX.slice(from, from + PAGE);
     useNotificationStore.getState().reset();
@@ -75,14 +94,14 @@ async function rows() {
     await waitFor(() => getButton(`${inbox[0]!.title}: Texto`));
     for (const { type, title } of inbox) {
       const icon = getButton(`${title}: Texto`).querySelector<HTMLElement>('[data-icon]')!;
-      const box = getComputedStyle(icon.parentElement!);
+      const box = styleOf(icon.parentElement!);
       drawn.push({
         type,
         drawing: icon.dataset.icon!,
         size: icon.dataset.size,
         color: toHex(icon.style.color),
-        box: box.backgroundColor,
-        shape: `${box.width} x ${box.height}, ${box.borderTopLeftRadius}`,
+        box: box.color,
+        shape: box.shape,
       });
     }
     await cleanupScreens();
