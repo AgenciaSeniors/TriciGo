@@ -1,4 +1,4 @@
--- Checks of 00853. Each records what does not hold in rehearsal._t_fail. The history of the seven
+-- Checks of 00853. Each records what does not hold in rehearsal._t_fail. The history of the nine
 -- drivers is in scaffold.sql.
 SET client_min_messages = warning;
 
@@ -21,13 +21,10 @@ SELECT rehearsal.rate_is('H2 three accepted of six: the taken and the pending on
 SELECT rehearsal.rate_is('H3 four counted offers are too few', rehearsal.d(3), NULL);
 SELECT rehearsal.rate_is('H4 five counted offers are enough', rehearsal.d(4), 20);
 SELECT rehearsal.rate_is('H5 a driver without offers has no rate', rehearsal.d(5), NULL);
-SELECT rehearsal.rate_is('H6 offers taken back do not count', rehearsal.d(6), NULL);
+SELECT rehearsal.rate_is('H6 the ones the server closed with time left do not count', rehearsal.d(6), NULL);
 SELECT rehearsal.rate_is('H7 an offer another driver took, reopened when that driver was released, does not count', rehearsal.d(7), 100);
-SELECT rehearsal.ok('H8 it is marked as taken back in the history',
-  EXISTS (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(7) AND status = 'expired' AND withdrawn_at = responded_at));
-SELECT rehearsal.rate_is('H9 the ones he let expire before another driver took the ride do count', rehearsal.d(8), 50);
-SELECT rehearsal.ok('H10 and they are not marked',
-  NOT EXISTS (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(8) AND withdrawn_at IS NOT NULL));
+SELECT rehearsal.rate_is('H8 the ones he let expire before another driver took the ride do count, also reopened', rehearsal.d(8), 50);
+SELECT rehearsal.rate_is('H9 a ride taken after his time had run out was let expire', rehearsal.d(9), 71.4);
 
 -- ── New offers, through the triggers ────────────────────────────────────────
 SELECT public.t_driver(20);
@@ -40,38 +37,77 @@ SELECT rehearsal.rate_is('N3 a ride another driver takes leaves the rate as it w
 SELECT rehearsal.ok('N4 the count of offers still has them all',
   (SELECT total_rides_offered FROM public.driver_profiles WHERE id = rehearsal.d(20)) = 19);
 
--- Taken back when he turns on "Solo mensajería" (set_my_cargo_only): one update, status and mark together.
-SELECT public.t_offers(rehearsal.d(20), 'pending', 1);
-UPDATE public.ride_offers SET status = 'expired', withdrawn_at = clock_timestamp()
- WHERE driver_profile_id = rehearsal.d(20) AND status = 'pending';
-SELECT rehearsal.rate_is('N5 an offer taken back leaves the rate as it was (00781)', rehearsal.d(20), 40);
+-- The server closes an offer that still has time, as each function does it.
+CREATE FUNCTION rehearsal.close_live(p_name text, p_set text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM public.t_offers(rehearsal.d(20), 'pending', 1);
+  EXECUTE format('UPDATE public.ride_offers SET %s WHERE driver_profile_id = %L AND status = %L', p_set, rehearsal.d(20), 'pending');
+  PERFORM rehearsal.rate_is(p_name, rehearsal.d(20), 40);
+END $$;
+SELECT rehearsal.close_live('N5 "Solo mensajería" (set_my_cargo_only)', $$status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())$$);
+SELECT rehearsal.close_live('N6 a pause, or a change of vehicle', $$status = 'expired', expires_at = LEAST(expires_at, now())$$);
+SELECT rehearsal.close_live('N7 a raised fare, or support changing the vehicle', $$status = 'expired', expires_at = now() - interval '121 seconds'$$);
+SELECT rehearsal.close_live('N8 the rider cancels', $$status = 'superseded', responded_at = now()$$);
 
--- ── A ride another driver took and then gave back ───────────────────────────
-CREATE TABLE rehearsal.reopened AS
-  SELECT ride_id FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(20) AND status = 'superseded' LIMIT 1;
-SELECT rehearsal.ok('R1 the release reopens the offer', (SELECT public._reopen_ride_offers(ride_id, rehearsal.d(1)) FROM rehearsal.reopened) = 1);
-SELECT rehearsal.rate_is('R2 he did not let it expire', rehearsal.d(20), 40);
-SELECT rehearsal.ok('R3 dispatch can offer it to him again: expired, past the wait and not excluded',
-  (SELECT status = 'expired' AND expires_at < now() - interval '120 seconds' FROM public.ride_offers o JOIN rehearsal.reopened USING (ride_id)
-    WHERE o.driver_profile_id = rehearsal.d(20)));
--- Released a second time: the mark stays.
-SELECT public._reopen_ride_offers(ride_id, rehearsal.d(1)) FROM rehearsal.reopened;
-SELECT rehearsal.ok('R4 a second release does not turn it into his',
-  (SELECT withdrawn_at IS NOT NULL FROM public.ride_offers o JOIN rehearsal.reopened USING (ride_id) WHERE o.driver_profile_id = rehearsal.d(20)));
--- Offered again and this time he lets it expire: now it is his.
-UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 minute'
- WHERE driver_profile_id = rehearsal.d(20) AND ride_id = (SELECT ride_id FROM rehearsal.reopened);
-SELECT rehearsal.ok('R5 offering it again clears the mark',
-  (SELECT withdrawn_at IS NULL FROM public.ride_offers o JOIN rehearsal.reopened USING (ride_id) WHERE o.driver_profile_id = rehearsal.d(20)));
-UPDATE public.ride_offers SET status = 'expired', responded_at = now()
- WHERE driver_profile_id = rehearsal.d(20) AND ride_id = (SELECT ride_id FROM rehearsal.reopened);
-SELECT rehearsal.rate_is('R6 the second time he let it expire himself', rehearsal.d(20), 33.3);
--- An offer that had expired by itself before the other driver took the ride stays his after the release.
-SELECT public.t_driver(21), public.t_offers(rehearsal.d(21), 'accepted', 4);
-SELECT public.t_offers(rehearsal.d(21), 'expired', 1);
-SELECT public._reopen_ride_offers((SELECT ride_id FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(21) AND status = 'expired'), rehearsal.d(1));
-SELECT public.t_offers(rehearsal.d(21), 'accepted', 1);
-SELECT rehearsal.rate_is('R7 one he had let expire before still counts', rehearsal.d(21), 83.3);
+-- ── The same ride, more than once ───────────────────────────────────────────
+-- Four accepted offers and the one each of these checks is about, written as dispatch and the expiry job do.
+CREATE TABLE rehearsal.again (id uuid, ride_id uuid);
+CREATE FUNCTION rehearsal.four_and_one(p_n integer) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM public.t_driver(p_n);
+  PERFORM public.t_offers(rehearsal.d(p_n), 'accepted', 4), public.t_offers(rehearsal.d(p_n), 'pending', 1);
+  DELETE FROM rehearsal.again;
+  INSERT INTO rehearsal.again SELECT id, ride_id FROM public.ride_offers WHERE driver_profile_id = rehearsal.d(p_n) AND status = 'pending';
+END $$;
+CREATE FUNCTION rehearsal.steps(VARIADIC p_steps text[]) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  v_id   uuid := (SELECT id FROM rehearsal.again);
+  v_step text;
+BEGIN
+  FOREACH v_step IN ARRAY p_steps LOOP
+    IF v_step = 'offer' THEN
+      UPDATE public.ride_offers SET status = 'pending', responded_at = NULL, expires_at = now() + interval '1 minute' WHERE id = v_id;
+    ELSIF v_step = 'time out' THEN
+      UPDATE public.ride_offers SET expires_at = now() - interval '1 second' WHERE id = v_id;
+    ELSIF v_step = 'released' THEN
+      PERFORM rehearsal.ok('R0 the release reopens it', public._reopen_ride_offers((SELECT ride_id FROM rehearsal.again), rehearsal.d(1)) = 1);
+    ELSE
+      UPDATE public.ride_offers SET status = v_step, responded_at = now() WHERE id = v_id;
+    END IF;
+  END LOOP;
+END $$;
+
+SELECT rehearsal.four_and_one(21);
+SELECT rehearsal.steps('superseded');
+SELECT rehearsal.rate_is('R1 another driver took it in time: four counted offers', rehearsal.d(21), NULL);
+-- Minutes later, with the first deadline long past.
+SELECT rehearsal.steps('time out', 'released');
+SELECT rehearsal.rate_is('R2 that driver was released, and it is still not his', rehearsal.d(21), NULL);
+SELECT rehearsal.ok('R3 dispatch can offer it to him again: expired and past the wait',
+  (SELECT status = 'expired' AND expires_at < now() - interval '120 seconds' FROM public.ride_offers JOIN rehearsal.again USING (id)));
+SELECT rehearsal.steps('offer', 'superseded', 'released');
+SELECT rehearsal.rate_is('R4 the same again', rehearsal.d(21), NULL);
+SELECT rehearsal.steps('offer', 'time out', 'superseded');
+SELECT rehearsal.rate_is('R5 his time ran out, and another driver took it before the expiry job ran', rehearsal.d(21), 80);
+
+SELECT rehearsal.four_and_one(22);
+SELECT rehearsal.steps('time out', 'expired');
+SELECT rehearsal.rate_is('R6 he let it expire', rehearsal.d(22), 80);
+SELECT rehearsal.steps('offer');
+SELECT rehearsal.rate_is('R7 offered again, it still counts', rehearsal.d(22), 80);
+SELECT rehearsal.steps('superseded');
+SELECT rehearsal.rate_is('R8 another driver taking it now does not undo it', rehearsal.d(22), 80);
+SELECT rehearsal.steps('released', 'offer', 'time out', 'expired');
+SELECT rehearsal.rate_is('R9 let expire twice, it is one ride', rehearsal.d(22), 80);
+SELECT rehearsal.steps('released', 'offer', 'accepted');
+SELECT rehearsal.rate_is('R10 accepted in the end, it counts as accepted', rehearsal.d(22), 100);
+
+-- A raised fare offers it again also to who refused it (raise_ride_fare).
+SELECT rehearsal.four_and_one(23);
+SELECT rehearsal.steps('rejected');
+SELECT rehearsal.rate_is('R11 he refused it', rehearsal.d(23), 80);
+SELECT rehearsal.steps('expired', 'offer', 'superseded');
+SELECT rehearsal.rate_is('R12 offered again with a higher fare and taken by another, the refusal stays', rehearsal.d(23), 80);
 
 -- ── A new profile ───────────────────────────────────────────────────────────
 -- The app creates it as the driver; an admin and a server function can too.

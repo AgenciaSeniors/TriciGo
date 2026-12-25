@@ -32,7 +32,7 @@ rates() { db -c "SELECT string_agg(COALESCE(acceptance_rate::text, '-'), ' ' ORD
 D1=00000000-0000-4000-8000-000000000001  # his phone is not reporting, and his rate changes
 D2=00000000-0000-4000-8000-000000000002  # connected
 D4=00000000-0000-4000-8000-000000000004
-RIGHT="- 50.0 - 20.0 - - 100.0 50.0"
+RIGHT="- 50.0 - 20.0 - - 100.0 50.0 71.4"
 
 # ── Two offers of one driver change at the same time ──
 # Driver 4 has 1 accepted of 5. Two more are accepted by two sessions: the second waits for the profile
@@ -67,27 +67,43 @@ SECONDS=0; migrate "$MIG"; check "X4 busy the whole time: it gives up" "$([ $? -
 check "X5 it does not hold the other profiles for long" "$([ "$SECONDS" -le 3 ] && echo yes || echo "$SECONDS s")" yes
 wait "$holder"
 check "X6 and nothing changed" "$(rates)" "$before"
-check "X7 also not the functions" "$(db -c "SELECT to_regprocedure('public._driver_acceptance_rate(uuid)') IS NULL")" t
+check "X7 also not the functions nor the table" "$(db -c "SELECT to_regprocedure('public._driver_acceptance_rate(uuid)') IS NULL
+  AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.ride_offers'::regclass AND attname = 'not_taken_at')")" t
 
-# An offline driver's profile is busy: a connected one does not wait for the retries.
+# An offline driver's profile is busy: a connected one does not wait for the retries, and neither does a ride.
 fresh; hold 5 "$(touch_row "$D1")"
 migrate "$MIG" & migration=$!
-until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%recalc%')"
+until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE '%DO \$history\$%')"
 sleep 0.3
 check "X13 the heartbeat of a connected driver goes through meanwhile" \
   "$(db -c "SET lock_timeout = '100ms'" -c "$(touch_row $D2) RETURNING 'yes'" 2>&1)" yes
-check "X14 and the migration was still trying" "$(kill -0 "$migration" 2>/dev/null && echo yes)" yes
-wait "$migration"; check "X15 it gives up too" "$([ $? -ne 0 ] && grep -c "were busy the whole time" "$TMP/err")" 1
+check "X14 and he takes a ride" "$(db -c "SET lock_timeout = '100ms'" \
+  -c "UPDATE public.ride_offers SET status = 'accepted' WHERE driver_profile_id = '$D2' AND status = 'pending' RETURNING 'yes'" 2>&1)" yes
+check "X15 and the migration was still trying" "$(kill -0 "$migration" 2>/dev/null && echo yes)" yes
+wait "$migration"; check "X18 it gives up too" "$([ $? -ne 0 ] && grep -c "were busy the whole time" "$TMP/err")" 1
 wait "$holder"
+
+# A ride is being taken when the migration wants the table: the ride goes on, and the migration gives up.
+# The session has changed an offer and needs a profile that the migration has already written.
+fresh
+db -c "SET application_name = 'ride'" -c "BEGIN" -c "SELECT count(*) FROM (SELECT 1 FROM public.ride_offers WHERE driver_profile_id = '$D1' FOR UPDATE) o" \
+   -c "DO \$\$ BEGIN FOR i IN 1..100 LOOP PERFORM pg_stat_clear_snapshot(); EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%history%'); PERFORM pg_sleep(0.02); END LOOP; END \$\$" \
+   -c "UPDATE public.ride_offers SET status = 'expired' WHERE driver_profile_id = '$D1'" -c "COMMIT" >"$TMP/ride" 2>&1 & ride=$!
+until_true "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'ride' AND query LIKE 'DO %')"
+migrate "$MIG"; check "X19 a ride needs a profile it holds: it gives up" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
+wait "$ride"; check "X20 and the ride goes on" "$?" 0
+migrate "$MIG"; check "X21 the next time it runs" "$?" 0
 
 # Something else holds the table: it does not queue in front of everybody.
-fresh; hold 5 "LOCK TABLE public.driver_profiles IN SHARE UPDATE EXCLUSIVE MODE"
-SECONDS=0; migrate "$MIG"; check "X16 the table is busy: it stops" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
-check "X17 within a second" "$([ "$SECONDS" -le 2 ] && echo yes || echo "$SECONDS s")" yes
-wait "$holder"
+for hold_what in "LOCK TABLE public.driver_profiles IN SHARE UPDATE EXCLUSIVE MODE" "SELECT count(*) FROM public.ride_offers"; do
+  fresh; hold 5 "$hold_what"
+  SECONDS=0; migrate "$MIG"; check "X16 $hold_what: it stops" "$([ $? -ne 0 ] && grep -c 'lock timeout' "$TMP/err")" 1
+  check "X17 within a second" "$([ "$SECONDS" -le 2 ] && echo yes || echo "$SECONDS s")" yes
+  wait "$holder"
+done
 
 # ── A body nobody expects ──
-for fn in "tg_ride_offer_refresh_acceptance()" "_reopen_ride_offers(uuid,uuid)" "tg_driver_profiles_protect_insert()"; do
+for fn in "tg_ride_offer_refresh_acceptance()" "tg_driver_profiles_protect_insert()"; do
   fresh
   db -c "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.$fn'::regprocedure), 'BEGIN', E'BEGIN\n  -- changed by someone else'); END \$\$" >/dev/null
   migrate "$MIG"; check "X8 $fn changed meanwhile: it stops" "$([ $? -ne 0 ] && grep -c 'has an unknown body' "$TMP/err")" 1

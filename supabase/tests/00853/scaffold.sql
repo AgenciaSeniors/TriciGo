@@ -103,7 +103,8 @@ SELECT id, CASE WHEN COALESCE(acceptance_rate, 100) < 50 THEN 20 WHEN COALESCE(a
 FROM public.driver_profiles;
 
 -- ── What the drivers had before the migration ───────────────────────────────
--- _offers(n, status) makes n old offers with that status, through the live triggers.
+-- t_offers(driver, status, n) makes n offers with that status, through the live triggers: 'expired' as the
+-- expiry job does it, once their time has run out, and the others with time left.
 CREATE FUNCTION public.t_driver(p_n integer, p_online boolean DEFAULT false) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE v_id uuid := ('00000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid;
 BEGIN
@@ -119,6 +120,9 @@ BEGIN
   FOR i IN 1 .. p_n LOOP
     INSERT INTO public.rides DEFAULT VALUES RETURNING id INTO v_ride;
     INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES (v_ride, p_driver);
+    IF p_status = 'expired' THEN
+      UPDATE public.ride_offers SET expires_at = now() - interval '10 seconds' WHERE ride_id = v_ride AND driver_profile_id = p_driver;
+    END IF;
     IF p_status <> 'pending' THEN
       UPDATE public.ride_offers SET status = p_status, responded_at = now() WHERE ride_id = v_ride AND driver_profile_id = p_driver;
     END IF;
@@ -132,10 +136,14 @@ FROM (SELECT '00000000-0000-4000-8000-000000000002'::uuid AS d) x;
 -- 3: four that count, one short. 4: five that count, one of them accepted.
 SELECT public.t_offers(public.t_driver(3), 'accepted', 4), public.t_offers(public.t_driver(4), 'expired', 4);
 SELECT public.t_offers('00000000-0000-4000-8000-000000000004', 'accepted', 1);
--- 5: never got an offer. 6: five expired, three of them taken back when he turned on "Solo mensajería".
-SELECT public.t_driver(5), public.t_offers(public.t_driver(6), 'expired', 5);
-UPDATE public.ride_offers SET withdrawn_at = now() WHERE id IN (
-  SELECT id FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-4000-8000-000000000006' LIMIT 3);
+-- 5: never got an offer. 6: two expired, and three the server closed with time left (no function that does
+-- it writes responded_at): one of them when he turned on "Solo mensajería".
+SELECT public.t_driver(5), public.t_offers(public.t_driver(6), 'expired', 2);
+SELECT public.t_offers('00000000-0000-4000-8000-000000000006', 'pending', 3);
+UPDATE public.ride_offers SET status = 'expired', expires_at = LEAST(expires_at, now())
+ WHERE driver_profile_id = '00000000-0000-4000-8000-000000000006' AND status = 'pending';
+UPDATE public.ride_offers SET withdrawn_at = now() WHERE id = (
+  SELECT id FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-4000-8000-000000000006' AND responded_at IS NULL LIMIT 1);
 -- 7: five accepted, and one that another driver took and the release of that driver left as expired.
 SELECT public.t_offers(public.t_driver(7), 'accepted', 5), public.t_offers('00000000-0000-4000-8000-000000000007', 'superseded', 1);
 DO $old$
@@ -158,6 +166,16 @@ SELECT ride_id, 'searching', 'accepted', responded_at + interval '3 minutes' FRO
 UPDATE public.ride_transitions t SET to_status = 'canceled', created_at = o.responded_at
   FROM public.ride_offers o WHERE o.ride_id = t.ride_id AND o.id = (
     SELECT id FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-4000-8000-000000000008' AND status = 'expired' LIMIT 1);
+
+-- One of those five was reopened later, with a deadline that is after the time it had been closed.
+UPDATE public.ride_offers SET expires_at = responded_at + interval '10 minutes' WHERE id = (
+  SELECT o.id FROM public.ride_offers o JOIN public.ride_transitions t USING (ride_id)
+   WHERE o.driver_profile_id = '00000000-0000-4000-8000-000000000008' AND t.to_status = 'accepted' LIMIT 1);
+-- 9: five accepted, and five rides another driver took: three with time left, and two when his time had
+-- run out and the expiry job had not run yet.
+SELECT public.t_offers(public.t_driver(9), 'accepted', 5), public.t_offers('00000000-0000-4000-8000-000000000009', 'superseded', 5);
+UPDATE public.ride_offers SET expires_at = responded_at - interval '20 seconds' WHERE id IN (
+  SELECT id FROM public.ride_offers WHERE driver_profile_id = '00000000-0000-4000-8000-000000000009' AND status = 'superseded' LIMIT 2);
 
 DO $md5$
 DECLARE r record;
