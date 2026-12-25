@@ -36,6 +36,8 @@ vi.mock('react-native', () => {
 let serverAnswers = true;
 /** The server takes the request and never says anything. */
 let serverHangs = false;
+/** How long the server takes, in ms. */
+let serverTakes = 200;
 /** Checks of the connection: how many went out, how many are out, and the most at the same time. */
 const checks = { sent: 0, out: 0, most: 0 };
 /** The time Android and our server take to answer. */
@@ -62,6 +64,7 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
     Object.assign(phone, { isConnected: true, isInternetReachable: true });
     serverAnswers = true;
     serverHangs = false;
+    serverTakes = 200;
     Object.assign(checks, { sent: 0, out: 0, most: 0 });
     vi.stubGlobal('fetch', vi.fn((_url: string, { signal }: { signal: AbortSignal }) => new Promise((answer, fail) => {
       checks.sent += 1;
@@ -79,7 +82,7 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
       setTimeout(() => end(() => {
         if (serverAnswers) answer({ status: 200 });
         else fail(new TypeError('Network request failed'));
-      }), 200);
+      }), serverTakes);
     })));
   });
   afterEach(() => {
@@ -169,12 +172,35 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
     const others = setInterval(() => recheckConnectivity(true), 5_000);
     await vi.advanceTimersByTimeAsync(21_000);
     expect(heard).toEqual([false]);
-    // It was hanging, and the connection came back: a new check does not wait for that one.
+    // The one on its way still hangs until its 15 seconds; the next one goes out at once.
     serverHangs = false;
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(15_300);
     expect(heard).toEqual([false, true]);
     expect(checks.most).toBe(1);
     clearInterval(others);
+  });
+
+  // Codex, offline-one-queue-v7 (B1): each question 5 seconds later canceled the check that was
+  // about to answer. 13 checks in a minute, 11 of them canceled, and never back.
+  it('comes back on a slow connection, while the app keeps asking', async () => {
+    const { heard, recheckConnectivity, getDriverOnlineStatus } = await start();
+    serverAnswers = false;
+    recheckConnectivity(true);
+    await flush();
+    expect(heard).toEqual([false]);
+    serverAnswers = true;
+    serverTakes = 7_000;
+    Object.assign(checks, { sent: 0, most: 0 });
+    const others = setInterval(() => recheckConnectivity(true), 5_000);
+    // The next check goes out 5 seconds after the one that failed, and takes 7.
+    await vi.advanceTimersByTimeAsync(12_300);
+    expect(heard).toEqual([false, true]);
+    expect(checks).toMatchObject({ sent: 1, most: 1 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    clearInterval(others);
+    expect(getDriverOnlineStatus()).toBe(true);
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
   });
 
   it('with nothing asking again it is back within 15 seconds, also after a check that hangs', async () => {

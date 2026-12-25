@@ -23,10 +23,11 @@ vi.mock('@react-native-community/netinfo', () => import('../../../../../node_mod
 it('Android saying there is internet is not TriciGo answering', { timeout: 30_000 }, async () => {
   vi.useFakeTimers();
   let serverAnswers = false;
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    if (!serverAnswers) throw new TypeError('Network request failed');
-    return { status: 200 };
-  }));
+  let serverTakes = 0;
+  vi.stubGlobal('fetch', vi.fn((_url: string, { signal }: { signal: AbortSignal }) => new Promise((answer, fail) => {
+    signal.addEventListener('abort', () => fail(new Error('Aborted')));
+    setTimeout(() => (serverAnswers ? answer({ status: 200 }) : fail(new TypeError('Network request failed'))), serverTakes);
+  })));
   NetInfo.configure(netInfoReachabilityConfig('https://test.supabase.co', 'pk')!);
   const heard: boolean[] = [];
   let online = true;
@@ -42,8 +43,22 @@ it('Android saying there is internet is not TriciGo answering', { timeout: 30_00
   expect(heard).toEqual([false]);
 
   serverAnswers = true;
-  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.advanceTimersByTimeAsync(5_100);
   expect(heard).toEqual([false, true]);
+
+  // Offline again, and back on a slow connection: asking every 5 seconds does not cancel the check
+  // that is about to answer (Codex, offline-one-queue-v7, B1).
+  serverAnswers = false;
+  void NetInfo.refresh();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(heard).toEqual([false, true, false]);
+  serverAnswers = true;
+  serverTakes = 7_000;
+  for (let i = 0; i < 6; i++) {
+    void NetInfo.refresh();
+    await vi.advanceTimersByTimeAsync(5_000);
+  }
+  expect(heard).toEqual([false, true, false, true]);
 
   stop();
   vi.useRealTimers();

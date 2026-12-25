@@ -10,7 +10,7 @@ diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachab
  
    constructor(
      configuration: Types.NetInfoConfiguration,
-@@ -42,7 +44,25 @@
+@@ -42,7 +44,20 @@
      this._listener(this._isInternetReachable);
    };
  
@@ -19,25 +19,20 @@ diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachab
 +    expectsConnection: boolean | null,
 +    sameNetwork = false,
 +  ): void => {
-+    // TriciGo (TG-334): asked again with a check on its way, that check answers.
-+    // Started over each time, one that hangs never got to its timeout, and the
-+    // app never knew it was offline. Offline, the next one is at most a short
-+    // timeout after the last, and one that says nothing by then gives way.
-+    const waited = Math.abs(Date.now() - this._checkStartedAt);
-+    const isComing =
-+      this._currentInternetReachabilityCheckHandler !== null ||
-+      (this._lastCheckFailed && this._currentTimeoutHandle !== null);
-+    const isLate =
-+      this._lastCheckFailed &&
-+      waited >= this._configuration.reachabilityShortTimeout;
-+    if (sameNetwork && expectsConnection && isComing && !isLate) {
++    // TriciGo (TG-334): asked again on the same network, the check on its way
++    // answers, or reaches its own timeout. Started over each time, one that is
++    // slow or hangs never got to its end, and the app stayed with the last answer.
++    // After one that failed, the next one is already timed.
++    const isOnItsWay = this._currentInternetReachabilityCheckHandler !== null;
++    const isTimed = this._lastCheckFailed && this._currentTimeoutHandle !== null;
++    if (sameNetwork && expectsConnection && (isOnItsWay || isTimed)) {
 +      return;
 +    }
 +
      // Cancel any pending check
      if (this._currentInternetReachabilityCheckHandler !== null) {
        this._currentInternetReachabilityCheckHandler.cancel();
-@@ -61,16 +81,41 @@
+@@ -61,16 +76,41 @@
          this._setIsInternetReachable(null);
        }
        // Start a network request to check for internet
@@ -81,7 +76,7 @@ diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachab
  
      const responsePromise = fetch(this._configuration.reachabilityUrl, {
        headers: this._configuration.reachabilityHeaders,
-@@ -92,7 +137,11 @@
+@@ -92,7 +132,11 @@
      // eslint-disable-next-line @typescript-eslint/no-empty-function
      let cancel: () => void = (): void => {};
      const cancelPromise = new Promise<Response>((_, reject): void => {
@@ -94,7 +89,7 @@ diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachab
      });
  
      const promise = Promise.race([
-@@ -103,30 +152,12 @@
+@@ -103,30 +147,12 @@
        .then((response): Promise<boolean> => {
          return this._configuration.reachabilityTest(response);
        })
@@ -128,7 +123,7 @@ diff --git a/src/internal/internetReachability.ts b/src/internal/internetReachab
        })
        // Clear request timeout and propagate any errors
        .then(
-@@ -145,14 +176,17 @@
+@@ -145,14 +171,17 @@
      };
    };
  
