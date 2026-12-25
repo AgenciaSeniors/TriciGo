@@ -268,8 +268,8 @@
     "too_far_cta": "El viaje es demasiado largo",
     "no_room_cta": "No caben todos",
     "no_room_moto": "En moto cabe 1 persona. Elige otro vehículo.",
-    "no_room_triciclo": "En triciclo caben 3 personas. Elige otro vehículo.",
-    "no_room_any": "Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.",
+    "no_room_auto": "En auto caben 4 personas. Elige otro vehículo.",
+    "no_room_any": "Ningún vehículo lleva a más de 6 personas. Baja el número de pasajeros.",
     "too_close_hint": "Para ver los precios, elige un destino a más de {{meters}} m de la recogida.",
     "request_delivery": "Solicitar envío",
     "out_of_area_title": "Fuera del área de servicio",
@@ -950,7 +950,7 @@
   },
 
   "service_desc": {
-    "triciclo_basico": "Hasta 3 personas",
+    "triciclo_basico": "Hasta 6 personas",
     "moto_standard": "Rápido",
     "moto_deportiva": "Exclusiva",
     "auto_standard": "Cómodo",

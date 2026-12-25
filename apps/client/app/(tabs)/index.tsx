@@ -108,7 +108,7 @@ import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { decideDefaultService, defaultSelectionState, fitsPassengers, noRoomReason, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, MAX_SEATS, noRoomReason, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
 import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
@@ -150,7 +150,7 @@ const WEB_SERVICES: {
   slug: ServiceTypeSlug;
   img: any;
 }[] = [
-  { nameKey: 'service_type.triciclo_basico', defaultName: 'Triciclo', descKey: 'service_desc.triciclo_basico', defaultDesc: 'Hasta 3 personas', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
+  { nameKey: 'service_type.triciclo_basico', defaultName: 'Triciclo', descKey: 'service_desc.triciclo_basico', defaultDesc: 'Hasta 6 personas', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
   { nameKey: 'service_type.moto_standard', defaultName: 'Moto', descKey: 'service_desc.moto_standard', defaultDesc: 'Rápido', slug: 'moto_standard', img: require('../../assets/vehicles/selection/moto.png') },
   { nameKey: 'service_type.moto_deportiva', defaultName: 'Moto Deportiva', descKey: 'service_desc.moto_deportiva', defaultDesc: 'Exclusiva', slug: 'moto_deportiva', img: require('../../assets/vehicles/selection/moto_deportiva.png') },
   // TODO: dedicated side-view almendrón asset pending. Using selection/auto.png
@@ -3730,7 +3730,7 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   moto_standard: { defaultLabel: 'Moto', defaultDesc: 'Rápido', maxPax: 1, slug: 'moto_standard' },
   moto_deportiva: { defaultLabel: 'Moto Deportiva', defaultDesc: 'Exclusiva', maxPax: 1, slug: 'moto_deportiva' },
   // TG-106: what it is, not "Económico" (it costs more than the moto for the same trip).
-  triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
+  triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 6 personas', maxPax: 6, slug: 'triciclo_basico' },
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
   mensajeria: { defaultLabel: 'Mensajería', defaultDesc: 'Paquetes', maxPax: 0, slug: 'mensajeria' },
@@ -4154,16 +4154,18 @@ function SelectingView({ openPicker }: {
     ? Math.round(selectedEstimate.estimated_fare_trc * (netCup / grossCup))
     : selectedEstimate?.estimated_fare_trc;
 
-  // "Compartir viaje" toggle. When enabling sharing on a tricycle, clamp the
-  // passenger count into the nested stepper's range (1–3) so the single visible
-  // control never shows an out-of-range value carried over from another service.
+  // More people than a shared trip takes (up to 6 fit in a triciclo, 00861): sharing is not
+  // offered, and one turned on before the group grew goes off. The count is never lowered.
+  const canShare = (draft.passengerCount || 1) <= shareMaxOccupied;
+  useEffect(() => {
+    if (draft.shareRide && !canShare) setShareRide(false);
+  }, [draft.shareRide, canShare, setShareRide]);
+
+  // "Compartir viaje" toggle.
   const handleShareRideToggle = (val: boolean) => {
     // Only the Triciclo is shared: turning it on chooses it, or a new price could change the vehicle.
     if (val) setServiceType(draft.serviceType);
     setShareRide(val);
-    if (val && draft.serviceType === 'triciclo_basico' && (draft.passengerCount || 1) > shareMaxOccupied) {
-      setPassengerCount(shareMaxOccupied);
-    }
   };
 
   // TG-106: the vehicle selected before the rider taps one: the last one used,
@@ -4518,7 +4520,7 @@ function SelectingView({ openPicker }: {
   const keptSizes = useRef<KeptSizes>({}).current;
   // In the place of an amount: a price that failed is not on its way.
   const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
-  const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
+  const offersSharing = draft.serviceType === 'triciclo_basico' && canShare && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
   const walletShort =
@@ -4575,9 +4577,9 @@ function SelectingView({ openPicker }: {
   const noRoom = ctaState.kind === 'no_room' ? noRoomReason(draft.serviceType, draft.passengerCount || 1) : null;
   const fareProblem = noRoom
     ? noRoom === 'any'
-      ? t('ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' })
-      : noRoom === 'triciclo'
-      ? t('ride.no_room_triciclo', { defaultValue: 'En triciclo caben 3 personas. Elige otro vehículo.' })
+      ? t('ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 6 personas. Baja el número de pasajeros.' })
+      : noRoom === 'auto'
+      ? t('ride.no_room_auto', { defaultValue: 'En auto caben 4 personas. Elige otro vehículo.' })
       : t('ride.no_room_moto', { defaultValue: 'En moto cabe 1 persona. Elige otro vehículo.' })
     : ctaState.kind === 'too_far'
     ? t(tooFar === 'stops' ? 'common:errors.ride_too_far_stops' : 'common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
@@ -5267,7 +5269,7 @@ function SelectingView({ openPicker }: {
                     <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>−</Text>
                   </Pressable>
                   <Text variant="body" style={{ fontWeight: '700', minWidth: 20, textAlign: 'center' }}>{draft.passengerCount || 1}</Text>
-                  <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(6, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
+                  <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(MAX_SEATS, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>+</Text>
                   </Pressable>
                 </View>
