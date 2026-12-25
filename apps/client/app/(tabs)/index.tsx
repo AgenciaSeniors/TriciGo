@@ -3381,7 +3381,7 @@ function IdleView({ online }: { online: boolean }) {
                     case 'book':
                       // '/(tabs)?service=mensajeria' → preselect mensajería;
                       // plain '/(tabs)' → normal trip (don't inherit a stuck mode).
-                      if (action.service) setServiceType(action.service);
+                      if (action.service) { useRideStore.getState().setCorporateAccount(null); setServiceType(action.service); }
                       else resetServiceSelection();
                       setFlowStep('selecting');
                       break;
@@ -3603,6 +3603,7 @@ function IdleView({ online }: { online: boolean }) {
                 // button just opened SelectingView with whatever serviceType was
                 // left over (e.g. a previous mensajería order). Now the tapped
                 // slug is the source of truth.
+                useRideStore.getState().setCorporateAccount(null); // a company is chosen on each trip (TG-486)
                 setServiceType(slug);
                 setFlowStep('selecting');
               }}
@@ -3936,17 +3937,17 @@ function SelectingView({ openPicker, backFromMap, companies }: {
   );
   const { predictions } = useDestinationPredictions(userCenterLatLng);
   const payer = draft.corporateAccount;
-  const motoReplacementForGuest = useRideStore((s) => !!s.motoReplacement?.guestRequired);
-  // Read again when the rider comes back, and when a company said no: what it allows may have changed.
+  const forSomeoneElse = useRideStore((s) => !!s.draft.guest || !!s.motoReplacement?.guestRequired);
+  // Read again when the rider comes back, chooses a company, or one says no: what it allows may have changed.
   const refetchCompanies = companies.refetch;
   useRefreshOnFocus(refetchCompanies);
   const corporateRefusal = useRideStore((s) => s.corporateRefusal);
   const corporatePilotIds = useRideStore((s) => s.corporatePilotIds);
-  useEffect(() => { if (corporateRefusal) refetchCompanies(); }, [corporateRefusal, refetchCompanies]);
   // Only the administrators of a company may read its balance. For anyone else the server says it when
   // they ask for the ride.
   const [payerBalance, setPayerBalance] = useState<{ accountId: string; free: number } | null>(null);
   const payerId = payer?.id;
+  useEffect(() => { if (payerId) refetchCompanies(); }, [payerId, corporateRefusal, refetchCompanies]);
   const refetchPayerBalance = useCallback(() => {
     if (!payerId) return;
     corporateService.readFreeBalance(payerId).then((free) => {
@@ -4708,15 +4709,15 @@ function SelectingView({ openPicker, backFromMap, companies }: {
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
   // TG-486: the company that pays may not pay this ride. It is said here, before the request. The kind
-  // of ride does not wait for its price. A tap that failed (no connection) says why first, unless the
-  // company would only say no again.
+  // of ride does not wait for its price. What does not turn the button off gives way to what does: a tap
+  // that failed (no connection), and the package not written yet.
   const payerSays = online && !tooClose && !fareProblem
     ? corporatePayerProblem({
       payer, accounts: companies.accounts, loaded: companies.loaded, pilotIds: corporatePilotIds, refusal: corporateRefusal, balance: payerBalance,
-      ride: { serviceType: selectedFareSlug(draft), isDelivery, fareCup: grossCup, at: draft.scheduledAt?.getTime() ?? serverNowMs() },
+      ride: { serviceType: selectedFareSlug(draft), isDelivery, fareCup: grossCup, discounted: totalDiscountCup > 0, at: draft.scheduledAt?.getTime() ?? serverNowMs() },
     }, t)
     : null;
-  const payerProblem = payerSays?.blocks || !error ? payerSays : null;
+  const payerProblem = payerSays?.blocks || (!error && ctaState.kind !== 'complete_delivery') ? payerSays : null;
 
   return (
     <View ref={rootRef} style={{ flex: 1 }} onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}>
@@ -5448,7 +5449,7 @@ function SelectingView({ openPicker, backFromMap, companies }: {
             )}
 
             {/* TG-486: a company never pays the ride of another person. */}
-            {!motoReplacementForGuest && <PayerChoice accounts={companies.accounts} />}
+            {!forSomeoneElse && <PayerChoice accounts={companies.accounts} />}
 
             {/* How the rider pays, when the ride is theirs. */}
             {!payer && (<>
@@ -6111,6 +6112,9 @@ function SearchingView() {
           />
         );
       })()}
+      {activeRide?.payment_method === 'corporate' && (
+        <Text variant="caption" style={{ marginTop: -4, marginBottom: 8, textAlign: 'center', fontWeight: '600' }}>{t('corporate.paid_by_company')}</Text>
+      )}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}

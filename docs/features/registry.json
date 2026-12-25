@@ -99,6 +99,7 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/index.tsx",
         "apps/client/app/profile/corporate.tsx",
         "apps/driver/app/profile/corporate.tsx",
         "apps/web/src/app/profile/corporate/page.tsx",

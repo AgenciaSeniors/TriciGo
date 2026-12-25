@@ -49,8 +49,9 @@ export function corporatePayerProblem(
     refusal: { accountId: string; code: string; fareCup: number } | null;
     /** What the company's wallet has, when this person may read it (only its administrators do). */
     balance: { accountId: string; free: number } | null;
-    /** `serviceType`: the vehicle, also for a delivery. `at`: when the ride is for. */
-    ride: { serviceType: string; isDelivery: boolean; fareCup: number; at: number };
+    /** `serviceType`: the vehicle, also for a delivery. `at`: when the ride is for. `fareCup`: the whole
+     *  price, which is what the company's limits are about. `discounted`: the button shows less. */
+    ride: { serviceType: string; isDelivery: boolean; fareCup: number; discounted: boolean; at: number };
   },
   t: TFunction,
 ): PayerProblem | null {
@@ -61,7 +62,7 @@ export function corporatePayerProblem(
   const account = accounts.find((a) => a.id === payer.id);
   if (loaded && !account) return { text: t('rider:corporate.refusal_unavailable', { company }), blocks: true };
 
-  const fare = formatCUP(ride.fareCup);
+  const fare = ride.discounted ? t('rider:corporate.fare_before_discount', { amount: formatCUP(ride.fareCup) }) : formatCUP(ride.fareCup);
   if (account) {
     const kinds = () => corporateAllowedKinds(account.allowed_service_types)
       .map((kind) => t(`rider:service_type.${kind}`, { defaultValue: kind })).join(', ');
@@ -89,8 +90,10 @@ export function corporatePayerProblem(
 
   // The company may have been topped up since, so these do not turn the button off: the tap asks the server.
   const said = refusal?.accountId === payer.id && refusal.fareCup === ride.fareCup ? corporateRefusalKind(refusal.code) : null;
-  if (said === 'balance' || (balance?.accountId === payer.id && ride.fareCup > balance.free)) {
-    return { text: t('rider:corporate.refusal_balance', { company }), blocks: false };
+  // Whoever may read the balance is the one who can top it up.
+  const free = balance?.accountId === payer.id ? balance.free : null;
+  if (said === 'balance' || (free !== null && ride.fareCup > free)) {
+    return { text: free === null ? t('rider:corporate.refusal_balance', { company }) : t('rider:corporate.refusal_balance_admin', { company }), blocks: false };
   }
   if (said === 'budget') return { text: t('rider:corporate.refusal_budget_in_use', { company }), blocks: false };
   if (said === 'unavailable') return { text: t('rider:corporate.refusal_unavailable', { company }), blocks: false };

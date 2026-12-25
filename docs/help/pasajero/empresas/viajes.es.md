@@ -1,12 +1,13 @@
 ---
 {
   "title": "Pedir una cuenta de empresa y viajar a su cargo",
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "audience": "pasajero",
   "features": [
     "corporate"
   ],
   "screens": [
+    "apps/client/app/(tabs)/index.tsx",
     "apps/client/app/profile/corporate.tsx",
     "apps/web/src/app/profile/corporate/page.tsx",
     "apps/web/src/app/empresas/page.tsx",
@@ -34,4 +35,6 @@ La empresa paga con un saldo que se recarga antes. Si administras la cuenta, abr
 
 Para que otra persona viaje a cuenta de la empresa, usa **Empleados** → **Agregar empleado**. Esa persona ya debe tener una cuenta de TriciGo con su teléfono confirmado.
 
-Para pedir un viaje a cuenta de la empresa, usa [la web](https://tricigo.com/book). Cuando aparezca el precio, busca **Cobrar a** y toca el nombre de la empresa. En la app todavía no existe esa opción.
+Para pedir un viaje a cuenta de la empresa, marca la recogida y el destino en la app de pasajero o en [la web](https://tricigo.com/book). Cuando aparezca el precio, busca **Cobrar a** y toca el nombre de la empresa. Si no ves esa opción en la app, actualízala.
+
+Cada viaje empieza a tu cargo: elige la empresa cada vez. En la app, si la empresa no paga ese viaje, el motivo aparece junto al botón de pedir. Un código de promoción no vale para un viaje que paga la empresa.

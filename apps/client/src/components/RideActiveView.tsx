@@ -1596,13 +1596,17 @@ export function RideActiveView() {
               ? formatTRC(activeRide.estimated_fare_trc)
               : formatCUP(activeRide.estimated_fare_cup ?? 0))
           : null;
+        const byCompany = activeRide.payment_method === 'corporate' ? t('corporate.paid_by_company') : null;
         return (
           <View
             className="flex-row justify-between items-center mb-6 px-2"
             accessible={true}
-            accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: fareDisplay })}
+            accessibilityLabel={[t('a11y.fare_amount', { ns: 'common', amount: fareDisplay }), byCompany].filter(Boolean).join('. ')}
           >
-            <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text variant="bodySmall" color="secondary">{t('ride.estimated_fare')}</Text>
+              {byCompany && <Text variant="caption" color="secondary" style={{ fontWeight: '600' }}>{byCompany}</Text>}
+            </View>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
               {fareOriginalDisplay ? (
                 <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>

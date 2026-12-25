@@ -10,7 +10,7 @@ const company = (limits: Partial<CorporateAccount> = {}) => ({
 type Input = Parameters<typeof corporatePayerProblem>[0];
 const problem = (input: Partial<Input> = {}) => corporatePayerProblem({
   payer: { id: 'hostal', name: 'Hostal Vista' }, accounts: [company()], loaded: true, pilotIds: [], refusal: null, balance: null,
-  ride: { serviceType: 'triciclo_basico', isDelivery: false, fareCup: 1250, at: Date.now() }, ...input,
+  ride: { serviceType: 'triciclo_basico', isDelivery: false, fareCup: 1250, discounted: false, at: Date.now() }, ...input,
 }, t);
 const refused = (code: string, more: Partial<NonNullable<Input['refusal']>> = {}) => ({ accountId: 'hostal', code, fareCup: 1250, ...more });
 
@@ -32,7 +32,9 @@ describe('why a company would not pay the ride', () => {
   });
 
   it('the balance is the one of that company, and exactly the price is enough', () => {
-    expect(problem({ balance: { accountId: 'hostal', free: 1249 } })?.text).toBe('rider:corporate.refusal_balance');
+    // Whoever may read it is told where to top up, also when it was the server who said no.
+    expect(problem({ balance: { accountId: 'hostal', free: 1249 } })?.text).toBe('rider:corporate.refusal_balance_admin');
+    expect(problem({ balance: { accountId: 'hostal', free: 9000 }, refusal: refused('CORPORATE_INSUFFICIENT_BALANCE') })?.text).toBe('rider:corporate.refusal_balance_admin');
     expect(problem({ balance: { accountId: 'hostal', free: 1250 } })).toBeNull();
     expect(problem({ balance: { accountId: 'taller', free: 0 } })).toBeNull();
   });

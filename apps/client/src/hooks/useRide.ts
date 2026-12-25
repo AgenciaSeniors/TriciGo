@@ -522,13 +522,15 @@ export function useRideActions() {
     // And who pays it: a ride confirmed for a company must not go out once the sheet says the rider
     // pays it, nor the other way round (TG-486).
     const confirmationChanged = () => {
-      const { scheduledAt: now, corporateAccount, paymentMethod } = useRideStore.getState().draft;
-      const payerChanged = corporateAccount?.id !== d.corporateAccount?.id || paymentMethod !== d.paymentMethod;
+      const { draft: { scheduledAt: now, corporateAccount }, flowStep } = useRideStore.getState();
+      const payerChanged = corporateAccount?.id !== d.corporateAccount?.id;
       if (!payerChanged && (now ? now.getTime() : null) === scheduleIdentity) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       if (payerChanged) {
-        const changed = i18next.t('rider:corporate.payer_changed', { defaultValue: 'Cambiaste el pago del viaje. Revisa y confirma de nuevo.' });
+        // The sheet was closed, or the account: there is nothing to confirm again.
+        if (flowStep !== 'selecting') return true;
+        const changed = i18next.t('rider:corporate.payer_changed', { defaultValue: 'Cambiaste quién paga el viaje. Revisa y confirma de nuevo.' });
         setError(changed);
         Toast.show({ type: 'info', text1: changed });
         return true;
@@ -845,7 +847,14 @@ export function useRideActions() {
         return;
       }
 
-      // The next booking starts paid by the rider, whichever way this ride ends (TG-486).
+      // The payer was changed after the request left: the ride is paid as it was asked for, and the
+      // sheet said something else (TG-486).
+      if (useRideStore.getState().draft.corporateAccount?.id !== d.corporateAccount?.id) {
+        Toast.show({ type: 'info', text1: d.corporateAccount
+          ? i18next.t('rider:corporate.left_company', { company: d.corporateAccount.name, defaultValue: 'El viaje ya había salido a cuenta de {{company}}.' })
+          : i18next.t('rider:corporate.left_rider', { defaultValue: 'El viaje ya había salido a tu cargo.' }) });
+      }
+      // The next booking starts paid by the rider, whichever way this ride ends.
       useRideStore.getState().setCorporateAccount(null);
       setActiveRide(ride);
       const store = useRideStore.getState();

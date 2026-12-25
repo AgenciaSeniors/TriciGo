@@ -29,6 +29,7 @@ const RIDER = {
   level: 'bronce', is_active: true, email: null, avatar_url: null,
 } as const;
 const PROMO = '44444444-4444-4444-8444-444444444444';
+const CHANGED = 'Cambiaste quién paga el viaje. Revisa y confirma de nuevo.';
 const PAID_BY_ME = 'Solicitar viaje Triciclo · 1,250 CUP';
 const NO_LIMITS = {
   status: 'approved', created_by: '99999999-9999-4999-8999-999999999999', per_ride_cap_trc: 0, monthly_budget_trc: 0, current_month_spent: 0,
@@ -70,6 +71,9 @@ beforeEach(async () => {
     json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]));
   backend.onPath('/rest/v1/rpc/lookup_nearest_poi_ranked', () => json([]));
   backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json({ code: '42501', message: 'not an admin of the company' }, { status: 403 }));
+  backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([{
+    vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 60, max_width_cm: 40, max_height_cm: 40, accepted_categories: ['paquete_pequeno'], available_count: 1,
+  }]));
   backend.onPath('/rest/v1/rpc/validate_promo_code', (req) =>
     json({ valid: true, promotion_id: PROMO, code: (req.body as { p_code: string }).p_code, type: 'percentage', discount_amount: 125 }));
   backend.onPath('/rest/v1/service_type_configs', (req) => {
@@ -89,8 +93,8 @@ beforeEach(async () => {
   });
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
+  useRideStore.setState({ guestRidesEnabled: false, trackingRideSlots: false, corporatePilotIds: [], defaultPaymentMethod: 'cash' });
   store().resetAll();
-  useRideStore.setState({ guestRidesEnabled: false, trackingRideSlots: false, corporatePilotIds: [], corporateRefusal: null, defaultPaymentMethod: 'cash' });
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
@@ -179,6 +183,13 @@ describe('who pays the ride', { timeout: 30_000 }, () => {
     expect(inserts()[0]!.body).toMatchObject({ payment_method: 'tricicoin', corporate_account_id: null });
   });
 
+  it('a service of the home starts a trip the rider pays', async () => {
+    store().setCorporateAccount({ id: 'left', name: 'Hostal Vista' });
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/^Moto(?! Deportiva)/)));
+    expect(store().draft).toMatchObject({ corporateAccount: null, paymentMethod: 'cash', serviceType: 'moto_standard' });
+  });
+
   it('the next booking is paid by the rider, whichever way the one before ended', async () => {
     companies.push(company('Hostal Vista'));
     useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
@@ -186,6 +197,8 @@ describe('who pays the ride', { timeout: 30_000 }, () => {
     await pay('Hostal Vista');
     await ask();
     await waitFor(() => expect(store().activeRide).not.toBeNull());
+    // While it looks for a driver it still says who pays.
+    await waitFor(() => getByText('Lo paga tu empresa'));
     expect(store().draft).toMatchObject({ corporateAccount: null, paymentMethod: 'cash' });
     await act(async () => { store().dismissRide(store().activeRide!.id); });
     await waitFor(() => getByText('¿A dónde vamos hoy?'));
@@ -271,10 +284,33 @@ describe('why the company would not pay, before asking', { timeout: 30_000 }, ()
     backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json([{ available: 1500, held: 400 }]));
     await open();
     await pay('Hostal Vista');
-    await waitFor(() => expect(reason()).toBe('Hostal Vista no tiene saldo para este viaje. Pídele a su administrador que recargue.'));
+    await waitFor(() => expect(reason()).toBe('Hostal Vista no tiene saldo para este viaje. Puedes recargar en Perfil, Corporativo.'));
     expect(isDisabled(requestButton())).toBe(false);
+    await settled();
     await ask();
     await waitFor(() => expect(inserts()).toHaveLength(1));
+  });
+
+  it('a package not written yet is what turns the button off, so that is what is said', async () => {
+    companies.push(company('Hostal Vista'));
+    backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json([{ available: 0, held: 0 }]));
+    await open();
+    await pay('Hostal Vista');
+    await waitFor(() => expect(reason()).toContain('no tiene saldo'));
+    await press(getButton(/^Mensajería/));
+    await press(await waitFor(() => getButton('Moto')));
+    await waitFor(() => expect(screenText()).toContain('Completa los datos del envío: qué envías'));
+    expect(reason()).toBeNull();
+    expect(payerLine()).toBe('Cobro a cuenta de Hostal Vista');
+  });
+
+  it('with a discount, it says that the company looks at the price before it', async () => {
+    companies.push(company('Hostal Vista', { per_ride_cap_trc: 1100 }));
+    await open();
+    await pay('Hostal Vista');
+    expect(reason()).toBe('El viaje cuesta 1,250 CUP y Hostal Vista paga hasta 1,100 CUP por viaje.');
+    await act(async () => { store().setShareRide(true); });
+    await waitFor(() => expect(reason()).toBe('El viaje cuesta 1,250 CUP antes del descuento y Hostal Vista paga hasta 1,100 CUP por viaje.'));
   });
 
   it('without a price, the button tries again: a company that would not pay does not turn it off', async () => {
@@ -295,6 +331,13 @@ describe('why the company would not pay, before asking', { timeout: 30_000 }, ()
     await act(async () => { useRideStore.setState({ motoReplacement: { guestRequired: true, pausedBooking: null } }); });
     expect(queryAllButtons('Hostal Vista')).toHaveLength(0);
     getButton('Efectivo');
+
+    // Nor once the rider writes who it is for: choosing the company erased it, and the ride went out for the rider.
+    await act(async () => { useRideStore.setState({ motoReplacement: null, guestRidesEnabled: true }); });
+    getButton('Hostal Vista');
+    await press(getButton('Para otra persona'));
+    expect(store().draft.guest).not.toBeNull();
+    expect(queryAllButtons('Hostal Vista')).toHaveLength(0);
   });
 
   it('Moto Deportiva is locked, and says why', async () => {
@@ -345,9 +388,6 @@ describe('the server says no', { timeout: 30_000 }, () => {
 
   it('a delivery is charged to the company too, and says no the same way', async () => {
     companies.push(company('Hostal Vista', { allowed_service_types: ['mensajeria'] }));
-    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([{
-      vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 60, max_width_cm: 40, max_height_cm: 40, accepted_categories: ['paquete_pequeno'], available_count: 1,
-    }]));
     const sent = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
       json({ code: 'P0001', hint: null, details: 'corporate_insufficient_balance', message: 'La empresa no tiene saldo suficiente…' }, { status: 400 }));
@@ -355,9 +395,8 @@ describe('the server says no', { timeout: 30_000 }, () => {
     await pay('Hostal Vista');
     expect(reason()).toBe('Hostal Vista no paga viajes en Triciclo. Paga: Mensajería.');
     await press(getButton(/^Mensajería/));
-    await waitFor(() => getByText('Datos del envío'));
+    await press(await waitFor(() => getButton('Moto')));
     expect(reason()).toBeNull();
-    await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
     await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
@@ -424,7 +463,7 @@ describe('who pays changes while the ride is being asked for', { timeout: 30_000
     await asking.reached();
     await press(getButton(after));
     await asking.release();
-    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Cambiaste el pago del viaje. Revisa y confirma de nuevo.' })));
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: CHANGED })));
     expect(inserts()).toHaveLength(0);
 
     await settled();
@@ -432,6 +471,52 @@ describe('who pays changes while the ride is being asked for', { timeout: 30_000
     await waitFor(() => expect(inserts()).toHaveLength(1));
     const payer = companies.find((c) => c.name === after);
     expect(inserts()[0]!.body).toMatchObject({ payment_method: payer ? 'corporate' : 'cash', corporate_account_id: payer?.id ?? null });
+  });
+
+  it.each([
+    ['the company', 'Hostal Vista', 'Personal', 'El viaje ya había salido a cuenta de Hostal Vista.'],
+    ['the rider', 'Personal', 'Hostal Vista', 'El viaje ya había salido a tu cargo.'],
+  ])('once it left, it is paid by %s and the rider is told', async (_name, before, after, said) => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await waitFor(() => getButton('Hostal Vista'));
+    if (before !== 'Personal') await pay(before);
+    const saving = hold('/rest/v1/rides', (req) => (req.method !== 'POST' ? emptyRestResponse(req)
+      : json({ ...(req.body as object), id: '33333333-3333-4333-8333-333333333331', created_at: new Date().toISOString() }, { status: 201 })));
+    await ask();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await press(getButton(after));
+    await saving.release();
+    await waitFor(() => expect(store().activeRide).not.toBeNull());
+    expect(store().activeRide).toMatchObject({ payment_method: before === 'Personal' ? 'cash' : 'corporate' });
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: said }));
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('the sheet closed meanwhile sends nothing, and says nothing: there is nothing to confirm', async () => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await pay('Hostal Vista');
+    const asking = hold('/auth/v1/user', whoIsAsking);
+    await ask();
+    await asking.reached();
+    await act(async () => { store().resetDraft(); store().setFlowStep('idle'); });
+    await asking.release();
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    expect(inserts()).toHaveLength(0);
+    expect(store().error).toBeNull();
+    expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ text1: CHANGED }));
+  });
+
+  it('the default of Settings that arrives after the tap does not stop a ride the rider pays', async () => {
+    await open();
+    const asking = hold('/auth/v1/user', whoIsAsking);
+    await ask();
+    await asking.reached();
+    await act(async () => { store().applyDefaultPaymentMethod('tricicoin'); });
+    await asking.release();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ payment_method: 'cash', corporate_account_id: null });
   });
 
   it('a refusal of the company before is not said of the one there is now', async () => {
@@ -453,7 +538,7 @@ describe('who pays changes while the ride is being asked for', { timeout: 30_000
 
   it.each([
     ['has nothing', 0, 90_000, null],
-    ['has plenty', 90_000, 0, 'Taller Sol no tiene saldo para este viaje. Pídele a su administrador que recargue.'],
+    ['has plenty', 90_000, 0, 'Taller Sol no tiene saldo para este viaje. Puedes recargar en Perfil, Corporativo.'],
   ])('nor the balance of the company before, when it %s and its answer comes last', async (_name, before, now, text) => {
     companies.push(company('Hostal Vista'));
     companies.push(company('Taller Sol'));
@@ -540,6 +625,31 @@ describe('the list of companies', { timeout: 30_000 }, () => {
     companies.push(company('Hostal Vista'));
     await back();
     await waitFor(() => getButton('Hostal Vista'));
+  });
+
+  it('is asked for again until it answers', async () => {
+    let reads = 0;
+    companies.push(company('Hostal Vista'));
+    backend.onPath('/rest/v1/corporate_employees', (req) => {
+      reads += 1;
+      if (reads === 1) throw new TypeError('Network request failed');
+      return restRowsResponse(req, companies.map((c) => ({ corporate_account_id: c.id, corporate_accounts: c })));
+    });
+    await open();
+    expect(screenText()).not.toContain('Cobrar a');
+    await waitFor(() => getButton('Hostal Vista'), 6000);
+  });
+
+  it('is read again when the rider chooses a company: its limits may have changed', async () => {
+    companies.push(company('Hostal Vista', { per_ride_cap_trc: 1000 }));
+    await open();
+    await pay('Hostal Vista');
+    expect(isDisabled(requestButton())).toBe(true);
+    companies[0]!.per_ride_cap_trc = 0;
+    await pay('Personal');
+    await pay('Hostal Vista');
+    await waitFor(() => expect(isDisabled(requestButton())).toBe(false));
+    expect(reason()).toBeNull();
   });
 
   it('an older answer does not win', async () => {

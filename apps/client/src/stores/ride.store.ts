@@ -1138,7 +1138,6 @@ export const useRideStore = create<RideState>((set, get) => {
       promoResult: null,
       signupPromo: null,
       corporateRefusal: null,
-      corporatePilotIds: [],
 
       splits: [],
       prefetchedPickup: null,

@@ -61,13 +61,13 @@ describe('who pays the booking', () => {
     expect(payer()).toEqual([null, 'tricicoin']);
   });
 
-  it('what was said about one company goes with it, and another account knows nothing of it', () => {
+  it('what was said about one company goes with it, and that it books on its own page stays known', () => {
     store().setCorporateAccount(HOSTAL);
     store().setCorporateRefusal({ accountId: 'hostal', code: 'CORPORATE_PILOT_ONLY', fareCup: 1250 });
     store().setCorporateAccount(TALLER);
     expect(store().corporateRefusal).toBeNull();
-    expect(store().corporatePilotIds).toEqual(['hostal']);
+    // "Listo" and a cancel reset the store too: the company was asked again on every ride.
     store().resetAll();
-    expect(store().corporatePilotIds).toEqual([]);
+    expect(store().corporatePilotIds).toEqual(['hostal']);
   });
 });

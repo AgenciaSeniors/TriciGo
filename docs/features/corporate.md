@@ -48,10 +48,23 @@ it, in the rider app and in the web profile, to send the request again.
 
 ## Paying a ride from the company
 
-Only web `/book` lets the rider choose who pays ("Cobrar a"). The app has
-no control that sets the company on a ride. A company ride is prepaid:
-the company balance has to cover the estimate, counting the rides already
-in progress (00625).
+The booking sheet of the rider app (`PayerChoice`, TG-486) and web `/book` let
+whoever works for an approved company choose who pays ("Cobrar a"). Every
+trip starts paid by the rider. A company ride is prepaid: the company
+balance has to cover the estimate, counting the rides already in progress
+(00625).
+
+`corporateRideRefusal` (`@tricigo/utils`) is the one rule for why a company
+would not pay by its own limits: kind of ride, cap, month and hours (Cuba's,
+at the time the ride is for; the server does not check them). `createRide`
+asks it, and so does the app, which writes the reason by the button before
+the request (`corporatePayerProblem`). Only the server knows the balance
+and what the rides under way take of the month
+(`tg_rides_validate_corporate`), so for those the tap asks it.
+
+```sh
+(cd apps/client && ../../node_modules/.bin/vitest run --project screens corporatePayer.screen)
+```
 
 ## Role checks
 
