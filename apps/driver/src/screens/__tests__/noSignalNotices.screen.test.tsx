@@ -379,9 +379,10 @@ describe.each(['es', 'en', 'pt'] as const)('the header pill in %s: off shift, on
     expect(name, `home.${state} in ${lang}`).toBeTruthy();
     return name;
   };
-  /** The sheet has its own status pill; the header's is the one that is a live region with a name. */
+  /** The sheet has its own status pill; the header's is the one that is a live region named after a state. */
   const pill = () => {
-    const found = document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]');
+    const names = (['online', 'offline', 'reconnecting'] as const).map(nameOf);
+    const found = [...document.querySelectorAll<HTMLElement>('[aria-live="polite"][aria-label]')].filter((el) => names.includes(el.getAttribute('aria-label')!));
     expect(found).toHaveLength(1);
     return found[0]!;
   };
