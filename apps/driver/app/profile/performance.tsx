@@ -8,13 +8,14 @@
  *   - Headline cards (acceptance, cancellation, completion, rating,
  *     avg response time, total rides). Mirrors the data already
  *     surfaced on the earnings tab but consolidated.
- *   - Two 30-day sparklines (acceptance %, cancellation %).
+ *   - Two 30-day sparklines (acceptance %, cancellation %). The acceptance
+ *     one reads the offers (get_driver_acceptance_trend, 00853), not rides.
  *   - Soft alerts when:
  *       * cancellation_rate > 15% (policy threshold) — "Tu cancelación
  *         subió esta semana — ¿algo cambió?"
- *       * acceptance_rate dropped > 15% relative to previous week
+ *       * the acceptance of the last 7 days fell more than 15 points
  *
- * Tolerates missing trend data (00260 not applied to prod) — sparklines
+ * Tolerates missing trend data (00260, 00853 not applied to prod) — sparklines
  * just hide and the headline cards keep working from the snapshot.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,11 +34,14 @@ import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
+import { useDriverAcceptanceTrend } from '@/hooks/useDriverAcceptanceTrend';
 import { useDriverPerformanceTrend } from '@/hooks/useDriverPerformanceTrend';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { acceptanceBars, weeklyAcceptanceDrop } from '@/utils/acceptanceTrend';
 
 interface DriverStatsSnapshot {
-  acceptanceRate: number;
+  /** null: too few offers to tell (00853). */
+  acceptanceRate: number | null;
   cancellationRate: number;
   completionRate: number;
   totalRidesOffered: number;
@@ -64,21 +68,22 @@ const SPARKLINE_BAR_GAP = 2;
 
 /**
  * Tiny inline sparkline. Receives an array of values (0..1 normalized
- * already by the caller) and renders accent-colored bars. Avoids
- * pulling in a chart library for a 7-day-or-30-day series.
+ * already by the caller; null leaves the day empty) and renders
+ * accent-colored bars. Avoids pulling in a chart library for a
+ * 7-day-or-30-day series.
  */
 function Sparkline({
   values,
   color,
 }: {
-  values: number[];
+  values: (number | null)[];
   color: string;
 }) {
   if (values.length === 0) return null;
   return (
     <View style={[styles.sparklineRow, { height: SPARKLINE_HEIGHT }]}>
       {values.map((v, i) => {
-        const clamped = Math.max(0, Math.min(1, v));
+        const clamped = Math.max(0, Math.min(1, v ?? 0));
         return (
           <View
             key={i}
@@ -86,7 +91,7 @@ function Sparkline({
               flex: 1,
               marginRight: i === values.length - 1 ? 0 : SPARKLINE_BAR_GAP,
               height: Math.max(2, clamped * SPARKLINE_HEIGHT),
-              backgroundColor: color,
+              backgroundColor: v == null ? 'transparent' : color,
               borderTopLeftRadius: 2,
               borderTopRightRadius: 2,
               alignSelf: 'flex-end',
@@ -170,6 +175,7 @@ export default function PerformanceScreen() {
     driverId,
     days: 30,
   });
+  const acceptanceDays = useDriverAcceptanceTrend(driverId);
 
   const refetchSnapshot = useCallback(() => {
     if (!driverId) return;
@@ -204,13 +210,8 @@ export default function PerformanceScreen() {
   // foreground (a just-completed ride recomputes these).
   useRefreshOnFocus(refetchSnapshot);
 
-  const acceptanceSeries = useMemo(() => {
-    return trend.map((d) => {
-      const total = d.accepted_count + d.canceled_count;
-      if (total === 0) return 0;
-      return d.accepted_count / total;
-    });
-  }, [trend]);
+  const acceptanceSeries = useMemo(() => acceptanceBars(acceptanceDays), [acceptanceDays]);
+  const acceptanceDrop = useMemo(() => weeklyAcceptanceDrop(acceptanceDays), [acceptanceDays]);
 
   const cancellationSeries = useMemo(() => {
     return trend.map((d) => {
@@ -219,32 +220,6 @@ export default function PerformanceScreen() {
       return d.canceled_count / total;
     });
   }, [trend]);
-
-  // Last-7-day average for the alert comparison
-  const last7AcceptanceAvg = useMemo(() => {
-    const slice = acceptanceSeries.slice(-7);
-    if (slice.length === 0) return null;
-    return slice.reduce((a, b) => a + b, 0) / slice.length;
-  }, [acceptanceSeries]);
-
-  const prev7AcceptanceAvg = useMemo(() => {
-    const slice = acceptanceSeries.slice(-14, -7);
-    if (slice.length === 0) return null;
-    return slice.reduce((a, b) => a + b, 0) / slice.length;
-  }, [acceptanceSeries]);
-
-  // Acceptance dropped > 15% week-over-week?
-  const acceptanceDropAlert = useMemo(() => {
-    if (last7AcceptanceAvg == null || prev7AcceptanceAvg == null) return null;
-    if (prev7AcceptanceAvg < 0.05) return null; // base too low to compare
-    const delta = last7AcceptanceAvg - prev7AcceptanceAvg;
-    if (delta < -0.15) {
-      return {
-        deltaPct: Math.round(delta * 100),
-      };
-    }
-    return null;
-  }, [last7AcceptanceAvg, prev7AcceptanceAvg]);
 
   if (!driverId) {
     return (
@@ -357,19 +332,19 @@ export default function PerformanceScreen() {
           </Card>
         )}
 
-        {acceptanceDropAlert && !cancellationOverPolicy && (
+        {acceptanceDrop != null && !cancellationOverPolicy && (
           <Card variant="outlined" padding="md" style={styles.alertCard}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
               <Ionicons name="trending-down-outline" size={18} color={midnightEmber.state.info} style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
                 <RNText style={[styles.alertTitle, { color: midnightEmber.state.info }]}>
                   {t('performance.alert_acceptance_title', {
-                    pct: Math.abs(acceptanceDropAlert.deltaPct),
+                    points: acceptanceDrop,
                   })}
                 </RNText>
                 <RNText style={styles.alertBody}>
                   {t('performance.alert_acceptance_body', {
-                    defaultValue: '¿Algo cambió? Aceptar más viajes mejora tu posición en el matching.',
+                    defaultValue: 'Es la comparación con la semana anterior. No cuentan los viajes que tomó otro conductor.',
                   })}
                 </RNText>
               </View>
@@ -382,8 +357,10 @@ export default function PerformanceScreen() {
           <View style={styles.cardRow}>
             <MetricCard
               label={t('performance.acceptance_label', { defaultValue: 'Aceptación' })}
-              value={`${Math.round(snapshot.acceptanceRate * 100)}%`}
-              hint={t('performance.acceptance_hint', { defaultValue: 'Últimos viajes ofrecidos' })}
+              value={snapshot.acceptanceRate != null ? `${Math.round(snapshot.acceptanceRate * 100)}%` : '—'}
+              hint={snapshot.acceptanceRate != null
+                ? t('performance.acceptance_hint', { defaultValue: 'Sin los viajes que tomó otro conductor' })
+                : t('performance.acceptance_hint_few', { defaultValue: 'Aún son pocas ofertas para calcularla' })}
             />
             <MetricCard
               label={t('performance.cancellation_label', { defaultValue: 'Cancelaciones' })}
@@ -423,22 +400,22 @@ export default function PerformanceScreen() {
           </View>
         </View>
 
-        {/* Sparklines — only when we have a non-empty trend */}
+        {/* Sparklines — each one only with something to draw */}
+        {acceptanceSeries.some((v) => v != null) && (
+          <Card variant="surface" padding="md" style={{ marginTop: 16 }}>
+            <RNText style={styles.trendLabel}>
+              {t('performance.trend_acceptance', { defaultValue: 'Aceptación · 30 días' })}
+            </RNText>
+            <Sparkline values={acceptanceSeries} color={midnightEmber.accent[500]} />
+          </Card>
+        )}
         {trend.length > 0 && (
-          <>
-            <Card variant="surface" padding="md" style={{ marginTop: 16 }}>
-              <RNText style={styles.trendLabel}>
-                {t('performance.trend_acceptance', { defaultValue: 'Aceptación · 30 días' })}
-              </RNText>
-              <Sparkline values={acceptanceSeries} color={midnightEmber.accent[500]} />
-            </Card>
-            <Card variant="surface" padding="md" style={{ marginTop: 12 }}>
-              <RNText style={styles.trendLabel}>
-                {t('performance.trend_cancellation', { defaultValue: 'Cancelación · 30 días' })}
-              </RNText>
-              <Sparkline values={cancellationSeries} color={midnightEmber.state.warning} />
-            </Card>
-          </>
+          <Card variant="surface" padding="md" style={{ marginTop: 12 }}>
+            <RNText style={styles.trendLabel}>
+              {t('performance.trend_cancellation', { defaultValue: 'Cancelación · 30 días' })}
+            </RNText>
+            <Sparkline values={cancellationSeries} color={midnightEmber.state.warning} />
+          </Card>
         )}
 
         {trend.length === 0 && !loadingTrend && (

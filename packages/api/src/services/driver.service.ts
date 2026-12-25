@@ -9,6 +9,7 @@ import type {
   DriverMatchPreferences,
   DriverDocument,
   DriverPeakHourCell,
+  DriverAcceptanceTrendDay,
   DriverPerformanceTrendDay,
   DriverActiveWorkSession,
   DriverWorkAdherenceDay,
@@ -1666,7 +1667,7 @@ export const driverService = {
    * weekly/monthly ride counts, avg response time, rating, and match score.
    */
   async getDriverStats(driverId: string): Promise<{
-    acceptanceRate: number;
+    acceptanceRate: number | null;
     cancellationRate: number;
     completionRate: number;
     totalRidesOffered: number;
@@ -1775,10 +1776,11 @@ export const driverService = {
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
-      // percentage (0-100, default 100.0). Other rate fields below are
-      // computed as decimals (0-1). Normalize everything to decimal here
-      // so the UI can uniformly multiply by 100 once for display.
-      acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
+      // percentage (0-100). Other rate fields below are computed as
+      // decimals (0-1). Normalize everything to decimal here so the UI can
+      // uniformly multiply by 100 once for display. NULL is "too few offers
+      // to tell" (00853), not 0 %.
+      acceptanceRate: profile.acceptance_rate == null ? null : profile.acceptance_rate / 100,
       cancellationRate,
       completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
@@ -1847,6 +1849,23 @@ export const driverService = {
       throw error;
     }
     return (data as DriverPerformanceTrendDay[] | null) ?? [];
+  },
+
+  /**
+   * The offers a driver answered or let expire, day by day (00853): "Aceptación · 30 días" of his
+   * performance page. One row per day. Empty while the function is not in the database.
+   */
+  async getAcceptanceTrend(driverId: string, days = 30): Promise<DriverAcceptanceTrendDay[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_driver_acceptance_trend', {
+      p_driver_id: driverId,
+      p_days: days,
+    });
+    if (error) {
+      if (error.code === 'PGRST202') return [];
+      throw error;
+    }
+    return (data as DriverAcceptanceTrendDay[] | null) ?? [];
   },
 
   /**
