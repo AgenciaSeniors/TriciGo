@@ -7,6 +7,7 @@
 import type {
   CorporateAccount,
   CorporateEmployee,
+  CorporateEmployeeRole,
   CorporateEmployeeWithUser,
   CorporateRide,
   CorporateBillingSummary,
@@ -18,13 +19,16 @@ import {
   corporateAllowsRide,
   corporateRequestCommentTooLong,
   corporateRideKind,
+  cubaTimeZone,
+  havanaLocalToUtcIso,
   logger,
 } from '@tricigo/utils';
-import { readPage, type PanelPageResult } from '../pagination';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
+import { postgrestQuote } from './_search';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
 
@@ -91,6 +95,9 @@ export interface CorporateRequestReceipt {
   name: string | null;
 }
 
+/** Rows asked for at once: the server gives 1,000 at most and does not say when it cut the answer. */
+const ROWS_PAGE = 1000;
+
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
 }
@@ -99,23 +106,147 @@ function isMissingFunctionError(error: { code?: string; message?: string }): boo
  * Every employee row of the company, active and former, newest first, with
  * each user's name and phone, through get_corporate_employees (00624): users
  * is own-or-admin, so a direct users(...) embed hides everyone else's name
- * from a company admin. Returns null when the function is not there yet or
- * the caller is not an admin of the company; callers then read what RLS lets
- * them see.
+ * from a company admin. Read in parts until they are all here: with more than
+ * 1,000, the oldest ones had no name in the invoice. Returns null when the
+ * function is not there yet or the caller is not an admin of the company;
+ * callers then read what RLS lets them see.
  */
 async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('get_corporate_employees', { p_account_id: accountId });
-  if (error) {
-    if (isMissingFunctionError(error) || error.code === '42501') return null;
-    throw error;
+  const listed: EmployeeRow[] = [];
+  for (let last: EmployeeRow | undefined; ;) {
+    let query = getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count: 'exact' });
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.lt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    // The order of the function: after the last one, not from a position.
+    const { data, count, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(ROWS_PAGE);
+    if (error) {
+      // Only before the first part: later it is another session, and what was read is not the whole list.
+      if (!last && (isMissingFunctionError(error) || error.code === '42501')) return null;
+      throw error;
+    }
+    const part = (data ?? []) as EmployeeRow[];
+    listed.push(...part);
+    // Those left from here, this part included.
+    if (Number.isInteger(count) ? part.length >= count! : part.length < ROWS_PAGE) break;
+    // Without a name, a ride would say "Sin nombre" of somebody who has one.
+    if (part.length === 0) throw new AppError('No pudimos leer a todos los empleados. Inténtalo de nuevo.', 'CORPORATE_EMPLOYEES_INCOMPLETE', 400);
+    last = part.at(-1);
   }
-  return ((data ?? []) as Array<CorporateEmployee & { full_name: string | null; phone: string | null }>).map(
-    ({ full_name, phone, ...employee }) => ({
-      ...employee,
-      users: { full_name: full_name ?? '', phone: phone ?? '' },
-    }),
-  );
+  return listed.map(withUser);
+}
+
+/**
+ * The person of an employee row. added_by points to users too, and PostgREST
+ * refuses an embed that does not say which of the two it is (PGRST201).
+ */
+const ITS_USER = 'users!corporate_employees_user_id_fkey(full_name, phone)';
+
+/** A row of get_corporate_employees. */
+type EmployeeRow = CorporateEmployee & { full_name: string | null; phone: string | null };
+
+const withUser = ({ full_name, phone, ...employee }: EmployeeRow): CorporateEmployeeWithUser => ({
+  ...employee,
+  users: { full_name: full_name ?? '', phone: phone ?? '' },
+});
+
+/**
+ * Who is in the company now, for a query that says which part it wants (TG-444).
+ * The server filters, orders and cuts: listCompanyEmployees brings everybody,
+ * former staff too.
+ */
+const currentEmployees = (accountId: string, count?: 'exact') =>
+  getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count }).eq('is_active', true);
+
+/**
+ * Who is behind each ride of a company, former employees included: they may
+ * have rides. The report and the invoice share it (TG-17): the invoice read
+ * users(...) itself, which RLS limits to one's own row, so its PDF said
+ * "Sin nombre" for everybody but the admin who made it.
+ */
+export async function readEmployeeNames(accountId: string): Promise<Map<string, { name: string; phone: string }>> {
+  let employees: Array<{ user_id: string; users: { full_name: string; phone: string } | null }> | null =
+    await listCompanyEmployees(accountId);
+  if (!employees) {
+    const { data, error } = await getSupabaseClient()
+      .from('corporate_employees')
+      .select(`user_id, ${ITS_USER}`)
+      .eq('corporate_account_id', accountId);
+    if (error) throw error;
+    employees = (data ?? []) as unknown as Array<{ user_id: string; users: { full_name: string; phone: string } | null }>;
+  }
+  return new Map(employees.map((e) => [e.user_id, { name: e.users?.full_name || NO_NAME, phone: e.users?.phone || '' }]));
+}
+
+/** What the report and the invoice call someone whose name nobody has. */
+export const NO_NAME = 'Sin nombre';
+
+/**
+ * A month in Cuba, from its first instant to the first one of the next month,
+ * which is not in it: from another country the browser's month starts at
+ * another hour. The server keeps microseconds, so "until the last millisecond"
+ * left out a ride of the last one, in this month and in the next.
+ */
+export function cubaMonthRange(year: number, month: number): { start: string; next: string } {
+  const first = (y: number, m: number) => havanaLocalToUtcIso(`${y}-${String(m).padStart(2, '0')}-01T00:00`);
+  return { start: first(year, month), next: month === 12 ? first(year + 1, 1) : first(year, month + 1) };
+}
+
+/** The month it is now in Cuba. */
+function cubaMonthNow(): [year: number, month: number] {
+  const now = new Date();
+  const [year, month] = now.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(now) }).split('-').map(Number);
+  return [year!, month!];
+}
+
+/** One ride charged to a company. */
+type MonthRide = Pick<CorporateRide, 'id' | 'ride_id' | 'employee_user_id' | 'fare_trc' | 'created_at'>;
+
+/**
+ * Every ride of a company in a month of Cuba, oldest first: what its report and
+ * its invoice add up. Read in parts until they are as many as the server counts.
+ * If they cannot be, it throws: a total made from the part that arrived would
+ * look like a real, smaller one.
+ */
+export async function readMonthRides(accountId: string, year: number, month: number): Promise<MonthRide[]> {
+  const { start, next } = cubaMonthRange(year, month);
+  const rides = new Map<string, MonthRide>();
+  /** Those of the month when it started. Without the session of before, the next part is empty and says 0. */
+  let expected = 0;
+  for (let last: MonthRide | undefined; ;) {
+    let query = getSupabaseClient()
+      .from('corporate_rides')
+      .select('id, ride_id, employee_user_id, fare_trc, created_at', { count: 'exact' })
+      .eq('corporate_account_id', accountId)
+      .gte('created_at', start)
+      .lt('created_at', next);
+    // After the last one, not from a position: a ride charged meanwhile moves the positions.
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.gt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    const { data, count, error } = await query
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(ROWS_PAGE);
+    if (error) throw error;
+    const part = (data ?? []) as MonthRide[];
+    // Those left from here, this part included. -1: the server did not count them (null, or NaN for "0-9/*").
+    const left = Number.isInteger(count) ? count! : -1;
+    if (!last) expected = left;
+    for (const ride of part) rides.set(ride.id, ride);
+    const wasLast = left >= 0 && part.length >= left;
+    if (wasLast && rides.size >= expected) return [...rides.values()];
+    if (wasLast || left < 0 || part.length === 0) {
+      // 400, as the other sentences of this file for the person: a 502 would show a generic one.
+      throw new AppError('No pudimos leer todos los viajes del mes. Inténtalo de nuevo.', 'CORPORATE_MONTH_INCOMPLETE', 400);
+    }
+    last = part.at(-1);
+  }
 }
 
 export const corporateService = {
@@ -356,15 +487,17 @@ export const corporateService = {
     userPhone: string,
     role: 'admin' | 'employee',
     addedBy: string,
-  ): Promise<CorporateEmployee> {
+  ): Promise<CorporateEmployeeWithUser> {
     const supabase = getSupabaseClient();
 
     // The account that confirmed this number by SMS (00599). users is
     // own-or-admin, so reading users.phone from here never found anyone.
     const { data: found, error: findError } = await supabase.rpc('find_user_by_phone', { p_phone: userPhone });
     if (findError) throw findError;
-    const user = (Array.isArray(found) ? found[0] : found) as { id?: string } | null | undefined;
+    const user = (Array.isArray(found) ? found[0] : found) as { id?: string; full_name?: string | null; phone?: string | null } | null | undefined;
     if (!user?.id) throw new Error('USER_NOT_FOUND');
+    // The list shows them at once, without reading it again.
+    const users = { full_name: user.full_name ?? '', phone: user.phone || userPhone };
 
     const { data, error } = await supabase
       .from('corporate_employees')
@@ -376,7 +509,7 @@ export const corporateService = {
       })
       .select()
       .single();
-    if (!error) return data as CorporateEmployee;
+    if (!error) return { ...(data as CorporateEmployee), users };
     if (error.code !== '23505') throw error;
 
     // A removed employee keeps their row, so the key answers for them too:
@@ -391,7 +524,7 @@ export const corporateService = {
       .maybeSingle();
     if (formerError) throw corporateServerRejection(formerError) ?? formerError;
     if (!former) throw new Error('EMPLOYEE_ALREADY_EXISTS');
-    return former as CorporateEmployee;
+    return { ...(former as CorporateEmployee), users };
   },
 
   async removeEmployee(accountId: string, userId: string): Promise<void> {
@@ -428,13 +561,43 @@ export const corporateService = {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('corporate_employees')
-      .select('*, users(full_name, phone)')
+      .select(`*, ${ITS_USER}`)
       .eq('corporate_account_id', accountId)
       .eq('is_active', true)
       .order('created_at', { ascending: false })
       .range(page * pageSize, (page + 1) * pageSize - 1);
     if (error) throw error;
     return (data ?? []) as CorporateEmployeeWithUser[];
+  },
+
+  /**
+   * The newest `limit` people of the company and how many it has, in one answer
+   * (TG-444). `role` is the one of who asks: the function answers only to who
+   * manages the company, and RLS leaves an employee their own row.
+   */
+  async readEmployees(accountId: string, limit: number, role: CorporateEmployeeRole): Promise<{ rows: CorporateEmployeeWithUser[]; total: number }> {
+    const rows: CorporateEmployeeWithUser[] = [];
+    // More than one round only past max_rows.
+    for (;;) {
+      const query = role === 'admin'
+        ? currentEmployees(accountId, 'exact')
+        : getSupabaseClient().from('corporate_employees').select(`*, ${ITS_USER}`, { count: 'exact' })
+          .eq('corporate_account_id', accountId).eq('is_active', true);
+      const { data, count, error } = await query
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(rows.length, limit - 1);
+      if (error) throw error;
+      const part = (data ?? []) as unknown[];
+      rows.push(...(role === 'admin' ? (part as EmployeeRow[]).map(withUser) : part as CorporateEmployeeWithUser[]));
+      const total = count ?? rows.length;
+      if (part.length === 0 || rows.length >= Math.min(limit, total)) return { rows, total };
+    }
+  },
+
+  /** The same people by pages, for the panel; getAccountEmployeeCount says how many there are. */
+  async getEmployeesPage(accountId: string, options: PanelPageOptions<unknown>): Promise<PanelPageResult<CorporateEmployeeWithUser>> {
+    return readPage(currentEmployees(accountId), options, ['created_at'], (row) => withUser(row as unknown as EmployeeRow));
   },
 
   async getEmployeeRole(
@@ -563,21 +726,15 @@ export const corporateService = {
     return (data ?? []) as CorporateRide[];
   },
 
+  /**
+   * This month in Cuba, with the same rides as its report and its invoice.
+   * Throws when they cannot be read: "0 viajes" and a whole budget left would
+   * look like a fact.
+   */
   async getBillingSummary(accountId: string): Promise<CorporateBillingSummary> {
-    const supabase = getSupabaseClient();
-
-    // Get current month rides
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
-    const { data: rides } = await supabase
-      .from('corporate_rides')
-      .select('fare_trc')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', monthStart);
-
-    const totalRides = rides?.length ?? 0;
-    const totalSpent = (rides ?? []).reduce((sum: number, r: { fare_trc: number }) => sum + r.fare_trc, 0);
+    const rides = await readMonthRides(accountId, ...cubaMonthNow());
+    const totalRides = rides.length;
+    const totalSpent = rides.reduce((sum, r) => sum + r.fare_trc, 0);
 
     // Get budget
     const account = await this.getAccount(accountId);
@@ -599,47 +756,14 @@ export const corporateService = {
     year?: number,
     month?: number,
   ): Promise<EmployeeReport[]> {
-    const supabase = getSupabaseClient();
+    const [thisYear, thisMonth] = cubaMonthNow();
+    const rides = await readMonthRides(accountId, year ?? thisYear, month ?? thisMonth);
 
-    // Determine date range
-    const now = new Date();
-    const y = year ?? now.getFullYear();
-    const m = month ?? now.getMonth() + 1;
-    const start = new Date(y, m - 1, 1).toISOString();
-    const end = new Date(y, m, 0, 23, 59, 59).toISOString();
-
-    // Fetch corporate rides for the period with employee info
-    const { data: rides, error } = await supabase
-      .from('corporate_rides')
-      .select('employee_user_id, fare_trc, created_at')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', start)
-      .lte('created_at', end);
-    if (error) throw error;
-
-    // Employee names, former employees included (they may have rides)
-    let employees: Array<{ user_id: string; users: { full_name: string; phone: string } | null }> | null =
-      await listCompanyEmployees(accountId);
-    if (!employees) {
-      const { data } = await supabase
-        .from('corporate_employees')
-        .select('user_id, users(full_name, phone)')
-        .eq('corporate_account_id', accountId);
-      employees = (data ?? []) as unknown as typeof employees;
-    }
-
-    const empMap = new Map<string, { name: string; phone: string }>();
-    for (const emp of employees ?? []) {
-      const u = emp.users;
-      empMap.set(emp.user_id, {
-        name: u?.full_name || 'Sin nombre',
-        phone: u?.phone || '',
-      });
-    }
+    const empMap = await readEmployeeNames(accountId);
 
     // Aggregate by employee
     const grouped = new Map<string, { total: number; count: number; lastAt: string | null }>();
-    for (const ride of rides ?? []) {
+    for (const ride of rides) {
       const uid = ride.employee_user_id;
       const existing = grouped.get(uid);
       if (existing) {
@@ -656,7 +780,7 @@ export const corporateService = {
     // Build report sorted by total spent descending
     const report: EmployeeReport[] = [];
     for (const [uid, agg] of grouped.entries()) {
-      const info = empMap.get(uid) ?? { name: uid, phone: '' };
+      const info = empMap.get(uid) ?? { name: NO_NAME, phone: '' };
       report.push({
         user_id: uid,
         name: info.name,
@@ -681,15 +805,13 @@ export const corporateService = {
     return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
 
-  async getAccountEmployeeCount(accountId: string): Promise<number> {
-    const supabase = getSupabaseClient();
-    const { count, error } = await supabase
+  /** How many people are in the company now. null: it could not be read, and is never shown as 0. */
+  async getAccountEmployeeCount(accountId: string, signal?: AbortSignal): Promise<number | null> {
+    return exactTotal(() => getSupabaseClient()
       .from('corporate_employees')
-      .select('id', { count: 'exact', head: true })
+      .select('id', exactHead)
       .eq('corporate_account_id', accountId)
-      .eq('is_active', true);
-    if (error) return 0;
-    return count ?? 0;
+      .eq('is_active', true), signal);
   },
 
   /**
@@ -857,9 +979,15 @@ export const corporateService = {
    * is_fleet_owner (00418/00434), so an account with either one is skipped.
    * Without the row check a pending fleet showed here as a client request in
    * review, and a rejected one offered the client form to send it again.
-   * Returns null when a lookup fails; both screens treat that as no request.
+   * Returns null also when a lookup fails: the app treats that as no request.
+   * The web reads readRequestStatus, to say that it could not know (TG-17).
    */
   async getRequestStatus(userId: string): Promise<CorporateAccount | null> {
+    return corporateService.readRequestStatus(userId).catch(() => null);
+  },
+
+  /** The same, but it throws when it could not be read: that is not "no request" (TG-17). */
+  async readRequestStatus(userId: string): Promise<CorporateAccount | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('corporate_accounts')
@@ -868,14 +996,11 @@ export const corporateService = {
       .eq('is_fleet_owner', false)
       .order('created_at', { ascending: false })
       .order('id', { ascending: true });
-    if (error) return null;
+    if (error) throw error;
     const accounts = (data ?? []) as CorporateAccount[];
     if (accounts.length === 0) return null;
 
-    const withFleet = await fleetService
-      .getAccountIdsWithFleet(accounts.map((a) => a.id))
-      .catch(() => null);
-    if (!withFleet) return null;
+    const withFleet = await fleetService.getAccountIdsWithFleet(accounts.map((a) => a.id));
     return accounts.find((a) => !withFleet.has(a.id)) ?? null;
   },
 

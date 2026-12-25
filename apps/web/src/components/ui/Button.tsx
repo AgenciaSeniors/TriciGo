@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
 import Link from 'next/link';
+import { Icon, type IconName } from './Icon';
 import styles from './ui.module.css';
 
 /** primary: the one thing to do on the page. secondary: everything else. danger: ends or removes something. */
@@ -48,13 +49,34 @@ export function Button({ look, small, wide, busy, onClick, type = 'button', chil
   );
 }
 
+/** A button that is only a drawing. `label` says what it does and to what. */
+export function IconButton({ icon, label, busy, onClick }: { icon: IconName; label: string; busy?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={styles.iconButton}
+      aria-label={label}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      onClick={() => { if (!busy) onClick(); }}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
 /**
  * A link that looks like a button: it goes somewhere. An anchor of the page
  * stays a plain link, so the keyboard goes on from where the page scrolled to.
  */
-export function ButtonLink({ href, look, small, wide, children }: Look & { href: string; children: ReactNode }) {
+export function ButtonLink({ href, look, small, wide, newTab, children }: Look & {
+  href: string;
+  /** Opens another tab. Only for an address outside the site. */
+  newTab?: boolean;
+  children: ReactNode;
+}) {
   const props = { href, className: classes({ look, small, wide }), style: fit(small) };
   return href.startsWith('/')
     ? <Link {...props}>{children}</Link>
-    : <a {...props}>{children}</a>;
+    : <a {...props} {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>;
 }

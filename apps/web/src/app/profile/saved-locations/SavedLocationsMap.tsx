@@ -39,17 +39,21 @@ interface SavedLocationsMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
+  /** What the map is of, for a reader. The saved places of the person, unless somebody else says. */
+  name?: string;
 }
 
 const MOVE_MS = 800;
+/** The zoom buttons (44 px and their margin) are over the map at the right, and half a pin beside them. */
+const ZOOM_BUTTONS_ROOM = 86;
 
-export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
+export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, name }: SavedLocationsMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const [picked, setPicked] = useState<GeoPoint | null>(null);
 
   const { containerRef, map, state, unavailable, retry } = useWebMap({
-    name: t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
+    name: name ?? t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
     camera: () => ({ center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude], zoom: 13 }),
     sharesScroll: true,
   });
@@ -96,7 +100,9 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     const padding = framePadding({ width: box.clientWidth, height: box.clientHeight }, { top: 0, bottom: 0 });
     const bounds = boundsOf(chosen ? [chosen] : places.map((p) => p.point));
     // Kept, the padding would move the center of the map, the point of Enter, away from its cross.
-    if (padding && bounds) map.fitBounds(bounds, { padding, retainPadding: false, maxZoom: 15, duration });
+    if (padding && bounds) {
+      map.fitBounds(bounds, { padding: { ...padding, right: ZOOM_BUTTONS_ROOM }, retainPadding: false, maxZoom: 15, duration });
+    }
   }, [map, places, chosen, containerRef]);
 
   /* ── Choosing a point ── */

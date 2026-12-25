@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { Icon, type IconName } from './Icon';
 import styles from './ui.module.css';
@@ -49,34 +49,94 @@ export function Feature({ icon, title, description }: { icon: IconName; title: s
   );
 }
 
-/** Rows in one card, announced as a list: Safari forgets a list without bullets, hence the role. */
-export function List({ children }: { children: ReactNode }) {
-  return <ul role="list" className={`${styles.card} ${styles.list}`}>{children}</ul>;
+/**
+ * Rows in one card, announced as a list: Safari forgets a list without bullets,
+ * hence the role. `label` names a list that is about one person or thing.
+ */
+export function List({ label, children }: { label?: string; children: ReactNode }) {
+  return <ul role="list" aria-label={label} className={`${styles.card} ${styles.list}`}>{children}</ul>;
+}
+
+/** What to do, in order. */
+export function Steps({ children }: { children: readonly string[] }) {
+  return (
+    <ol role="list" className={`${styles.card} ${styles.list}`}>
+      {children.map((step, i) => (
+        <li key={step} className={styles.item}>
+          <div className={styles.row}>
+            <span aria-hidden="true" className={`${styles.rowIcon} ${styles.stepNumber}`}>{i + 1}</span>
+            <span className={`${styles.rowText} ${styles.text}`}>{step}</span>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Two or three figures side by side, each with what it counts. */
+export function Figures({ children }: { children: readonly { label: string; value: string }[] }) {
+  return (
+    <dl className={`${styles.card} ${styles.figures}`}>
+      {children.map(({ label, value }) => (
+        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+      ))}
+    </dl>
+  );
 }
 
 interface RowProps {
   title: ReactNode;
   detail?: ReactNode;
+  /** Its Badge, under the text: a long name and enlarged text leave no room beside it. */
+  state?: ReactNode;
   icon?: IconName;
+  /** The red of danger, for a call to an emergency service and nothing else. */
+  danger?: boolean;
+  /** How full a thin bar under the text is, from 0 to 1. The text already says it: a reader skips the bar. */
+  meter?: number;
   /** A page of the site, or an address outside it (https:, mailto:, tel:). */
   href?: string;
   /** Opens another tab. Only for an address outside the site. */
   newTab?: boolean;
+  /** A photo in the place of the icon. */
+  photo?: string | null;
+  /** Its button or its amount, at its end. Only for a row without `href`. */
+  end?: ReactNode;
+  /** The text is a button of its own, apart from what is in `end`. */
+  onPress?: () => void;
+  pressed?: boolean;
+  /** To put the focus on the row when what had it left the page. Only for a row without `href`. */
+  ref?: Ref<HTMLLIElement>;
 }
 
 /** One row of a List. The whole row is the link, at least 56px tall. */
-export function Row({ title, detail, icon, href, newTab }: RowProps) {
+export function Row({ title, detail, state, icon, danger, meter, href, newTab, photo, end, onPress, pressed, ref }: RowProps) {
   const body = (
     <>
-      {icon && <span className={styles.rowIcon}><Icon name={icon} /></span>}
+      {photo
+        ? <img src={photo} alt="" className={styles.rowPhoto} />
+        : icon && <span className={danger ? `${styles.rowIcon} ${styles.dangerIcon}` : styles.rowIcon}><Icon name={icon} /></span>}
       <span className={styles.rowText}>
         <span className={styles.rowTitle}>{title}</span>
         {detail && <span className={styles.rowDetail}>{detail}</span>}
+        {meter !== undefined && (
+          <span aria-hidden="true" className={styles.meter}>
+            <span style={{ width: `${Math.max(0, Math.min(1, meter)) * 100}%` }} />
+          </span>
+        )}
+        {state && <span className={styles.rowState}>{state}</span>}
       </span>
     </>
   );
   if (!href) {
-    return <li className={styles.item}><div className={styles.row}>{body}</div></li>;
+    return (
+      <li ref={ref} tabIndex={ref ? -1 : undefined} className={styles.item}>
+        <div className={end ? `${styles.row} ${styles.rowWrap}` : styles.row}>
+          {onPress ? <button type="button" aria-pressed={pressed} className={styles.rowPress} onClick={onPress}>{body}</button> : body}
+          {end}
+        </div>
+      </li>
+    );
   }
   const inSite = href.startsWith('/');
   const className = `${styles.row} ${styles.action}`;

@@ -14,13 +14,16 @@ vi.mock('next/navigation', () => ({ useParams: () => ({ id: actor.id }), useRout
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: actor.role, loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'qa-reviewer' }) }));
 vi.mock('@tricigo/api', () => ({
+  // Not a business of the pilot.
+  businessService: { isPilot: async () => false, getPickups: async () => [], getBookers: async () => [] },
   corporateService: {
     getRequestDetails: details,
     getAccount: async () => ({
       id: actor.id, name: 'QA Company', status: actor.status, is_fleet_owner: actor.fleet, created_at: '2026-01-01T12:00:00Z',
       allowed_service_types: [], allowed_hours_start: '08:00', allowed_hours_end: '18:00',
     }),
-    getEmployees: async () => [], getCorporateRides: async () => [],
+    getEmployeesPage: async () => ({ rows: [], total: null, hasMore: false }), getAccountEmployeeCount: async () => 0,
+    getCorporateRides: async () => [],
   },
   fleetService: { getAccountIdsWithFleet: async () => new Set(actor.linked ? [actor.id] : []) },
   walletService: { getCorporateBalance: async () => ({ available: 0, held: 0 }) },

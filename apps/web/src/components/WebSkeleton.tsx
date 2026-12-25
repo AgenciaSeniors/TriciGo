@@ -66,6 +66,20 @@ export function WebSkeletonRows({ count = 4 }: { count?: number }) {
   );
 }
 
+/** The labels and fields of a form on their way. */
+export function WebSkeletonFields({ count = 3 }: { count?: number }) {
+  return (
+    <div className={styles.fields}>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className={styles.boneLines}>
+          <WebSkeleton width="40%" height="0.75rem" />
+          <WebSkeleton height="48px" rounded="12px" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** A whole page of the account on its way, in the frame of AccountPage: nothing moves when it arrives. */
 export function WebSkeletonPage() {
   return (
