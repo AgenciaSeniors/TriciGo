@@ -18,14 +18,17 @@ state: the tap either requests the ride or opens the map, and ends there.
 ## How it works
 
 1. **The pickup knows who wrote it.** `draft.pickup.automatic` is set only by `setAutomaticPickup`,
-   which the GPS paths use. `setPickup` (search, pin, drag, saved place, or the same point confirmed on
+   which the GPS paths use, "Usar mi ubicación" of the search included: it says "where I am", and
+   that stops being true when the rider walks away. `setPickup` (search, pin, drag, saved place, or the same point confirmed on
    the map) writes a pickup without it. The mark travels with the point through `swapPickupDropoff`,
-   and stays when only the street or the note changes.
+   and stays when only the street or the note changes, or when a Moto Deportiva ride is booked again as
+   a normal one.
 2. **Later readings live apart**, in `latestPosition`. They never write the pickup. The newer one is
    the one measured later, in whatever order they arrive (`newerReading`).
 3. **The tap decides, synchronously** (`pickupNeedsConfirmation`, at the top of `confirmRide`). An
    automatic pickup goes ahead only if the latest position is at most 2 minutes old and at most 150 m
-   away. Otherwise `ConfirmLocationScreen` opens on the pickup.
+   away. A position that can be off by more than those 150 m says nothing and is not noted, so whoever
+   gives the app only an approximate location is asked every time. Otherwise `ConfirmLocationScreen` opens on the pickup.
 4. **Confirming** writes a pickup chosen by the rider and goes back to the booking. The fare is asked
    again, and the rider taps "Solicitar" again. **Closing** changes nothing: the next tap asks again.
 5. **Whoever has not moved is not asked.** `useLatestPosition` reads the position when the screen gets
@@ -49,8 +52,16 @@ not noted.
   one the app wrote: a point confirmed far from any street stays.
 - "Centrar en mi ubicación" took the pin to the last position the phone knew, whatever its age. It now
   takes one of the last 2 minutes or a new one, and gives up after 15 s on each.
+  When none comes, it says so: with no word, the point that stayed looked like the answer.
 - The booking form is mounted again when the map closes, and that dropped an applied promo code. The
-  code stays, and is validated again if the fare changed.
+  code stays, and is validated again if the fare changed. Only then: a new booking starts without it,
+  because the code may be spent in the ride before.
+- A code that could not be checked (no connection) said "Código inválido". It says that it could not be
+  checked and asks to apply it again.
+- Without a map there is no "Confirmar", and "Solicitar" would open the same screen for ever. The text
+  there tells the rider to type the pickup in the search, which is never asked about.
+- "Finding your address..." was not in the list of texts that are not an address, so in English it could
+  be sent as one.
 
 ## The four faults of the first review, and what closes each one
 
@@ -62,7 +73,7 @@ without a map.
    `latestPosition.ts` (`lastKnownFix`, `newFix`), which notes it, also when it comes after whoever
    asked gave up. `positionReaders.test.ts` reads the code and fails if another file asks the phone.
 2. **"Confirmar" with the map moving sent another point.** `useMapRest` knows when the map has
-   stopped: 120 ms without a camera change, and no trip the app started still on its way (from before
+   stopped: 250 ms without a camera change, and no trip the app started still on its way (from before
    its first frame). "Confirmar" waits for that, 3 s at most, and then asks for the point. A position
    that comes after "Confirmar" does not move the map any more.
 3. **The old point could be confirmed unseen.** "Confirmar" opens where the finger was tapping
@@ -78,6 +89,8 @@ without a map.
 - Rides for now, rides for later and packages: same tap, same rule, same sentence. A ride for later
   asks too: an old point is wrong at any hour, and the app cannot know where the rider will be then.
 - Not covered: an old reading swapped into the destination.
+- Not covered: the list of texts that are not an address in the database (`_ride_address_is_placeholder`,
+  00546) still lacks "Finding your address...". It needs a migration.
 - The Next.js web app and the Expo web form (`WebHomeScreen`) are unchanged. The Expo web form reads a
   new position when the page loads and does not ask if the tab stays open.
 - `ReviewingView` is unreachable (nothing sets the `reviewing` step) and is unchanged.

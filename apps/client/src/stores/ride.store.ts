@@ -18,7 +18,7 @@ import type {
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
-import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
+import { coordsEqual, logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { newerReading, type PositionReading } from '@/lib/positionReading';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
@@ -38,8 +38,9 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
-  /** TG-355: the app wrote this point from a GPS reading. Absent when the rider chose it (search,
-   *  pin, drag, saved or recent place, or this same point confirmed on the map). */
+  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included. Absent when
+   *  the rider chose it (search, pin, drag, saved or recent place, or this same point confirmed on
+   *  the map). */
   automatic?: true;
 }
 
@@ -204,8 +205,8 @@ export function isSelectedFarePending(s: Pick<RideState, 'draft' | 'pendingFares
 interface PromoResult {
   valid: boolean;
   discountAmount: number;
-  /** The fare the code was checked against (promoFareOf), 0 when there was none. A result kept through
-   *  a new price says here that it is about another one, whoever kept it (isPromoOutdated). */
+  /** The fare the code was checked against (promoEstimateOf, without the stops), 0 when there was
+   *  none. A result kept through a new price says here that it is about another one (isPromoOutdated). */
   fareCup: number;
   promotionId?: string;
   error?: string;
@@ -527,6 +528,8 @@ export const useRideStore = create<RideState>((set, get) => {
         ridePreferences: s.draft.ridePreferences,
         pickup: ride.pickup_location ? {
           address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
+          // The ride does not say who wrote its pickup. The booking it came from does (TG-355).
+          ...(s.draft.pickup?.automatic && coordsEqual(s.draft.pickup.location, ride.pickup_location) && { automatic: true as const }),
         } : null,
         dropoff: ride.dropoff_location ? {
           address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,

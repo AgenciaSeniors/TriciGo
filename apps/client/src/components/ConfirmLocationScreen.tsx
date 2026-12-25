@@ -344,9 +344,8 @@ export function ConfirmLocationScreen({
   const noMap = map.failed && !map.ready;
   // "Solicitar" opened this on a point the app wrote, with "Confirmar" where the finger was tapping
   // (TG-355). It is not an answer until there is something to judge by: the map uncovered, with its
-  // streets or, when they do not come, with the address written above.
-  const canJudge = confirmHint !== 'old_pickup'
-    || (unveiledLoad === load && (hasSettled || (!!display && !display.unresolved)));
+  // streets or, when they do not come, with what is known of the address written above.
+  const canJudge = confirmHint !== 'old_pickup' || (unveiledLoad === load && (hasSettled || !!display));
   const canConfirm = map.ready && canJudge;
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
@@ -457,7 +456,8 @@ export function ConfirmLocationScreen({
   }
 
   const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
-  const confirmNeedsMap = t('ride.confirm_needs_map');
+  // "Solicitar" would open this again and again: who has no map is told the other way.
+  const confirmNeedsMap = confirmHint === 'old_pickup' ? t('ride.old_pickup_no_map') : t('ride.confirm_needs_map');
   // The bar of the phone is over the screen: "Confirmar" goes above it.
   const buttonBottom = Math.max(insets.bottom + 12, 24);
   const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;

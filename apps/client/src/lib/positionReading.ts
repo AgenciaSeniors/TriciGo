@@ -25,12 +25,14 @@ export interface PositionReading extends GeoPoint {
 }
 
 interface PhoneFix {
-  coords: { latitude: number; longitude: number };
+  coords: { latitude: number; longitude: number; accuracy?: number | null };
   timestamp: number;
 }
 
 /**
  * A fix with the moment it was measured, or null when that cannot be known (or the point cannot).
+ * One that can be off by more than PICKUP_NEAR_M is no use either: a phone with only its approximate
+ * location goes on giving the same point after the rider walked away, as if they were still there.
  *
  * `measuredSince`: the phone measured it after this moment, whatever time the fix carries. A fix can
  * carry the GPS's time while the phone's clock runs an hour ahead, as many do in Cuba: read against
@@ -39,6 +41,7 @@ interface PhoneFix {
 export function positionReading(fix: PhoneFix, now: number, measuredSince?: number): PositionReading | null {
   const { latitude, longitude } = fix.coords;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if ((fix.coords.accuracy ?? 0) > PICKUP_NEAR_M) return null;
   const at = Math.min(fix.timestamp, now);
   if (measuredSince !== undefined) {
     const trusted = fix.timestamp >= measuredSince - CLOCK_SLACK_MS && fix.timestamp <= now + CLOCK_SLACK_MS;

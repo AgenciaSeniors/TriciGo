@@ -404,14 +404,15 @@ describe('"Confirmar" with the map still moving', () => {
     expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
   });
 
-  it('after a drag that is still sliding: sends where it stops', async () => {
+  // 160 ms between two frames is a slow phone with the map full of names.
+  it.each([16, 160])('after a drag that is still sliding, %i ms a frame: sends where it stops', async (ms) => {
     const onConfirm = vi.fn();
     await open({ onConfirm });
     await finishStyle();
     await touchMap();
     await frame(HALFWAY);
     await press(confirmButton());
-    await wait(16);
+    await wait(ms);
     await frame(HOTEL_NACIONAL);
     await wait(4_000);
     expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
@@ -424,7 +425,7 @@ describe('"Confirmar" with the map still moving', () => {
     await locate();
     await frame(HALFWAY);
     await touchMap();
-    await wait(200);
+    await wait(300);
     await press(confirmButton());
     await wait(50);
     expect(sent(onConfirm)).toEqual([HALFWAY]);

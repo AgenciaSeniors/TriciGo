@@ -2341,8 +2341,9 @@ const STREET_PREFIXES = /^(calle|avenida|ave?\.?|calzada|callejón|paseo|carrete
  * lists in sync when adding a new fallback string.
  */
 const PLACEHOLDER_ADDRESSES: ReadonlySet<string> = new Set([
-  // t('home.detecting_address') in es / en / pt
+  // t('home.detecting_address') in es / en / pt, in the app and on the web
   'Detectando dirección...',
+  'Finding your address...',
   'Detecting address...',
   'Detectando endereço...',
   'Ubicación seleccionada en el mapa',

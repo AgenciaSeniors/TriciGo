@@ -2425,6 +2425,11 @@ function NativeHomeScreen() {
   // confirmation, "Elegir en el mapa", long-press, place tap, "Ajustar") says
   // explicitly what it wants — see PickerState.
   const [picker, setPicker] = useState<PickerState | null>(null);
+  /** The booking sheet is built again when the map closes, and that is the same booking going on. Any
+   *  other sheet is another one, and a code used in the previous one is not applied to it (TG-355). */
+  const [backFromMap, setBackFromMap] = useState(false);
+  const closePicker = () => { setBackFromMap(true); setPicker(null); };
+  useEffect(() => { if (flowStep !== 'selecting') setBackFromMap(false); }, [flowStep]);
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2512,7 +2517,7 @@ function NativeHomeScreen() {
             confirmHint={picker.oldPickup ? 'old_pickup' : picker.zoneHint ? 'zone' : null}
             counterpart={counterpart}
             onConfirm={(address, location) => {
-              if (!isValidCoordinate(location.latitude, location.longitude)) { setPicker(null); return; }
+              if (!isValidCoordinate(location.latitude, location.longitude)) { closePicker(); return; }
               // Adjusting the pin does not discard the note the rider wrote.
               if (isPickupPicker) {
                 setPickup(address, location, draft.pickup?.notes);
@@ -2522,14 +2527,14 @@ function NativeHomeScreen() {
               } else {
                 setDropoff(address, location, draft.dropoff?.notes);
               }
-              setPicker(null);
+              closePicker();
             }}
-            onClose={() => setPicker(null)}
+            onClose={closePicker}
           />
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} />;
+    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -3785,8 +3790,9 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker }: {
+function SelectingView({ openPicker, backFromMap }: {
   openPicker: (state: PickerState | null) => void;
+  backFromMap: boolean;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -4465,8 +4471,10 @@ function SelectingView({ openPicker }: {
   useEffect(() => {
     if (!prefetchedPickup) return;
     const currentPickup = useRideStore.getState().draft.pickup;
-    // TG-355: a point the rider chose stays, also when its address is only a coordinate.
-    if (!currentPickup || (currentPickup.automatic && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
+    // TG-355: only the address of that same point is brought. Another point stays, also when its
+    // address is only a coordinate: the rider chose it, or it is where they are now.
+    if (!currentPickup || (currentPickup.automatic && coordsEqual(currentPickup.location, prefetchedPickup.location)
+      && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
       setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
   }, [prefetchedPickup, setAutomaticPickup]);
@@ -4493,9 +4501,9 @@ function SelectingView({ openPicker }: {
     const justMounted = justMountedRef.current;
     justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
-      // TG-355: this form is mounted again when the confirmation map closes. A code already applied
-      // stays, and is checked again if the fare changed (promoOutdated).
-      if (justMounted && useRideStore.getState().promoResult?.valid) void refreshEstimate();
+      // TG-355: this form is mounted again when the map closes. A code already applied stays, and is
+      // checked again if the fare changed (promoOutdated).
+      if (justMounted && backFromMap && useRideStore.getState().promoResult?.valid) void refreshEstimate();
       else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4947,7 +4955,9 @@ function SelectingView({ openPicker }: {
                 : t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
             onSelect={(address, location, meta) => {
               if (searchingField === 'pickup') {
-                setPickup(address, location, meta?.notes);
+                // "Usar mi ubicación" says "where I am": if they walk away afterwards, it is asked about.
+                if (meta?.fromGps) setAutomaticPickup(address, location);
+                else setPickup(address, location, meta?.notes);
                 // Same 00537 rule as the dropoff branch below: a street or a
                 // ZONE result asks the rider to confirm the pin. This branch
                 // used to ignore the flag, so a zone picked as PICKUP was

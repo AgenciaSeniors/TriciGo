@@ -34,6 +34,22 @@ describe('where the pickup comes from', () => {
     expect(pickup()).toEqual({ address: 'Prado', location: CAPITOLIO });
   });
 
+  it('"Cambiar a Moto" keeps the mark of the booking the ride came from', () => {
+    const ride = {
+      id: 'r1', status: 'canceled', payment_method: 'cash', requester_rides_along: true,
+      pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: HOTEL_NACIONAL, dropoff_address: 'Hotel Nacional',
+    } as unknown as Parameters<ReturnType<typeof store>['startMotoReplacement']>[0];
+    store().setAutomaticPickup('Prado', CAPITOLIO);
+    store().startMotoReplacement(ride);
+    expect(pickup()?.automatic).toBe(true);
+
+    store().resetAll();
+    store().setPickup('Prado', CAPITOLIO);
+    store().startMotoReplacement(ride);
+    expect(pickup()).toMatchObject({ address: 'Prado', location: CAPITOLIO });
+    expect(pickup()?.automatic).toBeUndefined();
+  });
+
   it('stays marked when only its street or its note changes', () => {
     store().setAutomaticPickup('23.1352, -82.3599', CAPITOLIO);
     store().setEndpointAddress('pickup', 'Prado e/ Dragones y San José');

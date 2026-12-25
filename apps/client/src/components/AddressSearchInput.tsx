@@ -96,7 +96,8 @@ interface AddressSearchInputProps {
   onSelect: (
     address: string,
     location: GeoPoint,
-    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string },
+    /** `fromGps`: "Usar mi ubicación". It is where the phone was, not a place the rider named (TG-355). */
+    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string; fromGps?: boolean },
   ) => void;
   /** User's saved locations from customer profile */
   savedLocations?: SavedLocation[];
@@ -784,6 +785,7 @@ function AddressSearchInputInner({
         address
           ?? (nearPreset ? `Cerca de ${nearPreset.label}` : `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`),
         gpsPoint,
+        { fromGps: true },
       );
     } catch {
       if (gen === selectGenRef.current) setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));

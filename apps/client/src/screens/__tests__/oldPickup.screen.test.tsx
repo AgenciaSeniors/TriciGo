@@ -14,13 +14,15 @@ import { act } from 'react';
 import { AccessibilityInfo, Animated, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import Toast from 'react-native-toast-message';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { finishStyle, mapStandIn, moveCamera, resetMapStandIn } from './mapStandIn';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useRideActions } from '@/hooks/useRide';
 import HomeScreen from '../../../app/(tabs)/index';
 
 type Point = { latitude: number; longitude: number };
@@ -228,6 +230,27 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
     await press(await waitFor(() => getByText('Coppelia')));
     await request();
     await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
+
+  it('"Usar mi ubicación" is where the phone was: still there it is not asked about, somewhere else it is', async () => {
+    phone.last = fix(MIRAMAR, HOUR);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    await press(getByText(pickup()!.address));
+    await press(await waitFor(() => getByText('Usar mi ubicación')));
+    await waitFor(() => expect(pickup()?.location).toEqual(CAPITOLIO));
+    await waitFor(() => getButton(REQUEST));
+
+    // The form stays open while the rider goes away: the phone says where they are now.
+    const { noteLatestPosition } = useRideStore.getState();
+    await act(async () => { noteLatestPosition({ ...MIRAMAR, measuredAt: Date.now() }); });
+    await request();
+    await expectQuestion();
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    await act(async () => { noteLatestPosition({ ...ACROSS_THE_STREET, measuredAt: Date.now() }); });
+    await request();
+    await expectRequested();
   });
 
   it('a pickup pin the rider dragged is never asked about', async () => {
@@ -439,6 +462,45 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     expect(isDisabled(confirmButton())).toBe(false);
     await act(async () => { answer(); });
   });
+
+  it('a point with no street near, on a map whose streets do not come, can be confirmed all the same', async () => {
+    phone.last = fix({ latitude: 22.65, longitude: -81.9 }, HOUR);
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pickup()).not.toBeNull());
+    await act(async () => {
+      const { draft: d } = useRideStore.getState();
+      useRideStore.setState({ flowStep: 'selecting', draft: { ...d, dropoff: { address: 'Playa Larga', location: { latitude: 22.70, longitude: -81.95 } } } });
+    });
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false), 15_000);
+    await request(/^Solicitar viaje/);
+    await drawMap();
+    // The button offers it once the address is known not to exist: it cannot stay off saying so.
+    await waitFor(() => expect(isDisabled(getButton('Confirmar de todos modos'))).toBe(false), 15_000);
+  });
+
+  it('a map that does not load says the other way to choose the pickup, and that way requests', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await ask();
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(isDisabled(confirmButton())).toBe(true);
+    expect(screenText()).toContain('Vuelve y escribe la recogida en el buscador.');
+    await closeMap();
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+      id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
+      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+    }]));
+    await waitFor(() => getButton(REQUEST));
+    await press(getByText(pickup()!.address));
+    await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
+    await press(await waitFor(() => getByText('Coppelia')));
+    await request();
+    await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
 });
 
 describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30_000 }, () => {
@@ -546,6 +608,83 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
   });
 });
 
+describe('a code and the booking it was applied to', { timeout: 30_000 }, () => {
+  const DISCOUNTED = 'Solicitar viaje Triciclo · 1,125 CUP';
+  const PROMO = '44444444-4444-4444-8444-444444444444';
+  async function applyCode() {
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton(DISCOUNTED));
+  }
+
+  // Review of TG-355: the sheet took every new booking for one coming back from the map, and showed a
+  // discount that was already spent. The server drops it, and the rider paid more than what they saw.
+  it('used in one ride, it is not applied by itself to the next booking of the same trip', async () => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    await confirmOnMap();
+    phone.now = async () => fix(CAPITOLIO);
+    await request(DISCOUNTED);
+    await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
+    expect(inserts()[0]!.body).toMatchObject({ promo_code_id: PROMO });
+
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'already_used' }));
+    await act(async () => {
+      const { activeRide, updateRideFromRealtime } = useRideStore.getState();
+      updateRideFromRealtime({ ...activeRide!, status: 'completed', driver_id: '55555555-5555-4555-8555-555555555555', updated_at: new Date(Date.now() + 1000).toISOString() } as never);
+    });
+    await act(async () => { useRideStore.getState().dismissRide(RIDE_ID); });
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    expect((inserts()[1]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+  });
+
+  it('that could not be checked again says so, not that it is wrong, and asks the whole price', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ id: slug, slug, is_active: true, base_fare_cup: 0, per_km_rate_cup: 1000, per_minute_rate_cup: 0, min_fare_cup: 1250, max_passengers: 4 }] : []);
+    });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => { throw new TypeError('Network request failed'); });
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar el código. Vuelve a aplicarlo.'));
+    expect(screenText()).not.toContain('Código inválido');
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje Triciclo/))).toBe(false));
+    expect(useRideStore.getState().promoResult?.valid).toBe(false);
+  });
+
+  it('with a discount of another fare, asking for the ride sends nothing, whoever asks', async () => {
+    // The button is off then. This is the last door, for any other way of getting to it.
+    let actions!: ReturnType<typeof useRideActions>;
+    const Probe = () => { actions = useRideActions(); return null; };
+    phone.last = fix(CAPITOLIO, 1000);
+    await book();
+    await cleanupScreens();
+    useRideStore.setState({ promoCode: 'AMIGO10', promoResult: { valid: true, discountAmount: 300, fareCup: 3000, promotionId: PROMO } });
+    await renderScreen(Probe);
+    await act(async () => { await actions.confirmRide(); });
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toContain('Espera, validando código...');
+
+    useRideStore.setState({ promoResult: { valid: true, discountAmount: 125, fareCup: 1250, promotionId: PROMO } });
+    await act(async () => { await actions.confirmRide(); });
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+  });
+});
+
 describe('what the app knows about where the phone is', { timeout: 30_000 }, () => {
   it('a slow answer that measured an older position does not replace a newer one', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
@@ -613,6 +752,19 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
 });
 
 describe('every kind of booking', { timeout: 30_000 }, () => {
+  it('a booking opened without a pickup takes the one the app found, and asks too', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+    await act(async () => {
+      const { draft: d } = useRideStore.getState();
+      useRideStore.setState({ flowStep: 'selecting', draft: { ...d, pickup: null, dropoff: { address: 'Hotel Nacional, Calle O esq. 21, Vedado', location: { latitude: 23.1428, longitude: -82.3829 } } } });
+    });
+    await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+    await request();
+    await expectQuestion();
+  });
+
   it('one tap on a recent place asks too', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
     await AsyncStorage.setItem('@tricigo/recent_addresses', JSON.stringify([

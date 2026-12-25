@@ -26,6 +26,15 @@ describe('positionReading', () => {
     expect(positionReading(fix(NOW + HOUR), NOW, askedAt)).toEqual(at(askedAt));
   });
 
+  it('one that can be off by more than what it is compared with says nothing', () => {
+    const within = (accuracy: number | null) => ({ coords: { ...CAPITOLIO, accuracy }, timestamp: NOW });
+    expect(positionReading(within(PICKUP_NEAR_M), NOW)).toEqual(at(NOW));
+    expect(positionReading(within(null), NOW)).toEqual(at(NOW));
+    // The phone gives only its approximate location: the same point, also after walking away.
+    expect(positionReading(within(2_000), NOW)).toBeNull();
+    expect(positionReading(within(2_000), NOW, NOW)).toBeNull();
+  });
+
   it('a point that is not a number is not a position', () => {
     expect(positionReading(fix(NOW, { latitude: NaN, longitude: -82 }), NOW)).toBeNull();
     expect(positionReading(fix(NOW, { latitude: 23, longitude: NaN }), NOW, NOW)).toBeNull();

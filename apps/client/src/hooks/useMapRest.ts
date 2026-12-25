@@ -1,7 +1,8 @@
 import { useState } from 'react';
 
-/** Mapbox says the camera changed on every frame it moves: this long without a word, and it has stopped. */
-const QUIET_MS = 120;
+/** Mapbox says the camera changed on every frame it moves: this long without a word, and it has
+ *  stopped. A slow phone can take more than a tenth of a second between two frames. */
+const QUIET_MS = 250;
 /** From asking for a trip to its first frame the map has not moved yet, and a slow phone takes its time. */
 const TAKE_OFF_MS = 400;
 /** A map that will not stop does not hold back what waits for it. */

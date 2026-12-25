@@ -418,7 +418,8 @@ export function useRideActions() {
       }
     } catch {
       if (isStale()) return;
-      setPromoResult({ valid: false, discountAmount: 0, fareCup: fareAmount, error: i18next.t('rider:ride.promo_invalid') });
+      // Nobody said the code is wrong: the answer did not come.
+      setPromoResult({ valid: false, discountAmount: 0, fareCup: fareAmount, error: i18next.t('rider:ride.promo_check_failed', { defaultValue: 'No pudimos comprobar el código. Vuelve a aplicarlo.' }) });
     } finally {
       setValidatingPromo(false);
       validatingPromoRef.current = false;
