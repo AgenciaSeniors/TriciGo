@@ -224,7 +224,7 @@
       "title": "Dispatch: ride state, offers, matching, presence and the live trip",
       "checklist": "docs/review/dispatch.md",
       "paths": [
-        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|ride-offer|missed-ride|moto-deportiva|delivery|fare-raise)\\.service\\.ts$",
+        "^packages/api/src/services/(ride|matching|presence|location|nearby|recurring-ride|ride-assist|ride-offer|missed-ride|moto-deportiva|delivery|fare-raise|parcel)\\.service\\.ts$",
         "^packages/api/src/services/_(realtime-status|ride-coordinates|postgis-point|driver-stats|ride-projection)\\.ts$",
         "^packages/utils/src/(activeRidePoller|ride-config|sharedRequest|offlineQueue|motoDeportiva|missedRideOutreach|test-vehicles)\\.ts$",
         "^apps/driver/src/tasks/",
@@ -244,7 +244,7 @@
         "^apps/driver/src/services/(currentPosition|locationBackgroundTask|locationBuffer|locationSettingsDialog|openTrip|pendingTripStep|statusTransitionBuffer|systemOfflineRecovery|workVehicle|driverQueueStorage|pendingRideClose)\\.ts$",
         "^apps/client/src/services/driverPositionCache\\.ts$",
         "^apps/client/src/hooks/(rideStatusEffects|rideWatcher|searchHeartbeat|useDriverPosition|useSearchingDrivers|useServiceProposal|useTripProgress|useProximityAlert|useDriverToPickupRoute|useETA|etaRecalc|useRideOfferStats|useSearchElapsed|useMotoDeportivaStatus|useOfflineSync)\\.ts$",
-        "^apps/driver/src/hooks/(useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase|useOnlineStatus|useRideCloseState|useDestinationArrival)\\.ts$",
+        "^apps/driver/src/hooks/(useParcel|useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase|useOnlineStatus|useRideCloseState|useDestinationArrival)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/tripOwner\\.ts$",
         "^apps/driver/src/stores/(driver|location|offerPause)\\.store\\.ts$",
