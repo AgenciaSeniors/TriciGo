@@ -1466,7 +1466,12 @@ function AdminDriverDetailPage() {
           onChange={(e) => setReason(e.target.value)}
           placeholder={t('drivers.explain_reason_placeholder', { defaultValue: 'Explica el motivo...' })}
           aria-label={t('drivers.explain_reason_placeholder')}
+          aria-describedby="driver-reason-hint"
         />
+        {/* Both decisions send the reason: driver_rejected (00822) and driver_suspended, and the app shows it. */}
+        <p id="driver-reason-hint" className="mt-2 text-xs text-ink-muted">
+          {t('drivers.reason_read_by_driver')}
+        </p>
       </AdminDialog>
 
       <AdminConfirmModal
