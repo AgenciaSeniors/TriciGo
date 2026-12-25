@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { View, Pressable, Platform, ScrollView, KeyboardAvoidingView, Modal } from 'react-native';
+import { View, Pressable, ScrollView, Modal } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -23,6 +23,7 @@ import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { Switch } from '@tricigo/ui/Switch';
 
@@ -264,6 +265,7 @@ export default function PersonalInfoScreen() {
   // Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
 
   // Phone OTP verification (OAuth signups type the phone by hand — it must be
   // verified before the application accepts it; OTP logins already verified it).
@@ -470,17 +472,15 @@ export default function PersonalInfoScreen() {
 
   return (
     <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
-      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
-          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
-          measures from its parent and misses the stack header, which left fields under the keyboard. */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? undefined : 'height'}
-        className="flex-1"
-      >
+      {/* The ScrollView below handles the keyboard: on iOS by itself, in window coordinates, and on
+          Android with useAndroidKeyboardRoom. KeyboardAvoidingView measures from its parent and misses
+          the stack header, and with edge to edge it left fields under the keyboard (TG-479). */}
+      <View className="flex-1">
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom + keyboardRoom }}
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -870,7 +870,7 @@ export default function PersonalInfoScreen() {
           </View>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
 
       {/* ─── Phone OTP verification (OAuth signups) ─── */}
       <Modal

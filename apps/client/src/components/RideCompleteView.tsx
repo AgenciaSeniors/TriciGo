@@ -10,6 +10,8 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, rideFareBreakdown, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -34,7 +36,8 @@ import { FareLines } from '@/components/FareLines';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
-import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { RIDE_PANEL_END_MARGIN, rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
 const LIST_TOP_PADDING = 32;
@@ -92,6 +95,12 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
   );
 }
 
+/**
+ * Under the amount of a tip come its preview and "Dar propina", 111 points with the usual letter.
+ * With only the amount in view, the button right under it was "Listo", which leaves without the tip.
+ */
+const UNDER_THE_TIP = 124;
+
 export function RideCompleteView() {
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
@@ -141,6 +150,14 @@ export function RideCompleteView() {
   const listRef = useRef<ScrollView>(null);
   const listContentRef = useRef<View>(null);
   useRevealFocusedField(listRef, listContentRef);
+  // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
+  // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
+  // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
+  const keyboard = useAndroidKeyboardInset(listContentRef);
+  const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
+  const endPadding = rideFlowContentEndPadding(insets.bottom);
+  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + RIDE_PANEL_END_MARGIN) : endPadding;
+  const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
@@ -576,7 +593,7 @@ export function RideCompleteView() {
 
   return (
     <View
-      style={{ flex: 1, paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+      style={{ flex: 1, paddingBottom: viewEnd }}
       // The screen leaves the home indicator to its content (TG-71), so the
       // actions end with that inset plus a margin and "Listo" is never cut.
       testID="ride-complete-content"
@@ -596,6 +613,7 @@ export function RideCompleteView() {
       }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
+      onFocus={revealField}
       showsVerticalScrollIndicator={false}
       testID="ride-complete-scroll"
     >

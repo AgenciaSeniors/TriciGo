@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
-import { tabBarHidden } from '@/lib/tabBar';
+import { tabBarHeight, tabBarHidden } from '@/lib/tabBar';
 
 export default function TabLayout() {
   const { t } = useTranslation('rider');
@@ -32,7 +32,7 @@ export default function TabLayout() {
               borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
-              height: 60 + insets.bottom,
+              height: tabBarHeight(flowStep, route.name, insets.bottom),
             },
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',

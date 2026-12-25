@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { Keyboard, Platform, TextInput, type ScrollView, type View } from 'react-native';
 import { keyboardOverlap, type KeyboardEventLike } from './keyboardInset';
 
 /** Air between the field and the keyboard. */
 const GAP = 12;
-
-/**
- * Android runs the order to scroll before it makes the list longer (MountItemDispatcher). With the
- * animations off the list jumps at once and stops where the shorter one ended, so the order waits (ms).
- */
-const LIST_GROWS_MS = 50;
 
 /** The part of React Native's host elements used here that its types leave out. */
 interface HostNode {
@@ -120,37 +114,18 @@ export function revealFocusedField(
 }
 
 /**
- * Once the keyboard is up, the whole field being typed in is above it. `contentRef` is
- * the form, inside the ScrollView.
+ * iOS: once the keyboard is up, the whole field being typed in is above it.
  *
- * iOS: `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
- * with the cursor into view, once: the next lines of a longer text were typed behind
- * the keyboard (TG-150).
- *
- * Android: only with `covered`, how much of the end of the list the keyboard covers (0
- * while it is closed), for a list that ends with that room (TG-479). What this returns
- * goes on the list's `onFocus`: with the keyboard already open, going to another field
- * tells nothing else.
+ * `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
+ * with the cursor into view, once: the next lines of a longer text were typed
+ * behind the keyboard (TG-150). `contentRef` is the form, inside the ScrollView.
  */
 export function useRevealFocusedField(
   scrollRef: RefObject<ScrollView | null>,
   contentRef: RefObject<View | null>,
-  covered = 0,
-): () => void {
+): void {
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     return onKeyboardShown((keyboard) => revealFocusedField(keyboard, scrollRef.current, contentRef.current));
   }, [scrollRef, contentRef]);
-
-  const latest = useRef(0);
-  const reveal = useCallback(() => {
-    const mine = ++latest.current;
-    if (covered === 0) return;
-    const isUp = () => mine === latest.current;
-    setTimeout(() => {
-      if (isUp()) revealFocusedField({ event: {}, isUp }, scrollRef.current, contentRef.current, GAP, covered);
-    }, LIST_GROWS_MS);
-  }, [scrollRef, contentRef, covered]);
-  useEffect(() => { reveal(); }, [reveal]);
-  return reveal;
 }
